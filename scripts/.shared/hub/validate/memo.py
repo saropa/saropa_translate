@@ -99,6 +99,11 @@ def _context_part(ctx: ValidateContext) -> bytes:
     hub_list = brand_list.fingerprint(project=ctx.project)
     if hub_list:
         parts.append(hub_list)
+    # Fix: the leftover-English and wrong-script checks also read the kept scope (Python, Qwen, ...); an edit of
+    # it (a tool-wide term added) changes their findings, so it changes the key as well. Empty while shipped.
+    kept_list = brand_list.fingerprint(brand_list.SCOPE_KEPT, project=ctx.project)
+    if kept_list:
+        parts.append("kept:" + kept_list)
     return json.dumps(parts, ensure_ascii=False).encode("utf-8")
 
 

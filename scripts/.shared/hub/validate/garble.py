@@ -48,6 +48,7 @@ from collections import Counter
 from hub.locale_tags import UNSPACED_LANGUAGES, language_of
 
 from .findings import Finding, finding
+from .latin_text import kept_terms
 
 # --- encoding.mojibake (contacts V16) -------------------------------------
 # A UTF-8 lead byte shown as its Latin-1 letter, then a continuation byte shown
@@ -705,6 +706,12 @@ def bracketed(en_text: str, value_text: str) -> list[Finding]:
     if _ABBREVIATION.fullmatch(m.group(0)[1:-1].strip()):
         return []
     if _name_in_text(en_text, m.group(0)[1:-1].strip()):
+        return []
+    # Fix: "(cwd)" in an Arabic sentence is the literal setting name English also holds, written in Latin so the
+    # user can find it. A vowel-less token that occurs in the English text, or a kept brand or term, is not a
+    # left-over English word.
+    inner = m.group(0)[1:-1].strip()
+    if inner in kept_terms() or (not re.search(r"[aeiouyAEIOUY]", inner) and re.search(rf"\b{re.escape(inner)}\b", en_text)):
         return []
     rest = _top_script(value_text.replace(m.group(0), " "))
     # Latin-script values are judged by english.leftover; CJK values often carry a Latin gloss.

@@ -28,7 +28,7 @@ from hub.validate import VALIDATOR_VERSION  # noqa: E402
 from hub.translate.parking import HOLD_REPEAT, ParkingLot  # noqa: E402
 from hub.write.commit import end_run  # noqa: E402
 
-ENGLISH = {"a": "Open {0}", "b": "Save", "c": "Close the window"}
+ENGLISH = {"a": "Open {0}", "b": "Save the file", "c": "Close the window"}
 MODEL = "m:1"
 PROVENANCE = dataclasses.asdict(runner.engine_provenance(MODEL, None, "10"))
 
@@ -105,8 +105,10 @@ class AuditTests(_Case):
 
     def test_soft_finding_alone_is_written_and_recorded(self):
         """Owner decision D1: an answer with only soft findings is written; the finding stays on its row."""
-        # Over the soft 3.0 length ratio, but under the hard length.blowup limit (4 x 4 + 10 = 26 characters).
-        long_value = "Speichern Sie die Datei"
+        # Over the soft 3.0 length ratio, but under the hard length.blowup limit (4 x 13 + 10 = 62 characters).
+        # English "Save the file" (13) is long enough: the ratio now counts at least 12 characters of English, so
+        # a 4-character "Save" no longer reaches the soft ratio before it reaches the hard limit.
+        long_value = "Schliessen Sie das Fenster, das Sie gerade geoeffnet haben"
         row = self.stage("b", long_value, previous="Speichern")
         self.assertEqual(holding.audit(self.project, row).state, hs.PASSED)
         outcome, _detail = holding.process(self.project, self.store, self.parking, row, "run-s")

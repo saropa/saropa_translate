@@ -1,0 +1,152 @@
+"""Checker false positives of the 245-row analysis (docs/analysis/more_auto_fixes.md classes 5 to 8).
+
+Each rule has a negative test (the real value from bugs/lints.json is no longer flagged) and a positive test
+(a truly wrong value of the same shape is still flagged), so a rule cannot grow into hiding a defect.
+"""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+from hub.spans import brand_list  # noqa: E402
+from hub.validate import ValidateContext, memo, validate  # noqa: E402
+
+
+def ids(english, value, locale):
+    """The check ids raised for one value."""
+    return {f.check_id for f in validate(english, value, ValidateContext(locale, "generic"))}
+
+
+class LengthRatioTests(unittest.TestCase):
+    """The ratio is taken against at least 12 characters of English."""
+
+    def test_short_english_that_grows_is_not_flagged(self):
+        """Real rows: 'In use' to 22 characters, 'Saving...' to 26."""
+        self.assertNotIn("length.ratio", ids("In use", "En cours d'utilisation", "fr"))
+        self.assertNotIn("length.ratio", ids("Saving…", "Enregistrement en cours...", "fr"))
+
+    def test_real_blowup_and_shrink_still_flagged(self):
+        """A value over 36 characters for short English, and a value far shorter than English, still trip."""
+        self.assertIn("length.ratio", ids("In use", "x" * 40, "fr"))
+        self.assertIn("length.ratio", ids("A long English sentence that explains the whole situation to a reader.",
+                                          "Court texte ici ok", "fr"))
+
+    def test_abbreviation_mistranslation_is_still_flagged(self):
+        """The Arabic storage.col.fs value reads as 'financial system' (unverified): kept visible."""
+        self.assertIn("length.ratio", ids("FS", "النظام المالي", "ar"))
+
+
+class LabelInfinitiveTests(unittest.TestCase):
+    """Status and noun-phrase labels are not buttons."""
+
+    def test_status_and_noun_labels_are_not_flagged(self):
+        """Real French rows: participle, since/by/from/only and head-noun endings."""
+        for english, value in (("Check failed", "Vérification échouée"), ("Open since {time}", "Ouvert depuis {time}"),
+                               ("Test Only", "Test uniquement"), ("Test date", "Date du test"),
+                               ("Install log: {path}", "Journal d'installation : {path}"),
+                               ("Run refused: {error}", "Exécution refusée : {error}"),
+                               ("Change History", "Historique des modifications")):
+            self.assertNotIn("label.infinitive", ids(english, value, "fr"), english)
+
+    def test_real_button_without_infinitive_is_still_flagged(self):
+        """An imperative button label stays reported; so does a verb ending in -eed."""
+        self.assertIn("label.infinitive", ids("Keep {count}", "Gardez {count}", "fr"))
+        self.assertIn("label.infinitive", ids("Check the engine", "Vérifiez le moteur", "fr"))
+        self.assertIn("label.infinitive", ids("Update speed", "Vitesse mise", "fr"))
+
+
+class EnglishLeftoverTests(unittest.TestCase):
+    """Code, flags, commands and kept terms are not English left untranslated."""
+
+    def test_commands_flags_and_terms_are_not_flagged(self):
+        """Real rows: a flag list, a translate.py command, a launchctl command, a Qwen label."""
+        cases = (
+            ("--unaccept-finding takes no value, --remove or --accept-finding.",
+             "--unaccept-finding ne prend aucune valeur, --remove ou --accept-finding.", "fr"),
+            ("Next: install llama.cpp (translate.py llamacpp install).",
+             "Suivant : installez llama.cpp (translate.py llamacpp install).", "fr"),
+            ("Run in Terminal: launchctl setenv {name} \"{value}\"",
+             "Exécuter dans le terminal : launchctl setenv {name} \"{value}\"", "fr"),
+            ("Run: ollama pull {tag} (download: {size}).", "Exécuter : ollama pull {tag} (téléchargement : {size}).", "fr"),
+            ("Service {name}: change it in Services (services.msc).",
+             "Service {name} : modifiez-le dans Services (services.msc).", "fr"),
+            ("Old pipeline skips Qwen", "Ancien pipeline saute Qwen", "fr"),
+            ("README progress table", "Table de progression README", "fr"),
+            ("Last edited in the Claude Code session \"{title}\" ({resume}).",
+             "Dernière modification dans la session Claude Code «{title}» ({resume}).", "fr"),
+        )
+        for english, value, locale in cases:
+            self.assertNotIn("english.leftover", ids(english, value, locale), english)
+
+    def test_accented_word_is_not_the_english_word(self):
+        """'unité' was read as the English word 'unit'; 'code' alone is one kept word of three."""
+        self.assertNotIn("english.leftover", ids("A unit, code or symbol", "Une unité, un code ou un symbole", "fr"))
+
+    def test_untranslated_english_is_still_flagged(self):
+        """Plain English words kept, a mangled file name and a mangled command stay flagged."""
+        self.assertIn("english.leftover", ids("Choose the settings file to open", "Choose the settings file to open", "fr"))
+        # The file name was rewritten with extra letters stuck on: judged in full, still flagged.
+        self.assertIn("english.leftover", ids("model registry JSON (default: the tracked model_registry.json)",
+                                              "registre de modèles JSON (par défaut : le modèle_tracked_model_registry.json)", "fr"))
+        # Labels left English in a log line: no command, no code, so nothing is exempt.
+        self.assertIn("english.leftover", ids("[{source}] {test} {date} {tag} locale {locale}: {metric} {figure}{approx}; domain: {domain}; judge: {judge}",
+                                              "[{source}] {test} {date} {tag} locale {locale}: {metric} {figure}{approx}؛ domain: {domain}؛ judge: {judge}", "ar"))
+
+    def test_kept_terms_are_in_the_shared_brand_list(self):
+        """The term list is the brand list's own kept scope, not a second list in the checker."""
+        for term in ("Python", "Qwen", "NLLB", "Homebrew", "Claude Code", "JSON", "HTML", "README", "llama"):
+            self.assertIn(term, brand_list.shipped(brand_list.SCOPE_KEPT))
+
+    def test_bracketed_setting_name_is_not_flagged(self):
+        """'(cwd)' is the setting name English holds; '(Undo)' is a real gloss and stays flagged."""
+        ar_no_folder = "لم يتم البدء: مجلد العمل {folder} غير موجود في المشروع. قم بإنشائه، أو غير (cwd) في إعدادات الخطوة."
+        english = "Did not start: the working folder {folder} is not in the project. Create it, or change cwd in the step's settings."
+        self.assertNotIn("english.bracketed", ids(english, ar_no_folder, "ar"))
+        self.assertIn("english.bracketed", ids("Undo never overwrites a later change.",
+                                               "لا تقوم عملية \"إلغاء\" (Undo) بإعادة كتابة تغيير لاحق.", "ar"))
+
+
+class ScriptWrongTests(unittest.TestCase):
+    """Latin command text inside an Arabic value is not the wrong script."""
+
+    AR_HELD = ("--accept-held لا يقبل قيمة، و--remove أو --accept-finding أو --unaccept-finding أو --keep-as-is.")
+    EN_HELD = "--accept-held takes no value, --remove, --accept-finding, --unaccept-finding or --keep-as-is."
+
+    def test_flags_are_not_counted(self):
+        """Real rows: write.set.held_alone and write.set.unaccept_alone."""
+        self.assertNotIn("script.wrong", ids(self.EN_HELD, self.AR_HELD, "ar"))
+        self.assertNotIn("script.wrong", ids("--unaccept-finding takes no value, --remove or --accept-finding.",
+                                             "--unaccept-finding لا يقبل قيمة، --remove أو --accept-finding.", "ar"))
+        self.assertNotIn("script.wrong", ids("Next: install llama.cpp (translate.py llamacpp install).",
+                                             "التالي: تثبيت llama.cpp (translate.py llamacpp install).", "ar"))
+
+    def test_translated_subcommand_is_still_flagged(self):
+        """setup.instr.choose_model: 'models table' became 'models <Arabic>', so the command no longer runs."""
+        english = "Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose."
+        value = "اختر نموذجًا: python scripts/translate.py models الجدول، ثم python scripts/translate.py models اختر."
+        self.assertIn("script.wrong", ids(english, value, "ar"))
+
+    def test_value_that_is_all_english_is_still_flagged(self):
+        """A value with no Arabic at all stays wrong script."""
+        self.assertIn("script.wrong", ids("Settings were saved for this project.", "Settings were saved for this project.", "ar"))
+
+
+class MemoKeyTests(unittest.TestCase):
+    """Stored verdicts are keyed by the validator code and the brand list, so a rule change empties them."""
+
+    def test_fingerprint_covers_the_new_module(self):
+        """latin_text.py sits in validate/, which the fingerprint reads, and the kept scope is read by it too."""
+        names = {p.name for p in memo._fingerprint_files()}
+        self.assertIn("latin_text.py", names)
+        self.assertIn("brand_list.py", names)
+
+
+if __name__ == "__main__":
+    unittest.main()

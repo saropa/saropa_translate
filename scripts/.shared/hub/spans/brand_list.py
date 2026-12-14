@@ -21,6 +21,10 @@ Scopes, because the three old lists did different jobs and each must keep its ex
     Terms the legacy MT shield masks with ``ZZ<n>ZZ``. Includes code identifiers (file names, config keys) that
     the parser does not treat as brands. ORDER MATTERS here: the sentinel numbers follow the list order, and a
     longer term must be masked before a shorter one inside it.
+``kept``
+    Product and technical words that stay Latin inside a translated sentence. Only the leftover-English and
+    wrong-script checks read this scope: they do not count these words as English left untranslated. It never
+    masks or shields anything.
 ``whole_string``
     Source strings that stay identical in every locale (``generate_locales`` passthrough). Whole strings, not
     words inside a sentence.
@@ -49,7 +53,8 @@ import data_paths
 SCOPE_PARSER = "parser"
 SCOPE_SHIELD = "shield"
 SCOPE_WHOLE_STRING = "whole_string"
-SCOPES = (SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING)
+SCOPE_KEPT = "kept"
+SCOPES = (SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING, SCOPE_KEPT)
 
 SCHEMA = "brand-list.v1"
 STATE_FILE = "brand_list.json"
@@ -58,7 +63,7 @@ TOOL_WIDE_SETTING = "do_not_translate"
 # Key of the "all projects" entry in the switched-off table.
 ALL_PROJECTS = "*"
 
-_P, _S, _W = SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING
+_P, _S, _W, _K = SCOPE_PARSER, SCOPE_SHIELD, SCOPE_WHOLE_STRING, SCOPE_KEPT
 
 # Each shipped term is written ONCE with the scopes that use it. The relative order of the ``shield`` terms is the
 # order the legacy shield has always applied them in (longest / most specific first); do not reorder them.
@@ -135,6 +140,18 @@ SHIPPED: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("+docs", (_W,)),
     ("N/A", (_W,)),
     ("UPDATE", (_W,)),
+    # --- kept: product and technical words that stay Latin in a sentence of any language (the checks for English
+    # left untranslated and for the wrong script skip them). Matching is case-sensitive, so the ordinary words
+    # "python" or "readme" in lower case are still judged.
+    ("Python", (_K,)),
+    ("Qwen", (_K,)),
+    ("NLLB", (_K,)),
+    ("Homebrew", (_K,)),
+    ("Claude Code", (_K,)),
+    ("JSON", (_K,)),
+    ("HTML", (_K,)),
+    ("README", (_K,)),
+    ("llama", (_K,)),
 )
 
 

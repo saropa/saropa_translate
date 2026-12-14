@@ -193,12 +193,25 @@ def length_blowup(english: str, value: str, en_parsed: Parsed | None = None,
                     expected=limit, actual=len(value))]
 
 
+# English length floor for the ratio test (see length_ratio).
+RATIO_MIN_BASE = 12
+
+
 def length_ratio(english: str, value: str) -> list[Finding]:
     """length.ratio (soft): value length over English length outside 0.3-3.0."""
     # Short values are not judged (see _RATIO_MIN_VALUE_LEN); nor is empty English.
     if len(value) <= _RATIO_MIN_VALUE_LEN or not english:
         return []
-    ratio = len(value) / len(english)
+    # Fix: a short English word grows in a correct translation ("Saving..." to "Enregistrement en cours...",
+    # "In use" to "En cours d'utilisation"), so the ratio is taken against at least RATIO_MIN_BASE characters
+    # of English: a value of up to 3 x 12 = 36 characters never trips the upper bound. The hard length.blowup
+    # check (4 x English + 10) still catches echoes and loops, which no short value can be.
+    # Exception: an abbreviation in capitals ("FS", "AI") keeps its exact length. A word of several letters
+    # grows in translation, but a 2-letter abbreviation that became 13 letters ("FS" read as "financial
+    # system") is a likelier mistranslation, and no length rule can tell it from "AI" (a correct 16 letters), so
+    # the old test keeps flagging both for a reader rather than hide the mistranslation.
+    abbreviation = len(english.strip()) <= 4 and english.strip().isalpha() and english.strip().isupper()
+    ratio = len(value) / (len(english) if abbreviation else max(len(english), RATIO_MIN_BASE))
     if RATIO_MIN <= ratio <= RATIO_MAX:
         return []
     return [finding("length.ratio", f"length {len(value)} is {ratio:.2f} times English {len(english)}",
@@ -219,6 +232,27 @@ _INFINITIVE = {
     "it": re.compile(r"(?:are|ere|ire|rre|ar|er|ir)(?:lo|la|li|le|si|mi|ti|ci|ne)?$"),
 }
 _SENTENCE_END = re.compile(r"[.!?;:…]\s*$")
+# Fix (analysis class 5): an English label that is a status or a noun phrase, not a button, reads as an
+# infinitive-less value in a correct translation ("Check failed" to "Vérification échouée", "Test date" to
+# "Date du test"). The last English word tells: a past participle, a closing preposition, or a head noun.
+_PLACEHOLDER = re.compile(r"\{[^{}]*\}")
+_STATUS_END = frozenset({"since", "by", "from", "only"})
+_NOUN_HEADS = frozenset({"date", "history", "options", "log", "size", "preview", "key"})
+_PARTICIPLE_EXCEPT = frozenset({"made", "done"})
+
+
+def _is_status_or_noun_label(english: str) -> bool:
+    """True when the English label ends in a participle, since/by/from/only, or a head noun: not a button."""
+    # Placeholders and the punctuation around them are not the label's last word ("Run failed: {label}").
+    words = [w.strip(".,:;!?\"'()") for w in _PLACEHOLDER.sub(" ", english).split()]
+    words = [w.lower() for w in words if w]
+    if not words:
+        return False
+    last = words[-1]
+    # "-ed" is a participle ("failed", "refused"); "-eed" is not ("need", "speed").
+    if (last.endswith("ed") and not last.endswith("eed") and len(last) > 3) or last in _PARTICIPLE_EXCEPT:
+        return True
+    return last in _STATUS_END or last in _NOUN_HEADS
 _WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 
 
@@ -238,6 +272,9 @@ def label_infinitive(english: str, value: str, locale: str) -> list[Finding]:
     words = english.strip().split()
     # Not a short action label: a sentence, a long phrase, or no leading verb.
     if not 1 <= len(words) <= 3 or _SENTENCE_END.search(english) or words[0].lower() not in _LABEL_VERBS:
+        return []
+    # A status or noun-phrase label is judged by no infinitive rule (see _is_status_or_noun_label).
+    if _is_status_or_noun_label(english):
         return []
     value_words = [w.lower() for w in _WORD.findall(value)]
     # A value with no words (symbols only) is someone else's finding.

@@ -29,6 +29,7 @@ from hub.spans import IcuBlock, Parsed, Run, Span
 
 from .endonyms import strip_endonyms, strip_saropa_names
 from .findings import Finding, finding
+from .latin_text import blank, kept_terms
 from .passthrough import is_invariant_term
 
 # Unicode name prefixes of the main script per non-Latin target language
@@ -45,7 +46,9 @@ NATIVE_MIN_SHARE = 0.3
 FOREIGN_MAX_SHARE = 0.5
 # Fewer letters than this are not judged: a brand or an abbreviation.
 _MIN_LETTERS = 4
-_EN_WORD = re.compile(r"[A-Za-z]{4,}")
+# Fix: the pattern was ASCII-only, so the French "unit\u00e9" was read as the English word "unit" (its first four
+# letters) and counted as kept. A Unicode letter run keeps an accented word whole, so it no longer equals English.
+_EN_WORD = re.compile(r"[^\W\d_]{4,}")
 LEFTOVER_MIN_WORDS = 3
 LEFTOVER_SHARE = 0.6
 
@@ -323,8 +326,16 @@ def _name(char: str) -> str:
     return unicodedata.name(char, "")
 
 
-def wrong_script(value_text: str, locale: str) -> list[Finding]:
-    """script.wrong (soft): letters of the value's text runs mostly in the wrong script."""
+def wrong_script(value_text: str, locale: str, en_text: str | None = None, project: str | None = None,
+                 raw_en: str | None = None, raw_value: str | None = None) -> list[Finding]:
+    """script.wrong (soft): letters of the value's text runs mostly in the wrong script.
+
+    Fix: with *en_text* given, Latin text that English holds too (commands, ``--flags``, file names, kept terms)
+    is left out of the letter count, so an Arabic sentence around ``translate.py llamacpp install`` is no longer
+    judged on the Latin letters of the command. A value that mangles the command is judged in full.
+    """
+    if en_text is not None:
+        value_text = blank(en_text, value_text, kept_terms(project), raw_en, raw_value)[1]
     # Whole native language names are in their own script by design (see foreign_script_letters); saropa_* names
     # and #saropaapp are copied Latin text, not a sign the value was left untranslated.
     value_text = strip_saropa_names(strip_endonyms(value_text))
@@ -348,13 +359,17 @@ def wrong_script(value_text: str, locale: str) -> list[Finding]:
     return []
 
 
-def english_leftover(en_text: str, value_text: str, locale: str) -> list[Finding]:
+def english_leftover(en_text: str, value_text: str, locale: str, project: str | None = None,
+                     raw_en: str | None = None, raw_value: str | None = None) -> list[Finding]:
     """english.leftover (soft): the value keeps the English words instead of translating them."""
     # English targets (en-GB style variants) legitimately share every word.
     if _language(locale) == "en":
         return []
     # saropa_* names and #saropaapp stay as written in every language: they are no English words kept.
     en_text, value_text = strip_saropa_names(en_text), strip_saropa_names(value_text)
+    # Fix: commands, flags, file names and kept terms that both sides hold are Latin by design; they are left out
+    # before words are counted (see latin_text). A value that mangles one of them is judged in full.
+    en_text, value_text = blank(en_text, value_text, kept_terms(project), raw_en, raw_value)
     en_words = {w.lower() for w in _EN_WORD.findall(en_text)}
     # No word of four letters or more: nothing to judge ("OK", "{0}").
     if not en_words:

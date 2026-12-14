@@ -187,8 +187,8 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     soft: list[Finding] = [f for f in hard if f.severity == SOFT]
     hard = [f for f in hard if f.severity == HARD]
     soft += _format.length_ratio(english, value)
-    soft += _script.wrong_script(tr_text, ctx.locale)
-    soft += _script.english_leftover(en_text, tr_text, ctx.locale)
+    soft += _script.wrong_script(tr_text, ctx.locale, en_text, ctx.project, english, value)
+    soft += _script.english_leftover(en_text, tr_text, ctx.locale, ctx.project, english, value)
     soft += _format.label_infinitive(english, value, ctx.locale)
     # Doubled-word and label shape checks read the text as one run: plural branches joined into it
     # repeat their words ("файл файла файлов") and inflate word counts, so ICU values are left out.
