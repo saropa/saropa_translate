@@ -78,7 +78,7 @@ export function stepName(id: string, t: Translate): string | undefined {
     after_run_presets: t("Reading the ready-made steps"),
     after_run_interpreters: t("Looking for installed Python"),
     brands_list: t("Reading the project's own terms"),
-    brands_suggest: t("Scanning the English texts for names"),
+    brands_suggest: t("Looking through the English texts for names"),
     handover_plan: t("Working out the handover plan"),
     handover_list: t("Reading the saved handover briefs"),
     projconf_show: t("Reading the project's settings"),
