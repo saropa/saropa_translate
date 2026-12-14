@@ -169,6 +169,13 @@ A failed action now says so where it was clicked, and the steps before translati
 - Brief for AI Tool: a re-make passes the first run as the chain root only after the first brief was checked, a follow-up passes it too, a saved brief after a window reload restores the chain's first run, and a first run the hub no longer knows makes one fresh brief with a plain note saying Undo now covers only later edits.
 - Brief for AI Tool: Check Result is offered beside a withheld Undo only when reading again can clear it; a file edited since, a missing backup folder or an unchecked first brief keep their own Open File or Open Folder button instead.
 - Brief for AI Tool: Undo AI Edits stays available after a window reload for follow-up and re-made briefs (`handover list` now returns `root_run`), a re-made brief whose first brief was never checked records the first run at its first check so Undo works, and the "first brief never checked" text says what to do.
+- Check Result no longer adds false "keys removed" and "texts changed" warnings when an edit left the language file unreadable; the one warning for the file stands.
+- A damaged saved brief (a manifest with missing or wrong parts) is treated as no brief instead of crashing Check Result, the list and follow-up briefs.
+- A re-made brief only joins an earlier backup that holds a copy of every file it lists; otherwise it makes a fresh backup, so Undo AI Edits never covers fewer files than the brief names.
+- Fix This Language keeps what the first AI round fixed when a follow-up brief replaces the brief: the translator count no longer grows by the texts already fixed.
+- Copy Brief errors no longer print the system's error text (code and full path); they say what to do and keep the brief file clickable.
+- A follow-up made after its first backup was lost no longer promises an Undo the tool will not offer.
+- The brand-list settings folder listing is no longer reused when the folder changed within one file-system clock tick.
 
 ### Updated
 
