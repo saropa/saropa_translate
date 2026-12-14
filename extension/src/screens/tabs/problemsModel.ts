@@ -11,6 +11,7 @@
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
 import type { FailedView } from "./problemsFailed";
+import type { GuidedView } from "./problemsGuided";
 import type { HandoverView } from "./problemsHandover";
 import type { AppUpdateView } from "../repairStatus";
 import { CauseCard, Fix, ScreenFix } from "../../causes";
@@ -415,6 +416,8 @@ export function checkerWasUpdated(check: { checker?: { version: string; last_ver
 }
 
 export interface ProblemsState {
+  /** Fix This Language: the languages with problems and the guided flows of this window (problemsGuided.ts). */
+  guided?: GuidedView | null;
   /** The Failed translations card: the report for an AI made after every check (problemsFailed.ts). */
   failed?: FailedView | null;
   /** The Brief for AI Tool card: the texts that need an AI coding tool, the briefs made and their checked results (problemsHandover.ts). */

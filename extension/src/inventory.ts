@@ -329,6 +329,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Problems' Brief for AI Tool card: the plan and the saved briefs are read by themselves after every check; a click
   // makes a brief (a backup of the listed files first, the tool's own folders only) and Check Result reads the project
   // again. Undo AI Edits is the restore below; Queue for Next Run is levels.queue.
+  // Fix This Language (screens/tabs/problemsGuided.ts) composes these same functions per language: the rule repair
+  // (repair.apply, the Fix Texts by Rule write), then `handover plan` read fresh and `handover make` per brief, then
+  // `handover check` on the developer's Check Result; Undo AI Edits is the restore below. It adds no hub function.
   auto("handover.plan", "problems", { by: "checks/kinds/handover.ts" }),
   auto("handover.list", "problems", { by: "checks/kinds/handover.ts" }),
   control("handover.make", "problems", { flags: [{ flag: "--group", by: "screens/tabs/problemsHandover.ts" },

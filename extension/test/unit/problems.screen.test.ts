@@ -1410,8 +1410,11 @@ describe("Problems screen: the simple view", () => {
     // (Fix N by Rule, or Hand Over) sits in its group header (plan 5.3), so it is part of the header.
     const inHeader = (el: FakeElement): boolean => { for (let at: FakeElement | null = el; at; at = at.parentNode as FakeElement | null) { if (at.classList?.contains("kit-group-action")) { return true; } } return false; };
     const nonGroup = visibleControls(panel).filter((el) => !el.classList.contains("kit-group-toggle") && !el.classList.contains("kit-row-open") && !inHeader(el));
-    // Fix, History and the one Translate link.
-    assert.equal(nonGroup.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
+    // Fix, History and the one Translate link, plus one Fix This Language button for each of the first three languages
+    // (the others wait in a closed section, so the controls in sight stay at six or fewer however many languages there are).
+    const guided = nonGroup.filter((c) => c.textContent === "Fix This Language");
+    assert.equal(nonGroup.length - guided.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
+    assert.ok(guided.length >= 1 && guided.length <= 3, `Fix This Language buttons in sight: ${guided.length}`);
     // Each cause has exactly one action: Fix by Rule where a rule fixes some of its texts, otherwise Hand Over.
     const groups = panel.findAll((el) => el.classList.contains("kit-group") && shown(el));
     const actions = groups.map((g) => g.findAll((el) => el.tagName === "button" && el.parentNode !== null && inHeader(el) && shown(el)).length);

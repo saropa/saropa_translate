@@ -108,6 +108,8 @@ import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } fr
 // The Brief for AI Tool card: the texts no rule can fix, briefed for the developer's own AI coding tool, then checked.
 import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, makeBrief, meaningLocales,
   queueBrief, undoBrief } from "./problemsHandover";
+// Fix This Language: one guided flow per language that composes the rule repairs and the briefs above (problemsGuided.ts).
+import { FixSummary, GUIDED_OPS, GuidedDeps, guidedAnchor, guidedCheck, guidedDismiss, guidedStart, guidedUndoAi, guidedView } from "./problemsGuided";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow, toolFixable } from "./issuesModel";
@@ -179,6 +181,9 @@ const CONTROLS: ControlSpec[] = [
   { fn: "handover.make", label: "Open Brief File", gate: "read" },
   { fn: "handover.check", label: "Check Result", gate: "read" },
   { fn: "restore", label: "Undo AI Edits", gate: "write" },
+  // Fix This Language: the rule repairs of one language (the Fix Texts by Rule write, backup and Undo), then the briefs for
+  // what is left (the Brief for AI Tool buttons above), then the developer's Check Result. It composes those controls.
+  { fn: "repair.apply", label: "Fix This Language", gate: "write" },
   { fn: "levels.queue", label: "Queue for Next Run", gate: "write" },
   { fn: "import_overrides", label: "Paste Fixes", gate: "write" },
   { fn: "import_overrides", label: "Import Fixes", gate: "write" },
@@ -735,6 +740,12 @@ function repairSplit(ctx: TabContext): ReturnType<typeof splitCounts> | null {
 }
 
 export function problemsState(ctx: TabContext): ProblemsState {
+  const state = problemsBaseState(ctx);
+  // Fix This Language: the language list and the flows, read from the rows the state holds (before the screen trims them).
+  return { ...state, guided: guidedView(ctx, state.rows, state.languages) };
+}
+
+function problemsBaseState(ctx: TabContext): ProblemsState {
   const mem = memoryOf(ctx);
   const pre = ctx.check<PrereqData>("prereq");
   const prereq = pre?.ok ? pre.data : null;
@@ -1259,6 +1270,18 @@ async function loadLanguage(ctx: TabContext, locale: unknown, retry = false, aut
     }
   }
   ctx.refresh();
+}
+
+/** What Fix This Language borrows from this tab: its rows, its write gates and its Fix by rule write (no copy of any of them). */
+function guidedDeps(ctx: TabContext): GuidedDeps {
+  return {
+    rows: () => problemsState(ctx).rows,
+    name: (locale) => problemsState(ctx).languages.find((l) => l.locale === locale)?.name || locale,
+    // The same two gates as Fix Texts by Rule: an out-of-date window and changes not allowed (each says why, with its button).
+    blocked: () => outdatedRefused(ctx) || writeBlocked(ctx),
+    fix: (rows) => doFix(ctx, rows),
+    undoIds: () => memoryOf(ctx).undos.map((e) => e.id),
+  };
 }
 
 /**
@@ -1952,7 +1975,7 @@ async function resolveConflictHere(ctx: TabContext, data: ResolveConflictData): 
 }
 
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
-async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
+async function doFix(ctx: TabContext, rows: RowView[]): Promise<FixSummary> {
   // The fixes, then the known-problems tidy: Stop on the fixes keeps the tidy from starting (steps.ts).
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
@@ -2000,6 +2023,9 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<void> {
     setResult(ctx, "ok", fixedLine(ctx.t, f, "next"), f.run ? { kind: "files", run: f.run, what: "duplicates", locales: [f.locale] } : null,
       "", outcome.log);
   }
+  // What the run did, for Fix This Language (it counts the texts written and tells a stop from a failure); the button
+  // callers ignore it.
+  return { written, refused: Object.keys(refused).length, answered: !!result, cancelled: outcome.reason === "cancel" };
 }
 
 /**
@@ -3499,6 +3525,23 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await makeBrief(ctx, projectArg(ctx), card, op === "followupBrief");
       return;
     }
+    // Fix This Language. Each step's own gates apply inside the flow: the write gates before its rule repairs, the same
+    // gates as Undo AI Edits before an undo. Making briefs and checking write only the tool's own folders.
+    case "guidedStart":
+      await guidedStart(ctx, projectArg(ctx), String(record(args).locale ?? ""), guidedDeps(ctx));
+      return;
+    case "guidedCheck":
+      await guidedCheck(ctx, projectArg(ctx), String(record(args).locale ?? ""));
+      return;
+    case "guidedUndoAi":
+      if (outdatedRefused(ctx) || writeBlocked(ctx)) {
+        return;
+      }
+      await guidedUndoAi(ctx, projectArg(ctx), String(record(args).locale ?? ""));
+      return;
+    case "guidedDismiss":
+      guidedDismiss(ctx, String(record(args).locale ?? ""));
+      return;
     case "copyBrief":
       await copyBrief(ctx, String(record(args).card ?? ""));
       return;
@@ -4006,6 +4049,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     const a = record(args);
     const ids = Array.isArray(a.ids) ? a.ids.filter((x): x is string => typeof x === "string") : typeof a.id === "string" ? [a.id] : [];
     // The Failed translations card's buttons (Copy for AI, Paste Fixes, Import Fixes): their lines stay in that card.
+    // Fix This Language's buttons: their run bars, notice and Undo line stay in that language's card.
+    if (GUIDED_OPS.includes(op) && typeof a.locale === "string") {
+      return guidedAnchor(a.locale);
+    }
     // The Brief for AI Tool card's buttons: their run bar, question and lines stay in that brief's own card.
     if (BRIEF_OPS.includes(op) && typeof a.card === "string") {
       return handoverAnchor(a.card);

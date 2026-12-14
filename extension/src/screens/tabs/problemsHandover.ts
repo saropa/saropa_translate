@@ -365,6 +365,16 @@ function say(ctx: TabContext, key: string, line: Partial<CardNote> & { tone: Car
   ctx.refresh();
 }
 
+/** The line a card says about its last click (null when none): read by Fix This Language, which composes the card's buttons. */
+export function cardNoteOf(ctx: TabContext, key: string): CardNote | null {
+  return notes(ctx)[key] ?? null;
+}
+
+/** One card as drawn now (made, checked, with its result), or null when no card has this key. */
+export function cardOf(ctx: TabContext, key: string): CardView | null {
+  return handoverView(ctx)?.cards.find((c) => c.key === key) ?? null;
+}
+
 /** Close the card's own line. */
 export function dismissBriefNote(ctx: TabContext, key: string): void {
   notes(ctx)[key] = null;
@@ -411,9 +421,11 @@ function recOf(ctx: TabContext, key: string): Rec | null {
  * Brief for AI Tool: `handover make` for one plan brief, or (`followup`) for the texts of the made brief that still
  * fail. The hub copies the listed files into its backup folder first and makes no brief when that fails.
  */
-export async function makeBrief(ctx: TabContext, project: string, key: string, followup = false): Promise<void> {
+export async function makeBrief(ctx: TabContext, project: string, key: string, followup = false, planned?: PlanBrief): Promise<void> {
   const data = ctx.check<HandoverData>("handover");
-  const plan = (data?.ok ? data.data : data?.lastGood?.data)?.plan.briefs.find((b) => cardKey(b.group, b.locale, b.part) === key);
+  // `planned`: Fix This Language reads a fresh plan right after its rule repairs, when the check's own plan still lists
+  // the texts the repairs fixed (it is refreshed after the project check), so the brief is made from the fresh one.
+  const plan = planned ?? (data?.ok ? data.data : data?.lastGood?.data)?.plan.briefs.find((b) => cardKey(b.group, b.locale, b.part) === key);
   const from = followup ? recOf(ctx, key) : null;
   if (followup && !from) {
     return;
