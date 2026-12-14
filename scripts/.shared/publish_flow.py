@@ -537,6 +537,10 @@ class Plan:
     dirty: list[str] = field(default_factory=list)
     # Every path in those changes (both sides of a rename), unquoted; read by the Ignore text.
     dirty_paths: list[str] = field(default_factory=list)
+    # The release commit's hash, recorded when this run makes (or finds) it. HEAD can move on
+    # while a release runs (another session commits in the same checkout), so the tag and the
+    # GitHub release name this commit, not whatever HEAD is by then.
+    release_sha: str = ""
     # Problems found by preflight; each is offered Ignore, Retry or Abort.
     blockers: list[str] = field(default_factory=list)
     # Facts worth showing that do not stop anything.
@@ -670,8 +674,8 @@ def remote_branch_commit(branch: str) -> str | None:
     return ""
 
 
-def pushed_problem(branch: str) -> str:
-    """Why HEAD is not confirmed on *branch* of the remote (``""`` when it is).
+def pushed_problem(branch: str, commit: str = "HEAD") -> str:
+    """Why *commit* (default HEAD) is not confirmed on *branch* of the remote (``""`` when it is).
 
     Fix (review): the check read ``refs/remotes/<remote>/<branch>``, which is
     missing on a clone without that fetch refspec and stale after the remote
@@ -685,14 +689,14 @@ def pushed_problem(branch: str) -> str:
         return f"{REMOTE} could not be read, so it is unknown whether the release commit is pushed"
     if not remote:
         return f"{REMOTE} has no branch {branch}, so the release commit is not pushed"
-    head = git("rev-parse", "HEAD").stdout.strip()
-    # The common case right after the push: the remote branch is exactly HEAD.
+    head = git("rev-parse", commit).stdout.strip()
+    # The common case right after the push: the remote branch is exactly the commit.
     if head and remote == head:
         return ""
     # The remote moved on past HEAD (or elsewhere); the ancestry test needs its commit locally.
     if git("cat-file", "-e", f"{remote}^{{commit}}").returncode != 0:
         git("fetch", "--quiet", REMOTE, branch, label=f"fetching {REMOTE}/{branch}")
-    if git("merge-base", "--is-ancestor", "HEAD", remote).returncode != 0:
+    if git("merge-base", "--is-ancestor", commit, remote).returncode != 0:
         return f"the release commit is not pushed to {REMOTE}/{branch}"
     return ""
 
@@ -943,6 +947,19 @@ def branch_ignore_effect(plan: Plan) -> str:
 # How many changed files the clean-tree problem lists before summing up the rest.
 DIRTY_SHOWN = 30
 
+# Folders of notes, plans and bug reports: never shipped in the .vsix and never read by a test, so an
+# edit there cannot make the release differ from what git records.
+NON_RELEASE_FOLDERS = ("bugs/", "plans/", "research/", "reports/")
+
+
+def harmless_dirty_path(path: str) -> bool:
+    """True for a changed path that cannot alter the release: the changelog or a notes folder.
+
+    CHANGELOG.md is the one release file the owner edits by hand before a run (the entries
+    become the release notes); the release commit names it, so its edits are expected.
+    """
+    return path == ROOT_CHANGELOG.relative_to(REPO).as_posix() or path.startswith(NON_RELEASE_FOLDERS)
+
 
 def check_clean(plan: Plan) -> list[str]:
     """No uncommitted changes; the problem names the files (fix: the owner saw only a count)."""
@@ -953,6 +970,17 @@ def check_clean(plan: Plan) -> list[str]:
     if plan.resume:
         release = {p.relative_to(REPO).as_posix() for p in RELEASE_FILES}
         entries = [(status, paths) for status, paths in entries if not all(p in release for p in paths)]
+    # Fix (the clean-tree check stopped 9 of 30 logged runs): edits that cannot change what is
+    # released are not a failure. CHANGELOG.md is where the owner records the release's entries
+    # and the release commit takes it by name; bugs/, plans/ and similar folders are notes that
+    # neither ship in the .vsix nor are read by a test. They are named in a note instead, so
+    # nothing is hidden, and only real source edits stop the run.
+    harmless = [entry for entry in entries if all(harmless_dirty_path(p) for p in entry[1])]
+    entries = [entry for entry in entries if entry not in harmless]
+    if harmless:
+        _note(plan, f"{len(harmless)} uncommitted change(s) are not part of any release and do not stop it: "
+                    + ", ".join(sorted({p for _s, paths in harmless for p in paths}))
+                    + " (CHANGELOG.md edits join the release commit)")
     # Shown as "XY new (from old)" so a rename reads plainly without git's arrow syntax.
     plan.dirty = [f"{status} {paths[0]}" + (f" (from {paths[1]})" if len(paths) > 1 else "")
                   for status, paths in entries]
@@ -962,11 +990,55 @@ def check_clean(plan: Plan) -> list[str]:
         return []
     shown = "\n".join(f"  {line}" for line in plan.dirty[:DIRTY_SHOWN])
     more = f"\n  ... and {len(plan.dirty) - DIRTY_SHOWN} more" if len(plan.dirty) > DIRTY_SHOWN else ""
-    return [f"{len(plan.dirty)} uncommitted change(s):\n{shown}{more}"]
+    # Said as what failed, why it matters and what to do (the file list is the clickable part).
+    return [f"{len(plan.dirty)} uncommitted change(s) in files a release ships or tests; they would be "
+            f"packaged without being recorded in git. Commit or stash them (git -C \"{REPO}\" stash push -u), "
+            f"then press R. Changed files:\n{shown}{more}"]
+
+
+def _tracked_changes() -> list[str]:
+    """Paths with uncommitted changes to tracked files (untracked files cannot conflict with a rebase)."""
+    entries = porcelain_entries(git("status", "--porcelain", "--untracked-files=no", "-z").stdout)
+    return [path for _status, paths in entries for path in paths]
+
+
+def sync_with_remote(plan: Plan, behind: str) -> list[str]:
+    """Bring a branch that is behind (or diverged from) origin level with it, or say why that cannot be done.
+
+    Fix (the check failed 4 runs on "main is N commit(s) behind origin"): a safe repair was left
+    to the owner. ``git pull --rebase`` is run here when it cannot lose or conflict with
+    anything: the branch is main and no incoming commit touches a file with uncommitted edits
+    (those are set aside with --autostash and put back untouched). A rebase that still stops is
+    undone with ``--abort`` so the tree is exactly as it was, and the problem says what to do.
+    """
+    # Another branch must not receive main's commits; the owner switches first.
+    if current_branch() != RELEASE_BRANCH:
+        return [f"{RELEASE_BRANCH} is {behind} commit(s) behind {REMOTE}; the current branch is not {RELEASE_BRANCH}, "
+                f"so nothing was pulled. Fix: git -C \"{REPO}\" switch {RELEASE_BRANCH}, then press R"]
+    local = _tracked_changes()
+    # Files the incoming commits change (merge base to what was just fetched).
+    incoming = set(git("diff", "--name-only", "HEAD...FETCH_HEAD").stdout.splitlines())
+    clash = sorted(set(local) & incoming)
+    # An edit to a file origin also changed could conflict when put back, so it is not pulled over.
+    if clash:
+        return [f"{RELEASE_BRANCH} is {behind} commit(s) behind {REMOTE}, and the new commits change files that "
+                f"have uncommitted edits here, so they were not pulled automatically: {', '.join(clash)}. "
+                f"Fix: commit or stash those edits, then press R (the next check pulls by itself)"]
+    args = ["pull", "--rebase", *(["--autostash"] if local else []), REMOTE, RELEASE_BRANCH]
+    pulled = git(*args, label=f"pulling {REMOTE}/{RELEASE_BRANCH}")
+    if pulled.returncode != 0:
+        # Leave no half-finished rebase behind: the tree goes back to exactly what it was.
+        git("rebase", "--abort")
+        return [f"{RELEASE_BRANCH} is {behind} commit(s) behind {REMOTE} and git pull --rebase stopped: "
+                f"{redact((pulled.stderr or pulled.stdout).strip())[:400]}. The tree was left as it was. "
+                f"Fix: resolve it by hand (git -C \"{REPO}\" pull --rebase {REMOTE} {RELEASE_BRANCH}), then press R"]
+    _note(plan, f"{RELEASE_BRANCH} was {behind} commit(s) behind {REMOTE}; pulled them (git pull --rebase)"
+                + (", uncommitted edits kept" if local else ""))
+    return []
 
 
 def check_remote(plan: Plan) -> list[str]:
-    """The branch is fetchable and not behind its remote (the release push would be refused)."""
+    """The branch is fetchable and level with its remote (a behind branch is pulled; see ``sync_with_remote``)."""
     # Branch only, no --tags: a rewritten remote tag would make the fetch fail;
     # the remote tag is checked with ls-remote in check_tag instead.
     fetch = git("fetch", "--quiet", REMOTE, RELEASE_BRANCH, label=f"fetching {REMOTE}")
@@ -975,9 +1047,15 @@ def check_remote(plan: Plan) -> list[str]:
     # FETCH_HEAD is what this fetch just read; refs/remotes/origin/main is only updated when the
     # clone's fetch refspec covers it, so it could be missing or stale (fix, review).
     counts = git("rev-list", "--left-right", "--count", "HEAD...FETCH_HEAD").stdout.split()
-    # Behind or diverged: the push of the release commit would be refused.
+    # Behind or diverged: the push of the release commit would be refused, so pull first.
     if len(counts) == 2 and counts[1] != "0":
-        return [f"{RELEASE_BRANCH} is {counts[1]} commit(s) behind {REMOTE}"]
+        problems = sync_with_remote(plan, counts[1])
+        if problems:
+            return problems
+        counts = git("rev-list", "--left-right", "--count", "HEAD...FETCH_HEAD").stdout.split()
+        # The pull reported success but the branch is still behind: do not go on.
+        if len(counts) == 2 and counts[1] != "0":
+            return [f"{RELEASE_BRANCH} is still {counts[1]} commit(s) behind {REMOTE} after pulling"]
     if len(counts) == 2 and counts[0] != "0":
         _note(plan, f"{counts[0]} local commit(s) will be pushed with the release commit")
     return []
@@ -1145,7 +1223,11 @@ def run_check(check: Check, plan: Plan) -> list[str]:
 
 
 def preflight(plan: Plan, requested_version: str | None) -> dict[str, list[str]]:
-    """Run every check once, fill *plan* and list every blocker; never changes a file.
+    """Run every check once, fill *plan* and list every blocker; changes no file of the release.
+
+    The one thing it may do is ``git pull --rebase`` when the branch is behind origin and the
+    pull cannot conflict (``sync_with_remote``); a dry run needs the same, or it would fail on
+    what a full run repairs.
 
     Returns each check's problems by name, so the entry script can offer
     Ignore, Retry or Abort per check after showing them all at once.
@@ -1403,9 +1485,40 @@ def commit_and_push(plan: Plan, changed: list[str]) -> bool:
     else:
         print("the release files have no changes and HEAD is not the release commit")
         return False
+    # HEAD is the release commit here (just made, or found above): remember it so the tag and the
+    # GitHub release name it even if another session commits before they run.
+    plan.release_sha = git("rev-parse", "HEAD").stdout.strip()
     push = git("push", REMOTE, f"HEAD:refs/heads/{branch}", label=f"pushing to {REMOTE}")
     print_captured(push)
     return push.returncode == 0
+
+
+RELEASE_COMMIT_SEARCH = 200
+
+
+def release_commit(plan: Plan) -> str:
+    """The hash of this version's release commit (``""`` when there is none on this branch).
+
+    Fix (v0.6.5 was tagged but its GitHub release was skipped with "HEAD is not the release
+    commit (release: v0.6.5)"): another session committed on main between the push and the tag
+    step, and every later step compared against HEAD. The commit is found by its subject among
+    the recent commits instead, and remembered in the plan.
+    """
+    if plan.release_sha:
+        return plan.release_sha
+    subject = release_subject(plan)
+    # The common case: HEAD is the release commit.
+    if head_subject() == subject:
+        plan.release_sha = git("rev-parse", "HEAD").stdout.strip()
+        return plan.release_sha
+    # HEAD moved on: the newest recent commit with exactly this subject.
+    listing = git("log", "-n", str(RELEASE_COMMIT_SEARCH), "--format=%H%x09%s").stdout.splitlines()
+    for line in listing:
+        sha, _tab, found = line.partition("\t")
+        if found == subject and sha:
+            plan.release_sha = sha
+            return sha
+    return ""
 
 
 def release_head_problem(plan: Plan) -> str:
@@ -1417,15 +1530,17 @@ def release_head_problem(plan: Plan) -> str:
     commit, and only once it is on the remote branch.
     """
     try:
-        # HEAD must be this version's release commit, or the tag would name other code.
-        if head_subject() != release_subject(plan):
-            return f"HEAD is not the release commit ({release_subject(plan)})"
+        # The release commit must exist on this branch, or the tag would name other code. HEAD may
+        # be past it (another session committed since); the tag then still names the release commit.
+        commit = release_commit(plan)
+        if not commit:
+            return f"HEAD is not the release commit ({release_subject(plan)}) and no recent commit is"
         branch = current_branch()
         # A detached HEAD has no remote branch to be pushed to.
         if branch == "HEAD" or not branch:
             return "no branch is checked out, so the release commit is not pushed"
         # Asked of the remote itself; the local remote-tracking ref can be missing or stale.
-        pushed = pushed_problem(branch)
+        pushed = pushed_problem(branch, commit)
         if pushed:
             return pushed
     except OSError as error:
@@ -1452,7 +1567,8 @@ def tag_and_push(plan: Plan) -> bool:
     push does not fail on "already exists". A tag on another commit is refused
     with the reason: moving a published tag is the owner's call.
     """
-    head = git("rev-parse", "HEAD").stdout.strip()
+    # The release commit itself, not HEAD: HEAD may have moved on since the push (see release_commit).
+    head = release_commit(plan) or git("rev-parse", "HEAD").stdout.strip()
     local = git("rev-parse", "-q", "--verify", f"refs/tags/{plan.tag}^{{commit}}").stdout.strip()
     # A leftover tag on another commit would publish the wrong code under this version.
     if local and local != head:
@@ -1460,7 +1576,7 @@ def tag_and_push(plan: Plan) -> bool:
               f"delete it with: git tag -d {plan.tag}")
         return False
     if not local:
-        created = git("tag", "-a", plan.tag, "-m", f"Release {plan.tag}")
+        created = git("tag", "-a", plan.tag, "-m", f"Release {plan.tag}", head)
         print_captured(created)
         if created.returncode != 0:
             return False
@@ -1503,7 +1619,7 @@ def gh_supports_verify_tag() -> bool:
 
 def _unverified_tag_problem(plan: Plan) -> str:
     """Without ``--verify-tag``: why the release must not be created (``""`` when the remote tag is on HEAD)."""
-    head = git("rev-parse", "HEAD").stdout.strip()
+    head = release_commit(plan) or git("rev-parse", "HEAD").stdout.strip()
     remote = _remote_tag_commit(plan.tag)
     # Unreadable remote: gh might create the tag elsewhere, so nothing is created.
     if remote is None:

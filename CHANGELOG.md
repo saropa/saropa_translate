@@ -38,6 +38,21 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.9.1] - Unreleased
+
+A release run no longer stops on a branch behind origin or on notes in the tree, and no longer hangs on a test that reads the keyboard. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-1)
+
+### Fixed
+- `publish.py`: a branch behind origin is pulled with `git pull --rebase` (uncommitted edits kept with `--autostash` when no incoming commit touches them) instead of failing; a pull that cannot be done says what failed, why and what to do, and leaves the tree as it was.
+- `publish.py`: edits to CHANGELOG.md and to the `bugs/`, `plans/`, `research/` and `reports/` folders no longer fail the clean-tree check (they are named in a note); source edits still fail, with the reason and the command.
+- `publish.py`: the tag and the GitHub release name the release commit itself, so another session committing during the run no longer skips the GitHub release with "HEAD is not the release commit".
+- `publish.py`: the build and its tests run with closed stdin, so a test that waits for the keyboard ends at once instead of hanging the release behind the progress bar.
+
+### Internal
+- `docs/analysis/publish_failures.md` tabulates all 30 logged publish runs with the root cause of each failure; `tests/test_publish_robust.py` covers the four fixes.
+
+---
+
 ## [0.9.0] - 2026-12-14
 
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)

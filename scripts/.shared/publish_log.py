@@ -211,7 +211,12 @@ def pump(args: list[str], cwd: str, env: dict[str, str], on_line: Callable[[str]
     *on_idle* is called a few times a second so an elapsed time keeps moving
     while a long test prints nothing.
     """
-    process = subprocess.Popen(args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    # Fix (a release run hung 27 minutes on a test waiting at the console prompt until Ctrl+C): the
+    # build and every test it starts inherited the owner's keyboard, so any test that reads input
+    # blocked forever behind a progress bar that hid the question. Closed stdin makes such a read
+    # end at once (EOF), as it does in CI, so the test fails or passes instead of hanging.
+    process = subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def read() -> None:
         """Drain the pipe; a failing handler must not stop the draining (the child would block)."""
