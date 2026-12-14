@@ -163,6 +163,9 @@ A failed action now says so where it was clicked, and the steps before translati
 - Fix This Language, Try Again and Brief for AI Tool again keep the first brief's backup: a re-make passes the first run to the hub (`make --root-run`), so Undo AI Edits stays offered, and the Undo line that cannot be offered now carries a Check Result button.
 - Fix This Language no longer says "at least" or hides the translator count on a fully loaded language, and a flow halted by a stop or a failed brief shows its verdict once every brief it made is checked.
 - Follow-up Undo no longer overwrites a hand edit made before the follow-up brief was made: a round-two edit is attributed to the chain only when the file was at the recorded state when the brief was made; the withheld-Undo messages carry no raw error text, split a never-checked first brief from a damaged record, and offer the backup folder as an Open Folder button; `make --from-brief` refuses an undone brief; the restore summary reads "1 file is back".
+- Fix This Language: Check Result clears a halted flow only when that run checked every brief and the flow had made every planned brief; a stopped or failed check, or a part that was never made, keeps the halt and its Try Again note, and the unmade part is not counted as left for a translator.
+- Brief for AI Tool: a re-make passes the first run as the chain root only after the first brief was checked, a follow-up passes it too, a saved brief after a window reload restores the chain's first run, and a first run the hub no longer knows makes one fresh brief with a plain note saying Undo now covers only later edits.
+- Brief for AI Tool: Check Result is offered beside a withheld Undo only when reading again can clear it; a file edited since, a missing backup folder or an unchecked first brief keep their own Open File or Open Folder button instead.
 
 ### Updated
 
