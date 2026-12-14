@@ -333,7 +333,7 @@
   "problems.group.check.other": "Check {count} Suggestions",
   "problems.primary.remove_unused.one": "Remove 1 Unused Text",
   "problems.primary.remove_unused.other": "Remove {count} Unused Texts",
-  "problems.primary.none": "No safe fixes here. Edit each text, mark it as fine or remove it.",
+  "problems.primary.none": "No safe fixes here. Remove the translation, or let a person who reads the language fix it.",
   "problems.bulk.selected.one": "{count} selected",
   "problems.bulk.selected.other": "{count} selected",
   "problems.bulk.fix.one": "Fix 1 by Rule",
@@ -464,5 +464,7 @@
   "problems.broken.person_kept": "Kept (this branch): {text}",
   "problems.broken.person_other": "Other side: {text}",
   "problems.broken.person_more.one": "1 more text is not listed here.",
-  "problems.broken.person_more.other": "{count} more texts are not listed here."
+  "problems.broken.person_more.other": "{count} more texts are not listed here.",
+  "problems.translators.open": "Open For Translators",
+  "problems.walk.note_translators": "A person who reads the language can fix this text by hand in For Translators."
 }

@@ -1,0 +1,20 @@
+/*
+ * Check > For Translators tab styles. Colors only through the tokens in css/tokens.css; no raw color values (a test checks
+ * every file in this folder). Sizes and spacing from the scale tokens (style guide 5.2, 5.3). The forms inside a row
+ * (edit field, reasons list, Allow and Glossary bars) reuse the Problems tab's pr-* classes, so they look the same
+ * wherever the tool is opened.
+ */
+.tr-tab { display: grid; gap: var(--space-4); }
+.tr-intro { margin: 0; }
+/* Flat sections (style guide 5.3): no box; a language group is parted from the next by space, a row by one hairline. */
+.tr-list { display: grid; gap: var(--space-4); min-width: 0; }
+.tr-list[hidden], .tr-bulk-slot[hidden] { display: none; }
+.tr-group { display: grid; gap: var(--space-2); min-width: 0; }
+.tr-group-title { margin: 0; font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
+.tr-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.tr-row { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-top: 1px solid var(--screen-border); min-width: 0; }
+.tr-row-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+/* The texts are in other languages and may be long: they wrap, and never push the page sideways. */
+.tr-line, .tr-detail { margin: 0; overflow-wrap: anywhere; }
+.tr-empty { margin: 0; }
+.tr-bulk { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }

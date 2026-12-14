@@ -274,7 +274,8 @@ describe("Problems screen: the list", () => {
     assert.equal(buttons(r, "Accept").length + buttons(r, "Reject").length, 0);
     buttons(r, "Fix")[0].click();
     assert.equal(s.ops().pop()!.op, "fix");
-    assert.equal(buttons(r, "Edit").length, 1);
+    // Edit moved to For Translators with the other hand tools.
+    assert.equal(buttons(r, "Edit").length, 0);
   });
 
   it("chips filter by kind of problem, the search narrows, and an empty result offers Clear Filters", () => {
@@ -311,36 +312,6 @@ describe("Problems screen: the list", () => {
 });
 
 describe("Problems screen: row actions", () => {
-  it("Edit opens a field that survives a redraw and Save sends the typed text", () => {
-    const s = screen();
-    const m = model();
-    s.show(m);
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Edit")[0].click();
-    const input = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea")[0];
-    assert.equal(input.value, "Hallo");
-    input.value = "Hallo {name}";
-    input.dispatch("input");
-    s.show(m);
-    const again = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea")[0];
-    assert.equal(again.value, "Hallo {name}");
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Save Text")[0].click();
-    assert.deepEqual(s.ops().pop()!.args, { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" });
-  });
-
-  it("It's Fine asks why from a list with a default, then sends the reason", () => {
-    const s = screen();
-    s.show(model());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "It's Fine")[0].click();
-    const r = row(s.panel(), "p-07a8a3536d3d47fe");
-    assert.ok(r.textContent.includes("Why is it fine?"));
-    const radios = r.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "radio");
-    assert.equal(radios.length, 4);
-    radios[1].checked = true;
-    radios[1].dispatch("change");
-    buttons(r, "Mark as Fine")[0].click();
-    assert.deepEqual(s.ops().pop()!.args, { ids: ["p-07a8a3536d3d47fe"], reason: "name" });
-  });
-
   it("the row menu offers Keep in English with the words to pick, never a typed field", () => {
     const s = screen();
     s.show(model());
@@ -537,7 +508,8 @@ describe("Problems screen: lists for thousands", () => {
     assert.ok(all, "Select All is offered for the filtered view");
     all.click();
     assert.ok(/[\d,]{3,} selected/.test(s.panel().textContent));
-    assert.ok(s.panel().findAll((el) => el.tagName === "button" && /^Mark 1[\d,]+ as Fine$/.test(el.textContent)).length === 1);
+    // Mark N as Fine moved to For Translators (translators.screen.test.ts).
+    assert.ok(s.panel().findAll((el) => el.tagName === "button" && /^Mark [\d,]+ as Fine$/.test(el.textContent)).length === 0);
   });
 
   it("a cut list asks once for every text and says it is listing them; no 'not every text' line", () => {
@@ -952,17 +924,14 @@ describe("Problems screen: the Missing view", () => {
     // The cap says in plain words what covers the rest (the fixture's own missing texts are listed too).
     const listed = state.rows.filter((r) => r.severity === "missing" && r.locale === locale).length;
     assert.ok(missingLine(s.panel(), locale).textContent.includes(`${listed} of 4,660 are listed here. Translate These covers all 4,660.`));
-    // Each row is one line: its ID, its English and a small Edit, with no language or badge repeated.
+    // Each row is one line: its ID, its English and its menu, with no language or badge repeated (Edit is on For Translators).
     const first = state.rows.find((r) => r.severity === "missing" && r.locale === locale)!;
     const one = opened[0];
     assert.ok(one.textContent.includes(first.key) && one.textContent.includes(first.english));
-    assert.equal(buttons(one, "Edit").length, 1);
+    assert.equal(buttons(one, "Edit").length, 0);
     assert.ok(!one.textContent.includes("Not translated yet"));
     buttons(missingLine(s.panel(), locale), "Show 50 More")[0].click();
     assert.equal(missingRows(missingLine(s.panel(), locale)).filter(shown).length, 100);
-    // Edit opens the inline field in that row.
-    buttons(one, "Edit")[0].click();
-    assert.ok(s.panel().findAll((el) => el.classList.contains("pr-edit-input")).length === 1);
   });
 
   it("closing a language is instant: the rows are hidden in place, never rebuilt, and nothing is sent", () => {
@@ -1013,60 +982,6 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
     const view = JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, "screens", "settings.ok.json"), "utf8"));
     return model({ checks: { settings: passed("settings", { view, history: null, projects: null }) } });
   }
-
-  it("Allow This Difference opens a bar with the catalog name, its (i) and a reason box, and sends the reason", () => {
-    const s = screen();
-    s.show(withSettings());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference")[0].click();
-    const r = row(s.panel(), "p-07a8a3536d3d47fe");
-    assert.ok(r.textContent.includes("Allowed differences in length"));
-    assert.ok(r.textContent.includes("until you save it to the project"));
-    // The (i) button opens the catalog's explanation inline and says so to a screen reader.
-    const info = r.findAll((el) => el.tagName === "button" && el.classList.contains("set-info"))[0];
-    assert.equal(info.getAttribute("aria-expanded"), "false");
-    info.click();
-    assert.equal(info.getAttribute("aria-expanded"), "true");
-    assert.ok(shown(r.findAll((el) => el.classList.contains("set-about"))[0]));
-    const box = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"))[0];
-    box.value = "No name in German";
-    box.dispatch("input");
-    // A state arriving while typing keeps the bar and its text.
-    s.show(withSettings());
-    const again = row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"))[0];
-    assert.equal(again.value, "No name in German");
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference").pop()!.click();
-    assert.deepEqual(s.ops().pop(), { type: "op", tab: "problems", op: "allowDiff", args: { id: "p-07a8a3536d3d47fe", reason: "No name in German" } });
-  });
-
-  it("a same-as-English row asks for no reason; plain words stand in without the settings check", () => {
-    const s = screen();
-    s.show(model());
-    openGroups(s.panel());
-    buttons(row(s.panel(), "p-395ab343889d3764"), "Allow This Difference")[0].click();
-    const r = row(s.panel(), "p-395ab343889d3764");
-    assert.ok(r.textContent.includes("Allowed to match English"));
-    assert.equal(r.findAll((el) => el.classList.contains("pr-bar-input")).length, 0);
-    assert.equal(r.findAll((el) => el.classList.contains("set-info")).length, 0);
-    buttons(r, "Allow This Difference").pop()!.click();
-    assert.deepEqual(s.ops().pop()!.args, { id: "p-395ab343889d3764" });
-  });
-
-  it("Add to Glossary from the menu prefills the English and the translation, and sends both", () => {
-    const s = screen();
-    s.show(withSettings());
-    const target = row(s.panel(), "p-07a8a3536d3d47fe");
-    target.fire("contextmenu", { clientX: 10, clientY: 10 } as never);
-    s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === "Add This Text to the Glossary…")[0].click();
-    const r = row(s.panel(), "p-07a8a3536d3d47fe");
-    assert.ok(r.textContent.includes("This project's glossary, kept by the tool"));
-    const boxes = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"));
-    assert.deepEqual(boxes.map((b) => b.value), ["Hello {name}", "Hallo"]);
-    assert.equal(boxes[1].getAttribute("lang"), "de");
-    boxes[0].value = "Hello";
-    boxes[0].dispatch("input");
-    buttons(r, "Add to Glossary")[0].click();
-    assert.deepEqual(s.ops().pop()!.args, { id: "p-07a8a3536d3d47fe", term: "Hello", translation: "Hallo" });
-  });
 
   it("the outcome stands in the row: a green line after it went through, red with the reason when refused", () => {
     const s = screen();
@@ -1207,33 +1122,6 @@ describe("Problems screen: texts not sent again (owner-approved feature)", () =>
 // Review fixes: the compact line's own Edit opens its card through the list (no toggle found in the page and
 // clicked), and a row known only from the full problem list says where to look for its places of use.
 describe("Problems screen: compact rows and export-only rows", () => {
-  /** A row whose first button is Edit (no fix to write or accept), on a closed card. */
-  function editFirst(state: ProblemsState) {
-    const found = state.rows.find((r) => r.severity === "broken" && !r.repair && r.actions[0] === "edit"
-      && !r.actions.includes("handEdit") && !r.actions.includes("retry"));
-    assert.ok(found, "the fixture has a broken row whose first button is Edit");
-    return found!;
-  }
-
-  it("the line's Edit opens the row's card with the field, and a second click keeps it open", () => {
-    const scr = screen();
-    const state = model();
-    const target = editFirst(state);
-    scr.show(state);
-    openGroups(scr.panel());
-    const li = scr.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === target.id)[0];
-    const toggle = li.findAll((el) => el.classList.contains("kit-row-open"))[0];
-    assert.equal(toggle.getAttribute("aria-expanded"), "false");
-    const line = li.findAll((el) => el.classList.contains("kit-row-action"))[0];
-    buttons(line, "Edit")[0].click();
-    assert.equal(toggle.getAttribute("aria-expanded"), "true");
-    assert.equal(li.findAll((el) => el.classList.contains("pr-edit-input") && shown(el)).length, 1);
-    // Opening is never a toggle: Edit again leaves the card open with its one field.
-    buttons(line, "Edit")[0].click();
-    assert.equal(toggle.getAttribute("aria-expanded"), "true");
-    assert.equal(li.findAll((el) => el.classList.contains("pr-edit-input") && shown(el)).length, 1);
-  });
-
   it("a row known only from the full list says where to look; other rows do not", () => {
     const scr = screen();
     const state = model();

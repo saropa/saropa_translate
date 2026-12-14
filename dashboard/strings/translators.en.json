@@ -1,0 +1,12 @@
+{
+  "translators.intro": "For people who read the language. Most projects do not need this page.",
+  "translators.empty": "No text here needs a person who reads the language.",
+  "translators.group.one": "{language}: 1 text",
+  "translators.group.other": "{language}: {count} texts",
+  "translators.more.one": "Show 1 More",
+  "translators.more.other": "Show More ({count} left)",
+  "translators.row.tick": "Select {row}",
+  "translators.row.translation": "Translation",
+  "translators.action.meaning": "Check Meaning with Model",
+  "translators.tick_all": "Select All Shown"
+}

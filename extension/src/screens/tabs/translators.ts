@@ -36,7 +36,8 @@ const CONTROLS: ControlSpec[] = [
 ];
 
 /** The ops this tab forwards to the Problems handlers; anything else a page script sends is refused with a visible line. */
-const FORWARDED_OPS: readonly string[] = ["edit", "fine", "allowDiff", "glossary", "meaning", "approveProject", "undo"];
+// "dismiss" closes a notice or an Undo line (the close button on the result lines this tab draws).
+const FORWARDED_OPS: readonly string[] = ["edit", "fine", "allowDiff", "glossary", "meaning", "approveProject", "undo", "dismiss"];
 
 /** What the screen is sent: the Problems state cut to what this tab draws (rows that offer a hand tool, and their results). */
 export type TranslatorsState = Pick<ProblemsState, "status" | "checkedAt" | "unavailable" | "error" | "stale" | "languages" | "rows"

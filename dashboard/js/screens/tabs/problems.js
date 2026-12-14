@@ -819,6 +819,25 @@
       return id === "other" ? t("problems.step.other") : t("problems.kind." + id);
     }
 
+    /**
+     * The button that hands a row to a person who reads the language: it opens For Translators, where the row's hand tools
+     * (Edit, It's Fine, Allow This Difference, Add to Glossary, Check Meaning) are. Null for a row with none. It is the
+     * fix of a row that has no rule fix and no other button: a row never says "no fix" without a way on.
+     */
+    function translatorsButton(row) {
+      if (!row.translatorActions || !row.translatorActions.length) { return null; }
+      const button = kit.button({ label: t("problems.translators.open"), kind: "secondary", icon: "account", busyOnClick: false,
+        ariaLabel: t("problems.button.aria", { action: t("problems.translators.open"), row: rowLabel(row) }), onClick: openTranslators });
+      button.dataset.row = row.id;
+      button.dataset.act = "translators";
+      return button;
+    }
+
+    /** Opens the For Translators tab: the manual tools for a person who reads the language (a click, never automatic). */
+    function openTranslators() {
+      ctx.send({ type: "switchTab", tab: "translators" });
+    }
+
     /** The row of a text the walk-through shows: the suggestion to check, the row without a fix, else the first. */
     function leadRow(stepId, rows) {
       if (stepId === "check") { return rows.find(needsCheck) || rows[0]; }
@@ -842,6 +861,14 @@
         const label = lead ? tp("problems.primary.fix_rule", n) : startLabel(path, step);
         // An open confirmation owns the primary (item 8): the step button turns gray meanwhile.
         return lead && mayLead() ? kit.primary(label, run, opts) : kit.button(Object.assign({ label: label, onClick: run }, opts));
+      }
+      // The hand step's Edit moved to For Translators; only held rows keep an Edit here. A step with none of them has
+      // nothing to walk through, so its button opens that tab, the one place the hand tools are.
+      if (step.id === "hand" && !rowsOfIds(step.ids).some(function (r) { return r.actions.indexOf("edit") >= 0; })) {
+        const label = lead ? t("problems.translators.open") : startLabel(path, step);
+        const opts = { icon: "account", busyOnClick: false,
+          ariaLabel: lead ? null : t("problems.step.start_aria", { step: stepName(path.level, step.id) }) };
+        return lead && mayLead() ? kit.primary(label, openTranslators, opts) : kit.button(Object.assign({ label: label, onClick: openTranslators }, opts));
       }
       const open = function () {
         // anchors: the rows last acted on from inside this walk (noteWalkClick), so a line from one of them stays in
@@ -961,8 +988,8 @@
       if (fine && edit) { return t(WALK_NOTES[path.level === "broken" ? walk.step : "warning"]); }
       if (edit) { return t("problems.walk.note_edit"); }
       if (fine) { return t("problems.walk.note_fine"); }
-      // Neither (a text written in code): its one action opens the place.
-      return t("problems.walk.note_open");
+      // Neither: a text written in code opens its place; any other text has its hand tools on For Translators.
+      return row.kind === IN_CODE ? t("problems.walk.note_open") : t("problems.walk.note_translators");
     }
 
     /**
@@ -1368,7 +1395,10 @@
         // Unused chip the line told to edit each text, though unused rows have no Edit (their Remove is in the action
         // bar); the line now shows only where the rows really offer Edit and It's Fine.
         if (view.severity && shown.length && !shown.some(function (r) { return r.repair; }) && handFixable(shown)) {
-          lines.push(el("p", { class: "pr-list-line kit-muted", text: t("problems.primary.none") }));
+          // Nothing here is a rule fix: the way out is named in the same line, with the button that opens it.
+          lines.push(el("p", { class: "pr-list-line kit-muted" }, [el("span", { text: t("problems.primary.none") + " " }),
+            kit.button({ label: t("problems.translators.open"), kind: "secondary", icon: "account", busyOnClick: false,
+              onClick: openTranslators })]));
         }
       }
       kit.append(parts.listHead, lines);
@@ -1384,11 +1414,12 @@
     }
 
     /**
-     * True when some of the rows offer both Edit and It's Fine, the two acts "No safe fixes here. Edit each text, mark
-     * it as fine or remove it." names. Held, code-only, unused and maybe-used rows lack them (items 2 and 4).
+     * True when some of the rows can be sent to a person who reads the language: the rows that carry hand tools on
+     * the For Translators tab (a problem row of a text in a language). Held, code-only, unused and maybe-used rows have
+     * none, so the line is not drawn under them (items 2 and 4).
      */
     function handFixable(rows) {
-      return rows.some(function (r) { return r.actions.indexOf("edit") >= 0 && r.actions.indexOf("fine") >= 0; });
+      return rows.some(function (r) { return r.actions.indexOf("remove") >= 0 || r.actions.indexOf("revertEnglish") >= 0; });
     }
 
     /** Rows left to show under the filters (0 means the filtered view is clean). */
@@ -2237,7 +2268,8 @@
       // A row with no button says why in its one line (owner: every row has a button or a why-no-fix sentence).
       const what = row.kind === HELD ? heldWhy(row) : row.skip ? whyText(row)
         : row.kind === MAYBE_USED ? t("problems.why.maybe_used")
-        : !firstActionId(row) ? t("problems.why.no_button") : t("problems.kind." + row.kind);
+        // A row with hand tools has a button (Open For Translators), so only a row with neither says it has no button.
+        : !firstActionId(row) && !(row.translatorActions && row.translatorActions.length) ? t("problems.why.no_button") : t("problems.kind." + row.kind);
       return el("span", { class: "pr-compact" }, [
         row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
         row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),
@@ -2251,7 +2283,8 @@
      */
     function firstAction(row) {
       const action = firstActionId(row);
-      if (!action) { return null; }
+      // No button of its own: the hand tools are the way on, so the line offers the tab that holds them.
+      if (!action) { return translatorsButton(row); }
       const off = writeOff();
       const blocked = Boolean(off) && (action === "fix" || action === "accept");
       // Fix (item 7): the compact Fix had a generic name and no tooltip; it now says what Fix is (fixed rules, no new
@@ -2791,6 +2824,11 @@
       menu.update(items);
       // With every action already a button there is nothing left for the menu, so it shows no button.
       if (items.length) { buttons.push(mark(menu.button, "menu")); }
+      // A text with no rule fix is for a person who reads the language: the card says where its hand tools are.
+      if (!row.repair && row.kind !== HELD && row.severity !== "missing") {
+        const handOff = translatorsButton(row);
+        if (handOff) { buttons.push(handOff); }
+      }
       // A bar whose change went through closes; its green line takes its place in the row.
       const note = (state.notes || {})[row.id] || null;
       if (note && bars[row.id] && bars[row.id].sent) { delete bars[row.id]; }
@@ -2966,15 +3004,11 @@
     }
 
     /**
-     * One missing text as a one-line row: its ID, its English and a small Edit; the other actions are in
-     * its menu. The language is said once by the line above, so the row never repeats it.
+     * One missing text as a one-line row: its ID, its English and its menu; the hand tools are on For Translators. The language is said once by the line above, so the row never repeats it.
      */
     function missingRow(row) {
-      const edit = kit.button({ label: t("problems.button.edit"), kind: "secondary", icon: "edit", busyOnClick: false,
-        ariaLabel: t("problems.button.aria", { action: t("problems.button.edit"), row: rowLabel(row) }),
-        onClick: function () { rowAction(currentRow(row.id) || row, "edit"); } });
-      edit.dataset.row = row.id;
-      edit.dataset.act = "edit";
+      // Edit moved to the For Translators tab with the other hand tools: a missing text is filled by the next translation
+      // run (Translate Missing above), and a person who reads the language can write it by hand there.
       const items = missingMenuItems(row);
       const menu = menus[row.id] || (menus[row.id] = kit.menu({ label: t("problems.menu.label", { row: rowLabel(row) }), items: items,
         onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }));
@@ -2989,7 +3023,7 @@
           el("code", { class: "pr-id kit-muted", text: row.key }),
           el("span", { class: "pr-miss-en", lang: "en", title: row.english, text: row.english }),
           row.known ? el("span", { class: "pr-tag", text: t("problems.row.known") }) : null,
-          edit, items.length ? menu.button : null]),
+          items.length ? menu.button : null]),
         editorFor(row), pickerFor(row), barFor(row),
         // A project-list change went through: its green line, with the button that saves it.
         note ? kit.statusFrame(el("p", { class: "pr-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
