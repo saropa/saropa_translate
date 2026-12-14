@@ -201,6 +201,41 @@ class HandoverEndToEnd(unittest.TestCase):
                          ("undone", True, False))
         self.assertNotIn("undo", [a["id"] for a in after["next_actions"]])
 
+    def test_follow_up_chain_round_two_edit_then_hand_edit(self):
+        """Follow-up chain through the CLI: the offered Undo is the first run and restore accepts it; a hand edit withholds it.
+
+        Bug: after a round-two AI edit the result offered a button that ``restore`` refused as "changed".
+        """
+        original = (self.project / RU).read_bytes()
+        first = self.handover("make", "--group", "wrong_script")["briefs"][0]
+        # Round one: a still-wrong edit (Latin again), checked so the first run's Undo is armed.
+        self.edit(RU, open="Otkryt dokument")
+        self.assertTrue(self.handover("check", "--brief", first["id"])["undo"]["available"])
+        follow = self.handover("make", "--from-brief", first["id"])["briefs"][0]
+        self.assertNotEqual(follow["backup_run"], first["backup_run"])
+        # Round two by the AI tool, then the chain check.
+        self.edit(RU, open="Открыть файл")
+        checked = self.handover("check", "--brief", follow["id"])
+        self.assertEqual(checked["verdict"], "all_fixed")
+        self.assertTrue(checked["undo"]["available"])
+        self.assertEqual(checked["undo"]["command"], f"restore {NAME} --run {first['backup_run']} --apply")
+        # A hand edit afterwards: Undo is withheld and restore refuses, so the edit is never overwritten.
+        self.edit(RU, bye="Пока")
+        edited = (self.project / RU).read_bytes()
+        withheld = self.handover("check", "--brief", follow["id"])
+        self.assertFalse(withheld["undo"]["available"])
+        self.assertIn("edited_after_check", [w["id"] for w in withheld["warnings"]])
+        refused = self.restore(first["backup_run"], code=1)
+        self.assertEqual((refused["refused_reason"], refused["restored"]), ("changed", 0))
+        self.assertEqual((self.project / RU).read_bytes(), edited)
+        # Take the hand edit back by hand: the chain's Undo is offered again and restore accepts it.
+        self.edit(RU, bye="До свидания")
+        again = self.handover("check", "--brief", follow["id"])
+        self.assertTrue(again["undo"]["available"])
+        done = self.restore(first["backup_run"])
+        self.assertEqual((done["kind"], done["refused_reason"]), ("files", None))
+        self.assertEqual((self.project / RU).read_bytes(), original)
+
     def test_undo_refused_for_unapproved_project_writes_nothing(self):
         """The write gate: an unapproved project is never restored, even with a recorded brief run."""
         made = self.handover("make", "--group", "wrong_script")

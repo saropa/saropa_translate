@@ -100,6 +100,7 @@
   "handover.action.queue_for_next_run": "Queue for Next Run",
   "handover.action.undo": "Undo AI Edits",
   "handover.action.open_file": "Open File",
+  "handover.action.open_folder": "Open Folder",
   "handover.action.check_meaning": "Check Meaning with Model",
   "handover.action.queue_note": "Marks the texts. Nothing runs until a translation run is started, which needs the owner's go-ahead.",
   "handover.action.meaning_note": "Runs a model, so it needs the owner's go-ahead for that run.",
@@ -108,5 +109,6 @@
   "handover.check.warn.file_unreadable": "The file {file} cannot be read any more: {error}. Undo the edit to bring it back.",
   "handover.check.undo.edited_since": "A file was edited again after the first check, so Undo is off: it would overwrite that later edit. Review the file; to go back, restore it by hand.",
   "handover.check.warn.edited_after_check": "{file} was edited after the first check of this brief. Undo is off so that edit is not overwritten. Open the file and review it.",
-  "handover.check.undo.record": "The Undo could not be prepared: {error}"
+  "handover.check.undo.record": "The Undo could not be prepared: {error}",
+  "handover.check.undo.chain_record": "Undo is off for this follow-up brief: the first brief's backup record is missing or damaged, so the files cannot be put back safely. Restore them by hand from the backup folder. ({error})"
 }

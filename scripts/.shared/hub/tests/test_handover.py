@@ -395,6 +395,92 @@ class CheckTests(_Base):
         again = self.make("--from-brief", self.brand["id"])
         self.assertEqual(again["briefs"], [])
 
+    def _follow_up(self) -> tuple[dict, bytes]:
+        """Round one: a wrong AI edit, checked; then a follow-up brief. Returns ``(follow-up brief, original bytes)``."""
+        original = (self.project / FR_FILE).read_bytes()
+        self.edit_french(brandLine="Saropa Lintz est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        return self.make("--from-brief", self.brand["id"])["briefs"][0], original
+
+    def test_follow_up_chain_round_two_ai_edit_keeps_one_undo_of_the_first_run(self):
+        """A round-two AI edit is attributed to the chain: Undo names the FIRST run and restores before any AI edit.
+
+        Bug: the follow-up's result offered its own run, whose hashes (the state after round one) no longer
+        matched after round two; the card's button then named the first run, whose recorded hashes were
+        also stale, so restore refused as "changed" although Undo was shown.
+        """
+        follow, original = self._follow_up()
+        self.assertNotEqual(follow["backup_run"], self.brand["backup_run"])
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(follow)
+        self.assertEqual(doc["verdict"], "all_fixed")
+        self.assertTrue(doc["undo"]["available"])
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
+        self.assertEqual(doc["undo"]["command"], f"restore my_app --run {self.brand['backup_run']} --apply")
+        # The command the card runs really works: the first run's Undo accepts the round-two state.
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), original)
+        # The chain reads as undone from either brief afterwards.
+        self.assertEqual(self.check(follow)["verdict"], "undone")
+
+    def test_follow_up_chain_hand_edit_after_round_two_withholds_undo(self):
+        """Round-two AI edit, check, then a hand edit: Undo is off, the file is named, the edit is never overwritten."""
+        follow, _original = self._follow_up()
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        self.assertTrue(self.check(follow)["undo"]["available"])
+        self.edit_french(bye="Salut")
+        edited = (self.project / FR_FILE).read_bytes()
+        doc = self.check(follow)
+        self.assertFalse(doc["undo"]["available"])
+        self.assertNotIn("undo", [a["id"] for a in doc["next_actions"]])
+        self.assertEqual([(w["id"], w["file"], w["fix"]) for w in doc["warnings"] if w["id"] == "edited_after_check"],
+                         [("edited_after_check", FR_FILE, "open_file")])
+        refused = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertEqual(refused.refused, file_undo.CHANGED)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), edited)
+
+    def test_follow_up_chain_without_a_round_two_edit_still_offers_the_first_undo(self):
+        """Nothing edited in round two: the round-one edit is still undone by the first run."""
+        follow, original = self._follow_up()
+        doc = self.check(follow)
+        self.assertTrue(doc["undo"]["available"])
+        self.assertEqual(doc["undo"]["run_id"], self.brand["backup_run"])
+        result = file_undo.undo(self.backups, "my_app", self.project, self.brand["backup_run"], apply=True)
+        self.assertIsNone(result.refused)
+        self.assertEqual((self.project / FR_FILE).read_bytes(), original)
+
+    def test_follow_up_chain_with_no_first_record_withholds_undo_with_a_reason(self):
+        """When the first run's record is gone, attribution is impossible: no Undo button, and the reason says so."""
+        follow, _original = self._follow_up()
+        (self.backups / "my_app" / self.brand["backup_run"] / file_undo.WRITTEN).unlink()
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        doc = self.check(follow)
+        self.assertFalse(doc["undo"]["available"])
+        self.assertIn("backup record is missing or damaged", doc["undo"]["reason"])
+        self.assertNotIn("undo", [a["id"] for a in doc["next_actions"]])
+
+    def test_warning_about_a_deleted_file_offers_its_folder_not_the_file(self):
+        """A deleted file cannot be opened: with Undo withheld the fix is open_folder, naming the folder it was in.
+
+        Bug: the fallback named open_file for a path that no longer exists, so the fix could not work.
+        """
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        self.assertTrue(self.check(self.brand)["undo"]["available"])
+        # Deleted after the first check: Undo is withheld (the file differs from the record).
+        (self.project / FR_FILE).unlink()
+        doc = self.check(self.brand)
+        self.assertFalse(doc["undo"]["available"])
+        folder = str((self.project / FR_FILE).parent)
+        warnings = [w for w in doc["warnings"] if w["id"] in ("file_missing", "edited_after_check")]
+        self.assertEqual({w["id"] for w in warnings}, {"file_missing", "edited_after_check"})
+        offered = {(a["id"], a.get("path")) for a in doc["next_actions"]}
+        for warning in warnings:
+            self.assertEqual((warning["fix"], warning["path"]), ("open_folder", folder))
+            self.assertIn(("open_folder", folder), offered)
+        # No action opens the deleted file.
+        self.assertNotIn(("open_file", str(self.project / FR_FILE)), offered)
+
     def test_check_records_in_list(self):
         """After a check, list carries the verdict of the newest one."""
         self.check(self.brand)

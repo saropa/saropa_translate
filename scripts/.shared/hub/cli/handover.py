@@ -120,6 +120,9 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         parts = build.select_parts(plan, args.locale, args.group, args.part)
     made: list[dict] = []
     failure = None
+    # A follow-up joins the chain of the brief it follows: one Undo (the first brief's run) for the whole chain.
+    chain = ({"follow_up_of": old["id"], "root_run": old.get("root_run") or old["backup_run"]}
+             if args.from_brief else {})
     try:
         backup_root = Path(args.backup_root) if args.backup_root else default_root()
     except BackupError as exc:
@@ -139,7 +142,7 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         brief_id = build.new_id()
         values = build.file_values(snap, set(files))
         brief = build.brief_doc(plan, part, brief_id, hub, values, generated_at)
-        manifest = build.manifest_doc(brief, plan, values, run.run_id, str(backup_root))
+        manifest = build.manifest_doc(brief, plan, values, run.run_id, str(backup_root), **chain)
         markdown = build.render_markdown(brief)
         _common.progress(t("handover.progress.write"), step="write")
         try:

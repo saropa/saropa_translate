@@ -188,6 +188,26 @@ def finish(run: FileRun) -> None:
         raise BackupError(f"cannot record the written files of run {run.run_id}: {exc}") from exc
 
 
+def advance(folder: Path, updates: Mapping[str, str | None]) -> None:
+    """Move the recorded hash of some files of an existing record to a newer state; BackupError when it cannot.
+
+    Used by a follow-up brief chain (``hub.handover.check``): the chain keeps ONE Undo, the first run, and each
+    later round's edit that the check can attribute to a brief of the chain becomes the state that Undo
+    expects. Only files the record already names move; every other part of the record stays as written.
+    """
+    files, _outside = _written(folder)
+    unknown = sorted(set(updates) - set(files))
+    if unknown:
+        raise BackupError(f"files not in the record of written files: {unknown}")
+    path = folder / WRITTEN
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["files"] = {**files, **updates}
+        _write_json(path, data)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BackupError(f"cannot advance the record of written files: {path}: {exc}") from exc
+
+
 def is_file_run(backup_root: Path, project: str, run_id: str) -> bool:
     """True when *run_id* is a whole-file run (its folder holds ``written.json``)."""
     folder = Path(backup_root) / safe_name(project, "project name") / safe_name(run_id, "run id")

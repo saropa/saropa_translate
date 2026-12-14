@@ -67,6 +67,11 @@ A failed action now says so where it was clicked, and the steps before translati
 - A check that runs several commands (Progress over time, Texts to review in all projects) now shows the current one in the screen header and the status bar, in plain words with its own elapsed time after the total ("Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45"), so a slow check shows which command is slow.
 
 ### Fixed
+- A follow-up brief shares one Undo with the brief it follows (the first run): a round-two AI edit by the tool moves the recorded hashes so Undo AI Edits is offered only when the restore will accept it, a hand edit still turns Undo off, and a missing first record says so instead of showing a refused button
+- A handover warning about a deleted file offers Open Folder (its folder) instead of Open File, which could not open it
+- Raising the prompt version to 13 no longer sends every held text again: a held text stays held unless its English holds a brand term
+- The brand-override file guard compares the folder listing case-insensitively, so project Foo never reads project foo's file on macOS
+- The brand-restore repair guard accepts only a whole term of the brand list as the inserted brand, not any piece of the English; its rule-table word sets are built once
 - Agent-session markers are removed from a child process only when the owner started it (a click, the saved opt-in such as idle runs or steps set to run by themselves, the helper started by either); read-only checks, status polls and preview servers keep the environment they inherited, so the hub can tell an agent-driven start from the owner's click and the guard is unchanged.
 - Regional English found in two unread folders now offers Set Up This Folder for each folder, not only the first: the scan reports every language and folder pair, a language already in the settings is still found in a folder no file set reads, and setting up the second folder never lists the language twice.
 - A switch, tick, radio or list on Overview choices, Setup Languages, Projects, After Translating and Website that the tool refused or left unchanged flips back to its saved value, is enabled for a retry and says in its own card that nothing was changed, instead of staying flipped and disabled.

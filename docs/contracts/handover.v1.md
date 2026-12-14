@@ -55,6 +55,8 @@ and `brand_terms` (brand and untranslated groups).
 
 `manifest.json` (`handover-manifest.v1`) holds what the files had: per file the `sha256` and a hash per key,
 per item `id`, `key`, `locale`, `file`, `kind`, `checks`, `english`, `from_value`, and `backup_run`, `backup_root`.
+A follow-up brief (`make --from-brief`) also has `follow_up_of` (the id of the brief it follows) and `root_run` (the
+backup run of the FIRST brief of the chain); a first brief has neither. The chain has one Undo: `root_run`.
 
 ## `check --brief ID` -> `handover-result.v1`
 
@@ -63,6 +65,18 @@ file changed it records the files' new hashes through `file_undo.finish` on the 
 the Undo; `restore <project> --run <backup_run> --apply` is that Undo (it refuses while a file differs from the
 recorded hash, so a later change is never lost). Undo is armed at the first check that finds a change and is
 withheld if any later edit follows (including the AI's own).
+
+Follow-up chain (a manifest with `root_run`): the chain shares ONE Undo record, the first brief's run, and
+`undo.run_id` and `undo.command` always name it (never the follow-up's own run, which holds only the state after
+round one). A follow-up's own check records its files' hashes once, at its first check that finds a change (as for
+a first brief). At each check the first run's recorded hashes advance for a file whose current hash equals the
+hash that brief's own check recorded (a round-two edit attributed to the chain), so `restore --run <root_run>
+--apply` accepts it and puts back the state before any AI edit. A file whose hash matches neither state is a hand
+edit (or an AI edit after the brief's check): Undo is withheld (`available` false) with a plain `reason`, an
+`edited_after_check` warning names the file, and the edit is never overwritten. When the first run's record is
+missing or damaged nothing can be attributed: `available` is false with that reason, never a button `restore`
+would refuse. `undone` is true when the first run (or this brief's own run) was undone. A follow-up made before
+this rule has no `root_run` and is treated as a chain of one.
 
 | Field | Meaning |
 |---|---|
@@ -83,13 +97,17 @@ reported), `other_problem` (a different kind is reported now, or the file cannot
 
 Warning ids: `stale` (the English of a listed key changed after the brief was made; fix `followup_brief` while texts are still open, otherwise `open_file`),
 `key_removed`, `other_keys_changed` (a text the brief did not list changed or went away), `file_missing`,
-`file_unreadable` (each fixed by `undo`, or by `open_file` when Undo is withheld). Every warning's `fix` is an id present in
-`next_actions`; an `open_file` fix has an action with the same `path` as the warning. "Other keys" covers every text the file's adapter reads for the
+`file_unreadable` (each fixed by `undo`, or by `open_file` when Undo is withheld), `edited_after_check`
+(`open_file`). A warning whose file no longer exists never names `open_file` (opening it cannot work): its fix is
+`open_folder` and the warning's `path` is then the nearest existing folder that held the file. Every warning's `fix`
+is an id present in `next_actions`; an `open_file` or `open_folder` fix has an action with the same `path` as the
+warning. The screen must draw a button for every `next_actions` id, `open_folder` included (rule 7.11). "Other keys" covers every text the file's adapter reads for the
 language, not only problem texts.
 
 `next_actions` ids: `followup_brief` (`handover <project> make --from-brief <id>`), `queue_for_next_run`
 (no command: queueing marks texts and a run needs the owner's go-ahead), `undo` (the `restore` command),
-`open_file` (one per changed file, with `path`), `check_meaning` (no command: runs a model, needs the owner's
+`open_file` (one per changed file, with `path`), `open_folder` (a folder, with `path`: the fix of a warning about a
+deleted file), `check_meaning` (no command: runs a model, needs the owner's
 go-ahead).
 
 ## `list` -> `handover-list.v1`
