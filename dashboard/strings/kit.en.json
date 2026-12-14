@@ -24,6 +24,7 @@
   "kit.header.not_checked": "Not checked yet",
   "kit.header.activity_count": "{step} ({done} of {total})",
   "kit.header.activity_time": "{activity} · {time}",
+  "kit.header.activity_step": "{activity} · step {index} of {total}: {name}",
   "kit.header.failed": "Check failed: {name}",
   "kit.header.failed_at": "Failed {time}",
   "kit.header.try_again": "Try Again",

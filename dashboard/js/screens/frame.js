@@ -271,7 +271,15 @@
         ? t("kit.header.activity_count", { step: step, done: kit.number(busy.done || 0), total: kit.number(busy.total) })
         : step;
       const time = busy.since ? kit.elapsed(busy.since) : null;
-      return time ? t("kit.header.activity_time", { activity: words, time: time }) : words;
+      const withTime = time ? t("kit.header.activity_time", { activity: words, time: time }) : words;
+      // A check that runs several commands names the current one and how long it alone has run, on the same clock as the
+      // total, so a slow check shows which command is slow.
+      const part = busy.step;
+      if (!part || !part.label) { return withTime; }
+      const named = t("kit.header.activity_step", { activity: withTime, index: kit.number(part.index), total: kit.number(part.total),
+        name: part.label });
+      const stepTime = part.since ? kit.elapsed(part.since) : null;
+      return stepTime ? t("kit.header.activity_time", { activity: named, time: stepTime }) : named;
     }
 
     /** Rewrite the running check's words in place; the spinner and time node stay. */
@@ -323,7 +331,7 @@
       headFrame = f;
       // One shared place for the first-check wording: every first-check card follows the frame (kit.holdFirstChecks).
       kit.holdFirstChecks(f && f.waitingForFocus, f && f.checkingProject);
-      setCheckTimer(Boolean(f && f.rechecking && f.rechecking.since));
+      setCheckTimer(Boolean(f && f.rechecking && (f.rechecking.since || (f.rechecking.step && f.rechecking.step.since))));
       const busy = f && f.rechecking;
       const first = !f || !f.checkedAt;
       const failed = !busy && f && f.failed ? f.failed : null;

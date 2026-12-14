@@ -994,7 +994,7 @@ export class ScreenHost {
     // The activity line (plan 5.6): the same pick and words as the status bar (activity.ts).
     const runningKind = leadingCheck(this.shownKinds(active), this.deps.scheduler);
     const rechecking: Frame["rechecking"] = runningKind ? checkActivity(runningKind, this.deps.scheduler.progress(runningKind),
-      this.deps.scheduler.runningSince(runningKind), this.deps.t) : null;
+      this.deps.scheduler.runningSince(runningKind), this.deps.t, this.deps.scheduler.step?.(runningKind)) : null;
     const frame: Frame = {
       project: this.deps.project(),
       checkedAt,

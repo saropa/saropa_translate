@@ -41,6 +41,20 @@ export function checkName(kind: CheckKind, t: Translate): string {
   return names[kind];
 }
 
+/**
+ * The plain words of one declared step (CheckStep.id), or undefined for an id with no words: the step part is then left
+ * out of the line rather than showing an internal ID. Each kind declares its own ids; this is the one place with words.
+ */
+export function stepName(id: string, t: Translate): string | undefined {
+  const names: Record<string, string> = {
+    progress_history: t("Reading progress over time"),
+    bad_translations: t("Looking for wrong translations"),
+    review_all_levels: t("Reading every project"),
+    review_all_stricter: t("Checking every project against newer checks"),
+  };
+  return names[id];
+}
+
 /** The tab whose screen shows a check's result and its failure card: where a click on a failure goes. */
 export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   // W9: Overview's checks are shown by the Translate home (the language table, Progress over time and the not-available
@@ -75,6 +89,11 @@ export interface RunningChecks {
   runningSince?(kind: CheckKind): string | null;
 }
 
+/** What the scheduler is asked about the step a running check is in. */
+export interface RunningSteps {
+  step?(kind: CheckKind): { id: string; index: number; total: number; since: string } | null;
+}
+
 /**
  * The check the activity line speaks for, among `kinds`: the one running longest, so the line does not
  * jump to every short check started after it. The prerequisite check is named only when nothing else
@@ -101,10 +120,20 @@ export interface Activity {
   total?: number;
   /** ISO time the work began; absent when unknown, and then no elapsed time is shown. */
   since?: string;
+  /**
+   * The command of several the check is on, in plain words, with when it began (ISO, the scheduler's clock). Absent
+   * for a check that declares no steps or an unknown one.
+   */
+  step?: { label: string; index: number; total: number; since?: string };
 }
 
-/** The activity of a running check, from its newest progress line. */
-export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, since: string | null, t: Translate): Activity {
+/**
+ * The activity of a running check, from its newest progress line. `step` is the scheduler's declared step for the
+ * kind (Scheduler.step), if any.
+ */
+export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, since: string | null, t: Translate,
+  step?: { id: string; index: number; total: number; since: string } | null): Activity {
+  const stepLabel = step ? stepName(step.id, t) : undefined;
   const counted = progress && progress.total !== undefined;
   const name = checkName(kind, t);
   return {
@@ -115,6 +144,9 @@ export function checkActivity(kind: CheckKind, progress: ProgressEvent | null, s
     // Counts only with a total: "3 of unknown" says nothing.
     ...(counted ? { done: progress.done ?? 0, total: progress.total } : {}),
     ...(since ? { since } : {}),
+    // Only a step with words is shown; a single-step "1 of 1" says nothing more than the name.
+    ...(step && stepLabel && step.total > 1
+      ? { step: { label: stepLabel, index: step.index, total: step.total, since: step.since } } : {}),
   };
 }
 
@@ -138,12 +170,21 @@ export function since(iso: string | undefined, nowMs: number): number | null {
  * The line itself, the same for a check and a run, from whole sentences so each stays translatable:
  * "Looking for unused text (3 of 7) · 2:14".
  */
-export function activityLine(activity: { label: string; done?: number; total?: number }, workMs: number | null,
-  t: Translate, number: (value: number) => string): string {
+export function activityLine(activity: { label: string; done?: number; total?: number;
+  step?: { label: string; index: number; total: number } }, workMs: number | null,
+  t: Translate, number: (value: number) => string, stepMs: number | null = null): string {
   const { label, done, total } = activity;
   const counted = done !== undefined && total !== undefined;
   const params = { step: label, done: counted ? number(done) : "", total: counted ? number(total) : "" };
   // Without both counts the step stands alone.
   const what = counted ? t("{step} ({done} of {total})", params) : label;
-  return workMs === null ? what : t("{activity} · {time}", { activity: what, time: spent(workMs) });
+  const withTime = workMs === null ? what : t("{activity} · {time}", { activity: what, time: spent(workMs) });
+  const step = activity.step;
+  if (!step) {
+    return withTime;
+  }
+  // The current command and how long it alone has run, so a slow check shows which command is slow.
+  const named = t("{activity} · step {index} of {total}: {name}",
+    { activity: withTime, index: number(step.index), total: number(step.total), name: step.label });
+  return stepMs === null ? named : t("{activity} · {time}", { activity: named, time: spent(stepMs) });
 }

@@ -1132,8 +1132,9 @@ class Extension {
     if (!kind) {
       return null;
     }
-    const activity = checkActivity(kind, this.scheduler.progress(kind), this.scheduler.runningSince(kind), t);
-    return activityLine(activity, since(activity.since, now), t, number);
+    const activity = checkActivity(kind, this.scheduler.progress(kind), this.scheduler.runningSince(kind), t,
+      this.scheduler.step(kind));
+    return activityLine(activity, since(activity.since, now), t, number, since(activity.step?.since, now));
   }
 
   /** What clears a failed check, in one sentence, when the tool named its cause; else "". */

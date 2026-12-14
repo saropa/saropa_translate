@@ -15,12 +15,14 @@ const MAX_AGE_MS = 5 * 60 * 1000;
 
 /** Read both parts. */
 async function run(ctx: CheckContext): Promise<EveryCheck> {
+  ctx.step?.({ id: "review_all_levels", index: 1, total: 2 });
   ctx.progress({ step: "review_all_levels", label: "Reading every project", done: 0, total: 2 });
   const l = await ctx.cli(levelsAllArgs());
   const levels = l.code === 0 ? parseLevels(l.json ?? l.stdout) : null;
   if (!levels) {
     throw new CheckFailed(failLine("list of every project", l), output(l));
   }
+  ctx.step?.({ id: "review_all_stricter", index: 2, total: 2 });
   ctx.progress({ step: "review_all_stricter", label: "Checking every project against newer checks", done: 1, total: 2 });
   const s = await ctx.cli(previewArgs(null));
   // Exit 1 means "some texts fail": the list is still there.

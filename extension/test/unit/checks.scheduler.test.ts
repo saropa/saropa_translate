@@ -608,6 +608,33 @@ describe("check scheduler (contract C-C)", () => {
     assert.deepEqual(seen, ["Reading German", null]);
   });
 
+  it("a declared step is kept with its start time and leaves with the run", async () => {
+    let declare: ((s: { id: string; index: number; total: number }) => void) | undefined;
+    let finish: (() => void) | undefined;
+    const def: CheckDefinition = { kind: "project", triggers: {}, run: (ctx) => {
+      declare = ctx.step;
+      return new Promise((resolve) => { finish = () => resolve(1); });
+    } };
+    const { s, timers } = make([def]);
+    let redraws = 0;
+    s.onProgress((kind) => { if (kind === "project") { redraws += 1; } });
+    s.request("prereq", "t");
+    await flush();
+    s.request("project", "t");
+    await flush();
+    assert.equal(s.step("project"), null);
+    timers.now += 5000;
+    declare!({ id: "bad_translations", index: 2, total: 2 });
+    const step = s.step("project")!;
+    assert.deepEqual({ id: step.id, index: step.index, total: step.total }, { id: "bad_translations", index: 2, total: 2 });
+    // The step's clock is the scheduler's own, the one the run's start time came from.
+    assert.equal(Date.parse(step.since) - Date.parse(s.runningSince("project")!), 5000);
+    assert.ok(redraws >= 1);
+    finish!();
+    await flush();
+    assert.equal(s.step("project"), null);
+  });
+
   it("repeating kinds run only while visible", async () => {
     const engines = new ManualKind("engines", { everyMs: 600_000 }, false);
     const { s, timers } = make([engines.def]);

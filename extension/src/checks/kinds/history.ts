@@ -58,9 +58,12 @@ export async function runHistory(ctx: CheckContext): Promise<OverviewHistory> {
     throw new CheckFailed("No folder is open.");
   }
   const name = historyName(ctx);
+  // Two commands one after the other; the header names the one that is slow.
+  ctx.step?.({ id: "progress_history", index: 1, total: 2 });
   const progress = await ctx.cli(["status", "progress", name, "--json"]);
   const view = parseProgress(progress.json, progress.code, progress.stderr);
   let bad: BadTranslations | null = null;
+  ctx.step?.({ id: "bad_translations", index: 2, total: 2 });
   try {
     const answer = await ctx.cli(["bad_translations", "--check", "--project", ctx.project.folder, "--json"]);
     bad = parseBad(answer.json, answer.code);

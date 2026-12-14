@@ -81,6 +81,16 @@ export interface ProjectRef {
   folder: string;
 }
 
+/**
+ * One command of a check that runs several one after the other. `id` names the step (activity.ts stepName gives its plain
+ * words); `index` of `total` count from 1. A check that declares none shows no step in the header.
+ */
+export interface CheckStep {
+  id: string;
+  index: number;
+  total: number;
+}
+
 /** What a check's run() is given. */
 export interface CheckContext {
   /** The open project, or null with no folder open (kinds with needsFolder are not run then). */
@@ -104,6 +114,11 @@ export interface CheckContext {
   exists(file: string): boolean;
   /** Report progress from a kind that does its own work. */
   progress(event: ProgressEvent): void;
+  /**
+   * Say which command of several this check is on now (the scheduler times it). Optional so a test's stub context
+   * needs none; a kind calls it as `ctx.step?.(...)`.
+   */
+  step?(step: CheckStep): void;
   /**
    * Write a failure log for one part of a check that went wrong while the rest passed (choice C6), and
    * give its path; undefined when none was written. A whole failed check is logged by the scheduler.

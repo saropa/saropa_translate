@@ -108,6 +108,17 @@ describe("check kind: history", () => {
     assert.deepEqual(calls[1], ["bad_translations", "--check", "--project", FOLDER, "--json"]);
   });
 
+  it("declares each of its two commands as a step before it runs", async () => {
+    const order: string[] = [];
+    const ctx = ctxWith({ status: answer(0, text("progress-view.ok.json")), bad_translations: answer(0, text("bad-translations.ok.json")) });
+    const cli = ctx.cli;
+    // One list for the steps and the commands, so the order (step first, then its command) is checked.
+    ctx.step = (step) => { order.push(`step ${step.index}/${step.total} ${step.id}`); };
+    ctx.cli = async (args, on) => { order.push(`cli ${args[0]}`); return cli(args, on); };
+    await runHistory(ctx);
+    assert.deepEqual(order, ["step 1/2 progress_history", "cli status", "step 2/2 bad_translations", "cli bad_translations"]);
+  });
+
   it("a failed bad-translations read leaves the history; a damaged history fails", async () => {
     const doc = await runHistory(ctxWith({ status: answer(0, text("progress-view.empty.json")), bad_translations: answer(2, "", "unreadable") }));
     assert.equal(doc.bad, null);

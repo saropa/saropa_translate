@@ -345,7 +345,13 @@ export interface Frame {
    * (activity.ts), shown in place of the last check's time. since (ISO) is when the check began. name is the
    * check's bare name, sent only when the label is "Checking: <name>".
    */
-  rechecking: null | { label: string; name?: string; done?: number; total?: number; since?: string };
+  rechecking: null | { label: string; name?: string; done?: number; total?: number; since?: string;
+    /**
+     * Additive: the command of several the check is on, in plain words ("Finding wrong translations", step 2 of 2), and
+     * when that command began (ISO, the same clock as since). The header adds "step 2 of 2: <label> · <time>" after the
+     * total. Absent for a check that declares no steps.
+     */
+    step?: { label: string; index: number; total: number; since?: string } };
   /**
    * Additive: true while a check this tab shows is held until the window is in front and has no result yet
    * (Scheduler.deferred). First-check cards then say "Will check when this window is in front" as neutral info.

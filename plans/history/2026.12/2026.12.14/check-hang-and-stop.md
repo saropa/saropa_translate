@@ -31,3 +31,14 @@ A "Checking: Progress over time" check stayed on screen for 1:02:34 against a 10
 ## Not done
 
 - A suspended host still shows the wall-clock elapsed time until the first look after wake; the first look then ends the run.
+
+## Per-step elapsed time in the header
+
+- Problem: the header read "Checking: <check name> · <total>" only, so a slow check did not show which of its commands was slow.
+- A check kind declares each command it runs with the optional `ctx.step?.({ id, index, total })` (`CheckStep` in `extension/src/checks/types.ts`). The scheduler keeps the newest step per running kind with its start time from the scheduler's own clock (`deps.now`), the clock that also gives the total's start; `Scheduler.step(kind)` returns it and the step leaves with the run (end, Stop, watchdog, project change). Declaring a step notifies the progress listeners so the screen redraws.
+- `extension/src/activity.ts`: `stepName(id, t)` maps a declared id to plain words; an id without words, a check that declares none and a one-step check show no step part. `checkActivity` takes the declared step; `activityLine` appends " · step {index} of {total}: {name}" and the step's own time. The status bar uses the same function. `Frame.rechecking.step` (`extension/src/screens/protocol.ts`, additive, optional) carries `{ label, index, total, since }` to the dashboard; `frame.js` `activityWords` draws it with `kit.header.activity_step` and ticks it each second from its own start time.
+- Declared by the history check (progress history, then bad translations) and the all-projects review check (every project, then newer checks); other kinds declare none and are unchanged.
+- Strings: `kit.header.activity_step` in `dashboard/strings/kit.en.json`; four step names and the line template through `t()`; `extension/l10n/bundle.l10n.json` regenerated (English only).
+- Header example: "Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45" beside the existing Stop button. No new warning state is added.
+- Tests: `activity.test.ts` (line text, no step for unknown, absent or single-step; header text and per-second tick), `checks.scheduler.test.ts` (step kept with the scheduler clock, redraw notified, cleared at run end), `overview.kinds.test.ts` (history declares step 1 of 2 before its first command and step 2 of 2 before its second).
+

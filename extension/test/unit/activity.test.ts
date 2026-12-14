@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { activityLine, checkActivity, checkName, leadingCheck, spent } from "../../src/activity";
+import { activityLine, checkActivity, checkName, leadingCheck, spent, stepName } from "../../src/activity";
 import { CHECK_KINDS, CheckKind } from "../../src/checks/types";
 import { BarInput, barItem } from "../../src/statusBar";
 import { FakeWindow, runScripts } from "./fakeDom";
@@ -73,6 +73,18 @@ describe("the activity line", () => {
     assert.equal(new Set(CHECK_KINDS.map((k) => checkName(k, t))).size, CHECK_KINDS.length);
   });
 
+  it("adds the current step in plain words with its own time after the total", () => {
+    const declared = { id: "bad_translations", index: 2, total: 2, since: AGO(45000) };
+    const activity = checkActivity("history", null, AGO(3754000), t, declared);
+    assert.equal(activityLine(activity, 3754000, t, String, 45000),
+      "Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45");
+    // A check that declared no step, an unknown ID and a one-step check show no step part.
+    assert.equal(checkActivity("history", null, null, t, null).step, undefined);
+    assert.equal(checkActivity("history", null, null, t, { ...declared, id: "nope" }).step, undefined);
+    assert.equal(checkActivity("history", null, null, t, { ...declared, total: 1 }).step, undefined);
+    assert.equal(stepName("nope", t), undefined);
+  });
+
   it("stands on the status bar only while no screen is on view", () => {
     const line = "Looking for unused text (3 of 7) · 2:14";
     const closed = barItem(quiet({ checking: true, activity: line }), t)!;
@@ -104,6 +116,16 @@ describe("the header's activity line (frame.js)", () => {
     assert.equal(l.fresh().textContent, line + "Stop");
     l.pass(1000);
     assert.ok(l.fresh().textContent.includes("· 2:15"));
+  });
+
+  it("shows the step and its own time in the header, moving each second", () => {
+    const rechecking = { label: "Checking: Progress over time", name: "Progress over time", since: AGO(3754000),
+      step: { label: "Looking for wrong translations", index: 2, total: 2, since: AGO(45000) } };
+    const l = load(frame({ rechecking }));
+    assert.equal(l.fresh().textContent,
+      "Checking: Progress over time · 1:02:34 · step 2 of 2: Looking for wrong translations · 0:45Stop");
+    l.pass(1000);
+    assert.ok(l.fresh().textContent.includes("· 1:02:35 · step 2 of 2: Looking for wrong translations · 0:46"));
   });
 
   it("ends a failed check with its name, the time, Try Again and Open Log", () => {

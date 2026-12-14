@@ -27,7 +27,7 @@ import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { CheckCache, LOCK_HEARTBEAT_MS } from "./cache";
-import { CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
+import { CheckContext, CheckDefinition, CheckFailed, CheckStep, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
 import { reportError, safe, safeHandler, t } from "../errorReport";
@@ -352,6 +352,11 @@ export function prereqReady(result: CheckResult | null): boolean {
 /** How often a window waiting on another window's machine-wide check looks again. */
 const LOCK_POLL_MS = 3000;
 
+/** A declared step of a running check, with the ISO time it began. */
+export interface RunningStep extends CheckStep {
+  since: string;
+}
+
 export class Scheduler {
   private readonly defs = new Map<CheckKind, CheckDefinition>();
   private readonly results = new Map<CheckKind, CheckResult>();
@@ -362,6 +367,8 @@ export class Scheduler {
   private readonly current = new Map<CheckKind, ProgressEvent>();
   /** When each running kind began (ISO), for the activity line's elapsed time. */
   private readonly began = new Map<CheckKind, string>();
+  /** The command step each running kind declared last, with when it began (ISO, the same clock as `began`). */
+  private readonly stepOf = new Map<CheckKind, RunningStep>();
   /** The way out of each running kind's wait: Stop and the watchdog end the run through it. */
   private readonly aborters = new Map<CheckKind, (why: "cancelled" | "watchdog") => void>();
   /** Kinds the person stopped, with the time (ISO); the header says so until the kind runs again. */
@@ -444,6 +451,11 @@ export class Scheduler {
   /** The newest progress of a running kind, or null. */
   progress(kind: CheckKind): ProgressEvent | null {
     return this.current.get(kind) || null;
+  }
+
+  /** The step a running kind is in (declared by the kind through `ctx.step`), or null when it declared none. */
+  step(kind: CheckKind): RunningStep | null {
+    return this.running.has(kind) ? this.stepOf.get(kind) || null : null;
   }
 
   /** ISO time the kind's current run began, or null when it is not running. */
@@ -715,6 +727,7 @@ export class Scheduler {
     this.current.clear();
     this.running.clear();
     this.began.clear();
+    this.stepOf.clear();
     this.stoppedAt.clear();
     // Runs of the old project are ended: their children must not keep running for a folder that is closed.
     for (const [kind, abort] of [...this.aborters]) {
@@ -871,6 +884,7 @@ export class Scheduler {
     const startedAt = this.deps.now().toISOString();
     // Kept while it runs: the activity line counts the time spent from here.
     this.began.set(kind, startedAt);
+    this.stepOf.delete(kind);
     // A new run clears an earlier Stop, and the kind may spawn children again.
     this.stoppedAt.delete(kind);
     this.deps.children?.reset(kind);
@@ -917,7 +931,24 @@ export class Scheduler {
       }, previous);
       const cli = ctx.cli;
       // The kind's own progress sink (review's merged count) is handed on unchanged.
-      const data = await Promise.race([aborted, def.run({ ...ctx, cli: async (args, onProgress) => {
+      const data = await Promise.race([aborted, def.run({ ...ctx,
+        // A kind that runs several commands one after the other says which one it is on, so a slow check shows WHICH
+        // command is slow. The step's clock is the scheduler's own (deps.now), the source of the total's clock.
+        step: (step: CheckStep) => {
+          if (generation !== this.generation) {
+            return;
+          }
+          this.stepOf.set(kind, { ...step, since: this.deps.now().toISOString() });
+          // Listeners redraw by kind; the current progress line, if any, is passed on unchanged (not cleared).
+          for (const cb of this.progressCbs) {
+            try {
+              cb(kind, this.current.get(kind) || null);
+            } catch {
+              // As in emitProgress: one listener's failure is its own.
+            }
+          }
+        },
+        cli: async (args, onProgress) => {
         const began = this.deps.now().getTime();
         // Said before it runs: while a command hangs, the log names the one being waited for.
         this.deps.log?.(`check ${kind}: ${commandName(args)} started`);
@@ -991,6 +1022,8 @@ export class Scheduler {
     // Fix (review): the start time was kept after the run ended. runningSince hid it, but the map held one
     // stale time per kind ever run; it now leaves with the run.
     this.began.delete(kind);
+    // A step belongs to the run that declared it; the next run starts with none.
+    this.stepOf.delete(kind);
     this.emitProgress(kind, null);
     if (result) {
       result.startedAt = startedAt;
