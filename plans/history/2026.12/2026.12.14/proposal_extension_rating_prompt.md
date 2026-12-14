@@ -1,6 +1,6 @@
 # PROPOSAL: The VS Code extension asks for a store rating
 
-**Status: In Progress**
+**Status: Closed**
 
 <!-- Status values: Open → Accepted → In Progress → Closed (or Declined) -->
 
