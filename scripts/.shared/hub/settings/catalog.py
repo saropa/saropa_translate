@@ -469,6 +469,9 @@ def _project_rows() -> list[Row]:
         # Issue 4 of the prompt review: nearby texts as reference, default on. Narrows nothing the tool may do and
         # sends nothing to a new place (the texts go to the same engine), so it needs no confirm.
         Row("C12", c, nearby.SETTING, "project_run", CONTROL_TOGGLE, nearby.DEFAULT, "hub.translate.nearby.DEFAULT"),
+        # Owner ruling: which tier each language the tool registers in the project's own lists belongs to; a language
+        # without a choice is secondary (hub.settings.fields.DEFAULT_LOCALE_TIER).
+        Row("C13", c, "locale_tiers", "project_overview", "segments", {}, fields_src, choices=("secondary", "primary"), joint="language_tiers"),
         Row("D1", d, "name", "project_overview", CONTROL_READONLY, None, schema_src, read_only="header"),
         # Null: detected from the project's files.
         Row("D2", d, "locales", "project_overview", "checklist", None, schema_src, joint="project_languages"),

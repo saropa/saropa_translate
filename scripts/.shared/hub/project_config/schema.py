@@ -125,11 +125,18 @@ CONFIG_NAMES = ("config.yaml", "config.json")
 # Top-level keys this version validates.
 KNOWN_KEYS = ("schema", "name", "locales", "resources", "parity_exceptions", "identical_allowed",
               "dnt_terms", "register", "language_names", "english_variants",
-              "english_only", "varieties", "after_run", "context", "echo_key_patterns")
+              "english_only", "varieties", "after_run", "context", "echo_key_patterns", "locale_lists")
 # Keys of the ``english_variants`` object (WS24); others are refused as typos.
 ENGLISH_VARIANT_KEYS = ("keep_us_keys", "protected_phrases", "enabled")
 # Keys of one language's ``varieties`` object (WS27); others are refused as typos.
 VARIETY_KEYS = ("base", "adapt", "enabled", "keep_base_keys", "protected_phrases", "written_in")
+# Formats of the project files that list its locales (``locale_lists``); each is read and written by
+# ``hub.write.locale_register``, the one place that knows them.
+LOCALE_LIST_FORMATS = ("py_dict", "dart_locale_list", "android_locale_config", "ios_localizations", "quoted_list")
+# Keys of one ``locale_lists`` entry; others are refused as typos.
+LOCALE_LIST_KEYS = ("file", "format", "name", "tier")
+# The tiers a language may have (the hub setting ``locale_tier``); an entry with a tier takes only that tier's languages.
+LOCALE_TIERS = ("primary", "secondary")
 # Keys of one ``after_run`` step (UI plan 9.6; ``when`` .. ``requires_python`` are the project scripts of
 # work item 18b); others are refused as typos.
 AFTER_RUN_KEYS = ("name", "command", "irreversible", "note", "exit_codes",
@@ -398,6 +405,22 @@ class AfterRunStep:
 
 
 @dataclass(frozen=True)
+class LocaleListFile:
+    """One project file that lists the project's locales and that the tool keeps in step (owner ruling: the hub
+    registers a new language there before it writes any translation file for it).
+
+    *format* names how the list is written (``LOCALE_LIST_FORMATS``). *name* is the variable or list the entry
+    is in, for the formats that have several (``PRIMARY_LANGUAGES``). *tier* limits the entry to the languages
+    of that tier (``primary``/``secondary``); empty takes every language.
+    """
+
+    file: str
+    format: str
+    name: str = ""
+    tier: str = ""
+
+
+@dataclass(frozen=True)
 class ProjectConfig:
     """A validated project config."""
 
@@ -426,6 +449,8 @@ class ProjectConfig:
     # ``echo_key_patterns``: full-match key patterns whose English echo is correct in a Latin-script language;
     # None means the hub default (``hub.validate.passthrough.ECHO_KEY_PATTERNS``, the one place it is written).
     echo_key_patterns: tuple[str, ...] | None = None
+    # ``locale_lists``: the project's own files that list its languages, kept in step by ``hub.write.locale_register``.
+    locale_lists: tuple[LocaleListFile, ...] = ()
 
     def english_only_ok(self, resource: str, key: str, locale: str) -> bool:
         """True when this key may be absent from the locale file (it stays English on purpose)."""
@@ -552,6 +577,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
     after_run = _after_run(data.get("after_run", []), problems)
     description, audience = _context(data.get("context", {}), problems)
     echo_patterns = _echo_patterns(data.get("echo_key_patterns"), problems)
+    lists = _locale_lists(data.get("locale_lists", []), problems)
     if problems:
         raise ConfigError(problems, label)
     extra = {k: v for k, v in data.items() if k in RESERVED_KEYS}
@@ -561,7 +587,45 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          register_rules=tuple(rules), language_names=names,
                          english_only=tuple(english_only), varieties=variety_blocks,
                          after_run=tuple(after_run), app_description=description, app_audience=audience,
-                         echo_key_patterns=echo_patterns)
+                         echo_key_patterns=echo_patterns, locale_lists=tuple(lists))
+
+
+def _locale_lists(raw: object, problems: list[str]) -> list[LocaleListFile]:
+    """The optional ``locale_lists``; problems are appended, never raised.
+
+    Strict like ``after_run``: an entry names a file the tool will write into, so a typo or a path that leaves
+    the project is refused instead of read as something else.
+    """
+    where = "locale_lists"
+    if not isinstance(raw, list):
+        problems.append(f"{where}: must be a list of files")
+        return []
+    out: list[LocaleListFile] = []
+    for i, item in enumerate(raw):
+        here = f"{where}[{i}]"
+        if not isinstance(item, dict):
+            problems.append(f"{here}: must be an object")
+            continue
+        for key in item:
+            if key not in LOCALE_LIST_KEYS:
+                problems.append(f"{here}.{key}: unknown key; one of {', '.join(LOCALE_LIST_KEYS)}")
+        path = _relative_inside(item.get("file"), f"{here}.file", problems, allow_empty=False)
+        fmt = item.get("format")
+        if fmt not in LOCALE_LIST_FORMATS:
+            problems.append(f"{here}.format: one of {', '.join(LOCALE_LIST_FORMATS)}")
+            fmt = None
+        name = item.get("name", "")
+        if not isinstance(name, str):
+            problems.append(f"{here}.name: must be text")
+            name = None
+        tier = item.get("tier", "")
+        if tier and tier not in LOCALE_TIERS:
+            problems.append(f"{here}.tier: one of {', '.join(LOCALE_TIERS)}")
+            tier = None
+        # Only a complete entry is kept, so a half-valid one is never written into.
+        if path is not None and fmt is not None and name is not None and tier is not None:
+            out.append(LocaleListFile(path, fmt, name.strip(), tier))
+    return out
 
 
 def _locales(raw: object, where: str, problems: list[str]) -> list[str]:

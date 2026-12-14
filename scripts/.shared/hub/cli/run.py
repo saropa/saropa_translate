@@ -612,6 +612,61 @@ def clean_placeholders(args, root: Path, phase: str) -> None:
     report_cleaned(cleanup, args.project)
 
 
+def register_locales(args, root: Path) -> bool:
+    """Add the run's languages to the project's own language lists (``hub.write.locale_register``); False stops the run.
+
+    Why (contacts bug): the run wrote translation files for languages the project's own lists did not name, so the
+    project's commit check rejected them. Only a project whose settings list ``locale_lists`` is touched. The pass
+    runs before any file is written, with a backup and one Undo. A language that cannot be registered (a list in a
+    format the tool cannot read, a file missing) is taken out of this run and said in plain words with the file to
+    edit; the others go on. False only when every language of the run was refused. Never raises: a registration
+    that fails says what to do and stops the run, since translating then would repeat the bug.
+    """
+    from hub.write import locale_register  # noqa: PLC0415 - the write layer, loaded on use
+
+    try:
+        target = _common.resolve_project(args.project, root)
+        project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
+        # A project with no lists to keep has nothing to register: the run is unchanged.
+        if not project.config.locale_lists:
+            return True
+        wanted = list(getattr(args, "locale", None) or project.config.locales)
+        policy = duplicates_policy(args, target, root, project)
+        tiers = locale_register.tier_lookup(runner.project_settings(root, project.name))
+        result = locale_register.settle(project, policy, wanted, tiers)
+    except (LookupError, registry.RegistryError, ConfigError, ValueError):
+        # The run's own plan names this problem with its own words; saying it twice would be noise.
+        return True
+    except Exception as exc:  # noqa: BLE001 - a backup that cannot be made or a locked file: nothing was written
+        _common.err(t("write.locale_register.failed", error=str(exc)))
+        return False
+    if result is None:
+        return True
+    if result.files:
+        _say(t("write.locale_register.done", locales=", ".join(result.added), files=", ".join(f.file for f in result.files)))
+        for edit in result.files:
+            _say(t("write.locale_register.file", file=edit.file, locales=", ".join(edit.added)))
+        if result.backup_run:
+            _say(t("write.locale_register.undo", run=result.backup_run, project=args.project))
+        for note in result.notes:
+            _say(t("write.locale_register.no_undo", error=note))
+        causes.report_locales_registered(locale_register.row(result))
+    refused = list(result.refused)
+    for item in refused:
+        # What failed, why, and which file to edit (the file is the path the card links).
+        why = t("write.locale_register.why." + item.code, detail=item.detail)
+        _say(t("write.locale_register.refused", locale=item.locale, file=item.file, why=why))
+    if refused:
+        # One notice for the card: the languages left out and the first file to edit (Open File).
+        causes.report_skipped([{"locale": r.locale, "file": r.file, "code": "locale_not_registered",
+                                "detail": t("write.locale_register.why." + r.code, detail=r.detail)} for r in refused])
+        left = [tag for tag in wanted if tag not in {r.locale for r in refused}]
+        args.locale = left
+        # Every language refused: nothing is left to translate.
+        return bool(left)
+    return True
+
+
 def report_cleaned(cleanup, project: str) -> None:
     """Say a cleanup pass: the console lines, the file list, the Undo command and the ``placeholders_cleaned`` notice."""
     from hub.write import placeholder_cleanup  # noqa: PLC0415
@@ -658,6 +713,10 @@ def run(args) -> int:
         # Owner ruling D5: placeholders the English text dropped are cleaned out of the ARB language files at the
         # start of the run (so the plan reads clean files) and again at its end, whatever way it ends. A language
         # file that keeps one breaks ``flutter pub get`` (gen-l10n), and a stopped run would otherwise leave it.
+        # Owner ruling: the tool keeps the project's own language lists in step itself, so a language is in them
+        # before any translation file is written for it. A language it cannot register is left out of the run.
+        if not register_locales(args, root):
+            return EXIT_USAGE
         clean_placeholders(args, root, START)
         try:
             try:

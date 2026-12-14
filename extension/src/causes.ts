@@ -131,10 +131,12 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // placeholders_cleaned (owner ruling D5): a run removed placeholders the English text no longer uses from the ARB language
 // files, at its start or end; the tab places it on the first cleaned language with the one Undo of the pass
 // (duplicates.ts cleanedFromCauses), and it is never the reason a run failed.
+// locales_registered (owner ruling): a run added new languages to the project's own language lists before translating
+// (hub.write.locale_register), with one backup for the pass; it is never the reason a run failed.
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "run_tally", "run_cleanup"]);
+  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "run_tally", "run_cleanup"]);
 
 /**
  * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
@@ -411,6 +413,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Placeholders the English text no longer uses were removed from {texts} texts in {files} translation files, so the app still builds.", { texts, files }),
         t("The files before the change are kept as one backup."));
     }
+    case "locales_registered": {
+      // A run added languages to the project's own language lists (hub.write.locale_register). Nothing to fix: no button;
+      // the files before the change are one backup, which Undo restores.
+      const languages = word("locales") || t("new languages");
+      return made(t("Added {languages} to the project's own language lists before translating.", { languages }),
+        t("The files before the change are kept as one backup."));
+    }
     case "file_missing":
       return made(file ? t("{file} is missing.", { file })
         : withDetail(t("A needed file is missing."), t("A needed file is missing: {detail}", { detail })),
@@ -530,6 +539,13 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         return made(line, t("{file} lists a text more than once. Remove the duplicates, then translate again.", { file }),
           { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
             ...(openFile() ? { fallback: openFile() } : {}) });
+      }
+      // A language the tool could not add to the project's own language lists (hub.write.locale_register): the run left
+      // it out. The file to edit is named and opened by the button.
+      if (reason === "locale_not_registered") {
+        return made(t("Not translated: {languages}. The project's own language lists do not name it, and the tool could not add it.", { languages }),
+          file ? t("Edit {file} so it lists the language, then translate again.", { file }) : t("Edit the project's language lists, then translate again."),
+          openFile());
       }
       return made(line, file ? (raw ? t("Correct {file}: {detail} Then translate again.", { file, detail }) : t("Correct {file}, then translate again.", { file }))
         : t("Correct the file named in the log, then translate again."), openFile());

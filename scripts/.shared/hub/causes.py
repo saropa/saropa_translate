@@ -66,6 +66,9 @@ CODES: tuple[str, ...] = (
     # A run cleaned placeholders the English text no longer uses out of the ARB language files, at its start or its
     # end (hub.write.placeholder_cleanup): one notice per pass with the counts and the ONE backup run Undo restores.
     "placeholders_cleaned",
+    # A run added new languages to the project's own language lists before translating (hub.write.locale_register):
+    # one notice per pass with the languages, the files and the ONE backup run Undo restores.
+    "locales_registered",
     # A run or its count skipped languages whose translation file cannot be read, and did the rest
     # (hub.cli.run._report_skipped_languages). A notice of a run that ended well: it names the languages and why.
     "languages_skipped",
@@ -430,6 +433,16 @@ def report_placeholders_cleaned(row: dict) -> None:
     report("placeholders_cleaned", phase=row["phase"], files=len(files), texts=row["texts"],
            names=", ".join(f["file"] for f in files), locale=files[0]["locale"] if files else None,
            locales=", ".join(f["locale"] for f in files), run=row.get("backup_run"))
+
+
+def report_locales_registered(row: dict) -> None:
+    """One ``locales_registered`` notice for a registration pass (``hub.write.locale_register.row``).
+
+    Facts: the languages added, the files named, and the backup run Undo restores. Never the reason a run failed.
+    """
+    report("locales_registered", locales=", ".join(row["added"]), count=len(row["added"]),
+           names=", ".join(f["file"] for f in row["files"]), file=row["files"][0]["file"] if row["files"] else None,
+           run=row.get("backup_run"))
 
 
 def guard(action: Callable[[], int]) -> int:

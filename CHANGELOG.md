@@ -43,6 +43,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Test selection also runs sibling tests and source-scanning guards. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-9-0)
 
 ### Added
+- A project can list the files that hold its language lists (`locale_lists` in its translation settings: Python language tables, the Dart supported-locales list, Android `locales_config.xml`, iOS `CFBundleLocalizations`, Gradle `localeFilters`), and a run now adds each new language to them before writing any translation file, with one backup and one Undo; a language the tool cannot add (a missing file, a list it cannot read) is left out of the run and the card names the file to edit; each language's primary or secondary tier is the project setting `locale_tiers` (default secondary).
 
 - The extension asks once for a store rating after the 2nd successful run you started yourself (Rate on Marketplace, Rate on Open VSX, Not now, Don’t ask again); Not now brings it back 10 successful runs later, and a rating or Don’t ask again ends it for good. Not shown before the listings and a public issues page exist.
 - The extension asks for a Marketplace or Open VSX rating after the 2nd successful run, then again every 10 successful runs after Not now; a rate button or Don’t ask again ends it for good, and the release stays on hold until the store listings and a public issues page exist
@@ -113,6 +114,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The extension package ships the compiled translation memory service (`dart build cli`, the program and its SQLite library), so an installed extension can use the memory without the Dart SDK; packaging without the Dart SDK on PATH leaves it out with a warning.
 
 ### Fixed
+- A run no longer writes translation files for languages the project's own language lists leave out (contacts: bg, el, fi, nb, sv were rejected by the project's commit check).
 
 - Problems: the reason beside each text that needs a person to choose after a merge conflict now uses fixed string keys (tie, neither, notes), so the strings-key check and the Problems screen test pass again.
 - After Translating: a step that is not allowed and whose last run failed now shows Allow Step beside its warning instead of only inside Details, a bad Python says its list is below, and comments use US spelling.
