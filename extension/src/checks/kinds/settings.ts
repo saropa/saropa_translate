@@ -129,13 +129,17 @@ export interface SettingsData {
 
 /** The check itself. */
 export async function runSettings(ctx: CheckContext): Promise<SettingsData> {
+  // Three commands one after the other; the header names the one that is slow.
+  ctx.step?.({ id: "settings_show", index: 1, total: 3 });
   const show = await ctx.cli(["settings", "show", "--json"]);
   const view = show.json as SettingsView | null;
   // A damaged file prints nothing on stdout (contract), so the shape test is the failure test.
   if (!view || view.schema !== "settings.v1" || !view.shared) {
     throw new CheckFailed("The settings could not be read.", show.stderr);
   }
+  ctx.step?.({ id: "settings_history", index: 2, total: 3 });
   const past = await ctx.cli(["settings", "history", "--json"]);
+  ctx.step?.({ id: "settings_projects", index: 3, total: 3 });
   const list = await ctx.cli(["projects", "list", "--json"]);
   const doc = list.json as { schema?: string; projects?: ListedProject[] } | null;
   return {

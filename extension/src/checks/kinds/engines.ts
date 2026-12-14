@@ -411,6 +411,9 @@ export function legacyView(cli: CliStatus, online: CliOnline | null, oldStrings:
 
 /** The check: the status (required), then the online lookup and the old-text count (each on its own). */
 export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
+  // Up to four commands one after the other. The total stays 4 when the online lookup or the old-text count is not
+  // asked, so a skipped step only leaves a gap in the numbering and the total never changes during a run.
+  ctx.step?.({ id: "engines_status", index: 1, total: 4 });
   const status = await ctx.cli(STATUS_ARGS);
   // The status is the check: without it there is nothing to show, so it fails the check.
   if (status.reason !== "exit" || status.code !== 0 || !hasSchema(status.json, "engines-status.v1")) {
@@ -424,6 +427,7 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
   let onlineDetail: string | undefined;
   let onlineLog: string | undefined;
   if (onlineOn) {
+    ctx.step?.({ id: "engines_online", index: 2, total: 4 });
     const online = await ctx.cli(ONLINE_ARGS);
     // A failed lookup is kept apart: the local status above stays current (ENGINES_CLI.md "offline").
     if (online.reason === "exit" && online.code === 0 && hasSchema(online.json, "engines-online.v1")) {
@@ -440,6 +444,7 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
   let oldStrings: CliOldStrings | null = null;
   // Counted only after a default change (Go back is offered then), for the open project only (B9).
   if (cli.rollback?.available && ctx.project) {
+    ctx.step?.({ id: "engines_old", index: 3, total: 4 });
     const old = await ctx.cli(["engines", "old-strings", "--project", ctx.project.name, "--format", "json"]);
     // A count that fails is simply not shown; it never hides the status.
     if (old.reason === "exit" && old.code === 0 && hasSchema(old.json, "engines-old-strings.v1")) {
@@ -448,6 +453,7 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
   }
   // The llama.cpp runner's status: read only and offline (it reads memory, files and `llama-server --version`). A
   // failure or an older tool without the command leaves it out; the Engine tab then shows no llama.cpp card.
+  ctx.step?.({ id: "engines_llama", index: 4, total: 4 });
   const llama = await ctx.cli(LLAMA_ARGS);
   const llamacpp = llama.reason === "exit" && llama.code === 0 && isLlama(llama.json) ? llama.json : null;
   return { ...legacyView(cli, onlineResult, oldStrings), cli, onlineResult, onlineError, onlineDetail, onlineLog, onlineOn, oldStrings,

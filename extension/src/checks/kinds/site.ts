@@ -101,12 +101,15 @@ export async function runSite(ctx: CheckContext): Promise<SiteData> {
     throw new CheckFailed("No folder is open.");
   }
   const folder = ctx.project.folder;
+  // Two commands one after the other; the header names the one that is slow.
+  ctx.step?.({ id: "site_status", index: 1, total: 2 });
   const out = await ctx.cli(["site", folder, "status", "--json"]);
   const status = parseSite<SiteStatus>(out.json, "status", out.stderr, "The website could not be read.");
   if (!Array.isArray(status.catalogs) || !Array.isArray(status.gate)) {
     throw new CheckFailed("The website could not be read.", out.stderr);
   }
   try {
+    ctx.step?.({ id: "site_scope", index: 2, total: 2 });
     const read = await ctx.cli(["site", folder, "scope", "--json"]);
     const doc = read.json as (SiteScope & { refused?: unknown }) | null;
     if (doc && doc.schema === "site.v1" && doc.action === "scope" && Array.isArray(doc.skipped)) {

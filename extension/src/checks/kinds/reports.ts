@@ -160,26 +160,33 @@ export async function runReports(ctx: CheckContext, fsx: ReportsFs = REAL_FS): P
   // A protected project is read only: the tool writes its reports and logs into its own folder instead.
   const folder = toolReports && fsx.isProtected(project, ctx.repo, ctx.python) ? toolReports : path.join(project, LOG_FOLDER);
   const listed = listFiles(folder, fsx);
+  // Five groups of commands one after the other; the header names the group that is slow (each group's status read and
+  // its preview of the opposite change are one step, as the person sees them as one card).
+  ctx.step?.({ id: "reports_guard", index: 1, total: 5 });
   const guard = doc<GuardStatus>(await ctx.cli(["guard", project, "status", "--json"]), "guard.v1");
   // The preview of the opposite of the current state: that is the only change the button offers.
   const guardChange = guard
     ? doc<GuardStatus>(await ctx.cli(["guard", project, guard.installed ? "remove" : "install", "--preview", "--json"]), "guard.v1")
     : null;
   // Check Before Every Publish (findings surfacing item 6): the chosen step's state and the opposite change's preview.
+  ctx.step?.({ id: "reports_publish", index: 2, total: 5 });
   const publish = doc<GuardStatus>(await ctx.cli(publishArgs(project, "status")), "guard.v1");
   const publishChange = publish?.target === "publish" && publish.step
     ? doc<GuardStatus>(await ctx.cli(publishArgs(project, publish.installed ? "remove" : "install", true)), "guard.v1")
     : null;
   // Check Before Every Merge: the merge hook's state and the preview of the opposite change. An older tool has no
   // merge target and answers nothing the schema accepts (its target is not "merge"), so the card reads as unknown.
+  ctx.step?.({ id: "reports_merge", index: 3, total: 5 });
   const merge = doc<GuardStatus>(await ctx.cli(mergeArgs(project, "status")), "guard.v1");
   const mergeChange = merge?.target === "merge"
     ? doc<GuardStatus>(await ctx.cli(mergeArgs(project, merge.installed ? "remove" : "install", true)), "guard.v1")
     : null;
+  ctx.step?.({ id: "reports_readme", index: 4, total: 5 });
   const readme = doc<CoverageReadme>(await ctx.cli(["coverage_report", "--readme", "--project", project, "--preview", "--json"]),
     "coverage-readme.v1");
   // The release check under the rules the user ticked. Exit 1 (something would block) still prints the
   // document, so only a missing or malformed document leaves it null.
+  ctx.step?.({ id: "reports_gate", index: 5, total: 5 });
   const gateOptions = gateOptionsOf(project);
   const gate = parseGate((await ctx.cli(gateArgs(project, gateOptions))).json);
   return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, publish, publishChange, merge, mergeChange, readme, gate,

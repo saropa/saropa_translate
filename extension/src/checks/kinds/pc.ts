@@ -45,16 +45,22 @@ function object(value: unknown): Record<string, unknown> | null {
 /** The check itself, one child at a time so the probes do not compete. */
 export async function runPc(ctx: CheckContext): Promise<PcData> {
   // Exit 1 means "a gap exists" and still prints the document, so the exit code is not tested.
+  // Five commands one after the other; the header names the one that is slow.
+  ctx.step?.({ id: "pc_profile", index: 1, total: 5 });
   const made = await ctx.cli(["pc_profile", "--write", "--json"]);
   const profile = object(object(made.json)?.profile);
   if (!profile) {
     throw new CheckFailed("This PC could not be checked.", made.stderr);
   }
+  ctx.step?.({ id: "pc_live", index: 2, total: 5 });
   const live = await ctx.cli(["pc_profile", "--live", "--json"]);
   // Exit 1 here means items need action; the list is still printed.
+  ctx.step?.({ id: "pc_setup", index: 3, total: 5 });
   const setup = await ctx.cli(["setup", "check", "--json"]);
+  ctx.step?.({ id: "pc_helper", index: 4, total: 5 });
   const helper = await ctx.cli(["daemon", "status", "--json"]);
   // `signals` has no flag: its output is JSON already.
+  ctx.step?.({ id: "pc_signals", index: 5, total: 5 });
   const signals = await ctx.cli(["daemon", "signals"]);
   const helperDoc = object(helper.json);
   return {

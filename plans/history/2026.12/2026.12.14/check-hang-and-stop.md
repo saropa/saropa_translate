@@ -86,3 +86,21 @@ Warnings in the reviewed range: the watchdog failure card (what, why, "Press Ref
 - Guards unchanged on every path: descendants bounded by the spawned child's creation time (or spawn moment) and each parent's creation time, the host pid and the spawned root never named, only the spawned child's tree walked.
 - Degraded outcome: `killTree` takes an optional `onDegraded`, called once when no source answered. `killChildTree` in `checks/scheduler.ts` logs it quietly, in plain words, with the other check-child kill outcomes (Stop, timeout, output cap, watchdog all use it). No new card or warning is shown; the quiet log line names what remained possible (helper processes still running).
 - Tests (`processTree.test.ts`, 29 total): `wmic` parsing (offsets, noise, bad rows), `wmic` supplying the table when PowerShell fails, PowerShell winning when it answers, pid reuse between read and re-check, failed re-check, host and root never named, both sources failing, per-source timeouts in sequence, and a throwing `onDegraded`.
+
+## Steps in the other multi-command checks
+
+The step declaration (`ctx.step?.({id, index, total})`) was used by the history and review_all kinds only. The other kinds that run several commands one after the other now declare theirs before each command; the header shows "step N of M: <plain name> · step time" as it does for history.
+
+| Kind | Steps (index of total, plain words) |
+| --- | --- |
+| reports | 1 of 5 Reading the check before saving; 2 Reading the check before every publish; 3 Reading the check before every merge; 4 Reading the coverage summary; 5 Checking release readiness. Each status read and its preview of the opposite change count as one step. |
+| pc | 1 of 5 Reading this PC's hardware; 2 Measuring free memory and disk space; 3 Checking the tool's setup; 4 Checking the background helper; 5 Reading the helper's signals |
+| settings | 1 of 3 Reading the tool's settings; 2 Reading past settings changes; 3 Listing the projects |
+| site | 1 of 2 Reading the website's pages; 2 Reading the website's languages |
+| engines | 1 of 4 Checking the installed engines; 2 Looking up engines online; 3 Counting texts made by an earlier engine; 4 Checking the local model runner. Steps 2 and 3 run only when asked. |
+| flutter | 1 of 4 Counting the texts to translate; 2 Checking regional English; 3 Comparing regional differences; 4 Checking the Flutter text list. Steps 3 and 4 run only when asked. |
+
+- The total is fixed per kind. A step that is not asked leaves a gap in the numbering; the total never changes during a run.
+- Kinds left without steps: single-command kinds, `review` (its commands run in parallel, so no one command is the current step), `bench` (a per-folder command count that varies with the folders found), `repairs` (one command per run).
+- The words are registered in `stepName` (`extension/src/activity.ts`) through `t()`; an id without words leaves the step part out of the line.
+- Tests: `extension/test/unit/checks.steps.test.ts` (order of declared steps and commands, fixed totals, skipped steps, a failed first command declares only its own step, plain words) and `activity.test.ts` (words for every id, the header line).

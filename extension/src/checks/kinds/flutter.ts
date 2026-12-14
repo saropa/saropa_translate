@@ -627,6 +627,8 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   // prints per-language counts and the first texts of each language instead, so the count fits on any project.
   // Fix (W10): the summary also cut held texts to 50, and Audit > Problems lists only the held texts this check gives
   // it, so on a project with more the rest could not be reached. --all-held keeps every held row (each is short).
+  // Up to four commands; the total stays 4 when a later one is not asked (a gap in the numbering, never a changed total).
+  ctx.step?.({ id: "flutter_plan", index: 1, total: 4 });
   const plan = await ctx.cli(["run", project, "--dry-run", "--json", "--summary", "--all-held"]);
   const planDoc = documentOf<Parameters<typeof languagePlans>[0] & { would_create?: { path: string; locale: string }[];
     no_model?: unknown; held?: unknown; held_total?: unknown; unreadable?: unknown }>(plan, "run-dry.v1");
@@ -665,6 +667,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.planCause = checkCause(plan);
   }
 
+  ctx.step?.({ id: "flutter_regional", index: 2, total: 4 });
   const variants = await ctx.cli(["variants", project, "--dry-run", "--json"]);
   const variantsDoc = documentOf<Parameters<typeof regionalFacts>[0]>(variants, "variants-dry.v1");
   if (variantsDoc) {
@@ -686,6 +689,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
   // English-only project runs exactly the commands it ran before. A failure keeps its own line (owner rule).
   const varieties = facts.regional?.varieties;
   if (varieties && (varieties.tags.length || varieties.scripts.length)) {
+    ctx.step?.({ id: "flutter_varieties", index: 3, total: 4 });
     const preview = await ctx.cli(["variety_preview", project, "--json", "--limit", String(VARIETY_ROWS)]);
     const previewDoc = documentOf<Parameters<typeof varietyPreviewFacts>[0]>(preview, "variety-preview.v1");
     if (previewDoc) {
@@ -700,6 +704,7 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
 
   // Only a Flutter project has a text list; other projects are not asked.
   if (facts.flutter) {
+    ctx.step?.({ id: "flutter_manifest", index: 4, total: 4 });
     const manifest = await ctx.cli(["manifest", project, "--check", "--json"]);
     // Exit 1 means "out of date" and still prints the document, so the document decides.
     const doc = documentOf<{ stale: boolean; differences?: string[] }>(manifest, "manifest-check.v1");
