@@ -113,6 +113,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 
 ### Fixed
 
+- Problems: the reason beside each text that needs a person to choose after a merge conflict now uses fixed string keys (tie, neither, notes), so the strings-key check and the Problems screen test pass again.
 - After Translating: a step that is not allowed and whose last run failed now shows Allow Step beside its warning instead of only inside Details, a bad Python says its list is below, and comments use US spelling.
 - Fix: one language file left with git merge-conflict markers (contacts' `app_bn.arb`) or any other invalid JSON no longer stops `audit`, the project check, `scan` or the run for every language; the file is one high Problems finding naming it and its line, in no count as clean or missing, and the other languages are still checked.
 - Check > Problems: a broken plural text now says what is wrong in plain words, with the language name, such as "Arabic needs more wordings for numbers than this translation has. Missing: few, many, two, zero." It showed the check's own line before, such as "count: ar needs ['few', 'many']". The line under Fix N Problems names only what the fix will change, without "0 unused texts" and other zero counts.

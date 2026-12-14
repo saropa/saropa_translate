@@ -1879,7 +1879,13 @@
             // Both versions of every undecided text, one row each; nothing is cut except past the tool's list limit.
             const rows = f.needsPerson.map(function (p) {
               return el("div", { class: "pr-broken-person" }, [
-                el("div", {}, [el("code", { class: "kit-path", text: p.key }), " ", el("span", { class: "kit-muted", text: t("problems.broken.person_" + p.reason) })]),
+                // Static key per reason (tie / neither / notes, from conflict_markers.py): the strings-key guard
+                // rejects keys built by concatenation, so each reason names its key in full. An unknown reason
+                // falls back to the tie wording so the row is never left without an explanation.
+                el("div", {}, [el("code", { class: "kit-path", text: p.key }), " ", el("span", { class: "kit-muted", text:
+                  p.reason === "neither" ? t("problems.broken.person_neither")
+                    : p.reason === "notes" ? t("problems.broken.person_notes")
+                      : t("problems.broken.person_tie") })]),
                 p.english ? el("div", { class: "kit-muted", text: t("problems.broken.person_english", { text: p.english }) }) : null,
                 el("div", { text: t("problems.broken.person_kept", { text: p.ours }) }),
                 el("div", { text: t("problems.broken.person_other", { text: p.theirs }) })]);
