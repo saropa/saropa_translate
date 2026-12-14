@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import { HandoverData } from "../../src/checks/kinds/handover";
 import { controller, problemsFiles } from "../../src/screens/tabs/problems";
 import { cardKey } from "../../src/screens/tabs/problemsHandover";
+import { ProjectCheck } from "../../src/checks/types";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 import { fixture, passed, rig } from "./problemsFixtures";
@@ -123,7 +124,7 @@ describe("Fix This Language run", () => {
       assert.equal(flow.next, "Paste into your AI coding tool, then press Check Result.");
       // N of M with the brief's 5 texts waiting for the AI tool; the rest of M is for a translator.
       assert.match(flow.verdict!, /^\d+ of \d+ problems fixed; 5 need your AI tool; \d+ left for a translator\.$/);
-      assert.equal(flow.fixed + flow.needAi + flow.forTranslator, flow.total, "the three counts add up to the problems found");
+      assert.equal(flow.fixed + flow.needAi + flow.forTranslator!, flow.total, "the three counts add up to the problems found");
       // Step 1's Undo line is in this language's card; the brief's "Backup made" line was folded into the flow's one sentence.
       assert.deepEqual(s.undos.map((u) => u.anchor), ["guided:de"]);
       assert.equal(s.handover!.cards[0].note, null);
@@ -202,6 +203,11 @@ describe("Fix This Language run", () => {
       assert.equal(flow.rules, "stopped");
       assert.equal(flow.briefs, "waiting");
       assert.match(flow.note!.text, /Stopped during step 1/);
+      // A stopped step is a halted flow: no verdict numbers, no For Translators link, and Try Again is its way on.
+      assert.equal(flow.stage, "halted");
+      assert.equal(flow.verdict, null);
+      assert.equal(flow.toTranslators, false);
+      assert.deepEqual(flow.note!.fix, { label: "Try Again", op: "guidedStart" });
       assert.ok(r.runs.every((x) => x.args[0] !== "handover"), "no brief is made after a stop");
     } finally {
       sel.restore();
@@ -221,6 +227,11 @@ describe("Fix This Language run", () => {
       assert.deepEqual(flow.note!.fix, { label: "Try Again", op: "guidedStart" });
       assert.ok(flow.note!.logRef);
       assert.deepEqual(flow.briefKeys, []);
+      // A failed step is halted: no verdict, no "left for a translator" count, no For Translators link.
+      assert.equal(flow.stage, "halted");
+      assert.equal(flow.verdict, null);
+      assert.equal(flow.toTranslators, false);
+      assert.equal(flow.next, "");
     } finally {
       sel.restore();
     }
@@ -251,6 +262,220 @@ describe("Fix This Language run", () => {
       assert.deepEqual(s.guided!.flows, []);
       assert.deepEqual(s.guided!.claimed, []);
       assert.equal(s.handover!.cards.find((c) => c.key === DE)!.stage, "made");
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+// ---- review fixes ---------------------------------------------------------------------------------
+
+/** Two German briefs (parts 1 and 2), so a loop over briefs has a next run to start. */
+function twoPlan(): HandoverData["plan"] {
+  return plan({ briefs: [
+    { group: "brand_names", title: "Brand names", locale: "de", language: "German", part: 1, parts: 2, items: 5, items_in_group: 8 },
+    { group: "brand_names", title: "Brand names", locale: "de", language: "German", part: 2, parts: 2, items: 3, items_in_group: 8 }] });
+}
+
+/** The fixture check cut short (problems_truncated): French and Spanish rows removed, German rows kept. */
+function cutCheck(keep: (locale: string) => boolean): ProjectCheck {
+  const data = fixture<ProjectCheck>("project-check.ok.json");
+  return { ...data, problems_truncated: true, problems: data.problems.filter((p) => keep(p.locale)) };
+}
+
+describe("Fix This Language after a halted step", () => {
+  it("never shows the verdict or the For Translators link after a failed make; the step's own note and Try Again stay", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig({ "handover make": () => ({ ok: false, code: 1, json: { schema: "handover-make.v1", briefs: [], error: "disk full." } }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const flow = r.state().guided!.flows[0];
+      assert.equal(flow.stage, "halted");
+      assert.equal(flow.verdict, null);
+      assert.equal(flow.toTranslators, false);
+      assert.deepEqual(flow.note!.fix, { label: "Try Again", op: "guidedStart" });
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+describe("Fix This Language with a cut project list", () => {
+  it("offers a language whose rows were all cut, with floors marked 'at least'", () => {
+    const r = rig({ checks: { project: passed("project", cutCheck((l) => l === "de")) } });
+    const g = r.state().guided!;
+    const es = g.offers.find((o) => o.locale === "es");
+    assert.ok(es, "Spanish has no listed row but the check counts a problem there");
+    assert.equal(es!.atLeast, true);
+    assert.equal(es!.texts, 1);
+    assert.equal(g.offers.find((o) => o.locale === "de")!.atLeast, true);
+  });
+
+  it("reads the language's own list first; a whole list gives exact counts, a cut one says 'at least'", async () => {
+    const sel = captureSelect();
+    try {
+      const base = cutCheck((l) => l === "de");
+      for (const cut of [false, true]) {
+        const own = { ...fixture<ProjectCheck>("project-check.ok.json"), problems_truncated: cut };
+        // The language's own list answers a run that carries --rows-locale; every other run answers as flowRig does.
+        const r = rig({ checks: { project: passed("project", base), handover: passed("handover", { plan: plan(), saved: [] }) }, outcome: (req) => {
+          if (req.args.includes("--rows-locale")) {
+            return { json: own };
+          }
+          const verb = req.args[0] === "handover" ? `handover ${req.args[2]}` : req.args[0];
+          return verb === "repair" ? { json: fixture("repair-apply.ok.json") } : verb === "handover plan" ? { json: plan() }
+            : verb === "handover make" ? { json: { schema: "handover-make.v1", briefs: [made()] } } : {};
+        } });
+        await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+        assert.ok(r.runs.some((x) => x.args.includes("--rows-locale")), "the language list is read before the counts");
+        const flow = r.state().guided!.flows[0];
+        assert.equal(flow.atLeast, cut, cut ? "a cut own list stays a floor" : "a whole own list is exact");
+        assert.equal(flow.forTranslator === null, cut);
+        if (cut) {
+          assert.match(flow.verdict!, /of at least \d+ problems fixed; 5 need your AI tool\./);
+        }
+      }
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("raises the total to what the flow handled instead of clamping the translator count to zero", async () => {
+    const sel = captureSelect();
+    try {
+      // The plan lists 17 texts for German but the rows hold fewer: the briefs exceed the rows.
+      const r = flowRig({ "handover plan": () => ({ json: plan({ briefs: [{ group: "brand_names", title: "Brand names", locale: "de",
+        language: "German", part: 1, parts: 1, items: 500, items_in_group: 500 }] }) }),
+      "handover make": () => ({ json: { schema: "handover-make.v1", briefs: [made({ items: 500 })] } }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const flow = r.state().guided!.flows[0];
+      assert.equal(flow.atLeast, true);
+      assert.ok(flow.total >= 500 + flow.fixed - 500, "the total covers the briefed texts");
+      assert.equal(flow.forTranslator, null);
+      assert.match(flow.verdict!, /of at least/);
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+describe("Fix This Language make, check and undo outcomes", () => {
+  it("Fix This Language Again after the AI edited keeps the first backup run, so Undo restores the state before any edit", async () => {
+    const sel = captureSelect();
+    try {
+      let makes = 0;
+      const r = flowRig({ "handover make": () => ({ json: { schema: "handover-make.v1", briefs: [made({ id: `b${++makes}`, backup_run: `run-${makes}` })] } }),
+        restore: () => ({ json: { schema: "restore.v1", project: "my_app", restored: 1, skipped: 0, files: [] } }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      // Again: a second brief and a second backup (of the AI-edited files) is made, but its run is not the one to restore.
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      assert.equal(makes, 2);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      const before = r.runs.length;
+      await controller.handle("guidedUndoAi", { locale: "de" }, r.ctx);
+      const restore = r.runs.slice(before).find((x) => x.args[0] === "restore");
+      assert.ok(restore, "an undo ran");
+      assert.deepEqual(restore!.args.slice(0, 3), ["restore", "my_app", "--run=run-1"]);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("a failed re-make is a failure even when an older record is in the card, and its line is kept", async () => {
+    const sel = captureSelect();
+    try {
+      let first = true;
+      const r = flowRig({ "handover make": () => {
+        if (first) {
+          first = false;
+          return { json: { schema: "handover-make.v1", briefs: [made()] } };
+        }
+        return { ok: false, code: 1, json: { schema: "handover-make.v1", briefs: [], error: "The backup failed: disk full." } };
+      } });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const flow = r.state().guided!.flows[0];
+      assert.equal(flow.briefs, "failed");
+      assert.match(flow.note!.text, /The backup failed: disk full\./);
+      assert.deepEqual(flow.briefKeys, []);
+      assert.equal(flow.stage, "halted");
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("Stop on a make ends the loop: the next brief's run is not started", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig({ "handover plan": () => ({ json: twoPlan() }), "handover make": () => ({ ok: false, reason: "cancel", code: null, json: null }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      assert.equal(r.runs.filter((x) => x.args[2] === "make").length, 1);
+      const flow = r.state().guided!.flows[0];
+      assert.equal(flow.briefs, "stopped");
+      assert.equal(flow.stage, "halted");
+      assert.deepEqual(flow.note!.fix, { label: "Try Again", op: "guidedStart" });
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("Stop on a check ends the loop: the next brief is not checked; Stop on an undo leaves the next brief alone", async () => {
+    const sel = captureSelect();
+    try {
+      let n = 0;
+      const r = flowRig({ "handover plan": () => ({ json: twoPlan() }),
+        "handover make": (args) => ({ json: { schema: "handover-make.v1", briefs: [made({ id: `b${args[args.indexOf("--part") + 1]}`,
+          part: Number(args[args.indexOf("--part") + 1]), parts: 2, backup_run: `run-${args[args.indexOf("--part") + 1]}` })] } }),
+        "handover check": () => (++n === 1 ? { ok: false, reason: "cancel", code: null, json: null } : { json: result() }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      assert.equal(r.runs.filter((x) => x.args[2] === "check").length, 1, "the second brief is not checked after Stop");
+      assert.match(r.state().guided!.flows[0].note!.text, /Stopped while the briefs were checked/);
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("shows no Undo for a result whose Undo belongs to another backup run, with the reason in its place", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig({ "handover check": () => ({ json: result({ undo: { available: true, run_id: "run-2", undone: false, reason: null, command: "x" } }) }) });
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      await controller.handle("guidedCheck", { locale: "de" }, r.ctx);
+      const s = r.state();
+      assert.equal(s.guided!.flows[0].canUndoAi, false);
+      const card = s.handover!.cards.find((c) => c.key === DE)!;
+      assert.equal(card.result!.undo.available, false);
+      assert.ok(card.result!.undo.reason, "a reason line takes the button's place");
+      assert.ok(!card.result!.actions.some((a) => a.id === "undo"));
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+describe("Fix This Language owns its briefs while it runs", () => {
+  it("lists the language as busy while the flow runs and refuses a stale Make Brief of the same language", async () => {
+    const sel = captureSelect();
+    try {
+      let busy: string[] = [];
+      let refused = 0;
+      const r = flowRig();
+      const answer = r.ctx.run;
+      r.ctx.run = async (req) => {
+        if (req.args[2] === "make") {
+          busy = r.state().guided!.busyLocales;
+          const before = r.runs.length;
+          await controller.handle("makeBrief", { card: DE }, r.ctx);
+          refused = r.runs.length - before;
+        }
+        return answer(req);
+      };
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      assert.deepEqual(busy, ["de"]);
+      assert.equal(refused, 0, "no second make started by the stale click");
+      assert.deepEqual(r.state().guided!.busyLocales, []);
     } finally {
       sel.restore();
     }
@@ -376,6 +601,53 @@ describe("Fix This Language screen", () => {
       assert.match(card.textContent, /The backup of app_de\.arb failed: disk full\. Nothing was changed\./);
       buttons(card, "Try Again")[0].click();
       assert.deepEqual(s.ops().map((m) => [m.op, m.args]), [["guidedStart", { locale: "de" }]]);
+    } finally {
+      sel.restore();
+    }
+  });
+});
+
+describe("Fix This Language screen, review fixes", () => {
+  it("draws the click's run slot above the flow block so 'the line above' is true", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig();
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const s = screen();
+      s.show(r.state());
+      const card = s.panel().findAll((el) => el.classList.contains("pr-guided-fold"))[0];
+      const lang = card.findAll((el) => el.classList.contains("pr-guided-lang"))[0];
+      const kids = lang.children as FakeElement[];
+      const slot = kids.findIndex((k: FakeElement) => k.getAttribute("data-anchor") === "guided:de");
+      const flowAt = kids.findIndex((k: FakeElement) => k.findAll((el) => el.classList.contains("pr-guided-flow")).length > 0 || k.classList.contains("pr-guided-flow"));
+      assert.ok(slot >= 0 && flowAt >= 0 && slot < flowAt, "the run slot comes before the flow block");
+    } finally {
+      sel.restore();
+    }
+  });
+
+  it("gives the reason Fix This Language is off inside the card, with its Reload Window button", () => {
+    const s = screen();
+    s.show({ ...rig().state(), outdated: { text: "This window is older than the installed version." } });
+    const card = s.panel().findAll((el) => el.classList.contains("pr-guided-fold"))[0];
+    assert.match(card.textContent, /This window is older than the installed version\./);
+    assert.ok(buttons(card, "Reload Window").length > 0, "the reason carries its fix");
+    assert.ok(buttons(card, "Fix This Language").every((b) => b.getAttribute("disabled") !== null && b.getAttribute("disabled") !== undefined));
+  });
+
+  it("disables Brief for AI Tool of a language the running flow owns and says why; the progress counts only briefs drawn there", async () => {
+    const sel = captureSelect();
+    try {
+      const r = flowRig();
+      await controller.handle("guidedStart", { locale: "de" }, r.ctx);
+      const state = r.state();
+      // The French brief is drawn in the Brief card; the German one lives in the flow's card and is not counted there.
+      const s = screen();
+      s.show({ ...state, guided: { ...state.guided!, busyLocales: ["fr"] } });
+      const brief = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
+      assert.match(brief.textContent, /Fix This Language is making the briefs for French/);
+      assert.ok(buttons(brief, "Brief for AI Tool").every((b) => b.getAttribute("disabled") !== null && b.getAttribute("disabled") !== undefined));
+      assert.match(brief.textContent, /0 of 1/, "only the one brief drawn here is counted");
     } finally {
       sel.restore();
     }

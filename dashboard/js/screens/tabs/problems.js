@@ -1896,10 +1896,12 @@
       const h = state.handover;
       // Briefs that live inside a Fix This Language card are drawn there once, never twice (hide nothing: a line says so).
       const claimed = new Set((state.guided && state.guided.claimed) || []);
+      // A language whose flow is running makes its briefs itself: a hand-made brief of the same key would run twice.
+      const busy = (state.guided && state.guided.busyLocales) || [];
       const cards = h ? h.cards.filter(function (c) { return !claimed.has(c.key); }) : [];
       const moved = h ? h.cards.length - cards.length : 0;
       const show = Boolean(h) && (h.state === "failed" || cards.length > 0 || moved > 0);
-      const key = show ? JSON.stringify([h, moved]) : "";
+      const key = show ? JSON.stringify([h, moved, busy]) : "";
       if (key === handoverShown) { return; }
       handoverShown = key;
       parts.handover.replaceChildren();
@@ -1917,15 +1919,17 @@
       }
       if (cards.length) {
         children.push(el("p", { text: t("problems.brief.intro") }));
-        // Progress: briefs whose texts are all fixed, of all briefs listed.
-        children.push(el("p", { class: "kit-muted", text: t("problems.brief.progress", { done: kit.number(h.done), total: kit.number(h.total) }) }));
+        // Progress: briefs whose texts are all fixed, of the briefs drawn here (the ones moved into a flow's card are counted
+        // there, so this line never counts a brief it does not show).
+        const fixedHere = cards.filter(function (c) { return c.result && (c.result.verdict === "all_fixed" || c.result.verdict === "undone"); }).length;
+        children.push(el("p", { class: "kit-muted", text: t("problems.brief.progress", { done: kit.number(fixedHere), total: kit.number(cards.length) }) }));
         if (h.fixable) {
           children.push(el("p", { class: "kit-muted", text: tp("problems.brief.fixable", h.fixable) }));
         }
       }
       let worst = null;
       cards.forEach(function (card) {
-        children.push(briefCard(card));
+        children.push(briefCard(card, false, busy.indexOf(card.locale) >= 0));
         const level = cardLevel(card);
         if (level === "attention" || (level === "ok" && !worst)) { worst = level; }
       });
@@ -1965,18 +1969,23 @@
         const name = offer ? offer.language : flow.language;
         const head = [el("strong", { text: name })];
         if (offer) {
-          head.push(el("span", { class: "kit-muted", text: tp("problems.guided.texts", offer.texts) }));
-          if (offer.fixable) { head.push(el("span", { class: "kit-muted", text: tp("problems.guided.fixable", offer.fixable) })); }
+          // A cut list undercounts: the counts are then floors and say "at least" (never a number that is too small).
+          head.push(el("span", { class: "kit-muted", text: tp(offer.atLeast ? "problems.guided.texts_least" : "problems.guided.texts", offer.texts) }));
+          if (offer.fixable) { head.push(el("span", { class: "kit-muted", text: tp(offer.atLeast ? "problems.guided.fixable_least" : "problems.guided.fixable", offer.fixable) })); }
         }
-        // The button is off while the flow runs and while writes are off; the reason is its tooltip (hide nothing).
+        // The button is off while the flow runs and while writes are off; the reason is a line in this card with its button
+        // (style guide 7.11), and the tooltip says what the button does.
         head.push(kit.button({ label: flow ? t("problems.guided.again") : t("problems.guided.start"), icon: "wrench",
-          title: off || t("problems.guided.start_tip"), disabled: running || Boolean(off), ariaLabel: t("problems.guided.start") + ": " + name,
+          title: t("problems.guided.start_tip"), disabled: running || Boolean(off), ariaLabel: t("problems.guided.start") + ": " + name,
           onClick: function () { ctx.op("guidedStart", { locale: locale }); } }));
         const row = [el("div", { class: "pr-guided-head" }, head)];
+        if (off) { row.push(guidedOffLine(off)); }
+        // The click's run bar, Allow Changes line and Undo line come first, so every flow line that says "the line above"
+        // is true: the flow's block (and its own notes) is drawn below them.
+        row.push(kit.runSlot("guided:" + locale));
         if (flow) {
           row.push(guidedFlow(flow, owned));
         }
-        row.push(kit.runSlot("guided:" + locale));
         (index < GUIDED_OPEN_ROWS ? children : rest).push(el("div", { class: "pr-guided-lang" }, row));
       });
       if (rest.length) {
@@ -1987,12 +1996,27 @@
       tickGuided();
     }
 
+    /**
+     * Why Fix This Language is off, in the card with the button that clears it: Reload Window for an out-of-date window,
+     * Refresh for a failed check (the rows then may be out of date). Never only a tooltip (style guide 7.11).
+     */
+    function guidedOffLine(why) {
+      const reload = isOutdated();
+      return kit.statusFrame(el("div", { class: "pr-notice", role: "status" }, [
+        kit.status({ level: kit.level("warn"), compact: true }).node,
+        el("span", { class: "pr-notice-text", text: why }),
+        reload
+          ? kit.button({ label: t("problems.outdated.reload"), kind: "secondary", icon: "refresh", busyOnClick: false,
+            onClick: function () { ctx.command("workbench.action.reloadWindow"); } })
+          : kit.button({ label: t("problems.brief.refresh"), kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]), "warn");
+    }
+
     /** The status level of a flow: an error is a problem; texts waiting on the developer or left for the AI tool ask attention. */
     function guidedLevel(f) {
       // A failed step's line carries its own signal (briefNote), so the block is not marked a second time for it.
-      if (f.stage === "running") { return null; }
+      if (f.stage === "running" || f.stage === "halted") { return null; }
       if (f.stage === "waiting" || f.needAi > 0) { return "attention"; }
-      return f.forTranslator > 0 ? null : "ok";
+      return f.forTranslator === null || f.forTranslator > 0 ? null : "ok";
     }
 
     /** "2:03 elapsed": the automatic steps' time, plus the running step's (the timer rewrites it each second). */
@@ -2033,9 +2057,12 @@
       // Progress: problems fixed of problems found, with the time the automatic steps took.
       // (A plain progress element and its words: the run progress bar belongs to Activity alone, style guide 2.6.)
       const done = Math.min(f.fixed, f.total);
+      // A floor total ("at least") shows no percent: a percent of a number that may be too small would be false.
       out.push(el("div", { class: "pr-guided-progress" }, [el("span", { class: "kit-muted", text: t("problems.guided.bar_label") }),
         el("progress", { class: "pr-guided-meter", max: String(Math.max(1, f.total)), value: String(done), "aria-label": t("problems.guided.bar_label") }),
-        el("span", { text: t("problems.guided.progress", { done: kit.number(done), total: kit.number(f.total), percent: kit.pct(f.total ? done / f.total * 100 : 0, done >= f.total) }) })]));
+        el("span", { text: f.atLeast
+          ? t("problems.guided.progress_least", { done: kit.number(done), total: kit.number(f.total) })
+          : t("problems.guided.progress", { done: kit.number(done), total: kit.number(f.total), percent: kit.pct(f.total ? done / f.total * 100 : 0, done >= f.total) }) })]));
       out.push(el("p", { class: "kit-muted" }, [t("problems.guided.started", { time: kit.clock(f.startedAt) }), " ",
         el("span", { class: "pr-guided-elapsed", dataset: { since: f.runningSince || "", work: String(f.workMs) }, text: guidedElapsed(f.workMs, f.runningSince) })]));
       if (f.verdict) { out.push(el("p", { class: "pr-brief-verdict", text: f.verdict })); }
@@ -2046,7 +2073,8 @@
         cards.forEach(function (card) { out.push(briefCard(card, true)); });
       }
       if (f.note) { const n = briefNote({ note: f.note, payload: { locale: f.locale } }); if (n) { out.push(n); } }
-      out.push(el("p", { class: "pr-guided-next" }, [el("strong", { text: t("problems.guided.next") }), " ", f.next]));
+      // A halted flow has no next sentence: its own note above carries the step's word and Try Again.
+      if (f.next) { out.push(el("p", { class: "pr-guided-next" }, [el("strong", { text: t("problems.guided.next") }), " ", f.next])); }
       const buttons = [];
       if (f.briefKeys.length) {
         // The developer's step: after the AI tool edited the files, one press checks every brief of this language.
@@ -2062,7 +2090,8 @@
         buttons.push(kit.button({ label: t("problems.guided.translators"), kind: "link", icon: "arrow-right", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openScreen", "translators"); } }));
       }
-      if (f.stage === "done") {
+      // A halted flow can be closed too (its briefs, if any, go back to the Brief card).
+      if (f.stage === "done" || f.stage === "halted") {
         buttons.push(kit.iconButton("close", t("problems.guided.close"), function () { ctx.op("guidedDismiss", { locale: f.locale }); }));
       }
       if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
@@ -2200,14 +2229,17 @@
     }
 
     /** One brief's block. */
-    function briefCard(card, guided) {
+    function briefCard(card, guided, owned) {
       const kids = [el("p", { class: "pr-brief-head" }, [el("strong", { text: card.title }), " ",
         el("span", { class: "kit-muted", text: tp("problems.brief.head", card.items, { language: card.language }) +
           (card.parts > 1 ? " " + t("problems.brief.part", { part: kit.number(card.part), parts: kit.number(card.parts) }) : "") })])];
       if (card.stage === "plan") {
         kids.push(el("p", { class: "kit-muted", text: t("problems.brief.what", { language: card.language }) }));
+        // While Fix This Language makes this language's briefs the button is off and the reason is shown beside it.
         kids.push(el("div", { class: "kit-actions" }, [
-          kit.button({ label: t("problems.brief.make"), icon: "sparkle", title: t("problems.brief.make_tip"), onClick: function () { ctx.op("makeBrief", { card: card.key }); } })]));
+          kit.button({ label: t("problems.brief.make"), icon: "sparkle", title: t("problems.brief.make_tip"), disabled: Boolean(owned),
+            onClick: function () { ctx.op("makeBrief", { card: card.key }); } })]));
+        if (owned) { kids.push(el("p", { class: "kit-muted", text: t("problems.guided.owns", { language: card.language }) })); }
       } else {
         briefMade(card, guided).forEach(function (node) { kids.push(node); });
         if (card.result) { briefResult(card, guided).forEach(function (node) { kids.push(node); }); }

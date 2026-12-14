@@ -109,7 +109,8 @@ import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } fr
 import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, makeBrief, meaningLocales,
   queueBrief, undoBrief } from "./problemsHandover";
 // Fix This Language: one guided flow per language that composes the rule repairs and the briefs above (problemsGuided.ts).
-import { FixSummary, GUIDED_OPS, GuidedDeps, guidedAnchor, guidedCheck, guidedDismiss, guidedStart, guidedUndoAi, guidedView } from "./problemsGuided";
+import { FixSummary, GUIDED_OPS, GuidedDeps, GuidedScope, guidedAnchor, guidedCheck, guidedDismiss, guidedOwns, guidedStart, guidedUndoAi, guidedView,
+  rowsComplete } from "./problemsGuided";
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow, toolFixable } from "./issuesModel";
@@ -739,10 +740,20 @@ function repairSplit(ctx: TabContext): ReturnType<typeof splitCounts> | null {
   return splitCounts(data);
 }
 
+/**
+ * How much of the project's list is loaded, for Fix This Language: a cut list undercounts, and a language whose rows were
+ * all cut still gets its offer from the check's own exact per-language totals (broken plus warnings, never cut).
+ */
+function guidedScope(ctx: TabContext, state: ProblemsState): GuidedScope {
+  const data = projectData(ctx.check<ProjectCheck>("project"));
+  return { truncated: state.truncated, rowsLocale: state.rowsLocale ?? "", rowsCut: state.rowsCut ?? null,
+    counts: (data?.languages || []).map((l) => ({ locale: l.locale, name: l.name, problems: (l.broken || 0) + (l.warnings || 0) })) };
+}
+
 export function problemsState(ctx: TabContext): ProblemsState {
   const state = problemsBaseState(ctx);
   // Fix This Language: the language list and the flows, read from the rows the state holds (before the screen trims them).
-  return { ...state, guided: guidedView(ctx, state.rows, state.languages) };
+  return { ...state, guided: guidedView(ctx, state.rows, state.languages, guidedScope(ctx, state)) };
 }
 
 function problemsBaseState(ctx: TabContext): ProblemsState {
@@ -1281,6 +1292,16 @@ function guidedDeps(ctx: TabContext): GuidedDeps {
     blocked: () => outdatedRefused(ctx) || writeBlocked(ctx),
     fix: (rows) => doFix(ctx, rows),
     undoIds: () => memoryOf(ctx).undos.map((e) => e.id),
+    // The language's own full list is read when the check cut its list (once per check and language); the answer is
+    // whether that language's rows are all here now (the shared list uncut, or its own list read whole).
+    ensureRows: async (locale) => {
+      const before = problemsState(ctx);
+      if (!before.truncated || rowsComplete(guidedScope(ctx, before), locale)) {
+        return true;
+      }
+      await loadLanguage(ctx, locale);
+      return rowsComplete(guidedScope(ctx, problemsState(ctx)), locale);
+    },
   };
 }
 
@@ -3522,6 +3543,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     case "makeBrief":
     case "followupBrief": {
       const card = typeof record(args).card === "string" ? record(args).card as string : "";
+      // A stale click on a brief the flow is making right now: the flow owns that language's briefs until it ends, so the
+      // click would make the same brief twice (the Brief card draws its button off, with the reason, for the same case).
+      if (op === "makeBrief" && guidedOwns(ctx, card.split("|")[1] ?? "")) {
+        setNotice(ctx, "neutral", ctx.t("Fix This Language is making the briefs for this language now. Wait for it to finish."));
+        return;
+      }
       await makeBrief(ctx, projectArg(ctx), card, op === "followupBrief");
       return;
     }
