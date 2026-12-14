@@ -218,9 +218,9 @@ describe("protocol (contract C-B)", () => {
 describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
-    // Setup 5 (Engine, Languages, Compare Models, Settings, Projects), Translate 4 (Translate, Review, Finish, Website), Check 3
+    // W11: 18 tabs: Setup 3 (Languages, After Translating, Project Settings), This PC 5 (Engine, Models, Projects, Background Helper, PC Settings), Translate 4 (Translate, Review, Finish, Website), Check 3
     // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs) and Setup > After Translating.
-    assert.equal(TABS.length, 16);
+    assert.equal(TABS.length, 18);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));
@@ -304,7 +304,8 @@ describe("screen host", () => {
     r.host.open("engines");
     assert.equal(r.panels.made.length, 2);
     r.panels.of("audit").close();
-    assert.deepEqual(r.host.openSections(), ["setup"]);
+    // W11: Engine is on the "This PC" screen.
+    assert.deepEqual(r.host.openSections(), ["pc"]);
   });
 
   it("ready sends init (Saropa frame, tabs with labels and counts) and the tab state, then checks by itself", async () => {
@@ -924,8 +925,9 @@ describe("run service (contract C-C)", () => {
   }
 
   it("a run with nothing to do puts the earlier run bar back and leaves no log or project check", async () => {
+    // W11: both runs belong to Setup, so the second puts the first back (Engine is on This PC now).
     const { s, spawn, checks, logs } = service();
-    const first = s.start({ tab: "engines", label: "A", script: "translate", args: [], log: "onFailure" });
+    const first = s.start({ tab: "projectSettings", label: "A", script: "translate", args: [], log: "onFailure" });
     spawn.last.child.close(0);
     await first;
     const asked = s.start({ tab: "languages", label: "Steps", script: "translate", args: ["after_run"], log: "always",

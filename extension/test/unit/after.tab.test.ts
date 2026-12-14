@@ -514,7 +514,8 @@ describe("after translating: the app's files", () => {
 
 describe("after translating: the tab", () => {
   it("is the third Setup step, right after Languages, and owns the after_run function", () => {
-    assert.deepEqual(SECTION_TABS.setup.slice(0, 3), ["engines", "languages", "after"]);
+    // W11: Setup is the open project only, so After Translating is its second step.
+    assert.deepEqual(SECTION_TABS.setup, ["languages", "after", "projectSettings"]);
     assert.equal(controller.section, "setup");
     assert.deepEqual(controller.controls.map((c) => c.fn), ["after_run"]);
   });

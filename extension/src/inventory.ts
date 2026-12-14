@@ -19,7 +19,7 @@
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
 export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
-  "translate", "review", "finish", "benchmark", "logs", "website", "translators"] as const;
+  "translate", "review", "finish", "benchmark", "logs", "website", "translators", "helper", "projectSettings"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**
@@ -251,8 +251,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Start and Stop on Setup > Settings > Background and idle runs (UI plan 4.3, item 6b; item 8 removed the
   // Translate screen's copy of the card); the click builds `daemon serve --no-browser` only. The owner go-ahead
   // is never set by it. The same section's idle-runs card starts the helper again from its fix (plan 9.2, item 17).
-  control("daemon.serve", "settings"),
-  control("daemon.stop", "settings"),
+  control("daemon.serve", "helper"),
+  control("daemon.stop", "helper"),
 
   // ---- Run > Review ----
   // UI plan 9.9: Review reads it with --made-by (who made each text, from the language's history file);
@@ -382,11 +382,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("projects.move", "projects"),
 
   // ---- Setup > Settings, developer only ----
-  control("projects.list", "settings"),
+  control("projects.list", "projects"),
   // Setup > Languages holds the switch both ways (UI plan 4.3a), for the open project only; Settings allows
   // only the open project, as the fix of its blocked picks (UI plan 4.3b P9). Translate, Problems, Review and Reports show an Allow Changes button where a write is
   // blocked, so all are listed; the strict inventory check fails when a tab declares a control its row does not name.
-  control("projects.approve", "languages", { also: ["settings", "translate", "problems", "review", "reports", "finish", "website", "translators"] }),
+  control("projects.approve", "languages", { also: ["projectSettings", "translate", "problems", "review", "reports", "finish", "website", "translators"] }),
   control("projects.revoke", "languages"),
   control("build.full", "settings", { dev: true }),
   control("build.check", "settings", { dev: true }),
@@ -484,7 +484,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("settings.show", "settings"),
   // Engines saves the settings beside the models with it too (settings UI plan 4.4); Setup > Languages saves the
   // project's online services and reuse choices with it (settings UI plan 4.3a and 4.5, C5-C7; off Translate since item 8).
-  control("settings.set", "settings", { also: ["engines", "languages"] }),
+  control("settings.set", "settings", { also: ["engines", "languages", "helper", "projectSettings"] }),
   auto("settings.history", "settings"),
   // UI plan 9.7: the one-word "Pause when the PC is busy" list on Settings.
   control("settings.pause_preset", "settings"),

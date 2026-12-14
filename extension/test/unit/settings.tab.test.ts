@@ -138,13 +138,12 @@ describe("settings: the background helper's one line", () => {
   const buttonsOf = (card: FakeElement) => card.findAll((e) => e.tagName === "button").map((b) => b.textContent);
 
   it("switch off and stopped: one neutral line, no Start button anywhere, no warning", () => {
-    const l = screen(rig({ helper: fake().control }).state());
+    const l = helperScreen(rig({ helper: fake().control }).state());
     const card = cardOf(l);
-    // Density limit: a card with nothing wrong starts closed and says what is inside on its header.
-    assert.equal(card.hasAttribute("open"), false);
+    // W11: the card is the whole Background Helper screen, so it starts open and there is no app-wide fold around it.
+    assert.equal(card.hasAttribute("open"), true);
     assert.ok(card.textContent.includes("Translating while the PC is idle"));
-    const appwide = l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
-    assert.equal(appwide.contains(card), false);
+    assert.equal(l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide").length, 0);
     assert.ok(card.textContent.includes("Background helper stopped. It starts when Translate when the PC is idle is turned on."));
     assert.equal(card.classList.contains("level-attention") || card.classList.contains("level-problem"), false);
     assert.equal(l.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Start Background Helper")).length, 0);
@@ -152,7 +151,7 @@ describe("settings: the background helper's one line", () => {
 
   it("the stale PC check no longer decides: it says running, the poll says stopped, the card says stopped only", () => {
     // pcData() carries a running helper, as a check made hours ago would.
-    const text = cardOf(screen(rig({ helper: fake().control, helperState: "stopped" }).state())).textContent;
+    const text = cardOf(helperScreen(rig({ helper: fake().control, helperState: "stopped" }).state())).textContent;
     assert.ok(text.includes("Background helper stopped."));
     assert.ok(!text.includes("Background helper running"));
     assert.ok(!text.includes("Started outside this window"));
@@ -161,20 +160,20 @@ describe("settings: the background helper's one line", () => {
   it("switch off and running: Stop only for this window's own helper", async () => {
     const mine = fake(true);
     const r = rig({ helper: mine.control, helperState: "running" });
-    const l = screen(r.state());
+    const l = helperScreen(r.state());
     assert.ok(cardOf(l).textContent.includes("Background helper running."));
     assert.ok(buttonsOf(cardOf(l)).includes("Stop Background Helper"));
     await r.op("helperStop");
     assert.deepEqual(mine.calls, ["stop"]);
     assert.deepEqual([r.live.stops, r.live.polls], [1, 1]);
     assert.equal(controller.anchor!("helperStop", null, r.ctx), "section:background");
-    const other = screen(rig({ helper: fake().control, helperState: "running" }).state());
+    const other = helperScreen(rig({ helper: fake().control, helperState: "running" }).state());
     assert.ok(!buttonsOf(cardOf(other)).includes("Stop Background Helper"));
   });
 
   it("every state shows exactly one line about the helper", () => {
     for (const helperState of ["checking", "starting", "running", "no_answer", "stopped"] as const) {
-      const card = cardOf(screen(rig({ helper: fake().control, helperState }).state()));
+      const card = cardOf(helperScreen(rig({ helper: fake().control, helperState }).state()));
       const lines = card.findAll((e) => e.tagName === "p" && e.getAttribute("role") === "status" && /ackground helper/.test(e.textContent));
       assert.equal(lines.length, 1, helperState);
     }
@@ -515,7 +514,10 @@ describe("settings controller", () => {
   // UI plan 4.3b P9: the developer list is read only; no window approves or revokes another project.
   it("the developer project list carries no approval: no token, and a sent op or click changes nothing", async () => {
     const r = rig({ dev: true });
-    const rows = r.state().dev.projects as Record<string, unknown>[];
+    // W11: the developer list moved to This PC > Projects (tabs/projects.ts developerProjects); the Settings state keeps
+    // only the read-only checked-projects list every user sees.
+    assert.equal("projects" in r.state().dev, false);
+    const rows = r.state().checkedProjects as Record<string, unknown>[];
     assert.ok(rows.length > 1);
     assert.ok(rows.every((p) => !("token" in p) && !("busy" in p) && !("refusal" in p)));
     await r.op("approve", { name: "old_site" });
@@ -565,7 +567,7 @@ describe("settings controller", () => {
 // ---- the screen --------------------------------------------------------------------
 
 /** Load the real screen scripts, send init and one settings state. */
-function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}) {
+function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}, tab = "settings") {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -588,11 +590,12 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
   // folds: the open, closed and ticked choices the extension kept from an earlier visit.
-  send({ type: "init", section: "setup", active: "settings", strings, features: {}, dev: true, folds,
-    tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
+  // W11: PC Settings and Background Helper are on the "pc" screen, Project Settings on "setup".
+  send({ type: "init", section: tab === "projectSettings" ? "setup" : "pc", active: tab, strings, features: {}, dev: true, folds,
+    tabs: [{ id: "engines", label: "Engines", count: null }, { id: tab, label: "Settings", count: null }],
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [], ...frame } });
   if (state) {
-    send({ type: "tab", tab: "settings", version: 1, state });
+    send({ type: "tab", tab, version: 1, state });
   }
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
   /** A click as the page gets it: the document's watchers first (capture), then the control's own handler. */
@@ -602,6 +605,10 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
   };
   return { win, root, posted, buttons, send, press };
 }
+
+/** W11: the Background Helper and Project Settings screens, drawn by the same script as PC Settings. */
+const helperScreen = (state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}) => screen(state, frame, folds, "helper");
+const projectScreen = (state: unknown, frame: Record<string, unknown> = {}, folds: Record<string, boolean> = {}) => screen(state, frame, folds, "projectSettings");
 
 describe("settings screen", () => {
   it("draws every section, with no Save Changes or Discard Changes at any time", async () => {
@@ -1490,7 +1497,9 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
     pick.value = "gb";
     pick.dispatch("change");
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "flag", args: { locale: "de", country: "gb" } });
-    const idle = l.root.findAll((e) => e.getAttribute("data-row") === "A20")[0];
+    // W11: the idle switch is on the Background Helper screen now, not in PC Settings.
+    assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "A20").length, 0);
+    const idle = helperScreen(rig({ vscode: vscodeDefaults() }).state()).root.findAll((e) => e.getAttribute("data-row") === "A20")[0];
     assert.equal(idle.findAll((e) => e.getAttribute("role") === "switch")[0].disabled, false);
   });
 });
@@ -1514,7 +1523,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   const buttons = (l: ReturnType<typeof screen>, label: string) =>
     cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes(label)).length;
   const draw = (view: Partial<IdleRunsView>, helperState: HelperState, mine = false, log: string | null = null) =>
-    screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view), helperState, helper: helperOf(mine, log) }).state());
+    helperScreen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(view), helperState, helper: helperOf(mine, log) }).state());
 
   it("off and starting are neutral, blocked is yellow with its reason, ready is green", () => {
     const level = (view: Partial<IdleRunsView>, helperState: HelperState) =>
@@ -1532,7 +1541,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "helper_down" }) }).state() as Any;
     assert.ok(!groupOf(state, "schedule").rows.some((r: Any) => r.id === "A20"));
     assert.ok(!groupOf(state, "schedule").reasons.includes("idle_blocked"));
-    const l = screen(state);
+    const l = helperScreen(state);
     assert.equal(cardOf(l).findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
     assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "A20").length, 1);
   });
@@ -1540,20 +1549,20 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   it("a helper that died says so with Try Again, and the header names the problem and the act", async () => {
     const idle = idleWith({ phase: "blocked", why: "helper_down" });
     const r = rig({ vscode: vscodeDefaults(), idleRuns: idle, helperState: "stopped", helper: helperOf(false, "D:\\hub\\helper.log") });
-    const l = screen(r.state());
+    const l = helperScreen(r.state());
     const text = cardOf(l).textContent;
     assert.ok(text.includes("Background helper stopped unexpectedly. It is started again by itself, or press Try Again to start it now."));
     assert.ok(text.includes("Background helper stopped unexpectedly. Try Again."));
     assert.ok(!text.includes("fix below"));
     assert.deepEqual([buttons(l, "Try Again"), buttons(l, "Start Background Helper"), buttons(l, "Open Log")], [1, 0, 1]);
     cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes("Try Again"))[0].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "idleRetry", args: null });
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "helper", op: "idleRetry", args: null });
     await r.op("idleRetry", {});
     assert.equal(idle.retries, 1);
   });
 
   it("missing tool files offer Change Tool Location, which opens the tool folder picker", () => {
-    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_tool" }) }).state());
+    const l = helperScreen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_tool" }) }).state());
     const change = l.buttons("Change Tool Location");
     assert.equal(change.length, 1);
     change[0].click();
@@ -1616,7 +1625,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     assert.ok(!text.includes("body is not JSON") && !text.includes("127.0.0.1"), text);
     assert.deepEqual([buttons(own, "Try Again"), buttons(own, "Open Log")], [1, 1]);
     // A helper started elsewhere cannot be restarted here: the line says what to close, with the logs folder.
-    const other = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(refused), helperState: "running", helper: helperOf(false) }).state());
+    const other = helperScreen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(refused), helperState: "running", helper: helperOf(false) }).state());
     assert.ok(cardOf(other).textContent.includes("Press Stop Background Helper to end it."));
     assert.equal(buttons(other, "Try Again"), 0);
   });
@@ -1643,7 +1652,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     for (const mine of [true, false]) {
       const state = rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state() as Any;
       assert.deepEqual([state.settings.idleSwitch.level, state.settings.idleSwitch.reasons], ["attention", ["idle_blocked"]]);
-      const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state());
+      const l = helperScreen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith(off), helperState: "running", helper: helperOf(mine) }).state());
       assert.ok(cardOf(l).textContent.includes("it was started from an AI coding tool"), cardOf(l).textContent);
       assert.ok(!cardOf(l).textContent.includes("Background helper running."));
       assert.equal(buttons(l, "Restart Background Helper"), 1);
@@ -1658,17 +1667,17 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
     let stops = 0;
     const helper: HelperControl = { ...helperOf(false), stopElsewhere: () => { stops += 1; return Promise.resolve({ ok: false, why: "not_stopped" }); } };
     const r = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "starting" }), helperState: "no_answer", helper });
-    const l = screen(r.state());
+    const l = helperScreen(r.state());
     cardOf(l).findAll((e) => e.tagName === "button" && e.textContent.includes("Stop Background Helper"))[0].click();
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "helperStop", args: null });
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "helper", op: "helperStop", args: null });
     await r.op("helperStop", {});
     assert.equal(stops, 1);
-    assert.ok(cardOf(screen(r.state())).textContent.includes("The background helper could not be stopped. Restart the PC to end it."));
+    assert.ok(cardOf(helperScreen(r.state())).textContent.includes("The background helper could not be stopped. Restart the PC to end it."));
   });
 
   it("a helper that holds the lock without ever answering can be stopped", () => {
     const helper: HelperControl = { ...helperOf(false), lostLock: () => true };
-    const l = screen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_answer" }), helperState: "stopped", helper }).state());
+    const l = helperScreen(rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ phase: "blocked", why: "no_answer" }), helperState: "stopped", helper }).state());
     assert.equal(buttons(l, "Stop Background Helper"), 1);
     assert.ok(!cardOf(l).textContent.includes("Check that Python is installed"));
   });
@@ -2276,7 +2285,7 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     assert.equal(s.settings.project.level, null);
     // The project's own rows never stand in the app-wide assistants group.
     assert.deepEqual(idsOf(s, "assistants").filter((id) => /^C(8|9|10|11)$/.test(id)), []);
-    const l = screen(s);
+    const l = projectScreen(s);
     assert.equal(l.root.findAll((e) => e.getAttribute("data-row") === "C8").length, 0);
     const section = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "project")[0];
     assert.ok(section.textContent.includes("No project folder is open."));
@@ -2296,12 +2305,12 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     assert.deepEqual(r.runs.at(-1)!.args, ["settings", "set", "project:my_app", "settings.agents.access", "\"read\""]);
     assert.equal(rowOf(r.state(), "C8").outcome.line, "Saved.");
     // The screen sends the position and says Saving at once.
-    const l = screen(rig({ project: MY_APP }).state());
+    const l = projectScreen(rig({ project: MY_APP }).state());
     const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-C8")[0];
     assert.equal(select.findAll((e) => e.tagName === "option")[0].textContent, "Same as for all projects (recommended)");
     select.value = "2";
     select.dispatch("change");
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "settings", op: "projectPick", args: { id: "C8", index: 2 } });
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1), { type: "op", tab: "projectSettings", op: "projectPick", args: { id: "C8", index: 2 } });
     assert.ok(l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0].textContent.includes("Saving…"));
   });
 
@@ -2342,7 +2351,7 @@ describe("assistants in the open project (step 8, C8-C11)", () => {
     assert.equal(r.runs.length, 0);
     assert.equal(r.asked.length, 0);
     assert.equal(rowOf(r.state(), "C8").outcome.line, c8.reason);
-    const l = screen(r.state());
+    const l = projectScreen(r.state());
     const select = l.root.findAll((e) => e.tagName === "select" && e.getAttribute("data-focus") === "pick-C8")[0];
     assert.equal(select.disabled, true);
     assert.ok(l.root.findAll((e) => e.getAttribute("data-row") === "C8")[0].textContent.includes("does not allow changes yet"));
@@ -2407,8 +2416,9 @@ describe("settings inventory (plan step 10)", () => {
   it("every drawn setting row has one (i) with the catalog's explanation, and a control or its reason", () => {
     const { r, owned } = widest();
     const about = new Map(owned.map((x) => [x.id, x.about || ""]));
-    const l = screen(r.state());
-    const rows = l.root.findAll((e) => e.classList.contains("set-setting"));
+    // W11: the rows are drawn by three screens (PC Settings, Background Helper, Project Settings) from the one state.
+    const rows = [screen(r.state()), helperScreen(r.state()), projectScreen(r.state())]
+      .flatMap((l) => l.root.findAll((e) => e.classList.contains("set-setting")));
     const seen = new Set<string>();
     for (const row of rows) {
       const id = String(row.getAttribute("data-row") || "").split(":")[0];
@@ -2473,22 +2483,25 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
   /** The app-wide fold of the drawn screen. */
   const appwideNode = (l: ReturnType<typeof screen>) => l.root.findAll((e) => e.getAttribute("data-fold") === "settings.appwide")[0];
 
-  it("the project section comes first and closed while nothing is wrong; every other section is inside the all-projects fold, closed", () => {
-    const l = screen(rig({ project: MY_APP }).state());
+  it("W11: Project Settings is the project card alone and open; PC Settings has neither the project nor the helper card", () => {
+    const state = rig({ project: MY_APP }).state();
+    const l = projectScreen(state);
     const project = sectionNode(l, "project");
-    const appwide = appwideNode(l);
     assert.ok(project.textContent.includes("This project: my_app"));
-    assert.equal(project.hasAttribute("open"), false, "a project with nothing wrong starts closed (density limit)");
+    // The card is the whole screen, so it starts open, with no app-wide fold and no search around it.
+    assert.equal(project.hasAttribute("open"), true);
+    assert.equal(appwideNode(l), undefined);
+    assert.equal(project.findAll((e) => e.getAttribute("data-row") === "C8").length, 1);
+    const pc = screen(state);
+    assert.equal(sectionNode(pc, "project"), undefined);
+    assert.equal(sectionNode(pc, "background"), undefined);
+    assert.equal(pc.root.findAll((e) => e.getAttribute("data-row") === "C8").length, 0);
+    // Every other section is inside the app-wide fold, closed.
+    const appwide = appwideNode(pc);
     assert.equal(appwide.hasAttribute("open"), false, "settings for all projects start closed");
-    assert.ok(appwide.textContent.includes("Settings for all projects"));
-    // The project section is not inside the fold; the app-wide groups and the PC sections are.
-    assert.equal(appwide.findAll((e) => e.getAttribute("data-section") === "project").length, 0);
     for (const id of ["languages", "assistants", "folders", "setup", "history"]) {
       assert.equal(appwide.findAll((e) => e.getAttribute("data-section") === id).length, 1, id);
     }
-    // The open project's assistant rows stand in its own section only.
-    assert.equal(project.findAll((e) => e.getAttribute("data-row") === "C8").length, 1);
-    assert.equal(appwide.findAll((e) => e.getAttribute("data-row") === "C8").length, 0);
   });
 
   it("a closed app-wide fold shows the worst status inside it and how many sections need it", () => {
@@ -2509,7 +2522,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     // No token: nothing on this tab takes the approval back.
     assert.equal(a.token, null);
     assert.equal(r.state().settings.project.level, "ok");
-    const section = sectionNode(screen(r.state()), "project");
+    const section = sectionNode(projectScreen(r.state()), "project");
     assert.equal(section.findAll((e) => e.tagName === "button" && /Allow/.test(e.textContent)).length, 0);
   });
 
@@ -2519,7 +2532,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(p.level, "attention");
     assert.ok(p.reasons.includes("not_allowed_here"));
     assert.equal(rowOf(r.state(), "C8").disabled, true);
-    const l = screen(r.state());
+    const l = projectScreen(r.state());
     const section = sectionNode(l, "project");
     assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
     assert.ok(section.textContent.includes("Changes not allowed. Press Allow Changes."));
@@ -2540,7 +2553,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(p.level, "problem");
     // The refusal is not in the notice at the top: it stands in the project's section.
     assert.equal(r.state().notice, null);
-    const section = sectionNode(screen(r.state()), "project");
+    const section = sectionNode(projectScreen(r.state()), "project");
     assert.ok(section.textContent.includes("Refused."));
     assert.equal(section.findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
   });
@@ -2552,7 +2565,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     assert.equal(p.approval.protected, true);
     assert.equal(p.approval.token, null);
     assert.ok(!p.reasons.includes("not_allowed_here"), "nothing can clear it, so it is not a warning");
-    const section = sectionNode(screen(r.state()), "project");
+    const section = sectionNode(projectScreen(r.state()), "project");
     assert.ok(section.textContent.includes("permanently read-only"));
     assert.ok(section.textContent.includes("bugs folder"));
     assert.equal(section.findAll((e) => e.tagName === "button" && /Allow/.test(e.textContent)).length, 0);
@@ -2567,7 +2580,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     const p = r.state().settings.project;
     assert.equal(p.approval.known, false);
     assert.deepEqual(p.reasons, []);
-    const l = screen(r.state());
+    const l = projectScreen(r.state());
     const section = sectionNode(l, "project");
     assert.ok(section.textContent.includes("new_app has not been checked yet."));
     const open = section.findAll((e) => e.tagName === "button" && e.textContent === "Open Translate")[0];
@@ -2581,7 +2594,7 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     data.view.projects.find((p: Any) => p.name === "my_app").settings.locales = ["de", "fr"];
     const r = rig({ project: MY_APP, results: { settings: good("settings", data) } });
     assert.equal("languages" in r.state().settings.project, false);
-    const section = sectionNode(screen(r.state()), "project");
+    const section = sectionNode(projectScreen(r.state()), "project");
     assert.ok(!section.textContent.includes("German, French"));
   });
 
@@ -2665,13 +2678,13 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
 
   it("Allow Changes keeps its part in view while its click is acted on", () => {
     const state = calm(rig({ project: OLD_SITE, results: { pc: noSetup() } }).state());
-    const l = screen(state);
-    attention(l, true);
+    // W11: Project Settings has no "Needs attention" box; its one card is always in view.
+    const l = projectScreen(state);
     section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes")[0].fire("click");
     const after = copy(state);
     after.settings.project.approval.busy = true;
     next(l, after, 2);
-    assert.ok(section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allowing...").some(seen));
+    assert.ok(section(l, "project").findAll((e) => e.tagName === "button" && e.textContent === "Allowing...").length > 0);
   });
   it("a run bar with Stop is never filtered, searched or folded away", () => {
     const l = screen(calm(rig({ results: { pc: noSetup() } }).state()));
@@ -2764,7 +2777,7 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     const data = settingsData();
     data.projects[1].protected = true;
     const state = rig({ dev: true, project: MY_APP, results: { settings: good("settings", data) } }).state();
-    assert.equal(state.dev.projects[1].protected, true);
+    assert.equal(state.checkedProjects[1].protected, true);
     const checked = section(screen(state), "checked_projects");
     assert.equal(checked.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 0);
     assert.ok(checked.textContent.includes("never changes old_site"), checked.textContent);
@@ -2868,7 +2881,7 @@ describe("settings: density limit", () => {
   });
 
   it("a project that does not allow changes opens its own section, with Allow Changes beside the warning", () => {
-    const l = screen(rig({ project: OLD_SITE }).state());
+    const l = projectScreen(rig({ project: OLD_SITE }).state());
     const project = l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "project")[0];
     assert.ok(project.hasAttribute("open"));
     assert.equal(project.findAll((e) => e.tagName === "button" && e.textContent === "Allow Changes").length, 1);
@@ -2881,7 +2894,11 @@ describe("settings: density limit", () => {
     const l = screen(state);
     const rows: Any[] = [];
     for (const g of state.settings.catalog) { rows.push(...g.rows); }
-    rows.push(...state.settings.project.rows);
+    // W11: the project's own rows are on Project Settings, not inside PC Settings' fold; checked there.
+    const mine = projectScreen(state);
+    for (const row of state.settings.project.rows) {
+      assert.ok(rowNode(mine, row.id), `${row.id}: on Project Settings`);
+    }
     assert.ok(rows.length > 40, `the fixture catalog is the whole catalog (${rows.length} rows)`);
     const missing: string[] = [];
     for (const row of rows) {

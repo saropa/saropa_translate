@@ -92,39 +92,42 @@ describe("sections (R36)", () => {
   it("Translate, Check, then Setup (W4); Models is the Setup row right after Engine (W4 engine/model split)", () => {
     const s = sections(t);
     // W4 (owner decision D2): the daily task first, the one-time setup last.
-    assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup"]);
+    assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup", "This PC"]);
     // Languages is the project's own setup (UI plan 4.3a). Owner ruling (engine/model split): Models (the former
     // Compare Models) is the row right after Engine. W10 (D4): Finish is named Commit.
     assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
-      ["Problems", "Reports", "Logs", "For Translators"], ["Engine", "Models", "Languages", "After Translating", "Settings", "Projects"]]);
+      ["Problems", "Reports", "Logs", "For Translators"], ["Languages", "After Translating", "Project Settings"],
+      // W11: "This PC", the same for every project; Models right after Engine (owner ruling).
+      ["Engine", "Models", "Projects", "Background Helper", "PC Settings"]]);
     // The tab strip and editor show the same names as the sidebar.
     for (const e of s.flatMap((x) => x.entries)) {
       assert.equal(e.label, tabLabel(e.tab, t), e.tab);
     }
     // Owner ruling: screen titles equal sidebar names; each section is one screen with exactly its tabs. The screens'
     // own order (SECTION_IDS) is a contract with the webview and stays as it was.
-    assert.deepEqual(s.map((x) => x.id), ["run", "audit", "setup"]);
+    assert.deepEqual(s.map((x) => x.id), ["run", "audit", "setup", "pc"]);
     assert.deepEqual([...s.map((x) => x.id)].sort(), [...SECTION_IDS].sort());
     assert.deepEqual(s.map((x) => x.title), s.map((x) => sectionLabel(x.id, t)));
     // One word and an icon each and the entries are
     // exactly the screen tabs.
     for (const e of s.flatMap((x) => x.entries)) {
       // After Translating is named for the task the owner could not find otherwise (owner request).
-      assert.match(e.label, e.tab === "after" ? /^After Translating$/ : e.tab === "translators" ? /^For Translators$/ : /^[A-Z][a-z]+$/);
+      assert.match(e.label, e.tab === "after" ? /^After Translating$/ : e.tab === "translators" ? /^For Translators$/
+        : ["helper", "projectSettings", "settings"].includes(e.tab) ? /^(Background Helper|Project Settings|PC Settings)$/ : /^[A-Z][a-z]+$/);
       assert.ok(e.icon);
     }
     assert.deepEqual(s.flatMap((x) => x.entries.map((e) => e.tab)).sort(), [...TAB_IDS].sort());
   });
 
-  it("package.json has the container with the activity-bar icon and the three views, Setup last and collapsed", () => {
+  it("package.json has the container with the activity-bar icon and the four views, Setup and This PC last and collapsed", () => {
     const c = MANIFEST.contributes;
     assert.equal(c.viewsContainers.activitybar[0].icon, "media/saropa-translate-activitybar.svg");
     assert.ok(fs.existsSync(path.join(EXTENSION, c.viewsContainers.activitybar[0].icon)));
     assert.deepEqual(c.views.saropaTranslate.map((v: { id: string }) => v.id), sections(t).map((s) => s.view));
     // Only Setup starts collapsed: the home's steps lead into it when needed.
     assert.deepEqual(c.views.saropaTranslate.filter((v: { visibility?: string }) => v.visibility === "collapsed")
-      .map((v: { id: string }) => v.id), ["saropaTranslate.setup"]);
+      .map((v: { id: string }) => v.id), ["saropaTranslate.setup", "saropaTranslate.pc"]);
   });
 
   // Activity plan surface 2: no run percent badge; the problem count on Check is the only badge.

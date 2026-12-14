@@ -26,7 +26,7 @@ export interface ScreenHtmlOptions {
   cspSource: string;
   nonce: string;
   lang: string;
-  /** The screen this panel shows ("setup", "audit" or "run"). */
+  /** The screen this panel shows ("setup", "audit", "run" or "pc"). */
   section: string;
   /** The webview URI of dashboard/flags/, ending in a slash (SaropaKit.flag reads it from <html>). */
   flagsBase?: string;
@@ -46,7 +46,7 @@ export function buildScreenHtml(template: string, o: ScreenHtmlOptions): string 
   }
   const lang = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(o.lang) ? o.lang : "en";
   // Only a known screen id goes on the page; the screen script reads it before init arrives.
-  const section = /^(setup|audit|run)$/.test(o.section) ? o.section : "audit";
+  const section = /^(setup|audit|run|pc)$/.test(o.section) ? o.section : "audit";
   // The icon font lives in the extension, not in dashboard/, so its link is added here.
   let html = template
     .replace(CODICON_MARK, () => (o.codiconCss ? `<link rel="stylesheet" href="${attr(o.codiconCss)}">` : CODICON_MARK))

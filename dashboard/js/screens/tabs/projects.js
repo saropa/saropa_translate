@@ -144,10 +144,10 @@
     ]);
   }
 
-  /** Open Settings, where the idle switch and its card live. Gray everywhere (UX redesign 5.2). */
+  /** Open Background Helper (W11: the idle switch and its card left Settings). Gray everywhere (UX redesign 5.2). */
   function settingsButton(ctx, kind) {
-    return kit.button({ label: t("projects.idle.open_settings"), icon: "settings-gear", kind: kind || "secondary",
-      busyOnClick: false, onClick: function () { ctx.send({ type: "switchTab", tab: "settings" }); } });
+    return kit.button({ label: t("projects.idle.open_settings"), icon: "sync", kind: kind || "secondary",
+      busyOnClick: false, onClick: function () { ctx.send({ type: "switchTab", tab: "helper" }); } });
   }
 
   /**
@@ -182,6 +182,25 @@
       // A click on a project that left the list: said once under the list (nothing changed).
       note
     ]);
+  }
+
+  /**
+   * W11: the developer-only list of every project and whether the tool may change it, read only. A protected project is
+   * permanently read-only (plain information); not allowing changes is a valid choice, so it is neutral, never a warning.
+   */
+  function developerCard(state) {
+    const list = state.developerProjects;
+    if (!list) { return null; }
+    return el("section", { class: "projects-card", "aria-label": t("projects.dev.title") }, [
+      el("h3", { text: t("projects.dev.title") }),
+      list.length ? el("ul", { class: "projects-list" }, list.map(function (p) {
+        return el("li", { class: "projects-row" }, [
+          el("div", { class: "projects-line" }, [el("strong", { text: p.name }),
+            p.protected ? el("span", { class: "kit-muted" }, [kit.icon("lock"), el("span", { text: t("projects.dev.protected") })])
+              : kit.status({ level: p.approved ? "ok" : "neutral", word: t(p.approved ? "projects.dev.approved" : "projects.dev.not_approved") }).node]),
+          el("code", { class: "kit-path", text: p.path })]);
+      })) : el("p", { class: "kit-muted", text: t("projects.dev.none") }),
+      el("p", { class: "kit-muted", text: t("projects.dev.where") })]);
   }
 
   /**
@@ -285,8 +304,9 @@
       }
       first = null;
       if (!slots) {
-        slots = { off: slot("projects-slot"), failed: slot("projects-slot"), head: slot("projects-slot"), list: slot("projects-slot") };
-        holder.replaceChildren(slots.off.node, slots.failed.node, slots.head.node, slots.list.node);
+        slots = { off: slot("projects-slot"), failed: slot("projects-slot"), head: slot("projects-slot"), list: slot("projects-slot"),
+          dev: slot("projects-slot") };
+        holder.replaceChildren(slots.off.node, slots.failed.node, slots.head.node, slots.list.node, slots.dev.node);
       }
       // The keyboard's button, read before this redraw removes it; focus moved elsewhere is forgotten.
       if (ownButton(root.document.activeElement)) {
@@ -307,6 +327,8 @@
       slots.head.draw(listed && !bad ? headParts : null, function () { return listed && !bad ? head(state, ctx) : null; });
       slots.list.draw(listed ? [state.rows, state.busy, state.note, state.canOpen] : null,
         function () { return listed ? listCard(state, ctx) : null; });
+      // W11: the developer list, only while developer functions are on.
+      slots.dev.draw(listed && state.developerProjects ? state.developerProjects : null, function () { return listed ? developerCard(state) : null; });
       // After the host's own redraw steps, which park focus on the panel when the focused control is gone.
       if (wanted && typeof root.setTimeout === "function") {
         const busy = Boolean(state.busy);

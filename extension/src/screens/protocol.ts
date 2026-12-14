@@ -26,8 +26,10 @@ import { StatusLevel } from "./status";
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
 // "activity" (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
 // Translate tab right after the home, also reached from the top of the sidebar and the status bar.
-export const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
+export const TAB_IDS = ["engines", "languages", "after", "settings", "helper", "projectSettings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
   "issues", "reports", "logs", "website", "translators"] as const;
+// W11: "helper" (Background Helper) and "projectSettings" (Project Settings) are new tabs; "settings" is PC Settings now.
+// The old ids stay, so links and saved state keep working.
 export type TabId = typeof TAB_IDS[number];
 
 /**
@@ -52,7 +54,8 @@ export function tabOfLink(value: unknown): TabId | null {
  * The three screens, in job order: Setup, Translate ("run"), Check ("audit"). Checking used to come before
  * translating, which put the job's last stage first (UI plan section 3).
  */
-export const SECTION_IDS = ["setup", "run", "audit"] as const;
+// W11: "pc" ("This PC") holds what is the same for every project; "setup" holds the open project's own setup only.
+export const SECTION_IDS = ["setup", "run", "audit", "pc"] as const;
 export type SectionId = typeof SECTION_IDS[number];
 
 /**
@@ -66,7 +69,12 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // Projects (UI plan 4.3b, owner ruling) is the one tool-wide list: on/off for background runs and priority.
   // Models (tab id "benchmark", formerly Compare Models) is the model choice: sizes, download, compare, use. Owner ruling:
   // it sits right after Engine (the runtime), since a model is chosen once the runtime works.
-  setup: ["engines", "benchmark", "languages", "after", "settings", "projects"],
+  // W11: Setup is the open project only (Languages, After Translating, Project Settings).
+  setup: ["languages", "after", "projectSettings"],
+  // W11: "This PC", the same for every project. Engine is the runtime; Models follows it (owner ruling); Projects is the one
+  // central list (background on/off and priority); Background Helper holds the helper and idle settings that left
+  // Settings; PC Settings is the machine-wide part of Settings (tab id "settings").
+  pc: ["engines", "benchmark", "projects", "helper", "settings"],
   // Finish (UI plan 9.1, labeled "Commit" since W10) closes the job: see, compare and commit the translation files a
   // run changed. The id stays "finish": links and saved state name it.
   // Activity follows the home: the run the home starts is followed there (Activity plan section 3).

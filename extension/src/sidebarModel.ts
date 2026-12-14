@@ -73,17 +73,22 @@ export function sections(t: Translate): Section[] {
         hint: t("For people who read the language. Most projects do not need this page.") },
     ] },
     { id: "setup", view: "saropaTranslate.setup", title: t("Setup"), entries: [
-      { tab: "engines", icon: "server-process", label: t("Engine") },
-      // The model choice (owner ruling: renamed Models, right after Engine): sizes, download, compare and use.
-      { tab: "benchmark", icon: "pulse", label: t("Models"),
-        hint: t("Choose, download and compare the models that translate.") },
-      // The project's own setup (UI plan 4.3a): its languages, file changes, translation files and choices.
+      // W11: Setup is the open project only: its languages, what it does once translations are written, and its own settings.
       { tab: "languages", icon: "list-unordered", label: t("Languages") },
       // What the project does once translations are written (publish, code generation): off until the owner turns a step on.
       { tab: "after", icon: "tasklist", label: t("After Translating") },
-      { tab: "settings", icon: "settings-gear", label: t("Settings") },
-      // The one tool-wide list of projects (UI plan 4.3b): on/off for background runs and their priority. Its count pill is the registered projects.
+      { tab: "projectSettings", icon: "settings-gear", label: t("Project Settings") },
+    ] },
+    // W11: "This PC": what is the same for every project. Engine and Models (owner ruling: Models right after Engine) come
+    // first, then the one central Projects list (its count pill is the registered projects), the Background Helper and PC Settings.
+    { id: "pc", view: "saropaTranslate.pc", title: t("This PC"), entries: [
+      { tab: "engines", icon: "server-process", label: t("Engine") },
+      { tab: "benchmark", icon: "pulse", label: t("Models"),
+        hint: t("Choose, download and compare the models that translate.") },
       { tab: "projects", icon: "list-ordered", label: t("Projects") },
+      { tab: "helper", icon: "sync", label: t("Background Helper"),
+        hint: t("Runs translations in the background while this PC is idle.") },
+      { tab: "settings", icon: "settings-gear", label: t("PC Settings") },
     ] },
   ];
 }
@@ -523,14 +528,19 @@ export function sectionOptions(t: Translate): Record<SectionId, SectionOption[]>
   const option = (key: string, label: string, disabled?: string): SectionOption => ({ key, label, def: GEAR_OPTIONS[key], disabled });
   return {
     setup: [
-      option("setup.developerFunctions", t("Show tool developer functions")),
-      option("setup.onlineModelCheck", t("Look online for newer versions once a day")),
       option("setup.onlyAttention", t("Show only what needs attention")),
     ],
     audit: [
       option("audit.includeSettingsCheck", t("Include the project settings check")),
       option("audit.problemBadge", t("Show the problem count")),
       option("audit.warningsAsProblems", t("Count warnings as problems")),
+    ],
+    // W11: This PC has no gear: its options are the Setup gear's (the update check and developer functions are machine-wide).
+    // W11: the machine-wide options moved here from the Setup gear: the daily online check and developer functions are the same
+    // for every project. The keys are unchanged, so every saved choice holds.
+    pc: [
+      option("setup.developerFunctions", t("Show tool developer functions")),
+      option("setup.onlineModelCheck", t("Look online for newer versions once a day")),
     ],
     run: [
       // Fix (review): the same switch also governs the translation finish notification (notifier.runFinishedNotice), so
@@ -577,6 +587,8 @@ export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = 
   // Log stays on the home's run panel. All of them stay in the Command Palette.
   run: ["refreshRun"],
   audit: ["refreshAudit", "openReport", "openLogs"],
+  // W11: This PC's own menu: refresh its status. The tool logs and data folder stay in the Setup menu.
+  pc: ["refreshPc"],
 };
 
 /**

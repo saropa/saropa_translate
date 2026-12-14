@@ -897,7 +897,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
   return {
     id: "benchmark",
     // Setup, not Translate: comparing models is an optional setup step before the first translation.
-    section: "setup",
+    section: "pc",
     // The engine check says which models are downloaded; its result never replaces the benchmark's. The project
     // and review checks give a project comparison the project's name, languages and approval; the settings check
     // says which too-big models may still load.

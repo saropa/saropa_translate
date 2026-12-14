@@ -17,8 +17,9 @@ import { keptKey } from "../../src/git/finishModel";
 import { FOLDER, fakeCtx, fixture, keptStore, passed, results, screen, siteResults } from "./languagesHarness";
 
 describe("languages controller", () => {
-  it("is second in Setup, after Engines; the optional Compare Models is last (W10)", () => {
-    assert.deepEqual(SECTION_TABS.setup, ["engines", "languages", "after", "settings", "projects", "benchmark"]);
+  it("W11: Languages leads Setup, which is the open project only; the machine-wide tabs are on This PC", () => {
+    assert.deepEqual(SECTION_TABS.setup, ["languages", "after", "projectSettings"]);
+    assert.deepEqual(SECTION_TABS.pc, ["engines", "benchmark", "projects", "helper", "settings"]);
   });
 
   // W10: Choose English File… on the Translate home and Setup > Engine opens this page with { pick: "source" }.

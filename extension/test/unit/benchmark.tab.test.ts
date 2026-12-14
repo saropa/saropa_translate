@@ -753,8 +753,8 @@ describe("benchmark: Run Again of a blocked model run", () => {
 });
 
 describe("Compare Models: Use This Model", () => {
-  it("sits in Setup", () => {
-    assert.equal(harness().controller.section, "setup");
+  it("sits on This PC (W11: models are the same for every project)", () => {
+    assert.equal(harness().controller.section, "pc");
   });
 
   it("offers it on each downloaded model of the results that is not in use", () => {

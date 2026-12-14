@@ -33,8 +33,8 @@
   // "translators": Check > For Translators, the manual tools for people who read the language.
   // "activity": Translate > Activity, the one list of what runs, waits and finished today.
   const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "activity", "review", "finish", "website",
-    "benchmark", "translators"];
-  const SECTION_IDS = ["setup", "audit", "run"];
+    "benchmark", "translators", "helper", "projectSettings"];
+  const SECTION_IDS = ["setup", "audit", "run", "pc"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"
   // carries a script error of this page to the extension log (never shown on the screen).
   const OUT_TYPES = ["ready", "switchTab", "refresh", "stopCheck", "stop", "pause", "keepGoing", "resume", "openLog", "openRef", "op", "confirm", "cancelConfirm", "service", "command", "fold",

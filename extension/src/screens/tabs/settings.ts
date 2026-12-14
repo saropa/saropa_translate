@@ -79,6 +79,8 @@ const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
 
 /** Every control of the tab, by inventory id (owner rule R34). */
+// W11: this list is PC Settings' (machine-wide). The helper's and the project's controls moved to HELPER_CONTROLS and
+// PROJECT_CONTROLS below; the all-projects developer list (projects.list) moved to the Projects tab.
 const controls: ControlSpec[] = [
   { fn: "settings.show", label: "Settings", gate: "auto" },
   // The same command from every other control (pick lists, chips, times, folders): each saves on first use.
@@ -88,8 +90,6 @@ const controls: ControlSpec[] = [
   // The same command from Folders: Add Folder… and Remove save the protected folder list at once (O-S5).
   { fn: "settings.set", label: "Add Folder…", gate: "write" },
   { fn: "settings.set", label: "Remove", gate: "write" },
-  // The same command for the open project's assistant choices (C8-C11, plan step 8), scope project:NAME.
-  { fn: "settings.set", label: "What assistants may do in this project", gate: "write" },
   // UI plan 9.7: the busy preset list (Pause sooner, Recommended, Pause later) saves one word at once.
   { fn: "settings.pause_preset", label: "Pause when the PC is busy", gate: "write" },
   { fn: "settings.history", label: "Change History", gate: "auto" },
@@ -103,18 +103,8 @@ const controls: ControlSpec[] = [
   // Re-check of an unconfirmed restart (recheckFolder): a read of Ollama's log, so the gate is read.
   { fn: "setup.verify", label: "Re-check", gate: "read" },
   { fn: "profile_storage.measure", label: "Test Drive Speed", gate: "write" },
-  // Shown only when "Translate when the PC is idle" could not get its helper: starts or restarts it.
-  { fn: "daemon.serve", label: "Try Again", gate: "write" },
   { fn: "daemon.status", label: "Background Helper", gate: "dev" },
   { fn: "daemon.signals", label: "Power and Graphics Signals", gate: "dev" },
-  { fn: "projects.list", label: "Checked Projects", gate: "dev" },
-  // Allow Changes for the open project, in the "This project" section, for everyone: only as the fix of the
-  // assistant picks it blocks. Taking it back is the switch on Setup > Languages (UI plan 4.3, item 6b).
-  { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
-  // Background and idle runs (UI plan 4.3 section 2): stop this window's helper while the idle switch is off.
-  { fn: "daemon.serve", label: "Stop Background Helper", gate: "write" },
-  // The same button for a helper started elsewhere, which is stuck or running with the idle switch off.
-  { fn: "daemon.stop", label: "Stop Background Helper", gate: "write" },
   { fn: "build.full", label: "Check and Test", gate: "dev" },
   { fn: "build.check", label: "Check Only", gate: "dev" },
   { fn: "build.test", label: "Test Only", gate: "dev" },
@@ -123,6 +113,30 @@ const controls: ControlSpec[] = [
   // The release script's dry run: every check, the tests and a package; nothing is pushed or uploaded.
   // The real release stays in a terminal (it asks about sign-ins and needs a person at the console).
   { fn: "publish.dry_run", label: "Preview Release", gate: "dev" },
+];
+
+/**
+ * W11: the Background Helper tab's controls (the idle switch's saves, its Try Again and the Stop buttons). They left
+ * Settings with the card that draws them.
+ */
+const HELPER_CONTROLS: ControlSpec[] = [
+  // The idle switch and the overnight window save through the same command as every settings row.
+  { fn: "settings.set", label: "Setting switch", gate: "write" },
+  // Shown only when "Translate when the PC is idle" could not get its helper: starts or restarts it.
+  { fn: "daemon.serve", label: "Try Again", gate: "write" },
+  // Background and idle runs (UI plan 4.3 section 2): stop this window's helper while the idle switch is off.
+  { fn: "daemon.serve", label: "Stop Background Helper", gate: "write" },
+  // The same button for a helper started elsewhere, which is stuck or running with the idle switch off.
+  { fn: "daemon.stop", label: "Stop Background Helper", gate: "write" },
+];
+
+/** W11: the Project Settings tab's controls: the open project's assistant picks and the Allow Changes fix. */
+const PROJECT_CONTROLS: ControlSpec[] = [
+  // The open project's assistant choices (C8-C11, plan step 8), scope project:NAME.
+  { fn: "settings.set", label: "What assistants may do in this project", gate: "write" },
+  // Allow Changes for the open project: only as the fix of the assistant picks it blocks. Taking it back is the switch
+  // on Setup > Languages (UI plan 4.3, item 6b).
+  { fn: "projects.approve", label: "Allow Changes (this project)", gate: "write" },
 ];
 
 /** One clicked value kept on screen: `saved` flips once the write succeeded; `at` is the check time at the click. */
@@ -1975,7 +1989,6 @@ function developer(ctx: TabContext) {
     return null;
   }
   const pc = shown(ctx.check<PcData>("pc"));
-  const projects = shown(ctx.check<SettingsData>("settings"))?.projects ?? null;
   // The same live source as the Background and idle runs card. Fix: this came from the daily PC check, so it
   // could say "Running" for a helper that had been gone for hours.
   const live = ctx.helperStatus;
@@ -1984,10 +1997,7 @@ function developer(ctx: TabContext) {
     helper: live && live.state() !== "checking" ? { running: live.state() === "running", state: doc?.daemon?.state || null,
       jobs: (doc?.jobs || []).length } : null,
     signals: pc?.signals ? Object.entries(pc.signals).map(([name, v]) => ({ name, value: JSON.stringify(v) })) : null,
-    // Read only (UI plan 4.3b P9): this window never approves or revokes another project; each project's
-    // own Languages page does that, reached by opening the project from Setup > Projects.
-    projects: projects ? projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved,
-      protected: p.protected === true })) : null,
+    // W11: the all-projects developer list moved to This PC > Projects (tabs/projects.ts developerProjects).
   };
 }
 
@@ -2828,7 +2838,8 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
 // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
 export const controller: TabController = {
   id: "settings",
-  section: "setup",
+  // W11: PC Settings is machine-wide, so it is on the "This PC" screen.
+  section: "pc",
   checks: ["prereq", "settings", "pc"],
   controls,
   state,
@@ -2902,4 +2913,41 @@ export const controller: TabController = {
   },
   handle,
   confirm,
+};
+
+/**
+ * W11: the Background Helper tab. It shares the Settings tab's view model, ops and confirmations (the idle switch, the
+ * helper's line and the overnight window are one card of that state); the screen draws only that card for this id.
+ * Its count and level are the helper's own, so the sidebar row warns only for a problem this screen can fix.
+ */
+export const helperController: TabController = {
+  ...controller,
+  id: "helper",
+  section: "pc",
+  controls: HELPER_CONTROLS,
+  // The helper's line comes from the live status monitor; only the settings check is read (the idle rows).
+  checks: ["prereq", "settings"],
+  count: () => null,
+  level: (ctx) => {
+    const level = idleSwitchView(ctx, shown(ctx.check<SettingsData>("settings"))).level;
+    return level === "problem" || level === "attention" ? level : null;
+  },
+};
+
+/**
+ * W11: the Project Settings tab (Setup, the open project). It shares the Settings view model and ops; the screen draws
+ * only the "This project" section for this id. Its level is that section's own.
+ */
+export const projectSettingsController: TabController = {
+  ...controller,
+  id: "projectSettings",
+  section: "setup",
+  controls: PROJECT_CONTROLS,
+  checks: ["prereq", "settings"],
+  count: () => null,
+  level: (ctx) => {
+    const data = shown(ctx.check<SettingsData>("settings"));
+    const level = data ? projectView(ctx, data).level : null;
+    return level === "problem" || level === "attention" ? level : null;
+  },
 };

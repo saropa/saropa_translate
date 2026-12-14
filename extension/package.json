@@ -169,6 +169,12 @@
         "icon": "$(gear)"
       },
       {
+        "command": "saropaTranslate.pcOptions",
+        "title": "%command.pcOptions%",
+        "category": "%command.category%",
+        "icon": "$(gear)"
+      },
+      {
         "command": "saropaTranslate.auditOptions",
         "title": "%command.auditOptions%",
         "category": "%command.category%",
@@ -183,6 +189,11 @@
       {
         "command": "saropaTranslate.refreshSetup",
         "title": "%command.refreshSetup%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "saropaTranslate.refreshPc",
+        "title": "%command.refreshPc%",
         "category": "%command.category%"
       },
       {
@@ -563,6 +574,16 @@
           "group": "navigation"
         },
         {
+          "command": "saropaTranslate.pcOptions",
+          "when": "view == saropaTranslate.pc",
+          "group": "navigation"
+        },
+        {
+          "command": "saropaTranslate.refreshPc",
+          "when": "view == saropaTranslate.pc",
+          "group": "1_actions@1"
+        },
+        {
           "command": "saropaTranslate.runOptions",
           "when": "view == saropaTranslate.run",
           "group": "navigation"
@@ -640,6 +661,12 @@
           "name": "%view.setup%",
           "icon": "$(tools)",
           "visibility": "collapsed"
+        },
+        {
+          "id": "saropaTranslate.pc",
+          "name": "%view.pc%",
+          "icon": "$(server-process)",
+          "visibility": "collapsed"
         }
       ]
     },
@@ -686,7 +713,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), settings, projects (the list of projects: background runs on or off and their priority), benchmark (Compare Models),translate (the home: the Translate button, the run and the language table), activity (what runs, waits and finished today), review, finish, problems, issues, reports, logs (the dated run logs) or translators (For Translators: the manual tools for people who read the language). Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), settings (PC Settings), helper (Background Helper), projectSettings (Project Settings), projects (the list of projects: background runs on or off and their priority), benchmark (Compare Models),translate (the home: the Translate button, the run and the language table), activity (what runs, waits and finished today), review, finish, problems, issues, reports, logs (the dated run logs) or translators (For Translators: the manual tools for people who read the language). Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -703,6 +730,8 @@
                 "languages",
                 "after",
                 "settings",
+                "helper",
+                "projectSettings",
                 "projects",
                 "benchmark",
                 "translate",

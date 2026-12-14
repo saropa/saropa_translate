@@ -16,7 +16,7 @@
  *   - Python or the tool files missing: Open Engine;
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
  *   - a window that did not open: said in the row, with Try Again;
- *   - idle runs on but unable to start: one line with Open Settings, where the idle card names the cause;
+ *   - idle runs on but unable to start: one line with Open Background Helper, where the idle card names the cause;
  *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
  *     Open Languages (this window's), where it is fixed.
  * Off, idle runs being off, and a row's "Running" badge (a helper job of that project is at work) are neutral:
@@ -93,6 +93,12 @@ export interface ProjectsView {
   idleBlocked: boolean;
   /** False when this host cannot open a folder window: Open is then not drawn. */
   canOpen: boolean;
+  /**
+   * W11: the all-projects developer list (each project's name, folder and whether the tool may change it), moved here from
+   * Settings: the list is about every project, so it belongs with the one central Projects page. Null unless developer
+   * functions are on, and while the list is unread.
+   */
+  developerProjects: { name: string; path: string; approved: boolean; protected: boolean }[] | null;
 }
 
 /** Memory keys of this tab. */
@@ -204,7 +210,7 @@ function state(ctx: TabContext): ProjectsView {
   const idleSetting = ctx.setting ? ctx.setting(IDLE_SETTING) : undefined;
   const base: ProjectsView = { status: "loading", prereq: null, checkedAt: null, error: null, lastGood: false, retrying: false,
     rows: [], busy: (ctx.memory[BUSY] as ProjectsView["busy"]) ?? null, note: (ctx.memory[NOTE] as ProjectsNote | undefined) ?? null,
-    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, idleBlocked: idleBlockedNow(ctx), canOpen: !!ctx.openProject };
+    idleOn: typeof idleSetting === "boolean" ? idleSetting : null, idleBlocked: idleBlockedNow(ctx), canOpen: !!ctx.openProject, developerProjects: null };
   // Fix: without Python or the tool files the settings check never runs, so the screen stayed a skeleton.
   // "no_folder" is not a reason here: this page is about every project, not the one open in the window.
   const pre = ctx.check<{ state: string }>("prereq");
@@ -231,7 +237,10 @@ function state(ctx: TabContext): ProjectsView {
       here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle: idleOf(ctx, p.name, on),
       running: !!job, runningItem: job?.item ?? null };
   });
-  return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, retrying, rows };
+  // W11: developer functions only. Read only: this window never approves another project (UI plan 4.3b P9).
+  const developerProjects = ctx.dev ? list.projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved === true,
+    protected: p.protected === true })) : null;
+  return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, retrying, rows, developerProjects };
 }
 
 /** The project the screen named, from the newest list only (the screen never sends a path). */
@@ -356,11 +365,14 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 const controls: ControlSpec[] = [
   { fn: "projects.set_active", label: "Background Runs", gate: "write" },
   { fn: "projects.move", label: "Move Up / Move Down", gate: "write" },
+  // W11: the read-only list of every project and whether changes are allowed, developer functions only (moved from Settings).
+  { fn: "projects.list", label: "Checked Projects", gate: "dev" },
 ];
 
 export const controller: TabController = {
   id: "projects",
-  section: "setup",
+  // W11: the one central list is machine-wide, so it is on the "This PC" screen.
+  section: "pc",
   // The prerequisite first on every tab; the settings check reads the project list (`projects list --json`).
   checks: ["prereq", "settings"],
   controls,

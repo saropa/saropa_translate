@@ -1698,7 +1698,7 @@ onFailureRelease("engines", (ctx) => {
 
 export const controller: TabController = {
   id: "engines",
-  section: "setup",
+  section: "pc",
   // The prerequisite first (plan 4A.2); the project check feeds the flowchart's translation-files node;
   // the settings check feeds the settings beside the models (settings UI plan 4.4), and the bench check the
   // closed Speed test section.

@@ -82,16 +82,16 @@ describe("projects screen", () => {
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "open", args: { name: "b" } });
   });
 
-  it("idle runs off are said neutrally with Open Settings; a blocked project offers Open beside its reason", () => {
+  it("idle runs off are said neutrally with Open Background Helper; a blocked project offers Open beside its reason", () => {
     const off = show(view());
-    off.buttons("Open Settings")[0].click();
-    assert.deepEqual(off.last(), { type: "switchTab", tab: "settings" });
+    off.buttons("Open Background Helper")[0].click();
+    assert.deepEqual(off.last(), { type: "switchTab", tab: "helper" });
     const blocked = show(view({ idleOn: true,
       rows: [{ name: "c", folder: "D:\\c", rank: 1, on: true, here: false, canUp: false, canDown: false, idle: "blocked_changes" }] }));
     assert.match(blocked.screen.textContent, /Changes to this project are not allowed/);
     // One Open only: the one beside the warning.
     assert.equal(blocked.byLabel("Open c in a new window").length, 1);
-    assert.equal(blocked.buttons("Open Settings").length, 0);
+    assert.equal(blocked.buttons("Open Background Helper").length, 0);
   });
 
   it("a refused save says why in its row with Try Again, which repeats the click", () => {
@@ -110,11 +110,11 @@ describe("projects screen", () => {
     assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
 
-  it("says once that idle runs cannot start, with Open Settings", () => {
+  it("says once that idle runs cannot start, with Open Background Helper", () => {
     const d = show(view({ idleOn: true, idleBlocked: true }));
     assert.match(d.screen.textContent, /Background runs cannot start while the PC is idle\./);
-    d.buttons("Open Settings")[0].click();
-    assert.deepEqual(d.last(), { type: "switchTab", tab: "settings" });
+    d.buttons("Open Background Helper")[0].click();
+    assert.deepEqual(d.last(), { type: "switchTab", tab: "helper" });
   });
 
   it("with Python or the tool files missing it offers Open Engine instead of a skeleton", () => {

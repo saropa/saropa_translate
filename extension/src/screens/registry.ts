@@ -20,7 +20,7 @@ import { controller as problems } from "./tabs/problems";
 import { controller as projects } from "./tabs/projects";
 import { controller as reports } from "./tabs/reports";
 import { controller as review } from "./tabs/review";
-import { controller as settings } from "./tabs/settings";
+import { controller as settings, helperController as helper, projectSettingsController as projectSettings } from "./tabs/settings";
 import { controller as translate } from "./tabs/translate";
 import { controller as translators } from "./tabs/translators";
 import { controller as website } from "./tabs/website";
@@ -34,7 +34,7 @@ import { wrapTab } from "./tabs/tabTrap";
 // Every controller is wrapped once here (audit G4): an op or confirm that throws is logged with the tab and op named and its
 // busy state released, then rethrown to the host, whose dispatch catch draws the failure in the clicked card. So no tab op can
 // fail unseen, whichever tab it is and whether or not the tab traps its own errors.
-export const TABS: readonly TabController[] = [engines, languages, after, settings, projects, benchmark, translate, activity, review, finish, problems,
+export const TABS: readonly TabController[] = [engines, languages, after, settings, helper, projectSettings, projects, benchmark, translate, activity, review, finish, problems,
   issues, reports, logs, website, translators].map(wrapTab);
 
 /** The controller of a tab. */
@@ -49,7 +49,9 @@ export function controllerOf(tab: TabId): TabController {
  */
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
-    engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Models"), settings: t("Settings"), projects: t("Projects"),
+    engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Models"), settings: t("PC Settings"), projects: t("Projects"),
+    // W11: the Background Helper and Project Settings screens left Settings.
+    helper: t("Background Helper"), projectSettings: t("Project Settings"),
     // W10 (owner decision D4): "Finish" said nothing of the act; the tab commits translation files. The tab id stays
     // "finish" (a contract: links, saved state and the inventory name it).
     translate: t("Translate"), activity: t("Activity"), review: t("Review"), finish: t("Commit"),
@@ -65,7 +67,7 @@ export function tabLabel(tab: TabId, t: Translate): string {
  * "Translate" replaces "Run", which named no stage of the job.
  */
 export function sectionLabel(section: SectionId, t: Translate): string {
-  const labels: Record<SectionId, string> = { setup: t("Setup"), run: t("Translate"), audit: t("Check") };
+  const labels: Record<SectionId, string> = { setup: t("Setup"), run: t("Translate"), audit: t("Check"), pc: t("This PC") };
   return labels[section];
 }
 

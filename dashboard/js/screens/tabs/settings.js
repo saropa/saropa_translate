@@ -31,6 +31,12 @@
   const BACKGROUND = "background";
   /** True for a section that stands above the app-wide fold rather than inside it. */
   function outside(id) { return id === PROJECT || id === BACKGROUND; }
+  // W11: this file draws three screens from one view model. "pc" is PC Settings (machine-wide: everything but the two
+  // cards below); "project" is Project Settings (only the open project's section); "helper" is Background Helper (only the
+  // idle switch, the helper's line and the overnight window). The tab id picks the view at mount.
+  let view = "pc";
+  /** The one section a single-card view draws, or null for PC Settings. */
+  function ownSection() { return view === "helper" ? BACKGROUND : view === "project" ? PROJECT : null; }
   // Density limit (UI density audit): the sections of the "all projects" fold are grouped by the task a person
   // came for, each group with a plain title and one line saying what is inside. Nothing is removed: every
   // section stays, only its place under a heading is decided here. The order of this list is the page order;
@@ -1494,7 +1500,8 @@
       failedNote(pc) || (unread ? t("settings.setup.unreadable_note") : open.length ? setupNote(open[0]) : null), "settings.count.todo");
     // The setup list is the tab's next step only while something in it is open.
     // Fix: fixing the last open item closed and moved the section, hiding the "Done" line.
-    sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state));
+    // W11: a single-card view has no setup section.
+    if (sections.setup) { sections.setup.fold.defaultOpen(open.length > 0 || fixShown(state)); }
     // Fix (7.11): an unreadable history was a yellow warning, but nothing in this section can clear it (the
     // history is read with the settings check), so it is plain information: the section says it, no warning.
     put("history", settings.history ? settings.history.length : 0, null, null, "settings.count.records");
@@ -1519,6 +1526,8 @@
     // default state is a search box and a few headers. A section that needs attention opens itself, so its
     // fix button is on screen with its warning (guide 7.11); the person's own open or close still wins.
     [PROJECT, BACKGROUND].forEach(function (id) {
+      // W11: each card exists only in its own view.
+      if (!sections[id]) { return; }
       const level = sections[id].level;
       sections[id].fold.defaultOpen(level === "attention" || level === "problem");
     });
@@ -1870,6 +1879,8 @@
     let last = null;
     // The open project's section stands first, above the fold; every other section goes inside the fold.
     next.forEach(function (id) {
+      // W11: a single-card view has no fold to sit above, so its card goes straight into the page.
+      if (ownSection()) { holder.appendChild(sections[id].node); return; }
       if (outside(id)) { holder.insertBefore(sections[id].node, appwide.node); return; }
       const name = bucketOfId[id] || null;
       if (name && name !== last) { appwide.body.appendChild(bucketHead(name)); }
@@ -1919,8 +1930,15 @@
 
   /** Put the failure cards, save bar, search row and sections into the tab (once, or again after the unavailable card). */
   function frameUp() {
+    // W11: a single-card view has no search, no attention list and no app-wide fold: just its failures, save bar and card.
+    if (ownSection()) {
+      holder.replaceChildren(failures, top);
+      placed = null;
+      built = true;
+      return;
+    }
     holder.replaceChildren(failures, top, ready, searchBox);
-    // The app-wide fold sits under the open project's section (placed before it by placeSections).
+    // The app-wide fold holds every section (the two cards left this screen: W11).
     holder.appendChild(appwide.node);
     holder.appendChild(nothing);
     placed = null;
@@ -1936,6 +1954,37 @@
     const everyone = groups.filter(function (g) { return !g.developer; }).map(function (g) { return g.id; });
     const developer = groups.filter(function (g) { return g.developer; }).map(function (g) { return g.id; });
     return (everyone.length ? everyone : ["catalog"]).concat(AFTER_GROUPS, developer, state.dev ? LAST : []);
+  }
+
+  /**
+   * W11: draw the one card of Project Settings or Background Helper. It is open (the screen is the card), has no search or
+   * app-wide fold, and its header keeps the status and the first reason like every section's.
+   */
+  function updateOwn(state, settings) {
+    const id = ownSection();
+    if (id === PROJECT) {
+      const project = settings.project || null;
+      sectionFor(PROJECT, project && project.name ? t("settings.project.title", { name: project.name }) : t("settings.project.title_none"));
+      paint(PROJECT, { project: project, phase: settings.phase, data: Boolean(settings.groups) }, function () {
+        return partNotes(settings, Boolean(project)).concat(project ? drawProject(project, settings.groups, state) : []);
+      });
+    } else {
+      sectionFor(BACKGROUND, t("settings.background.title"));
+      // The idle switch, its status and the helper's state; a state without any of them draws nothing.
+      const idleSwitch = settings.idleSwitch || null;
+      const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length));
+      // The saved overnight window is part of the signature: the card draws it now, so a saved change must redraw it.
+      const schedule = settings.groups ? settings.groups.schedule || null : null;
+      paint(BACKGROUND, hasBackground ? { background: state.background || null, idleSwitch: idleSwitch, schedule: schedule } : null, function () {
+        return partNotes(settings, Boolean(settings.groups)).concat(drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, state));
+      });
+    }
+    order = [id];
+    placeSections(order);
+    paintSummaries(state, []);
+    // The card is the whole screen, so it is open (a person's own close is still remembered by its id).
+    sections[id].fold.defaultOpen(true);
+    paintConfirm(state);
   }
 
   /** Draw a whole state: the unavailable card, or each section from its own part. */
@@ -1954,6 +2003,8 @@
     paintFailures(state);
     paintSave(state);
     const settings = state.settings;
+    // W11: Project Settings and Background Helper draw one card each.
+    if (ownSection()) { updateOwn(state, settings); return; }
     const groups = settings.catalog || [];
     // Make the sections this state needs, named by the catalog or by the screen's own titles.
     // A group named in the tool's jargon is titled in plain words; its info tooltip is in the group's intro.
@@ -1962,23 +2013,14 @@
     AFTER_GROUPS.concat(LAST).forEach(function (id) { sectionFor(id, t(TITLES[id])); });
     // The open project's section is titled with its folder's name (UI guide 2.4); with no folder open it
     // keeps the plain title. It starts open: it is what this window is about.
-    const project = settings.project || null;
-    sectionFor(PROJECT, project && project.name ? t("settings.project.title", { name: project.name }) : t("settings.project.title_none"));
     order = sectionOrder(groups, state);
     // A running or just finished fix keeps the setup list first in the app-wide fold, where the click was.
     const openItems = (state.pc && state.pc.setup ? state.pc.setup.open.length : 0) || fixShown(state);
     if (openItems) { order = ["setup"].concat(order.filter(function (id) { return id !== "setup"; })); }
     // Grouped by task under plain headings; the PC task goes first while its setup list has something to fix.
     order = bucketed(order, groups, openItems ? "pc" : null);
-    // The background card is fixed and open: it holds the idle switch and the helper's line for everyone.
-    sectionFor(BACKGROUND, t("settings.background.title"));
-    order = [PROJECT, BACKGROUND].concat(order);
+    // W11: the project card (Project Settings) and the helper card (Background Helper) left this screen.
     placeSections(order);
-    // The open project's approval, languages and own assistant rows. Before the first settings check the
-    // section shows the first-check rows (or the failure mark), like the catalog groups.
-    paint(PROJECT, { project: project, phase: settings.phase, data: Boolean(settings.groups) }, function () {
-      return partNotes(settings, Boolean(project)).concat(project ? drawProject(project, settings.groups, state) : []);
-    });
     // The switch and confirmation slots belong to the rows drawn now; a group that is not redrawn keeps its own.
     groups.forEach(function (g, index) {
       // The failure mark stands once, in the first group.
@@ -1995,14 +2037,6 @@
         return partNotes(settings, Boolean(settings.groups)).concat(settings.groups
           ? [el("p", { class: "kit-muted", text: t("settings.catalog_missing") })] : []);
       });
-    // The idle switch, its status and the helper's state; a state without any of them draws nothing.
-    const idleSwitch = settings.idleSwitch || null;
-    const hasBackground = Boolean(state.background || (idleSwitch && idleSwitch.rows.length));
-    // The saved overnight window is part of the signature: the card draws it now, so a saved change must redraw it.
-    const schedule = settings.groups ? settings.groups.schedule || null : null;
-    paint(BACKGROUND, hasBackground ? { background: state.background || null, idleSwitch: idleSwitch, schedule: schedule } : null, function () {
-      return drawBackground(sections[BACKGROUND], state.background || null, idleSwitch, state);
-    });
     const pc = state.pc;
     paint("pc", { phase: pc.phase, facts: pc.facts }, function () {
       return partNotes(pc, Boolean(pc.facts)).concat(pc.facts ? draw.pc(pc.facts) : []);
@@ -2026,9 +2060,11 @@
     filter();
   }
 
-  root.SaropaScreen.register("settings", {
+  /** One tab of this file: the same screen code, a different view (W11). */
+  function registerView(tab, which) { root.SaropaScreen.register(tab, {
     mount: function (node, ctx) {
       context = ctx;
+      view = which;
       signatures = {};
       sections = {};
       slots = {};
@@ -2096,10 +2132,13 @@
     // A run starts, ends or moves without a new tab state, so the filter is applied again to keep its bar in view.
     frame: function (_frame, ctx) {
       context = ctx;
-      if (built) { filter(); }
+      if (built && !ownSection()) { filter(); }
     },
     destroy: function () {
       if (holder) { holder.remove(); }
     }
-  });
+  }); }
+  registerView("settings", "pc");
+  registerView("projectSettings", "project");
+  registerView("helper", "helper");
 })(typeof window !== "undefined" ? window : globalThis);

@@ -83,10 +83,10 @@ describe("inventory matches the entry scripts", () => {
   });
 
   // Item 8 moved the helper card off Translate: Setup > Settings > Background and idle runs is its one place.
-  it("daemon serve is offered on Setup > Settings (it is no longer blocked), and its row says the go-ahead is untouched", () => {
+  it("daemon serve is offered on This PC > Background Helper (it is no longer blocked), and its row says the go-ahead is untouched", () => {
     const row = inventoryEntry("daemon.serve");
     assert.equal(row?.reach, "control");
-    assert.equal(row?.tab, "settings");
+    assert.equal(row?.tab, "helper");
   });
 
   it("every subcommand of a command has its own row", () => {

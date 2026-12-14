@@ -416,7 +416,7 @@ export class ScreenHost {
   /** Stop the run of a screen (the command); no section stops every running one. True when one stopped. */
   stopRun(section?: SectionId): boolean {
     let stopped = false;
-    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+    for (const s of section ? [section] : SECTION_IDS) {
       const run = this.deps.runs.state(s);
       if (run?.phase === "running") {
         stopped = this.deps.runs.stop(run.id) || stopped;
@@ -438,7 +438,7 @@ export class ScreenHost {
     const note = (next: PauseAnswer) => {
       answer = PAUSE_RANK[next] > PAUSE_RANK[answer] ? next : answer;
     };
-    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+    for (const s of section ? [section] : SECTION_IDS) {
       const run = this.deps.runs.state(s);
       // Only a pausable run that is going can pause; the run service refuses the rest anyway.
       if (run?.phase !== "running" || !run.pausable) {
@@ -471,7 +471,7 @@ export class ScreenHost {
     const note = (next: KeepGoingAnswer) => {
       answer = rank[next] > rank[answer] ? next : answer;
     };
-    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+    for (const s of section ? [section] : SECTION_IDS) {
       const run = this.deps.runs.state(s);
       if (run?.phase !== "running") {
         continue;
@@ -495,7 +495,7 @@ export class ScreenHost {
   /** The paused translation runs waiting for Resume, of one screen or of every screen. */
   pausedRuns(section?: SectionId): RunState[] {
     const out: RunState[] = [];
-    for (const s of section ? [section] : (["setup", "audit", "run"] as SectionId[])) {
+    for (const s of section ? [section] : SECTION_IDS) {
       // pausedState is optional on the test doubles of the run service; no paused run means nothing to do.
       const paused = this.deps.runs.pausedState?.(s);
       if (paused) {

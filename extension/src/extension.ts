@@ -1311,7 +1311,7 @@ class Extension {
    * is running (hidden for single-language runs, as on the run bar). Set only when the answer changes.
    */
   private multiLanguageContext(): void {
-    const on = (["setup", "audit", "run"] as SectionId[]).some((s) => {
+    const on = SECTION_IDS.some((s) => {
       const run = this.runs.state(s);
       return run?.phase === "running" && !!run.pausable && (run.languages ?? 0) > 1;
     });
@@ -1320,7 +1320,7 @@ class Extension {
       void safe("extension multiLanguageContext", () => vscode.commands.executeCommand("setContext", MULTI_LANGUAGE_RUN_CONTEXT, on));
     }
     // Keep Going in the Run menu only while a run waits to pause after its language (as on the run bar).
-    const pending = (["setup", "audit", "run"] as SectionId[]).some((s) => {
+    const pending = SECTION_IDS.some((s) => {
       const run = this.runs.state(s);
       return run?.phase === "running" && !!run.pauseAfterLanguage;
     });
@@ -2090,10 +2090,12 @@ class Extension {
     this.suite.registerCommands((id, fn) => this.context.subscriptions.push(vscode.commands.registerCommand(id, safeCommand(id, fn))));
     register("saropaTranslate.setupOptions", () => this.sectionOptions("setup"));
     register("saropaTranslate.auditOptions", () => this.sectionOptions("audit"));
+    register("saropaTranslate.pcOptions", () => this.sectionOptions("pc"));
     register("saropaTranslate.runOptions", () => this.sectionOptions("run"));
     // The overflow menus (plan 6 table).
     register("saropaTranslate.refreshSetup", () => this.refreshSection("setup"));
     register("saropaTranslate.refreshAudit", () => this.refreshSection("audit"));
+    register("saropaTranslate.refreshPc", () => this.refreshSection("pc"));
     register("saropaTranslate.refreshRun", () => this.refreshSection("run"));
     register("saropaTranslate.openToolLogs", () => this.openLogFolder("engines"));
     register("saropaTranslate.openLogs", () => this.openLogFolder("translate"));
