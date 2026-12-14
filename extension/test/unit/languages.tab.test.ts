@@ -340,6 +340,23 @@ describe("languages screen", () => {
     assert.ok(!idle.root.textContent.includes("Waits for the current run to finish."));
   });
 
+  // One fact once per card: the files card has up to four waiting buttons (Choose File, two Change, Find Them
+  // Automatically); the reason prints once there and the other buttons point at it (aria-describedby).
+  it("the files card prints the waiting reason once for four waiting buttons; each points at it", () => {
+    const base = stateFor({ busy: true });
+    const place = { ...base.place, canPick: true, flutter: true, chosen: { folder: "D:\\a", template: "D:\\a\\en.arb" } };
+    const s = screen({ ...base, place });
+    const sections = s.root.findAll((e) => e.classList.contains("lang-section") && e.textContent.includes("Find Both Automatically"));
+    // The innermost section holding the whole files card.
+    const card = sections[sections.length - 1];
+    const lines = card.findAll((e) => e.classList.contains("kit-why"));
+    assert.equal(lines.length, 1, "one reason line in the card");
+    const waiting = card.findAll((e) => e.tagName === "button" && e.disabled);
+    assert.ok(waiting.length >= 4, "four buttons wait");
+    const id = lines[0].getAttribute("id");
+    waiting.forEach((b) => assert.equal(b.getAttribute("aria-describedby"), id));
+  });
+
   it("a failed check has its own card with Try Again, and says no list is shown when there is none", () => {
     const error = { line: "The file could not be read." };
     const s = screen({ ...stateFor(), view: "failed", error, languages: [] });

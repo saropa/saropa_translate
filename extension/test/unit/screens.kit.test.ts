@@ -1055,6 +1055,36 @@ describe("save note levels (kit.saveNote)", () => {
   });
 });
 
+describe("kit.withWhy and kit.settleWhy: one reason line per card", () => {
+  it("withWhy adds nothing when idle and a line the button points at while busy", () => {
+    const { kit } = load();
+    const b = kit.button({ label: "Go", disabled: true }) as FakeElement;
+    assert.equal(kit.withWhy(b, false), b);
+    const wrap = kit.withWhy(b, true) as FakeElement;
+    const line = wrap.findAll((e) => e.classList.contains("kit-why"))[0];
+    assert.equal(b.getAttribute("aria-describedby"), line.getAttribute("id"));
+  });
+
+  it("settleWhy keeps one line per card for four waiting buttons and points the rest at it", () => {
+    const { kit } = load();
+    const mk = (label: string) => kit.withWhy(kit.button({ label, disabled: true }), true) as FakeElement;
+    const cardA = kit.el("div", { class: "kit-card" }, [mk("A1"), mk("A2"), mk("A3"), mk("A4")]) as FakeElement;
+    const cardB = kit.el("div", { class: "kit-card" }, [mk("B1"), mk("B2")]) as FakeElement;
+    const page = kit.el("div", {}, [cardA, cardB]) as FakeElement;
+    kit.settleWhy(page);
+    for (const card of [cardA, cardB]) {
+      const lines = card.findAll((e) => e.classList.contains("kit-why"));
+      assert.equal(lines.length, 1);
+      card.findAll((e) => e.tagName === "button").forEach((b) => assert.equal(b.getAttribute("aria-describedby"), lines[0].getAttribute("id")));
+    }
+    // A second pass changes nothing.
+    kit.settleWhy(page);
+    assert.equal(cardA.findAll((e) => e.classList.contains("kit-why")).length, 1);
+    // The lines of the two cards are distinct (each card has its own visible reason).
+    assert.notEqual(cardA.findAll((e) => e.classList.contains("kit-why"))[0].getAttribute("id"), cardB.findAll((e) => e.classList.contains("kit-why"))[0].getAttribute("id"));
+  });
+});
+
 describe("card slots shared by every tab (kit.runSlot, kit.confirmPlacer)", () => {
   /** A fake window and a context whose confirmBar is the kit's own. */
   function placerRig() {

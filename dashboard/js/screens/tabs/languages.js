@@ -882,6 +882,8 @@
       lastKey = key;
       body.replaceChildren();
       kit.append(body, draw(state, ctx));
+      // One "waits for the run" line per card, however many controls wait (the host pass does the same later).
+      kit.settleWhy(body);
     },
 
     /** The tab is going away. */

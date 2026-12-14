@@ -1775,6 +1775,8 @@
 
   /** Apply the one-marker rule to everything under scope (a tab's panel). Returns scope. */
   function settleMarkers(scope) {
+    // The repeated "waits for the run" lines are folded to one per card in the same after-redraw pass.
+    settleWhy(scope);
     if (scope && scope.children) {
       walkMarkers(scope, { max: 0, owner: null });
     }
@@ -2169,7 +2171,69 @@
    */
   function withWhy(node, busy) {
     if (!node || !busy) { return node; }
-    return el("span", { class: "kit-why-wrap" }, [node, el("span", { class: "kit-muted kit-why", role: "status", text: t("kit.busy.why") })]);
+    // Each line gets its own id so a control can point at it (aria-describedby); settleWhy() later keeps ONE
+    // line per card and re-points the other waiting controls at it, so the card never repeats the sentence.
+    whySeq += 1;
+    const id = "kit-why-" + whySeq;
+    const line = el("span", { class: "kit-muted kit-why", role: "status", id: id, text: t("kit.busy.why") });
+    describe(node, id);
+    return el("span", { class: "kit-why-wrap" }, [node, line]);
+  }
+
+  // Counter behind the unique ids of the reason lines (one per withWhy call, before settleWhy drops repeats).
+  let whySeq = 0;
+
+  /** Point the control inside node (the node itself, or the first button or switch below it) at a line by id. */
+  function describe(node, id) {
+    const isControl = function (n) { return n && (String(n.tagName).toLowerCase() === "button" || (n.getAttribute && n.getAttribute("role") === "switch")); };
+    const find = function (n) {
+      if (isControl(n)) { return n; }
+      const kids = (n && n.children) || [];
+      for (let i = 0; i < kids.length; i += 1) {
+        const hit = find(kids[i]);
+        if (hit) { return hit; }
+      }
+      return null;
+    };
+    const target = find(node);
+    if (target && target.setAttribute) { target.setAttribute("aria-describedby", id); }
+  }
+
+  /** The card a reason line belongs to: the nearest card or section above it, else the top of its tree. */
+  function whyCard(node) {
+    let at = node;
+    while (at && at.parentNode) {
+      at = at.parentNode;
+      const cls = at.classList;
+      if (cls && (cls.contains("kit-card") || cls.contains("ov-card") || cls.contains("lang-section"))) { return at; }
+    }
+    return at;
+  }
+
+  /**
+   * One reason line per card. Several controls in one card that all wait on the same run used to each print
+   * "Waits for the current run to finish." (up to four times: the same fact repeated, UI guide 7.11 and the
+   * one-fact-per-card rule). The first waiting control keeps its line; the lines of the later ones are removed
+   * and those controls point at the first through aria-describedby, so each still has a visible, announced
+   * reason in its card. Safe to run after every redraw (a card with no repeats is left as it was). Returns scope.
+   */
+  function settleWhy(scope) {
+    if (!scope || !scope.querySelectorAll) { return scope; }
+    const owners = [];
+    Array.prototype.forEach.call(scope.querySelectorAll(".kit-why-wrap"), function (wrap) {
+      const kids = wrap.children || [];
+      const line = Array.prototype.filter.call(kids, function (k) { return k.classList && k.classList.contains("kit-why"); })[0];
+      const card = whyCard(wrap);
+      const own = owners.filter(function (o) { return o.card === card; })[0];
+      if (!own) {
+        // First wrapper in this card with a line becomes the card's one visible reason.
+        if (line) { owners.push({ card: card, id: line.getAttribute("id") }); }
+        return;
+      }
+      if (line) { line.remove(); }
+      Array.prototype.forEach.call(kids, function (k) { describe(k, own.id); });
+    });
+    return scope;
   }
 
   /**
@@ -2817,7 +2881,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
-    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, withWhy: withWhy, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, withWhy: withWhy, settleWhy: settleWhy, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,

@@ -214,6 +214,21 @@ describe("overview screen", () => {
     assert.doesNotMatch(idle.panel.textContent, /Waits for the current run to finish\./);
   });
 
+  // One fact once per card: every waiting button in the repairs card points at one reason line.
+  it("a card with several waiting buttons shows the reason once and the buttons point at it", () => {
+    const review = passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "reports") });
+    const busy = load();
+    busy.tab({ ...state({ review }), busy: true } as OverviewState);
+    const card = byClass(busy.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
+    const lines = card.findAll((el) => el.classList.contains("kit-why"));
+    assert.ok(lines.length <= 1, "at most one reason line in the card");
+    const waiting = card.findAll((el) => el.tagName === "button" && el.disabled);
+    assert.ok(waiting.length >= 1);
+    if (lines.length === 1) {
+      waiting.forEach((b) => assert.equal(b.getAttribute("aria-describedby"), lines[0].getAttribute("id")));
+    }
+  });
+
   // UI guide 7.11: the Save bar and the settings section are yellow while changes are not allowed; each
   // carries Allow Changes itself (read-only: neutral with the reason, no button).
   it("gives the Save bar and the held settings their own Allow Changes, neutral when read-only", () => {

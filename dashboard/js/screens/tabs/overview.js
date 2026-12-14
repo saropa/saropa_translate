@@ -500,6 +500,8 @@
       // The persistent run slot is re-appended, so a run bar inside it survives the redraw of the line. On a screen
       // that places its question by anchor itself (state.placed, W9: Problems) the question is not drawn twice.
       kit.append(c.slot, [state.placed ? null : confirmFor(state, "card:" + id, ctx), resultLine(data.result, "card:" + id, ctx), c.runSlot]);
+      // Several waiting buttons in this card shared one reason line each; keep one, point the rest at it.
+      kit.settleWhy(c.node);
     };
     return c;
   }
