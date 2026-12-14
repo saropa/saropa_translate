@@ -364,6 +364,8 @@ no download, no model run, no go-ahead). `--default` goes back to the automatic 
 
 A start goes ahead with less free system memory than `need_now_gb` (the model file is memory-mapped, so the rest is
 read from disk, slower) when the size fits this PC's total memory and at least 2 GB is free (`backend.MIN_FREE_RAM_GB`).
+Such a start writes `llamacpp.memory_short` (model, quant, need, free and total bytes) to the engine events log, and a
+comparison records `memory_short` in its `loads.jsonl` row and says it in its log.
 A start refused for too little system memory (`NotEnoughRam`, cause `ram`) carries `need_bytes`, `free_bytes`,
 the apps whose closing covers the shortfall (`apps`, `apps_enough`; Windows process private memory, `pc_profile/ram_apps.py`)
 and the best smaller size that fits now (`smaller`, `smaller_need_bytes`, `smaller_download_gb`, `smaller_downloaded`).

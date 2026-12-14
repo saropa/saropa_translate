@@ -375,6 +375,10 @@ class LlamaCppBackend:
         fits_pc = reading.ok and bool(reading.total) and split.ram_need_gb * fit.GB <= reading.total
         if fits_pc and reading.free >= MIN_FREE_RAM_GB * fit.GB:
             self.memory_short = (need, reading.free)
+            # Said in the engine events log, so a slow run can be traced to the memory of that moment.
+            from .. import eventlog  # noqa: PLC0415 - written only when memory is short
+            eventlog.write("llamacpp.memory_short", {"model": model, "quant": split.quant.quant, "need_bytes": need,
+                                                     "free_bytes": reading.free, "total_bytes": reading.total})
             return
         free = reading.free if reading.ok else 0
         smaller = None

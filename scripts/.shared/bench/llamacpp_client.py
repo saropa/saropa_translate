@@ -70,6 +70,13 @@ class RoutingClient:
             rows.append({"name": loaded, "model": loaded, "size": None, "size_vram": None})
         return rows
 
+    def memory_short(self) -> tuple[int, int] | None:
+        """(needed, free) bytes when the llama.cpp model was last checked short of free system memory, else None.
+
+        It still starts then (the file is memory-mapped), only slower; the runner says so in its log and record.
+        """
+        return getattr(self._backend, "memory_short", None) if self._backend is not None else None
+
     def check_fits(self, model: str) -> None:
         """Raise the hub's ``LoadRefused`` when a llama.cpp *model* could not start now; starts nothing.
 

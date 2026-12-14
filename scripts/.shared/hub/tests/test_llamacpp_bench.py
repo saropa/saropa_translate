@@ -91,7 +91,7 @@ class _Base(unittest.TestCase):
         """Remove it."""
         self.tmp.cleanup()
 
-    def client(self, build_no=12977, http=None):
+    def client(self, build_no=12977, http=None, resources=None):
         """The routing client; the backend is built on first use, as in a real run."""
         self.ollama = FakeOllama()
         self.http = http or tl.FakeHttp(chat=[(200, {"choices": [{"message": {"content": "Hallo"}, "finish_reason": "stop"}],
@@ -101,7 +101,7 @@ class _Base(unittest.TestCase):
 
         def make():
             """A backend over fakes on the owner's PC class."""
-            return lb.LlamaCppBackend(tl.go(), self.folder, FakeResources(**tl.OWNER_PC),
+            return lb.LlamaCppBackend(tl.go(), self.folder, resources or FakeResources(**tl.OWNER_PC),
                                       server=tl.make_server(self.http, self.popen),
                                       version_runner=tl.version_runner(build_no), log_folder=self.folder / "logs")
         return RoutingClient(self.ollama, make)
@@ -187,6 +187,25 @@ class ExecutorTests(_Base):
         results = (out / "results.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertGreaterEqual(len(results), len(rows))
         self.assertTrue(self.popen.processes == [] and len(self.popen.argvs) == 1)
+
+    def test_q4_runs_with_little_free_memory_and_says_so(self):
+        """The owner's PC with apps open (6 GB of 27 GB free): preflight passes, Q4 runs, the shortfall is recorded.
+
+        Fix (owner: Compare Models refused Qwen4): the preflight refused it for free memory under the experts' size.
+        """
+        busy = FakeResources(vram={"Fake 8 GB": (int(7.3e9), 8 * 1024 ** 3)}, ram=(int(6e9), int(27e9)))
+        c = self.client(http=tl.FakeHttp(), resources=busy)
+        rows = [r for r in testset.load(SET_PATH) if r["category"] == "first_run"][:2]
+        plan = runner.plan_run(resolve(["Q4"]), rows, ["de"], ["raw"], ["plain"], [1], phases=("full",))
+        out = Path(tempfile.mkdtemp(prefix="bench_q4_", dir=self.tmp.name))
+        lines: list[str] = []
+        executor = runner.Executor(plan, c, out, FakeSampler, log=lambda *a: lines.append(" ".join(map(str, a))))
+        self.assertEqual(executor.preflight(), [])
+        executor.run()
+        load = json.loads((out / "loads.jsonl").read_text(encoding="utf-8"))
+        self.assertNotIn("skipped", load)
+        self.assertEqual(load["memory_short"]["free_bytes"], int(6e9))
+        self.assertTrue(any("runs, slower" in line for line in lines), lines)
 
 
 if __name__ == "__main__":
