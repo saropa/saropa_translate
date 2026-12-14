@@ -115,6 +115,7 @@ The step declaration (`ctx.step?.({id, index, total})`) was used by the history 
 - The kill path for this source matches the `wmic` path: the table is read again from the same source just before the kill and only rows whose pid and creation time both still match are ended with `taskkill /pid ... /F`. A failed re-read ends nothing beyond the live tree.
 - Guards unchanged: creation-time ordering, pid-reuse re-check, host pid and spawned root never named, only the spawned child's tree.
 - Tests (`processTree.test.ts`, 38 total): the script source supplying the table, PowerShell winning, fall-through to `wmic` with the temp script removed, unwritable temp script, pid reuse and host/root exclusion, failed re-check, every source failing, hung sources in sequence (PowerShell, script, `wmic`, live tree), and the real temp file and folder removed after the read.
+
 ## Step drift guard
 
 Nothing failed when a command was added to a kind without updating its declared step total. `extension/test/unit/checks.steps.guard.test.ts` now covers every kind file in `extension/src/checks/kinds/`.
