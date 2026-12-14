@@ -24,7 +24,7 @@ Notes:
 
 ## 3. Audit commands and results
 
-Blocker: `D:\src\contacts\lib\l10n\app_bn.arb` holds unresolved git merge-conflict markers (`<<<<<<< Updated upstream` at line 26724; invalid JSON). `audit contacts` stops with `contacts/app_2: arb: lib/l10n/app_bn.arb: invalid JSON ... line 26724`. To get numbers anyway, the audit, catalog_check and health ran on a read-only snapshot at `D:\.claude_temp\claude\s\968903790938\scratchpad\contacts_snap`: a copy of `lib/l10n/*.arb` with `app_bn.arb` taken from `git show HEAD:lib/l10n/app_bn.arb`, and the hub config above as its config. All other 28 ARB files are the working-tree files (several are staged or modified in contacts).
+Update 2026-12-14: the blocker is gone. `app_bn.arb` was resolved with Resolve Conflict (run `resolve-conflict-20261214T060022Z-aa09bbc5`), and `translate.py audit contacts --out D:\tmp\contacts_audit.json` now reads the live project (no snapshot) and ends with no invalid-JSON error: 28 languages x 27,236 template keys, 140,548 missing, 92,509 findings, 4 config-level findings (all `audit.orphan_key`). A first run at 1:05 AM was stopped by its 15-minute limit with no output; the second run took about 7 minutes (1:20 AM to 1:27 AM). Both were read-only: no model, no translation. The Command table below is from the earlier snapshot run; `catalog_check`, `health`, `manifest` and `variants` were not re-run.
 
 | Command | Result |
 |---|---|
@@ -38,54 +38,55 @@ Blocker: `D:\src\contacts\lib\l10n\app_bn.arb` holds unresolved git merge-confli
 | `levels detect` | Not run. The old per-key provenance in `assets/l10n/provenance/` is not read by the hub. |
 | Model-starting commands (`run`, `semantic_check`, `engines`, `redo run`) | Skipped. |
 
-### Per-language counts (snapshot)
+### Per-language counts (live audit of D:\src\contacts, 2026-12-14)
 
-Findings = all audit findings (hard and soft). Failing = `catalog_check` hard findings.
+Findings = all audit findings (hard and soft). `catalog_check` failing counts are not re-run; the earlier snapshot values are in git history.
 
-| Language | Template keys | Present | Missing | Findings (audit) | Failing (catalog_check) |
-|---|---|---|---|---|---|
-| ar | 27,236 | 26,542 | 694 | 921 | 73 |
-| bn | 27,236 | 26,110 | 1,126 | 1,047 | 65 |
-| de | 27,236 | 26,107 | 1,129 | 1,319 | 31 |
-| es | 27,236 | 26,214 | 1,022 | 1,710 | 20 |
-| fa | 27,236 | 26,651 | 585 | 1,401 | 96 |
-| fil | 27,236 | 26,026 | 1,210 | 2,238 | 86 |
-| fr | 27,236 | 21,944 | 5,292 | 2,313 | 227 |
-| he | 27,236 | 17,777 | 9,459 | 1,336 | 184 |
-| hi | 27,236 | 26,192 | 1,044 | 1,074 | 163 |
-| id | 27,236 | 21,091 | 6,145 | 1,394 | 101 |
-| it | 27,236 | 20,166 | 7,070 | 2,585 | 351 |
-| ja | 27,236 | 26,501 | 735 | 1,987 | 618 |
-| ko | 27,236 | 26,501 | 735 | 2,266 | 690 |
-| pl | 27,236 | 16,635 | 10,601 | 1,533 | 653 |
-| pt | 27,236 | 21,376 | 5,860 | 1,825 | 358 |
-| ru | 27,236 | 15,880 | 11,356 | 1,524 | 699 |
-| sw | 27,236 | 12,270 | 14,966 | 1,599 | 321 |
-| th | 27,236 | 26,447 | 789 | 1,827 | 672 |
-| tr | 27,236 | 15,882 | 11,354 | 1,074 | 286 |
-| uk | 27,236 | 18,295 | 8,941 | 1,595 | 738 |
-| ur | 27,236 | 25,018 | 2,218 | 1,148 | 420 |
-| vi | 27,236 | 15,152 | 12,084 | 955 | 206 |
-| zh | 27,236 | 26,501 | 735 | 4,188 | 612 |
-| bg | 27,236 | 26,621 | 615 | 26,213 | 3 |
-| el | 27,236 | 26,517 | 719 | 26,174 | 3 |
-| fi | 27,236 | 26,181 | 1,055 | 205 | 5 |
-| sv | 27,236 | 4,376 | 22,860 | 75 | 0 |
-| nb | 27,236 | 25,622 | 1,614 | 275 | 3 |
+| Language | Template keys | Present | Missing | Findings (audit) |
+|---|---|---|---|---|
+| ar | 27,236 | 27,088 | 148 | 932 |
+| bn | 27,236 | 26,608 | 628 | 1,077 |
+| de | 27,236 | 26,107 | 1,129 | 1,332 |
+| es | 27,236 | 26,214 | 1,022 | 1,715 |
+| fa | 27,236 | 26,651 | 585 | 1,430 |
+| fil | 27,236 | 26,026 | 1,210 | 2,248 |
+| fr | 27,236 | 21,944 | 5,292 | 2,316 |
+| he | 27,236 | 17,778 | 9,458 | 1,343 |
+| hi | 27,236 | 26,192 | 1,044 | 1,105 |
+| id | 27,236 | 21,091 | 6,145 | 1,398 |
+| it | 27,236 | 20,166 | 7,070 | 2,587 |
+| ja | 27,236 | 26,501 | 735 | 1,987 |
+| ko | 27,236 | 26,501 | 735 | 2,283 |
+| pl | 27,236 | 16,635 | 10,601 | 1,538 |
+| pt | 27,236 | 21,376 | 5,860 | 1,826 |
+| ru | 27,236 | 15,880 | 11,356 | 1,529 |
+| sw | 27,236 | 12,270 | 14,966 | 1,604 |
+| th | 27,236 | 26,447 | 789 | 1,827 |
+| tr | 27,236 | 15,882 | 11,354 | 1,082 |
+| uk | 27,236 | 18,295 | 8,941 | 1,599 |
+| ur | 27,236 | 25,018 | 2,218 | 1,184 |
+| vi | 27,236 | 15,152 | 12,084 | 960 |
+| zh | 27,236 | 26,501 | 735 | 4,188 |
+| bg | 27,236 | 27,041 | 195 | 26,642 |
+| el | 27,236 | 26,517 | 719 | 26,209 |
+| fi | 27,236 | 26,181 | 1,055 | 209 |
+| sv | 27,236 | 4,376 | 22,860 | 79 |
+| nb | 27,236 | 25,622 | 1,614 | 280 |
+| Total | | 622,060 | 140,548 | 92,509 |
 
 Orphan keys (in a locale, not in English): `fixTidyActionHideContact`, `fixTidyMenuHideMonth`, `messageRestartAppToSeeChanges` in each of bg, el, fi, nb (12).
 
 ### Mismatches versus the old tool
 
 - Template: hub 27,236 non-metadata keys in `lib/l10n/app_en.arb` versus old audit 26,691 (+545). The hub reads the file as it is now; the old numbers are from an earlier run. Cause of the 545 is unverified.
-- he: 9,459 vs 8,900 (+559). pl: 10,601 vs 10,437 (+164). sw: 14,966 vs 14,436 (+530). he and sw differ by about the template growth; pl differs by 164 only. Unverified why.
-- bg and el: 26,213 and 26,174 findings, almost all `script.wrong` (26,053 and 26,018): the values are not in Cyrillic or Greek script, so those files hold English stand-ins. "Present" (26,621 and 26,517) counts them as present. A key-present count therefore overstates real coverage for bg and el. Old tool numbers for these two were not supplied.
+- he: 9,458 vs 8,900 (+558). pl: 10,601 vs 10,437 (+164). sw: 14,966 vs 14,436 (+530). he and sw differ by about the template growth; pl differs by 164 only. Unverified why.
+- bg and el: 195 and 719 missing; findings 26,642 and 26,209, almost all `script.wrong`: the values are not in Cyrillic or Greek script, so those files hold English stand-ins. "Present" (27,041 and 26,517) counts them as present. A key-present count therefore overstates real coverage for bg and el. Old tool numbers for these two were not supplied.
 - sv: 4,376 present, 22,860 missing; the largest gap.
 - ja, ko, zh each show exactly 735 missing.
 
 ## 4. What the hub cannot read or do yet
 
-- `lib/l10n/app_bn.arb` (merge-conflict markers in the contacts working tree): every project-wide hub command on contacts stops until the file is valid JSON. Not touched here.
+- `lib/l10n/app_bn.arb`: resolved (Resolve Conflict, run `resolve-conflict-20261214T060022Z-aa09bbc5`); project-wide hub commands on contacts read it again. The git merge step that left it is the owner's.
 - `assets/l10n` (ARBs for en regional packs, manifest, `cognate_patterns.json`, `identical_allowed_values.json`, `provenance/`): no resource points there; the hub config covers `lib/l10n` only (D3).
 - Contacts gap CSVs (import): format not accepted.
 - Old provenance and known-bad ledger: need the one-time imports (decommission doc, migration step 3).
@@ -102,7 +103,7 @@ Orphan keys (in a locale, not in English): `fixTidyActionHideContact`, `fixTidyM
 | 5 | `D:\src\contacts\scripts\audit\hooks\hook_block_l10n_subagent.py` lines 20, 106, 126 | Drop `setup_arb_translate` from the allow-list and regex once the script is gone; update `D:\src\contacts\scripts\audit\tests\test_hook_block_l10n_subagent.py` (lines 35, 54-56, 82-89, 126). |
 | 6 | `D:\src\contacts\.githooks\pre-commit` line 29 and `pre-merge-commit` line 31 | Trigger regex `scripts/(l10n|\.shared/(l10n|arb_translate))/.*\.py` goes with the retired scripts; `assert_l10n` stays if item 3 keeps the file. |
 | 7 | `D:\src\contacts\scripts\audit\ci\ci_guard_l10n_manifest_fresh.py` | Reads `generate_l10n_manifest.py` by path; keep that tool, or switch to `translate.py manifest contacts --check`. The manifest is now reported out of date for every locale (section 3). |
-| 8 | `D:\src\contacts\lib\l10n\app_bn.arb` | Resolve the merge-conflict markers at line 26724 (owner's or the other session's work). |
+| 8 | `D:\src\contacts\lib\l10n\app_bn.arb` | Done: markers resolved. Finish or abort the git merge and stage the file. |
 | 9 | Docs naming the script: `.claude/rules/global.md`, `.claude/skills/saropa-l10n-reference/SKILL.md`, `.claude/KNOWLEDGE_MAP.md`, `docs/guides/data/L10N_GUIDE.md`, `docs/guides/tooling/RUN_AND_OPERATE.md`, `scripts/README.md`, `l10n.yaml` comment | Update after the script is removed. |
 | 10 | bug stub for the `nb/bg/el/fi/sv` guard advice ("fix it in both assets/l10n and lib/l10n") in `ci_guard_l10n_consistency.py` lines 864-866 and 1161-1165 | Open from the earlier survey; with D3 (`lib/l10n` canonical) the advice text itself needs rewording. |
 
