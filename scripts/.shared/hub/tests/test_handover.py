@@ -353,6 +353,35 @@ class CheckTests(_Base):
         stale = [w for w in doc["warnings"] if w["id"] == "stale"]
         self.assertEqual([w["fix"] for w in stale], ["followup_brief"])
 
+    def test_every_warning_fix_is_an_offered_action_when_undo_is_withheld(self):
+        """Rule 7.11: AI edit, check, hand edit, check again; each warning's fix id is in next_actions."""
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        self.check(self.brand)
+        # A hand edit after the first check removes a listed key and changes an unlisted one.
+        data = json.loads((self.project / FR_FILE).read_text(encoding="utf-8"))
+        del data["brandLine"]
+        data["bye"] = "Salut"
+        write_json(self.project / FR_FILE, data)
+        doc = self.check(self.brand)
+        self.assertFalse(doc["undo"]["available"])
+        ids = {w["id"] for w in doc["warnings"]}
+        self.assertEqual({"key_removed", "other_keys_changed", "edited_after_check"} - ids, set())
+        offered = {(a["id"], a.get("path")) for a in doc["next_actions"]}
+        for warning in doc["warnings"]:
+            self.assertEqual(warning["fix"], "open_file")
+            self.assertIn(("open_file", warning["path"]), offered)
+
+    def test_stale_with_every_text_fixed_offers_open_file(self):
+        """All texts fixed and the English changed: no follow-up brief exists, so the stale fix is open_file."""
+        self.edit_french(brandLine="Saropa Lints est prêt")
+        write_json(self.project / "lib/l10n/app_en.arb", {**ENGLISH, "brandLine": "Saropa Lints is ready now"})
+        doc = self.check(self.brand)
+        self.assertEqual(doc["verdict"], "all_fixed")
+        stale = [w for w in doc["warnings"] if w["id"] == "stale"]
+        self.assertEqual([w["fix"] for w in stale], ["open_file"])
+        self.assertIn(("open_file", stale[0]["path"]), {(a["id"], a.get("path")) for a in doc["next_actions"]})
+        self.assertNotIn("followup_brief", [a["id"] for a in doc["next_actions"]])
+
     def test_from_brief_makes_a_brief_for_the_texts_left(self):
         """A follow-up brief holds only the texts that still fail, with the value the AI tool left."""
         self.edit_french(brandLine="Saropa Lintz est prêt")

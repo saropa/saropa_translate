@@ -61,7 +61,8 @@ per item `id`, `key`, `locale`, `file`, `kind`, `checks`, `english`, `from_value
 Reads the project again and compares it with the manifest. Writes nothing into the project. When a listed
 file changed it records the files' new hashes through `file_undo.finish` on the brief's backup run, which arms
 the Undo; `restore <project> --run <backup_run> --apply` is that Undo (it refuses while a file differs from the
-recorded hash, so a later change is never lost).
+recorded hash, so a later change is never lost). Undo is armed at the first check that finds a change and is
+withheld if any later edit follows (including the AI's own).
 
 | Field | Meaning |
 |---|---|
@@ -80,9 +81,10 @@ Item states: `fixed` (the text changed, no check reports it), `still_open` (the 
 reported), `other_problem` (a different kind is reported now, or the file cannot be read: `now_kind`
 `file_unreadable`), `untouched` (the value is as it was), `key_removed` (the key or its file is gone).
 
-Warning ids: `stale` (the English of a listed key changed after the brief was made; fix `followup_brief`),
+Warning ids: `stale` (the English of a listed key changed after the brief was made; fix `followup_brief` while texts are still open, otherwise `open_file`),
 `key_removed`, `other_keys_changed` (a text the brief did not list changed or went away), `file_missing`,
-`file_unreadable` (each fixed by `undo`). "Other keys" covers every text the file's adapter reads for the
+`file_unreadable` (each fixed by `undo`, or by `open_file` when Undo is withheld). Every warning's `fix` is an id present in
+`next_actions`; an `open_file` fix has an action with the same `path` as the warning. "Other keys" covers every text the file's adapter reads for the
 language, not only problem texts.
 
 `next_actions` ids: `followup_brief` (`handover <project> make --from-brief <id>`), `queue_for_next_run`

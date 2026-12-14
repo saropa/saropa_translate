@@ -63,6 +63,7 @@ A failed action now says so where it was clicked, and the steps before translati
 
 ### Fixed
 - The benchmark report JSON no longer carries a null `quant` key on every model when `bench_run --quant` was not given; the key appears only for a contestant that ran at a fixed size.
+- The brief check no longer draws a warning without its button: when Undo is withheld, or the English changed with every text already fixed, the warning names Open File as its fix and the result offers that button; the contract notes Undo is armed at the first check that finds a change.
 - For Translators: Select All Shown ticks only the rows drawn, every row error says what failed and what to do with a Try Again button, and the not-part-of-this-tab line has an Open Problems button.
 - A background helper that crashed or was killed while a translation ran left the run bar on "running" for good; the helper is now started again after two polls with no helper (its journal puts the job back in the line) and, if it does not return, the run ends as failed with a sentence that says what to do.
 - Every collapsible section on every screen now shows a small muted count pill in its header (the number of items inside, or one key fact where the content cannot be counted), including Overview notes, Setup sections, Activity's other programs, each issue and the unused-files lists

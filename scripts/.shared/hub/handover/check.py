@@ -171,6 +171,15 @@ def run(snap: pe.Snapshot, manifest: dict, *, hub: Path) -> dict:
     undone = (run_dir(manifest) / file_undo.UNDONE).is_file()
     undo, undo_warnings = _undo(manifest, changed, undone, snap, files_set, snap.found.folder)
     warnings += undo_warnings
+    opened = counts["total"] - counts[FIXED]
+    # Rule 7.11: a warning's fix must be a button the screen really draws. Undo is withheld when the record
+    # is missing or a later edit drifted, and the follow-up brief only exists while texts are still open
+    # (and the edit was not undone); in those cases the warning falls back to opening the file.
+    for w in warnings:
+        if w["fix"] == "undo" and not undo["available"]:
+            w["fix"] = "open_file"
+        elif w["fix"] == "followup_brief" and not (opened and not undone):
+            w["fix"] = "open_file"
     if undone:
         verdict = UNDONE
     elif counts[UNTOUCHED] == counts["total"]:
@@ -179,11 +188,10 @@ def run(snap: pe.Snapshot, manifest: dict, *, hub: Path) -> dict:
         verdict = ALL_FIXED
     else:
         verdict = SOME_OPEN
-    opened = counts["total"] - counts[FIXED]
     summary = t(f"handover.check.summary.{verdict}", total=counts["total"], fixed=counts[FIXED], open=opened)
     reasons = [{"state": s, "count": counts[s], "text": t(_REASON[s])} for s in STATES if counts[s]]
     name = manifest["project"]
-    actions = _actions(name, manifest["id"], counts, undo, files, verdict)
+    actions = _actions(name, manifest["id"], counts, undo, files, verdict, warnings)
     return {"schema": SCHEMA, "brief": manifest["id"], "project": name, "generated_at": utc_stamp(),
             "verdict": verdict, "counts": counts, "summary": summary, "reasons": reasons, "items": items,
             "files": files, "warnings": warnings, "undo": undo, "next_actions": actions,
@@ -230,7 +238,8 @@ def _undo(manifest: dict, changed: list[str], undone: bool, snap: pe.Snapshot, f
     return block, []
 
 
-def _actions(project: str, brief_id: str, counts: dict, undo: dict, files: list[dict], verdict: str) -> list[dict]:
+def _actions(project: str, brief_id: str, counts: dict, undo: dict, files: list[dict], verdict: str,
+             warnings: list[dict]) -> list[dict]:
     """The buttons the screen may offer, each with its command (or a note when no button can run it)."""
     actions: list[dict] = []
     opened = counts["total"] - counts[FIXED]
@@ -246,6 +255,14 @@ def _actions(project: str, brief_id: str, counts: dict, undo: dict, files: list[
         if f["changed"] and f["exists"]:
             actions.append({"id": "open_file", "label": t("handover.action.open_file"), "command": None,
                             "path": f["path"]})
+    # A warning that names open_file as its fix needs that button even when its file is unchanged or
+    # missing (a stale English text leaves the translation file untouched); one button per path.
+    shown = {a["path"] for a in actions if a["id"] == "open_file"}
+    for w in warnings:
+        if w["fix"] == "open_file" and w["path"] not in shown:
+            shown.add(w["path"])
+            actions.append({"id": "open_file", "label": t("handover.action.open_file"), "command": None,
+                            "path": w["path"]})
     if counts[FIXED] and verdict != UNDONE:
         actions.append({"id": "check_meaning", "label": t("handover.action.check_meaning"), "command": None,
                         "note": t("handover.action.meaning_note")})
