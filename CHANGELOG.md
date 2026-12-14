@@ -144,6 +144,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - A check that is stopped or times out on Windows now finds and ends helper processes it started even when PowerShell is missing or blocked, by reading the process list through `wmic` as a second source, and logs in plain words when neither could be read.
 - A stopped or timed-out check on Windows now also reads the process list through a Windows Script Host query (cscript) when PowerShell fails, so helper processes are still found on Windows builds where wmic has been removed.
 - Rule repairs now pass a changed-only-the-targeted-span guard (hub/repair/span_guard.py): a repair that edits more than its rule states, or leaves a new double space, stray mark, new script or truncated word, is skipped with its reason (repair.skip.span_exceeded); the 59 repairs the preview offers were audited in docs/analysis/rule_repair_audit.md and all pass.
+- english.leftover again flags English glued to native letters (`ВлияниеCascade Delete`), a kept English function word (`依存関係 in pubspec.yaml`) and an English phrase repeated outside brackets (`빠른 저장 Quick Save`), which the leftover-English exemptions had hidden; an English slash alternative such as show/hide is no longer blanked from the English alone. Measured per project in `docs/analysis/checker_exemptions_audit.md`
 
 ### Updated
 

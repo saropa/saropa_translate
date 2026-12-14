@@ -31,6 +31,11 @@ _EDGE = ".,;()[]\"'“”«»،؛"
 # A tool named in words and then by its file, "Services (services.msc)": the name is the file's stem, not prose.
 _NAMED_BY_FILE = re.compile(r"(?i)\b([A-Za-z]{4,})(?=\s*\(\s*\1\.\w+\s*\))")
 _COMMAND_WORD = re.compile(r"[a-z][a-z0-9]*")
+# Audit fix: English function words are never command words. "in pubspec.yaml" sits identically in the English and
+# in a Japanese value that kept the English "in", so the shared-command rule blanked the "in" with the file name
+# and the untranslated word disappeared from every check. script.py reads this same list to flag such a word.
+FUNCTION_WORDS = frozenset({"in", "to", "for", "and", "the", "of", "or", "on", "with", "from", "by", "is", "are",
+                            "not", "as", "at", "an", "be", "if", "no"})
 # Longest run of command words that is exempted ("brew install", "launchctl setenv").
 _MAX_RUN = 3
 
@@ -96,7 +101,7 @@ def _tokens(text: str, anchors: set[str]) -> list[tuple[str, bool, bool, bool]]:
         is_ph = _PLACEHOLDER.search(raw) is not None
         word = raw.strip(_EDGE)
         is_cmd = (not is_code and not is_ph and ":" not in raw and "：" not in raw
-                  and _COMMAND_WORD.fullmatch(word) is not None)
+                  and word not in FUNCTION_WORDS and _COMMAND_WORD.fullmatch(word) is not None)
         out.append((raw, is_code, is_ph, is_cmd))
     return out
 
@@ -180,10 +185,14 @@ def blank(english: str, value: str, terms: tuple[str, ...] = (), raw_english: st
         return _PLACEHOLDER.sub(" ", english), _PLACEHOLDER.sub(" ", value)
     out = []
     pattern = _terms_pattern(terms)
-    for text in (english, value):
+    # Audit fix: a code chunk is taken out of the English only when the value holds it too. "show/hide" in
+    # "click to show/hide code markers" is two plain words the value translated; blanking it from the English
+    # alone shrank the word count and pushed a correct Korean sentence over the leftover share.
+    val_code = set(code_chunks(det_val))
+    for text, anchors in ((english, en_code & val_code), (value, en_code)):
         # Only a text that holds code is read for a tool named by its file (the file is blanked below).
         text = _NAMED_BY_FILE.sub(" ", text) if en_code else text
-        text = _blank_chunks(_PLACEHOLDER.sub(" ", text), en_code)
+        text = _blank_chunks(_PLACEHOLDER.sub(" ", text), anchors)
         # Shared command words go by whole token, so "pull" in "pull request" of another sentence is not touched
         # unless the same word is a shared command; the token must also be a lowercase ASCII word.
         text = " ".join(t for t in text.split() if t.strip(_EDGE) not in shared_words)

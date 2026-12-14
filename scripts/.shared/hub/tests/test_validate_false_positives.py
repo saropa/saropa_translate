@@ -151,6 +151,51 @@ class ScriptWrongTests(unittest.TestCase):
         self.assertIn("script.wrong", ids("Settings were saved for this project.", "Settings were saved for this project.", "ar"))
 
 
+class AuditGuardTests(unittest.TestCase):
+    """Guards from docs/analysis/checker_exemptions_audit.md: real defects the exemptions had hidden.
+
+    Every value below is a stored translation of a registered project (saropa_lints, saropa_drift_advisor).
+    """
+
+    def test_english_function_word_beside_native_text_is_flagged(self):
+        """ja compat.card.routes.dependency: the English 'in' stayed; only pubspec.yaml was blanked, so it vanished."""
+        self.assertIn("english.leftover", ids("Dependency in pubspec.yaml", "依存関係 in pubspec.yaml", "ja"))
+
+    def test_correct_translation_around_a_file_name_is_not_flagged(self):
+        """The same shape translated fully (bn, ko real rows) stays clean."""
+        self.assertNotIn("english.leftover", ids("{pubspec} in pubspec.yaml and {plugin} in analysis_options.yaml",
+                                                 "pubspec.yaml-এ {pubspec} এবং analysis_options.yaml-এ {plugin}", "bn"))
+        self.assertNotIn("english.leftover", ids("Removed exclusion pattern from analysis_options.yaml",
+                                                 "analysis_options.yaml에서 제외 패턴 제거", "ko"))
+
+    def test_english_glued_to_native_letters_is_flagged(self):
+        """ru drift row: 'Cascade Delete' kept and glued to the Russian word; the Unicode word pattern fused them."""
+        self.assertIn("english.leftover", ids("Cascade Delete Impact", "ВлияниеCascade Delete", "ru"))
+        self.assertIn("english.leftover", ids("Drift debug server disconnected", "Drift debug serverが切断されました", "ja"))
+
+    def test_english_phrase_repeated_before_the_translation_is_flagged(self):
+        """ru saropa-log-capture row: 'Log Tags' repeated verbatim in front of the Russian."""
+        self.assertIn("english.leftover", ids("Log Tags", "Log Tags Теги: Запись в журнале", "ru"))
+
+    def test_translated_slash_alternative_is_not_shrunk_out_of_the_english(self):
+        """ko row: 'show/hide' was blanked from the English only, which pushed a correct Korean text over the share."""
+        english = "TODO / FIXME / HACK / XXX / BUG / KLUDGE / WORKAROUND — click to show/hide code markers"
+        value = "TODO / FIXME / HACK / XXX / BUG / KLUDGE / WORKAROUND — 코드 마커를 표시하거나 숨기려면 클릭하세요."
+        self.assertNotIn("english.leftover", ids(english, value, "ko"))
+
+    def test_original_name_gloss_in_brackets_is_not_a_repeat(self):
+        """Real contacts rows: a place or unit name glossed in brackets is a deliberate note, not English left over."""
+        self.assertNotIn("english.leftover", ids("Sugar Cubes", "চিনির কিউবস (Sugar Cubes)", "bn"))
+        self.assertNotIn("english.leftover", ids("Fort St. Elmo", "قلعه سنت المو (Fort St. Elmo)", "fa"))
+        # The same English appended after the translation, outside brackets, is the defect.
+        self.assertIn("english.leftover", ids("Quick Save", "빠른 저장 Quick Save", "ko"))
+
+    def test_latin_languages_are_not_judged_for_function_words(self):
+        """French and Spanish legitimately share short words such as 'a' or 'no'; only native-script locales are judged."""
+        self.assertNotIn("english.leftover", ids("Dependency in pubspec.yaml", "Dépendance dans pubspec.yaml", "fr"))
+        self.assertNotIn("english.leftover", ids("No pubspec.yaml found", "No se encontró pubspec.yaml", "es"))
+
+
 class MemoKeyTests(unittest.TestCase):
     """Stored verdicts are keyed by the validator code and the brand list, so a rule change empties them."""
 

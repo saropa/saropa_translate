@@ -29,7 +29,7 @@ from hub.spans import IcuBlock, Parsed, Run, Span
 
 from .endonyms import strip_endonyms, strip_saropa_names
 from .findings import Finding, finding
-from .latin_text import blank, kept_terms
+from .latin_text import FUNCTION_WORDS, blank, kept_terms
 from .passthrough import is_invariant_term
 
 # Unicode name prefixes of the main script per non-Latin target language
@@ -51,6 +51,35 @@ _MIN_LETTERS = 4
 _EN_WORD = re.compile(r"[^\W\d_]{4,}")
 LEFTOVER_MIN_WORDS = 3
 LEFTOVER_SHARE = 0.6
+# Audit fix (docs/analysis/checker_exemptions_audit.md): an English function word left standing beside native text
+# ("依存関係 in pubspec.yaml") is an English word kept, which the 4-letter word count cannot see. The word list is
+# latin_text.FUNCTION_WORDS, the one list that also keeps these words from being read as command words.
+_PLAIN_WORD = re.compile(r"[A-Za-z]+")
+# Round, square, full-width and corner brackets with their content.
+_BRACKETED = re.compile(r"\([^()]*\)|\[[^\[\]]*\]|（[^（）]*）|「[^「」]*」|『[^『』]*』")
+
+
+def _split_script_runs(text: str) -> str:
+    """*text* with a space wherever a Latin letter touches a letter of another script, so each run reads alone.
+
+    Audit fix: the Unicode word pattern added for the French "unité" also joins Latin letters to CJK or Cyrillic
+    letters written without a space ("Drift debug serverを選択", "ВлияниеCascade Delete"), so the English words in
+    them were read as one foreign word and stopped counting as kept. Splitting at the script change restores that
+    and keeps an accented Latin word whole.
+    """
+    out: list[str] = []
+    prev_latin: bool | None = None
+    for ch in text:
+        if ch.isalpha():
+            latin = _name(ch).startswith("LATIN")
+            # A change between a Latin and a non-Latin letter ends the run.
+            if prev_latin is not None and latin != prev_latin:
+                out.append(" ")
+            prev_latin = latin
+        else:
+            prev_latin = None
+        out.append(ch)
+    return "".join(out)
 
 
 def run_text(parsed: Parsed) -> str:
@@ -359,6 +388,31 @@ def wrong_script(value_text: str, locale: str, en_text: str | None = None, proje
     return []
 
 
+def _stray_english(en_text: str, value_text: str, locale: str) -> list[Finding]:
+    """english.leftover for a non-Latin value that keeps an English function word or repeats the English phrase.
+
+    Only languages with a native script are judged (a Latin-script language shares such words by accident).
+    * a lowercase English function word ("in", "of") that the English holds and the value keeps as its own token;
+    * the whole blanked English phrase of two words or more, repeated verbatim in the value ("Log Tags Теги").
+    Code, flags, commands and brands are already blanked, so ``pubspec.yaml`` or ``--flag`` never count.
+    """
+    if _language(locale) not in _NATIVE:
+        return []
+    en_tokens = {w.lower() for w in _PLAIN_WORD.findall(en_text)}
+    # A name or term glossed in brackets ("コトバンク (Fluid Ounces)", "قلعه سنت المو (Fort St. Elmo)") is a deliberate
+    # original-name note that english.bracketed judges; it is not English left in the sentence, so it is cut out.
+    split_value = _split_script_runs(_BRACKETED.sub(" ", value_text))
+    for token in split_value.split():
+        word = token.strip(".,;:!?()[]\"'")
+        if word in FUNCTION_WORDS and word in en_tokens:
+            return [finding("english.leftover", f"English word '{word}' kept in the text")]
+    phrase = " ".join(en_text.split())
+    words = phrase.split()
+    if len(words) >= 2 and all(len(w) >= 3 for w in words) and phrase.lower() in " ".join(split_value.split()).lower():
+        return [finding("english.leftover", "the value repeats the English text")]
+    return []
+
+
 def english_leftover(en_text: str, value_text: str, locale: str, project: str | None = None,
                      raw_en: str | None = None, raw_value: str | None = None) -> list[Finding]:
     """english.leftover (soft): the value keeps the English words instead of translating them."""
@@ -379,7 +433,12 @@ def english_leftover(en_text: str, value_text: str, locale: str, project: str | 
         return []
     if " ".join(value_text.split()) == " ".join(en_text.split()):
         return [finding("english.leftover", "value text is identical to English")]
-    tr_words = {w.lower() for w in _EN_WORD.findall(value_text)}
+    # Audit fix: a stray English function word and an echoed English phrase are judged before the share test (see
+    # _stray_english); both are invisible to it (a 2-letter word, or fewer than three words).
+    stray = _stray_english(en_text, value_text, locale)
+    if stray:
+        return stray
+    tr_words = {w.lower() for w in _EN_WORD.findall(_split_script_runs(value_text))}
     kept = en_words & tr_words
     if len(en_words) >= LEFTOVER_MIN_WORDS and len(kept) / len(en_words) >= LEFTOVER_SHARE:
         return [finding("english.leftover", f"{len(kept)} of {len(en_words)} English words kept: "
