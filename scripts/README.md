@@ -223,7 +223,7 @@ Optional keys of a project's `.saropa/translate/config` (full schema: `.shared/h
 | `projconf` | Translation settings of a project: `show`, `change` (the tool's copy), `save` (`--preview`, `--apply`) (stub: exits 2) | `save --apply` needs an approved project |
 | `after_run` | The project's own steps after a translation run (UI plan 9.6): `list`, `presets`, `enable`, `disable`, `auto STEP on\|off`, `run STEP`, `run-auto` | `enable`, `auto on` and `run`: the owner's click or typed yes, never an agent; only steps enabled on this PC run; a step marked irreversible also needs `--confirm-irreversible` |
 | `lookup` | One text in every language of a project, for hover in code (`--serve`) (stub: exits 2) | none (read only) |
-| `brands` | Brand and do-not-translate words: `suggest PROJECT [--json]` ranks candidates from the English texts (read only); `accept PROJECT WORD...` and `reject PROJECT WORD...` record the decision | `suggest` read only; `accept` and `reject` write the tool's data folder only |
+| `brands` | Brand and do-not-translate words: `suggest PROJECT [--json]` ranks candidates from the English texts (read only); `list PROJECT [--json]` shows the effective list; `accept PROJECT WORD...` and `reject PROJECT WORD...` record the decision; switch-off, switch-on and forget change one word | `suggest` read only; `accept` and `reject` write the tool's data folder only |
 
 ### Translation and writes
 

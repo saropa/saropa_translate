@@ -158,16 +158,16 @@ Screens affected: Problems tab (main flow card, rows), new For Translators tab, 
 - [x] Phase 1, hub (built and tested by `hub/tests/test_handover.py`, 18 tests; brief shown on a real project and the real backup folder are unverified): `hub/handover/` builder, kind groups, per-kind catalog rules, snapshot manifest, result join; `translate.py handover` subcommand; contract `docs/contracts/handover.v1.md`; focused tests under `scripts/.shared/hub/tests/` importing `_isolation` first (no real `.cache/`).
 - [ ] Phase 2, hub: rule repairs from `docs/analysis/more_auto_fixes.md` (extra placeholder deletion, label tail placeholder, brand noun table restore and extra brand deletion, French infinitive labels, English gloss removal, mangled file name, translated subcommand) with revalidation; checker fixes for `script.wrong` (done by the checker work); focused tests per case, including the ambiguous cases refusing.
 - [ ] Phase 3, extension: Fix Problems card (three steps), Brief for AI Tool buttons, automatic result check and verdict card, Undo AI Edits; relabel Export for AI and Copy for AI; control inventory updated.
-- [ ] Phase 4, extension: For Translators tab; move the controls in (c); `translatorActions`; registry, sidebar, `tabLabel`, inventory, guard tests (no badge, no auto-open).
+- [x] Phase 4, extension: For Translators tab; move the controls in (c); `translatorActions`; registry, sidebar, `tabLabel`, inventory, guard tests (no badge, no auto-open).
 - [ ] Phase 5, dashboard parity for the same screens (every CLI function reachable from UI), if Phase 0 shows the dashboard has them.
 - [ ] Phase 6, docs and changelog: CHANGELOG (single Unreleased section, one-line bullets under Added/Updated/Internal), UI_STYLE_GUIDE entry for the three-step card and the translators area, DEVICE check list. Real-window screenshots are the owner's LOCAL step, not claimed done.
 
 - [ ] Phase 7, hub then UI: the editable brand and do-not-translate list (decision 8). Plan only; builds on section (h), no second list.
   - [x] Read-only: settle whether the tool-wide `do_not_translate` setting reaches the checks (gap 3; it did not, now fixed through `hub/spans/brand_list.py`); pick the one stored list (project `dnt_terms` plus tool-wide, with the shipped default shown as editable entries the project can switch off).
-  - [ ] Hub: suggestion builder that scans the project's English source strings and ranks candidates by frequency (identifier-like tokens, capitalized words not at a sentence start, words no language word list recognizes), minus terms already listed and terms the developer rejected; stores accepted and rejected decisions (rejections remembered so a word is not offered twice); no model; read only apart from the stored decisions.
+  - [x] Hub: suggestion builder that scans the project's English source strings and ranks candidates by frequency (identifier-like tokens, capitalized words not at a sentence start, words no language word list recognizes), minus terms already listed and terms the developer rejected; stores accepted and rejected decisions (rejections remembered so a word is not offered twice); no model; read only apart from the stored decisions.
   - [ ] Hub: wire the single list into `dnt.count` and `restore_brand_term`; contract `docs/contracts/brand-list.v1.md`; focused tests importing `_isolation` first.
-  - [ ] Extension: Problems main flow, a card "Suggested brand names" with one row per candidate (word, uses, an example text) and Keep in English / Not a Brand Name per row, Undo; Setup > Languages list shows the shipped defaults and lets them be switched off.
-  - [ ] Dashboard parity for the same card and list.
+  - [x] Extension: Problems main flow, a card "Suggested brand names" with one row per candidate (word, uses, an example text) and Keep in English / Not a Brand Name per row, Undo; Setup > Languages list shows the shipped defaults and lets them be switched off.
+  - [x] Dashboard parity for the same card and list.
   - [ ] Warnings introduced and their fixes listed in the hand-over (guide section 8); changelog, UI_STYLE_GUIDE entry.
   - [ ] Brand masking (Decision 2; design `docs/analysis/brand_masking_design.md`), same single list:
     - [ ] M0, read-only (done: hub ladder, Ollama qwen3.5:9b, 3 runs, config had dnt_terms; the tool-wide setting did not reach the parser; open: what `tm.sqlite` stores; see the design file section 1): which pipeline and config produced the 36 `dnt.count` rows; what text the hub memory and caches store; whether the tool-wide `do_not_translate` reaches the parser.
@@ -216,3 +216,38 @@ Gaps against decision 8 (verified by reading): (1) no suggestion source: terms a
 
 Phase 0 measurement for the suggestion source is in `docs/analysis/non_native_flow_measurements.md` section 6.
 
+## Finish Report (2026-12-14)
+
+### Defect
+
+Developers who do not read the target language had no automatic fix for 245 of the 303 problems in `bugs/lints.json`. Editor diagnostics carried hash codes and a spaced owner name.
+
+### What changed
+
+- Diagnostic codes: readable rule codes, one source name, `[code]` message prefix (125cbfa6).
+- Brand list: one resolver shared by masking, the legacy shield and the checks (8b6b6b76, 74e1470f); project passed at every call site (eff1d0f1, 5035fa99); suggestion engine with suggest, accept and reject (67f23ece); Brand words screen on Setup > Languages (a5f95cf2, a9ffdd45, f72ff828, 3cd6f6ee).
+- Checker false positives: 7daa08e4; review fixes ea0e5855, 02e8d8e2.
+- Rule repairs: a5984adf, 415b635d.
+- Handover backend (`translate.py handover`): 90fe5f88, 89d51161, e504065a, 27d81e32; fixes d8635ffb, ef2960ee, 52a11eea.
+- For Translators tab: aa55c021, baacfd0d, f517f5b3, 169d7841; fixes 5984339c.
+- Brief for AI Tool screen: ecec9f6b, 8363e7b4, 65392e4e; fixes bde81f3e, bf387318, 7569605c.
+- Test and inventory fixes: 2cf2a5f9, ae58634e.
+- Analysis docs: 85f70964, 0cab7480, dc8ec511.
+
+### Verification
+
+- Clean origin/main at 65392e4e: 13 Python test files, `build.py check`, `tsc` and 16 extension test files passed.
+- Later fixes ran focused tests: `test_handover` 22, `test_problems_export` 17, `test_import_overrides` 45, `test_entry_dispatch` 53, extension 9 files 357/357, brand and rule fix files 10.
+
+### Known limits and unverified
+
+- Marker form `<x1/>` unchanged; the `{keyword:Term}` benchmark was not run (needs the owner's go-ahead).
+- 36 stored brand rows are not retranslated.
+- Undo for a brief is withheld after any later edit, by design.
+- The restore reply shape for brief runs was read, not run end to end.
+- No UI run and no screenshots.
+- Rule `label.infinitive` trade: plain noun labels such as "File size" are judged as buttons.
+- Brand JSON formats have no contract docs.
+- Per-locale dashboard strings for relabeled keys are not regenerated by the tool yet.
+- A worktree removal emptied `extension/node_modules`; it was restored with `npm ci` under owner approval.
+- Plan stays active: masking marker work M1-M5 (needs the benchmark), retranslate everywhere, native-editor leftovers.
