@@ -37,6 +37,7 @@ from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import Provenance
 from hub.memory.provenance import latest as prov_latest
 from hub.project_config import Resource
+from hub.spans import brand_list
 from hub.validate import HARD, HARD_IDS, VALIDATOR_VERSION, Finding, ValidateContext, validate
 from hub.validate.format import has_words
 from hub.write import commit as commit_mod
@@ -362,7 +363,9 @@ def candidate(row: Row) -> fixes.Fix:
         raise fixes.NoFix(fixes.STILL_BROKEN)
     # And it may change only the span its rule states (no wider rewrite, no new stray space, punctuation, script or
     # word): the guard compares old and new value alone, so a defect inside one rule cannot slip a rewrite through.
-    if fix.kind in RULE_TARGETS and span_guard.violation(fix.kind, english, value, fix.after, row.ctx.locale):
+    if fix.kind in RULE_TARGETS and span_guard.violation(
+            fix.kind, english, value, fix.after, row.ctx.locale,
+            brands=(*brand_list.effective(brand_list.SCOPE_PARSER, project=row.ctx.project), *row.ctx.dnt_terms)):
         raise fixes.NoFix(fixes.SPAN_EXCEEDED)
     return fix
 

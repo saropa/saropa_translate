@@ -25,7 +25,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from difflib import SequenceMatcher
+from functools import lru_cache
+
+from hub.spans import brand_list
 
 from . import brand_fix, code_token_fix, gloss_fix, label_tail_fix, label_verb_fix, placeholder_extra_fix, rule_common
 from .fixes import _parse_pair
@@ -75,15 +79,27 @@ def _scripts(text: str) -> set[str]:
     return {unicodedata.name(ch, "X").split()[0] for ch in text if ch.isalpha()}
 
 
-def _table_words() -> set[str]:
-    """Every word the per-language rule tables can put into a value (infinitives and their phrases), lower case."""
+@lru_cache(maxsize=1)
+def _table_words() -> frozenset[str]:
+    """Every word the per-language rule tables can put into a value (infinitives and their phrases), lower case.
+
+    Fix: rebuilt from the tables on every row checked; the tables are read once (``rule_common.tables`` is
+    cached), so the word set is built once too.
+    """
     out: set[str] = set()
     for key, table in rule_common.tables()["label_infinitive"].items():
         if key == "_about":
             continue
         out |= {w.lower() for w in table["words"].values()}
         out |= {w.lower() for _, new in table["phrases"] for w in _WORD.findall(new)}
-    return out
+    return frozenset(out)
+
+
+@lru_cache(maxsize=1)
+def _noun_words() -> frozenset[str]:
+    """Every generic tool noun of the per-language table, lower case (built once, as ``_table_words``)."""
+    return frozenset(n.lower() for group in rule_common.tables()["brand_nouns"].values()
+                     if isinstance(group, list) for n in group)
 
 
 def structure_violation(english: str, before: str, after: str) -> str | None:
@@ -157,16 +173,16 @@ def _label_tail(english: str, before: str, after: str, edits) -> str | None:
     return None
 
 
-def _brand_restore(english: str, before: str, after: str, edits) -> str | None:
-    """One generic noun of the table replaced by text English holds."""
+def _brand_restore(english: str, before: str, after: str, edits, brands: Sequence[str] = ()) -> str | None:
+    """One generic noun of the table replaced by a whole brand term that English holds."""
     (_, _, removed, inserted), = edits
-    nouns = {n.lower() for group in rule_common.tables()["brand_nouns"].values() if isinstance(group, list) for n in group}
     # Only a word the per-language table lists may leave: anything else is a word of the sentence.
-    if removed.lower() not in nouns:
+    if removed.lower() not in _noun_words():
         return "the replaced text is not a generic tool noun of the table"
-    # Which brand the noun stands for is English's: the new text must be one the English source writes.
-    if not inserted or inserted not in english:
-        return "the inserted text is not a brand of the English"
+    # Fix: any substring of the English passed ("e" from "Saropa Translate"). The inserted text must be a whole
+    # term of the effective brand list (the one the checks use) and the English must write it.
+    if not inserted or inserted not in english or inserted.lower() not in {b.lower() for b in brands}:
+        return "the inserted text is not a whole brand term of the brand list that the English holds"
     return None
 
 
@@ -233,8 +249,13 @@ _SHAPES = {
 }
 
 
-def violation(kind: str, english: str, before: str, after: str, locale: str = "") -> str | None:
-    """Why the repair *kind* of *before* into *after* changes more than its stated span; None when it does not."""
+def violation(kind: str, english: str, before: str, after: str, locale: str = "", *,
+              brands: Sequence[str] | None = None, project: str | None = None) -> str | None:
+    """Why the repair *kind* of *before* into *after* changes more than its stated span; None when it does not.
+
+    *brands* is the effective brand list of the row's project (the parser's scope, plus the project's own terms);
+    when the caller gives none it is read for *project* here. Only ``restore_brand_term`` uses it.
+    """
     shape = _SHAPES.get(kind)
     if shape is None:
         return None
@@ -244,4 +265,9 @@ def violation(kind: str, english: str, before: str, after: str, locale: str = ""
     # Fix: a rule that edits in more places than its shape has is rewriting text it does not own.
     if len(edits) > _MAX_EDITS.get(kind, 1):
         return f"{len(edits)} separate edits, more than this rule makes"
-    return shape(english, before, after, edits) or structure_violation(english, before, after)
+    if shape is _brand_restore:
+        terms = brands if brands is not None else brand_list.effective(brand_list.SCOPE_PARSER, project=project)
+        found = _brand_restore(english, before, after, edits, terms)
+    else:
+        found = shape(english, before, after, edits)
+    return found or structure_violation(english, before, after)

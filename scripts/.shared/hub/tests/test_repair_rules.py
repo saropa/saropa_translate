@@ -430,6 +430,9 @@ class SpanGuardTests(unittest.TestCase):
     cases are those same values with one extra change, the kind of defect a faulty rule could make.
     """
 
+    # The effective brand list of the real rows (the project adds "Saropa Translate" to the shipped "Saropa").
+    BRANDS = ("Saropa Translate", "Saropa")
+
     # (kind, English, before, after, locale): one real row of each rule kind.
     REAL = (
         ("remove_extra_placeholder", "Found problems. The step's log lists them.",
@@ -462,7 +465,7 @@ class SpanGuardTests(unittest.TestCase):
         """Each real repair of every rule kind is exactly its stated span: nothing is refused."""
         for kind, english, before, after, locale in self.REAL:
             with self.subTest(kind=kind, before=before):
-                self.assertIsNone(span_guard.violation(kind, english, before, after, locale))
+                self.assertIsNone(span_guard.violation(kind, english, before, after, locale, brands=self.BRANDS))
 
     def test_wider_rewrite_is_refused(self):
         """The real value with one more word changed, per rule kind, is refused."""
@@ -487,7 +490,29 @@ class SpanGuardTests(unittest.TestCase):
         )
         for kind, english, before, after in refused:
             with self.subTest(kind=kind):
-                self.assertIsNotNone(span_guard.violation(kind, english, before, after, "fr"))
+                self.assertIsNotNone(span_guard.violation(kind, english, before, after, "fr", brands=self.BRANDS))
+
+    def test_brand_restore_needs_a_whole_brand_term(self):
+        """The inserted text must be a whole term of the brand list, not any substring of the English (bug: "e")."""
+        english = "Saropa Translate's records"
+        before = "Les propres enregistrements de l'outil"
+        # A whole term of the given list passes (the table noun "l'outil" leaves, the brand arrives).
+        good = "Les propres enregistrements de Saropa Translate"
+        self.assertIsNone(span_guard.violation("restore_brand_term", english, before, good, "fr",
+                                               brands=("Saropa Translate", "Saropa")))
+        # A substring of the English that is no term ("e") is refused although the English holds it.
+        bad = "Les propres enregistrements de e"
+        self.assertIsNotNone(span_guard.violation("restore_brand_term", english, before, bad, "fr",
+                                                  brands=("Saropa Translate", "Saropa")))
+        # A real term that is not on the effective list (switched off) is refused too.
+        self.assertIsNotNone(span_guard.violation("restore_brand_term", english, before, good, "fr", brands=("Other",)))
+
+    def test_table_words_are_built_once(self):
+        """The rule tables' word set is cached: a second row does not rebuild it."""
+        span_guard._table_words.cache_clear()  # noqa: SLF001
+        first = span_guard._table_words()  # noqa: SLF001
+        self.assertIs(first, span_guard._table_words())  # noqa: SLF001
+        self.assertEqual(span_guard._table_words.cache_info().misses, 1)  # noqa: SLF001
 
     def test_structure_defects_are_refused(self):
         """A double space, a stray mark, a truncated word and a new script are refused whatever the rule."""
