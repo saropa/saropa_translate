@@ -2,8 +2,7 @@
 
 Why (owner, 2026-12-13): a person is never asked to fix what the tool can fix,
 and every report is a file an AI can be handed by its path. These tests pin
-that the safe rule fixes are written by themselves (and nothing a person must
-read first), that what still fails is saved to the hand-over file, and that the
+that every fix the tool has is written by itself (flagged plural fixes too), that what still fails is saved to the hand-over file, and that the
 run's cause line carries that file's full path for the screens.
 """
 from __future__ import annotations
@@ -46,7 +45,7 @@ GERMAN = {
     "a": "{anzahl} Kontakte",
     # Lost placeholder with one place to put it: fixed by rule.
     "b": "Hallo, willkommen",
-    # A plural repair a person reads first: never written by the clean-up.
+    # A plural repair the tool used to hold for a person: written too (owner decision 2026-12-14, no person).
     "c": "{count, plural, other{#}}",
     # No safe place for the placeholder: left for the hand-over file.
     "d": "Jetzt löschen",
@@ -74,15 +73,15 @@ class CleanUpTests(unittest.TestCase):
         register.add(self.hub, self.project.root, self.project.name)
         register.set_approval(self.hub, self.project.name, True)
 
-    def test_safe_fixes_written_review_fixes_and_unfixable_left(self):
-        """a and b are fixed by rule; c (needs review) and d (no safe fix) stay as they were."""
+    def test_every_fix_written_and_unfixable_left(self):
+        """a, b and the flagged plural c are fixed; d (no fix) stays as it was."""
         result = after_run.clean_up(self.project, ["de"], self.hub)
         values = wp.locale_values(self.project, "de")
         self.assertEqual(values["a"], "{count} Kontakte")
         self.assertEqual(values["b"], "Hallo {name}, willkommen")
-        self.assertEqual(values["c"], GERMAN["c"])
+        self.assertNotEqual(values["c"], GERMAN["c"])
         self.assertEqual(values["d"], GERMAN["d"])
-        self.assertEqual(result.fixed, 2)
+        self.assertEqual(result.fixed, 3)
         self.assertTrue(result.backup and Path(result.backup).is_dir())
         self.assertEqual(result.error, "")
 
@@ -123,12 +122,12 @@ class CleanUpTests(unittest.TestCase):
                 os.environ.pop(causes.PROGRESS_ENV, None)
             else:
                 os.environ[causes.PROGRESS_ENV] = before
-        self.assertIn("Fixed by rule after the run: 2 texts.", out.getvalue())
+        self.assertIn("Fixed by rule after the run: 3 texts.", out.getvalue())
         self.assertIn(result.file, out.getvalue())
         sent = [json.loads(line[len(causes.CAUSE_PREFIX):]) for line in err.getvalue().splitlines()
                 if line.startswith(causes.CAUSE_PREFIX)]
         self.assertEqual(sent[-1]["code"], "run_cleanup")
-        self.assertEqual((sent[-1]["fixed"], sent[-1]["file"]), (2, result.file))
+        self.assertEqual((sent[-1]["fixed"], sent[-1]["file"]), (3, result.file))
         self.assertTrue(Path(sent[-1]["file"]).is_absolute())
 
 

@@ -2,11 +2,11 @@
 
 Owner decision (2026-12-13): a person is never asked to fix what the tool can
 fix. A run that finished well therefore applies every safe repair (fixed
-rules, no model, nothing a person must read first) in the languages it
+rules, no model; flagged repairs included) in the languages it
 touched, through the same write path as ``repair --apply`` (backup kept, a
 person's or an approved value never overwritten). Whatever still fails is
 written to the failed-translations report (``hub.failed_report``), a file an
-AI or a person is handed by its path.
+AI is handed by its path.
 
 A failure here never fails the run: the translations are written already.
 The result says what went wrong, and the screens show it.
@@ -46,8 +46,12 @@ class CleanUp:
 
 
 def safe_ids(rows) -> list[str]:
-    """The ids of the repairs that may be written without a person reading them (not ``needs_review``)."""
-    return [r.id for r in engine.plan(rows).repairs if not r.fix.needs_review]
+    """The ids of every offered repair, those flagged ``needs_review`` included.
+
+    Owner decision (2026-12-14): "There is no person! The tool has to fix these." A flagged repair (a plural form
+    copied from another) passed the same checks as every other repair, so the clean-up writes it too.
+    """
+    return [r.id for r in engine.plan(rows).repairs]
 
 
 def fix_by_rule(project: ProjectRef, locales: Iterable[str], hub: Path) -> tuple[int, str | None]:

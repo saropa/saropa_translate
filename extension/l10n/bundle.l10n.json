@@ -369,7 +369,7 @@
   "Git did not finish.": "Git did not finish.",
   "Git did not finish: {detail}": "Git did not finish: {detail}",
   "Git lock left over. If git is not running, delete .git/index.lock.": "Git lock left over. If git is not running, delete .git/index.lock.",
-  "Give that file to an AI or a person to fix.": "Give that file to an AI or a person to fix.",
+  "Give that file to an AI to fix.": "Give that file to an AI to fix.",
   "Give the translation file and the text's name.": "Give the translation file and the text's name.",
   "Going back to the model table's choice": "Going back to the model table's choice",
   "Going back to the previous model": "Going back to the previous model",

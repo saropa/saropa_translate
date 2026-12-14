@@ -29,12 +29,14 @@ describe("problem rows: repair reasons and the review split", () => {
       { reasonKey: "repair.skip.no_safe_fix", reason: null });
   });
 
-  it("splits the fixes by needs_review and leaves rows without a fix out of both", () => {
+  // Owner decision (2026-12-14): "There is no person! The tool has to fix these." Flagged fixes are written with the rest.
+  it("writes every fix, flagged ones included, and leaves rows without a fix out", () => {
     const all = rows();
     const got = splitFixes(all);
-    assert.ok(got.byRule.length > 0 && got.byRule.every((r) => !r.repair!.needsReview));
-    assert.ok(got.review.length > 0 && got.review.every((r) => r.repair!.needsReview));
-    assert.equal(got.byRule.length + got.review.length, all.filter((r) => r.repair).length);
+    assert.ok(all.some((r) => r.repair?.kind === "add_plural_form"), "the fixture has a flagged plural fix");
+    assert.ok(all.every((r) => !r.repair?.needsReview));
+    assert.equal(got.review.length, 0);
+    assert.equal(got.byRule.length, all.filter((r) => r.repair).length);
   });
 
   it("gives two empty lists and no reasons without repair data", () => {

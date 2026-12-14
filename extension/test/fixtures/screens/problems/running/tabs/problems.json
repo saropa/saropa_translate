@@ -67,7 +67,8 @@
       "severity": "broken",
       "kind": "plural_broken",
       "count": 2,
-      "languages": 1
+      "languages": 1,
+      "ruleFix": 1
     },
     {
       "id": "broken:markup_broken",
@@ -312,7 +313,7 @@
             ]
           ]
         },
-        "needsReview": true
+        "needsReview": false
       },
       "skip": null,
       "dynamic": false,
@@ -2358,17 +2359,16 @@
     "steps": [
       {
         "id": "rule",
-        "texts": 1,
+        "texts": 2,
         "ids": [
-          "p-d68b22b2b420118f"
+          "p-d68b22b2b420118f",
+          "p-7690cf30b2fb2895"
         ]
       },
       {
         "id": "check",
-        "texts": 1,
-        "ids": [
-          "p-7690cf30b2fb2895"
-        ]
+        "texts": 0,
+        "ids": []
       },
       {
         "id": "hand",
@@ -2388,8 +2388,8 @@
   },
   "removeUnusedClick": "tok:removeUnused",
   "fixAll": {
-    "count": 4,
-    "rules": 1,
+    "count": 5,
+    "rules": 2,
     "unused": 1,
     "bad": 2,
     "files": 0,

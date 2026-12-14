@@ -345,7 +345,7 @@ describe("a translation run finished", () => {
 
   // Owner rule (2026-12-13): the hand-over file of the run's clean-up is handed over by its path.
   it("carries Copy Path of the hand-over file", () => {
-    const left = "3 texts still fail. They are listed in the hand-over file: D:/data/failed.md Give that file to an AI or a person to fix.";
+    const left = "3 texts still fail. They are listed in the hand-over file: D:/data/failed.md Give that file to an AI to fix.";
     const notice = runFinishedNotice(translation("done", { endNotice: left, fix: { label: "Copy Path", copy: "D:/data/failed.md" } }), true, true, t, n)!;
     assert.deepEqual(notice.fix, { label: "Copy Path", copy: "D:/data/failed.md" });
   });
