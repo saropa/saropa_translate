@@ -522,6 +522,14 @@ class ResumeTests(unittest.TestCase):
         with mock.patch.object(flow, "head_subject", return_value="release: v0.2.4"):
             self.assertTrue(flow.unfinished_release("0.2.4", self.RELEASED))
 
+    def test_unfinished_when_the_release_commit_is_below_newer_commits(self):
+        """Fix: another commit landed on top of the release commit; the partial release is still resumed."""
+        listing = _done("b" * 40 + "\tfeat: later\n" + "c" * 40 + "\trelease: v0.2.4\n")
+        with mock.patch.object(flow, "head_subject", return_value="feat: later"), \
+                mock.patch.object(flow, "git", return_value=listing):
+            self.assertEqual(flow.find_release_commit("0.2.4"), "c" * 40)
+            self.assertTrue(flow.unfinished_release("0.2.4", self.RELEASED))
+
     def test_unfinished_when_the_version_edit_is_not_committed(self):
         """Written but not committed (HEAD's package.json still the old version): resume."""
         with mock.patch.object(flow, "head_subject", return_value="feat: x"), \

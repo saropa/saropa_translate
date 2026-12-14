@@ -616,6 +616,26 @@ def head_manifest_version() -> str:
         return ""
 
 
+def find_release_commit(version: str) -> str:
+    """The hash of *version*'s release commit among the recent commits of HEAD (``""`` when none).
+
+    Fix: resume detection compared HEAD's own subject with the release subject, so a run
+    aborted after another commit landed on top of the release commit never recognized its
+    partial release (the version check then said there was nothing to release). The commit
+    is found by its exact subject instead, the same way ``release_commit`` does for the tag step.
+    """
+    subject = release_subject_for(version)
+    # The common case: HEAD is the release commit.
+    if head_subject() == subject:
+        return git("rev-parse", "HEAD").stdout.strip()
+    # HEAD moved on: the newest recent commit with exactly this subject.
+    for line in git("log", "-n", str(RELEASE_COMMIT_SEARCH), "--format=%H%x09%s").stdout.splitlines():
+        sha, _tab, found = line.partition("\t")
+        if found == subject and sha:
+            return sha
+    return ""
+
+
 def unfinished_release(current_version: str, changelog_text: str) -> bool:
     """Whether *current_version* was applied by an earlier run that did not finish.
 
@@ -634,7 +654,8 @@ def unfinished_release(current_version: str, changelog_text: str) -> bool:
     if not parse_version(current_version) or current_version not in changelog_versions(changelog_text):
         return False
     # Committed by the earlier run (push, tag or release left to do) ...
-    if head_subject() == release_subject_for(current_version):
+    # The release commit may sit below newer commits, so it is searched for, not read from HEAD.
+    if find_release_commit(current_version):
         return True
     # ... or written but not committed yet (an upload or the commit was left to do).
     committed = head_manifest_version()
@@ -804,11 +825,12 @@ def release_missing(plan: Plan) -> list[str]:
     missing: list[str] = []
     branch = current_branch()
     # A detached HEAD has no branch to be pushed to.
-    pushed = (pushed_problem(branch) if branch and branch != "HEAD"
+    # The release commit itself, not HEAD: later commits may sit on top of it.
+    head = find_release_commit(plan.version) or git("rev-parse", "HEAD").stdout.strip()
+    pushed = (pushed_problem(branch, head or "HEAD") if branch and branch != "HEAD"
               else "no branch is checked out, so the release commit is not pushed")
     if pushed:
         missing.append(pushed)
-    head = git("rev-parse", "HEAD").stdout.strip()
     tag_commit = _remote_tag_commit(plan.tag)
     # The tag must be on the remote and name the release commit itself.
     if not head or tag_commit != head:
@@ -885,7 +907,8 @@ def check_version(plan: Plan) -> list[str]:
         plan.version = plan.current_version
         # HEAD at the release commit also describes a release that finished; only then can every
         # part be done, so only then is the release state read (it asks the remote and the stores).
-        missing = release_missing(plan) if head_subject() == release_subject_for(plan.version) else None
+        # The commit may be below newer ones (find_release_commit), so release_missing judges it, not HEAD.
+        missing = release_missing(plan) if find_release_commit(plan.version) else None
         if missing == []:
             # Fix (review): a finished release was resumed and its .vsix uploaded to GitHub again.
             # It is not resumed; the normal planning below names what is missing for a new one.
