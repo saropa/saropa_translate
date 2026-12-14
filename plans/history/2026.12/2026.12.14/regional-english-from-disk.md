@@ -101,3 +101,47 @@ Adding the found languages removed them from the found list, so the card switche
 - Card states and warnings: found on disk, covered files (Add Found Regional English); found on disk, uncovered folders (Set Up This Folder, with the preview section); after a failed set-up (failure line, Open Languages). The preview section adds no warning; its no-preview text is neutral information that carries its own action in words. No warning on the card lacks a fix.
 - Strings: `translate.regional.folder_preview`, `translate.regional.preview_none`, `translate.regional.preview_lines` in `dashboard/strings/translate.en.json`; `projconf.opt.dry_run` in the English hub catalog. Other languages fall back to English until translated.
 - Tests: `test_projconf_folder_set` (`FolderSetPreviewTests`: preview content, nothing written or registered, preview equals the real change, refused and covered folders give no preview); extension `translate.controller` (check kind asks one dry run per uncovered folder and shapes ok/refused; the state words each folder's preview) and `translate.screen` (closed sections with lines or reason, button kept, older host unchanged).
+
+## Preview change: bounded cost and review fixes
+
+Review of `03ab1226` (medium) and an inspection of how the per-folder dry runs ran.
+
+### How the dry runs ran before
+
+`folderPreviews` in `extension/src/checks/kinds/flutter.ts` awaited one `projconf change --dry-run` process per uncovered folder, one after another, on every Translate check. Each process loads the whole project settings. The existing per-command check timeout applied to each call, but the number of calls and their total time were unbounded and nothing was reused between checks.
+
+### How the cost is bounded now
+
+- Cap: at most `FOLDER_PREVIEW_MAX` (4) folders are asked per check. A folder past the cap gets the new `skipped` state and a sentence saying that only the first 4 are previewed and to set those up, then Refresh.
+- Parallelism: a worker pool of 2 runs the calls; results keep the order the tool listed the folders.
+- Timeout: each call goes through `ctx.cli`, so the existing check timeout applies to every dry run.
+- Reuse: `regional.previewKey` (project, found files with their covered flag, settings languages) is stored with the previews. When the previous successful check has the same key, its `ok` and `refused` previews are reused and no command runs for them; `failed` and `skipped` folders are asked again. A different key, or a previous check that failed, reuses nothing.
+- The CLI takes one value per `add-folder-set` call, so a combined dry run is not available; no Python changed.
+
+### Review findings fixed
+
+- A refused dry run always read "no file set can be made from this folder", also when the settings copy was unreadable or changes were not allowed. The refusal's `reason_key` is now kept (`FolderPreviewFact.reason`) and each cause has its own sentence and fix.
+- A failed dry run put the command's last line (`exit 2`) into the card sentence. The card now says in plain words that the check did not finish and links the log (`FolderPreviewFact.log`, `logRef`, Open Log button in the dashboard); no command text appears as prose.
+- The section header said "No preview" and the body started with "No preview:". The body no longer repeats it.
+- Not changed: a dry run without the write lock (`show` already reads the same way and `_change` with `dry_run` registers, backs up and writes nothing); the preview is as of the last check, and Set Up This Folder re-validates the folder against the tool's own scan at click time.
+
+### Warnings on the Preview change section and their fixes
+
+| State | Fix in the same card |
+|---|---|
+| Refused, no file set can be made or already set up | Sentence: Refresh, or add the file set on Languages |
+| Refused, settings copy unreadable | Sentence: repair on Setup > Languages, then Refresh |
+| Refused, changes not allowed | Sentence: turn on Allow Changes in Setup > Languages, then Refresh |
+| Skipped, past the limit | Sentence: set up the previewed folders first, then Refresh |
+| Failed, dry run gave no answer | Sentence plus Open Log; Refresh to try again |
+
+### Tests
+
+| File | Result |
+|---|---|
+| `scripts/.shared/hub/tests/test_projconf_folder_set.py` | 12 of 12 pass |
+| `scripts/.shared/hub/tests/test_projconf.py` | 49 of 49 pass |
+| `scripts/.shared/hub/tests/test_variants_ondisk.py` | 11 of 11 pass |
+| `extension/out/test/unit/translate.controller.test.js` | 140 of 140 pass (new: cap and pool size, reuse and re-ask) |
+| `extension/out/test/unit/translate.screen.test.js` | 94 of 94 pass |
+| `scripts/build.py check` | PASS |

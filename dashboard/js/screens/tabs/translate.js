@@ -1080,7 +1080,11 @@
     // The reason it cannot be shown, with what to do, as the card's own sentence.
     if (p.note) {
       return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
-        fact: t("translate.regional.preview_none"), children: el("p", { class: "kit-muted", text: p.note }) }).node;
+        fact: t("translate.regional.preview_none"), children: el("div", { class: "kit-stack" }, [
+          el("p", { class: "kit-muted", text: p.note }),
+          // A failed dry run links its log, so the cause can be read without any command text in the sentence.
+          p.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+            busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null]) }).node;
     }
     return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
       count: p.lines.length, countLabel: kit.tp("translate.regional.preview_lines", p.lines.length, { count: kit.number(p.lines.length) }),

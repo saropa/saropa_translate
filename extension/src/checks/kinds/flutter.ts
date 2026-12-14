@@ -160,18 +160,28 @@ export interface RegionalFacts {
    * folder): the read-only dry run of `projconf change --op add-folder-set`. Absent when no folder is uncovered.
    */
   previews?: Record<string, FolderPreviewFact>;
+  /**
+   * What `previews` was built from (the project, the found files and the settings' languages). The next check reuses
+   * the finished previews when this is unchanged, so a refresh does not start the dry runs again.
+   */
+  previewKey?: string;
 }
 
 /** The dry run of Set Up This Folder for one folder: what it would add, or why that could not be worked out. */
 export interface FolderPreviewFact {
-  /** "ok" has `lines`; "refused" means the tool would not set the folder up; "failed" means the dry run gave no answer. */
-  state: "ok" | "refused" | "failed";
+  /**
+   * "ok" has `lines`; "refused" means the tool would not set the folder up; "failed" means the dry run gave no answer;
+   * "skipped" means the folder was past the per-check limit and no dry run was started for it.
+   */
+  state: "ok" | "refused" | "failed" | "skipped";
   /** The settings lines the change would add or change (project-config-change.v1 `preview.lines`), as the tool wrote them. */
   lines: string[];
   /** Existing file sets the change would pin to the languages they have now, with those languages. */
   pinned: { name: string; locales: string[] }[];
-  /** For "failed": the command's own last line, so the card can show it. */
-  detail?: string;
+  /** For "refused": the tool's reason key (e.g. projconf.refused.unreadable), so the card words each cause apart. */
+  reason?: string;
+  /** For "failed": the log of the dry run that gave no answer; the card links it instead of printing command output. */
+  log?: string;
 }
 
 /** One regional English locale found on disk and missing from the settings. */
@@ -512,34 +522,74 @@ export function varietyPreviewFacts(doc: { locales?: unknown[]; fix_lists?: Reco
   return { tags, fixLists, fixTotals };
 }
 
+/** At most this many folders get a dry run per check; the rest are "skipped" and the card says how to reach them. */
+export const FOLDER_PREVIEW_MAX = 4;
+/** Dry runs in flight at once: each starts a Python process that loads the settings, so a few at a time, not all. */
+const FOLDER_PREVIEW_PARALLEL = 2;
+
+/** One folder's dry run (`projconf change --dry-run`), shortened to what the card needs. */
+async function folderPreview(ctx: CheckContext, root: string, key: string): Promise<FolderPreviewFact> {
+  // The same per-command timeout every check command has applies to each call.
+  const result = await ctx.cli(["projconf", root, "change", "--op", "add-folder-set", "--value", key, "--dry-run", "--json"]);
+  // Exit 1 (refused) still prints the document, so the document decides, not the exit code.
+  const doc = documentOf<{ refused?: { reason_key?: unknown }[]; preview?: { lines?: unknown; resources_pinned?: unknown } }>(result, "project-config-change.v1");
+  if (!doc) {
+    // The raw output goes to a log the card links; the card itself words the failure in plain terms.
+    return { state: "failed", lines: [], pinned: [], log: partLog(ctx, `Set Up This Folder preview for ${key}`, result) };
+  }
+  if ((Array.isArray(doc.refused) && doc.refused.length > 0) || !doc.preview) {
+    const reason = Array.isArray(doc.refused) ? doc.refused[0]?.reason_key : undefined;
+    return { state: "refused", lines: [], pinned: [], ...(typeof reason === "string" ? { reason } : {}) };
+  }
+  const lines = Array.isArray(doc.preview.lines) ? doc.preview.lines.filter((l): l is string => typeof l === "string") : [];
+  // Only well-formed rows: a damaged document must not put a nameless set in the sentence.
+  const pinned = (Array.isArray(doc.preview.resources_pinned) ? doc.preview.resources_pinned : [])
+    .filter((r): r is { name: string; locales: unknown } => !!r && typeof (r as { name?: unknown }).name === "string")
+    .map((r) => ({ name: r.name, locales: Array.isArray(r.locales) ? r.locales.filter((l): l is string => typeof l === "string") : [] }));
+  return { state: "ok", lines, pinned };
+}
+
 /**
  * The dry run of Set Up This Folder for each uncovered folder (`projconf change --dry-run`): the tool builds the change
- * on an in-memory copy and writes nothing, so the card can show it before the click. One call per folder, so a
- * failure in one never hides the others; a folder whose dry run is refused or fails is recorded with that state and
- * the card says so in words (a stale or unbuildable folder never shows a half preview).
+ * on an in-memory copy and writes nothing, so the card can show it before the click. Cost is bounded three ways: only
+ * the first FOLDER_PREVIEW_MAX folders are asked (the rest are "skipped", reached after those are set up), at most
+ * FOLDER_PREVIEW_PARALLEL run at once, and a folder whose finished preview the last check made from the same inputs
+ * (`key`) is reused instead of asked again. One call per folder, so a failure in one never hides the others.
  */
-async function folderPreviews(ctx: CheckContext, root: string, found: FoundRegionalFact[]): Promise<Record<string, FolderPreviewFact>> {
+async function folderPreviews(ctx: CheckContext, root: string, found: FoundRegionalFact[], key: string,
+  earlier: RegionalFacts | undefined): Promise<Record<string, FolderPreviewFact>> {
+  const folders = Array.from(new Set(found.filter((f) => !f.covered).map((f) => f.folder || ".")));
   const out: Record<string, FolderPreviewFact> = {};
-  const folders = Array.from(new Set(found.filter((f) => !f.covered).map((f) => f.folder)));
+  // Reuse only when nothing the dry run reads has changed; a failed or skipped folder is always asked again.
+  const kept = earlier?.previewKey === key ? earlier.previews || {} : {};
+  const todo: string[] = [];
   for (const folder of folders) {
-    const key = folder || ".";
-    const result = await ctx.cli(["projconf", root, "change", "--op", "add-folder-set", "--value", key, "--dry-run", "--json"]);
-    // Exit 1 (refused) still prints the document, so the document decides, not the exit code.
-    const doc = documentOf<{ refused?: unknown[]; preview?: { lines?: unknown; resources_pinned?: unknown } }>(result, "project-config-change.v1");
-    if (!doc) {
-      out[key] = { state: "failed", lines: [], pinned: [], detail: failureLine(result) };
-    } else if ((Array.isArray(doc.refused) && doc.refused.length > 0) || !doc.preview) {
-      out[key] = { state: "refused", lines: [], pinned: [] };
+    const old = kept[folder];
+    if (old && (old.state === "ok" || old.state === "refused")) {
+      out[folder] = old;
+    } else if (todo.length < FOLDER_PREVIEW_MAX) {
+      todo.push(folder);
     } else {
-      const lines = Array.isArray(doc.preview.lines) ? doc.preview.lines.filter((l): l is string => typeof l === "string") : [];
-      // Only well-formed rows: a damaged document must not put a nameless set in the sentence.
-      const pinned = (Array.isArray(doc.preview.resources_pinned) ? doc.preview.resources_pinned : [])
-        .filter((r): r is { name: string; locales: unknown } => !!r && typeof (r as { name?: unknown }).name === "string")
-        .map((r) => ({ name: r.name, locales: Array.isArray(r.locales) ? r.locales.filter((l): l is string => typeof l === "string") : [] }));
-      out[key] = { state: "ok", lines, pinned };
+      out[folder] = { state: "skipped", lines: [], pinned: [] };
     }
   }
-  return out;
+  // A small worker pool: each worker takes the next folder until none is left.
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < todo.length) {
+      const folder = todo[next++];
+      out[folder] = await folderPreview(ctx, root, folder);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FOLDER_PREVIEW_PARALLEL, todo.length) }, worker));
+  // Keep the folders in the order the tool listed them, whatever order the runs finished in.
+  return Object.fromEntries(folders.map((f) => [f, out[f]]));
+}
+
+/** What a folder preview depends on: the project, the files found (with whether a set covers them) and the languages. */
+function previewKeyOf(root: string, regional: RegionalFacts): string {
+  const rows = (regional.found || []).map((f) => `${f.folder}|${f.locale}|${f.covered ? 1 : 0}`).sort();
+  return JSON.stringify([root, rows, [...regional.locales].sort()]);
 }
 
 /** The check itself. `read` is injected so the tests need no real data folder. */
@@ -599,7 +649,10 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     facts.regional = regionalFacts(variantsDoc);
     // Read-only previews for the folders Set Up This Folder would act on; none when every found file is covered.
     if (facts.regional.found?.some((f) => !f.covered)) {
-      facts.regional.previews = await folderPreviews(ctx, folder, facts.regional.found);
+      const key = previewKeyOf(folder, facts.regional);
+      const earlier = ctx.previous?.ok ? (ctx.previous.data as TranslateFacts | null)?.regional ?? undefined : undefined;
+      facts.regional.previews = await folderPreviews(ctx, folder, facts.regional.found, key, earlier);
+      facts.regional.previewKey = key;
     }
   } else {
     facts.regionalError = failureLine(variants);

@@ -514,7 +514,7 @@ describe("translate screen states", () => {
     const found = [{ locale: "en-AU", folder: "some/folder", covered: false }, { locale: "en-CA", folder: "other", covered: false }];
     const shown = show("ready", { regional: { ...empty, found, folderPreviews: {
       "some/folder": { lines: ["+ resources:", "+   {}", "~ resources[app].locales: [\"de\"]"], pinned: "These file sets keep the languages they have now: app (de)." },
-      other: { lines: [], pinned: "", note: "No preview: no file set can be made from the files in this folder." } } } });
+      other: { lines: [], pinned: "", note: "No file set can be made from the files in this folder." } } } });
     const folds = shown.panel.findAll((n) => n.tagName === "details" && (n.getAttribute("data-fold") || "").startsWith("translate.regional.preview."));
     assert.equal(folds.length, 2);
     // Collapsed by default: the lines are inside a closed section, in the same card as the button.
@@ -524,8 +524,9 @@ describe("translate screen states", () => {
     assert.match(folds[0].textContent, /\+ resources:/);
     assert.match(folds[0].textContent, /keep the languages they have now/);
     assert.match(folds[0].textContent, /Preview change3/);
-    assert.match(folds[1].textContent, /No preview: no file set can be made/);
-    assert.match(folds[1].textContent, /No preview/);
+    // The header says "No preview" once; the body is the sentence with the fix, not a repeat of it.
+    assert.match(folds[1].textContent, /No file set can be made/);
+    assert.equal((folds[1].textContent.match(/No preview/g) || []).length, 1);
     // The fix button is still there once per folder.
     assert.equal(shown.panel.querySelectorAll("button").filter((b) => b.textContent === "Set Up This Folder").length, 2);
     // An older host sends no previews: the card reads exactly as before, with no section.

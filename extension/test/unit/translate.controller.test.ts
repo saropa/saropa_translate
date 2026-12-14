@@ -9,7 +9,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { FIX_LIST_MAX, languagePlans, runTranslateFacts, TranslateFacts, VarietyTagFacts, varietyPreviewFacts } from "../../src/checks/kinds/flutter";
+import { FIX_LIST_MAX, FOLDER_PREVIEW_MAX, languagePlans, runTranslateFacts, TranslateFacts, VarietyTagFacts, varietyPreviewFacts } from "../../src/checks/kinds/flutter";
 import { Scheduler } from "../../src/checks/scheduler";
 import { CheckContext, CheckDefinition, CheckKind, CliResult, EnginesStatus, PrereqData, ProjectCheck } from "../../src/checks/types";
 import { OWNER_GO_ENV, OWNER_GO_VALUE } from "../../src/pageGate";
@@ -429,12 +429,70 @@ describe("translate check kind", () => {
     }
     assert.deepEqual(data.regional!.previews, {
       "assets/words": { state: "ok", lines: ["+ resources:", '+ locales: "en-GB"'], pinned: [{ name: "app", locales: ["de"] }] },
-      bad: { state: "refused", lines: [], pinned: [] } });
+      bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.invalid_value" } });
     // Nothing uncovered: no preview command runs at all.
     const quiet: string[][] = [];
     await runTranslateFacts(context({ variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [],
       found_on_disk: [{ locale: "en-GB", folder: "x", covered: true }] } } }, false, quiet), () => null);
     assert.ok(!quiet.some((c) => c[0] === "projconf"));
+  });
+
+  /** A check context with `n` uncovered folders (invented names) whose dry runs answer after a tick, counting overlap. */
+  function manyFolders(n: number, previous: CheckContext["previous"], seen: { calls: string[]; peak: number; now: number },
+    answer?: (folder: string) => Partial<CliResult>): CheckContext {
+    const found = Array.from({ length: n }, (_, i) => ({ locale: "en-GB", folder: `d${i}`, covered: false }));
+    return {
+      project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false, previous,
+      failureLog: () => "R/preview.log",
+      cli: async (args: string[]) => {
+        if (args[0] !== "projconf") {
+          return { code: 0, stdout: "", stderr: "", reason: "exit",
+            json: args[0] === "variants" ? { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } : null } as CliResult;
+        }
+        seen.calls.push(args[6]);
+        seen.now += 1;
+        seen.peak = Math.max(seen.peak, seen.now);
+        await flush(2);
+        seen.now -= 1;
+        return { code: 0, stdout: "", stderr: "boom", reason: "exit", json: { schema: "project-config-change.v1", applied: false,
+          dry_run: true, refused: [], preview: { lines: [`+ ${args[6]}`], resources_pinned: [] } }, ...answer?.(args[6]) } as CliResult;
+      },
+    } as unknown as CheckContext;
+  }
+
+  it("bounds the dry runs: a capped number per check, a few at once, the rest skipped with their own state", async () => {
+    const seen = { calls: [] as string[], peak: 0, now: 0 };
+    const data = await runTranslateFacts(manyFolders(FOLDER_PREVIEW_MAX + 3, null, seen), () => null);
+    assert.equal(seen.calls.length, FOLDER_PREVIEW_MAX);
+    // Never more than the pool size at the same time.
+    assert.ok(seen.peak >= 1 && seen.peak <= 2, `peak ${seen.peak}`);
+    const states = Object.values(data.regional!.previews!).map((p) => p.state);
+    assert.equal(states.filter((s) => s === "ok").length, FOLDER_PREVIEW_MAX);
+    assert.equal(states.filter((s) => s === "skipped").length, 3);
+    // The folders keep the order the tool listed them.
+    assert.deepEqual(Object.keys(data.regional!.previews!).slice(0, 2), ["d0", "d1"]);
+  });
+
+  it("reuses finished previews when nothing they read changed, and asks again for failed ones or after a change", async () => {
+    const first = { calls: [] as string[], peak: 0, now: 0 };
+    const earlier = await runTranslateFacts(manyFolders(2, null, first, (f) => (f === "d1" ? { json: null } : {})), () => null);
+    assert.equal(earlier.regional!.previews!.d0.state, "ok");
+    // A dry run with no document is recorded as failed, with the log the card links (never the command's own text).
+    assert.deepEqual([earlier.regional!.previews!.d1.state, earlier.regional!.previews!.d1.log], ["failed", "R/preview.log"]);
+    const prev = { ok: true, data: earlier } as unknown as CheckContext["previous"];
+    // Same inputs: the finished folder is not asked again; the failed one is.
+    const again = { calls: [] as string[], peak: 0, now: 0 };
+    const next = await runTranslateFacts(manyFolders(2, prev, again), () => null);
+    assert.deepEqual(again.calls, ["d1"]);
+    assert.deepEqual([next.regional!.previews!.d0.state, next.regional!.previews!.d1.state], ["ok", "ok"]);
+    // A different set of found files: nothing is reused.
+    const changed = { calls: [] as string[], peak: 0, now: 0 };
+    await runTranslateFacts(manyFolders(3, prev, changed), () => null);
+    assert.deepEqual(changed.calls.sort(), ["d0", "d1", "d2"]);
+    // A check that failed last time gives nothing to reuse.
+    const failedBefore = { calls: [] as string[], peak: 0, now: 0 };
+    await runTranslateFacts(manyFolders(2, { ok: false, data: earlier } as unknown as CheckContext["previous"], failedBefore), () => null);
+    assert.equal(failedBefore.calls.length, 2);
   });
 
   // WS27 task 13: the Regional differences part is read only when the project has regional versions, with
@@ -2370,13 +2428,21 @@ describe("regional English found on disk: Set Up This Folder", () => {
       found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "gone", covered: false },
         { locale: "en-CA", folder: "slow", covered: false }],
       previews: { "assets/words": { state: "ok", lines: ["+ locales: \"en-GB\""], pinned: [{ name: "app", locales: ["de", "pt-BR"] }] },
-        gone: { state: "refused", lines: [], pinned: [] }, slow: { state: "failed", lines: [], pinned: [], detail: "exit 2" } } } }) });
+        gone: { state: "refused", lines: [], pinned: [] }, slow: { state: "failed", lines: [], pinned: [], log: "D:/r/x.log" },
+        skip: { state: "skipped", lines: [], pinned: [] }, bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.unreadable" } } } }) });
     const p = r.state().regional!.folderPreviews!;
     assert.deepEqual(p["assets/words"].lines, ["+ locales: \"en-GB\""]);
     assert.match(p["assets/words"].pinned, /keep the languages they have now.*app \(de, pt-BR\)/);
     assert.equal(p["assets/words"].note, undefined);
-    assert.match(p.gone.note!, /No preview: no file set can be made.*Refresh.*Languages/);
-    assert.match(p.slow.note!, /No preview:.*\(exit 2\).*Refresh/);
+    assert.match(p.gone.note!, /^No file set can be made.*Refresh.*Languages/);
+    // A failed dry run: plain words, no command output, and the log is linked.
+    assert.match(p.slow.note!, /did not finish.*log.*Refresh/);
+    assert.ok(!/exit/.test(p.slow.note!));
+    assert.ok(p.slow.logRef);
+    // Past the limit: says how many are previewed and how to reach this one.
+    assert.match(p.skip.note!, /Only the first 4 folders.*Refresh/);
+    // An unreadable settings copy gets its own cause and fix, not the folder's.
+    assert.match(p.bad.note!, /cannot be read.*repair/);
   });
 
   it("changes the settings in one command, saves, and offers one Undo for both backups", async () => {

@@ -41,7 +41,7 @@ import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig, ProjectConfigC
 import { FINAL_JOB_STATES as ENDED_JOB_STATES } from "../../services/cancelStuck";
 import { JobRow } from "../../types";
 import { GitData, classify, translationPatterns } from "../../git/finishModel";
-import { FolderPreviewFact, LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
+import { FOLDER_PREVIEW_MAX, FolderPreviewFact, LanguagePlan, PlannedText, RegionalFacts, TranslateFacts } from "../../checks/kinds/flutter";
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KEY_PREFIX, RemoveDuplicatesData, ResolveConflictData, ScreenFix,
@@ -337,7 +337,7 @@ export interface TranslateState {
      * Read-only preview of Set Up This Folder per uncovered folder (key as folderRefs): the settings lines the change would
      * add, a sentence naming the sets it would pin to their current languages, or `note` saying in words why there is none.
      */
-    folderPreviews?: Record<string, { lines: string[]; pinned: string; note?: string }> }) | null;
+    folderPreviews?: Record<string, { lines: string[]; pinned: string; note?: string; logRef?: string }> }) | null;
   regionalError: LogView | null;
   /**
    * WS27: regional versions of other languages (translateVarieties.ts): per language and version the notes
@@ -2082,9 +2082,21 @@ function folderPreviewsOf(ctx: TabContext, previews: Record<string, FolderPrevie
       out[folder] = { lines: p.lines, pinned: sets
         ? ctx.t("These file sets keep the languages they have now, so the regional files are not also made in their folders: {sets}.", { sets }) : "" };
     } else if (p.state === "refused") {
-      out[folder] = { lines: [], pinned: "", note: ctx.t("No preview: no file set can be made from the files in this folder, or it was set up already. Use Refresh at the top of the screen, or open Languages and add the file set there.") };
+      // Each cause gets its own sentence and its own fix: blaming the folder for an unreadable settings copy sent people
+      // to the wrong screen.
+      const note = p.reason === "projconf.refused.unreadable"
+        ? ctx.t("The tool's copy of this project's settings cannot be read, so the change cannot be worked out. Open Setup, then Languages, to repair the settings, then use Refresh at the top of the screen.")
+        : p.reason === "projconf.refused.not_approved"
+          ? ctx.t("Changes to this project's settings are not allowed yet. Turn on Allow Changes in Setup, then Languages, then use Refresh at the top of the screen.")
+          : ctx.t("No file set can be made from the files in this folder, or it was set up already. Use Refresh at the top of the screen, or open Languages and add the file set there.");
+      out[folder] = { lines: [], pinned: "", note };
+    } else if (p.state === "skipped") {
+      // Past the per-check limit: say how to reach it (set up the ones above, then refresh).
+      out[folder] = { lines: [], pinned: "", note: ctx.t("Only the first {count} folders are previewed, to keep the check quick. Set those up first, then use Refresh at the top of the screen to preview this one.", { count: String(FOLDER_PREVIEW_MAX) }) };
     } else {
-      out[folder] = { lines: [], pinned: "", note: ctx.t("No preview: the check that builds it did not finish ({detail}). Use Refresh at the top of the screen to try again.", { detail: p.detail || ctx.t("no reason given") }) };
+      // Plain words; the command's own output is in the log the card links.
+      out[folder] = { lines: [], pinned: "", note: ctx.t("The check that builds this preview did not finish. Open the log to see why, then use Refresh at the top of the screen to try again."),
+        ...(p.log ? { logRef: ctx.ref(p.log) } : {}) };
     }
   }
   return { folderPreviews: out };
