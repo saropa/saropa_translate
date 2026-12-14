@@ -142,6 +142,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - Review: the Restore Dropped Singular Wording card stays while the same backup is read again instead of flickering away, a refused-only card carries Allow Changes (or says where it is) in the card itself, and an older read of the same backup can no longer overwrite a newer one.
 - Review: the nothing-written line uses a tone the screen can draw and has its message in the string bundle; Reject Meaning answers in its own row; the Filter part no longer reopens on every refresh.
 - After Translating: a disabled step that changed shows Allow Step once, and a disabled step no longer carries a green marker beside Not allowed.
+- Review: a dropped singular text with no digit ("One contact") is restored word for word into an exact `=1` form shown for its own count alone; the `one` keyword and an `=1` that also shows for other counts (French 0, Russian 21) still go to a person, and the card says why
 
 ### Updated
 - Check > Problems: the list of causes is folded by default under "Problems by cause", whose heading says the totals in one line (for example "7,354 broken texts (6 causes). 40,520 warnings (5 causes)."). Anything that shows a text, such as a filter or Edit from the top, opens it.
