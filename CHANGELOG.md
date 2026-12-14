@@ -237,6 +237,7 @@ Test selection also runs sibling tests and source-scanning guards. [log](https:/
 - The Python reader now accepts schema version 2 (`tm_client.READER_SCHEMA_VERSIONS`).
 - Quality-level changes are also recorded in the memory's history (new `level_event` call, additive to API version 1).
 - `build.py test --changed-since <ref>` selects the test files covering what changed since a git ref (an agent's merge base), by path only, and lists the files not run; a test asserts every extension test that calls `readdirSync` is detected as a source-scanning guard
+- Regenerated extension/l10n/bundle.l10n.json from the t() calls with npm run l10n (five new texts for the new-language registration messages); French and Arabic bundles still fall back to English for 356 keys each until the owner approves a translation run.
 
 ---
 
