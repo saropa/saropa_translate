@@ -51,6 +51,43 @@ An earlier combined run of the two extension test files showed 4 failures in the
 
 New dashboard strings exist in English only: `translate.regional.word_found`, `found_covered`, `add_found`, `found_loose`, `found_loose_fix`, `open_languages` in `dashboard/strings/translate.en.json`, and the new extension notes ("Adding {languages}", "Saving the project's languages", "Added {languages}. Regional English now follows the spelling rules for them.", and the two failure sentences and the stale-button sentence). French and Arabic fall back to English until the strings are translated. No translation was run.
 
-## Unresolved
+## Success note (commit 6bed5635)
 
-- A successful add shows no note in the card: the added files leave `found`, the card switches to its normal branch, and the success note is not drawn there. The change itself is visible (the languages appear), so the click is not silent, but the note is dead for the success case.
+Adding the found languages removed them from the found list, so the card switched to its normal branch, where the "Added ..." sentence was never drawn. The note and a failure's Open Log now render in both branches through one helper (`foundNoteNodes` in `dashboard/js/screens/tabs/translate.js`, mirrored in `extension/src/screens/tabs/translate.ts`), and the note names languages in plain words ("English (Australia)") instead of tags. A `translate.screen` test covers the success case. The earlier unresolved item (success note not drawn) is closed by this change.
+
+## Set Up This Folder (commit 294a039e)
+
+- New `projconf change --op add-folder-set FOLDER`. Only a folder reported by `ondisk.folder_set` as found and uncovered is accepted; anything else is refused with `projconf.refused.invalid_value` and nothing is written.
+- The set takes its file-name shape from the folder's detected set, else from the matching resource's adapter, English file and pattern. No project or folder names are in code.
+- The new set reads only the found languages. Every other set without its own language list is given the project's current list first, so the regional files are not also made in its folder.
+- The card shows one Set Up This Folder button per uncovered folder. A failure shows what failed, why and what to do, with Open Languages offered only after a failure. One inline Undo takes the save and the change back, newest first.
+- Tests: `test_projconf_folder_set` (new), `test_variants_ondisk`, `translate.controller`, `translate.screen`.
+
+## Add-locales fix
+
+- Defect: `projconf add-locales` appended a new language to every resource with its own language list, including the folder set created by add-folder-set, which would have created stray files in the regional folder.
+- Fix: a resource may carry `locales_fixed: true` (a hub-owned resource key in `RESOURCE_KEYS`, validated as boolean, kept out of the adapter config, field `Resource.locales_fixed`). add-folder-set sets it on the set it creates, and `_add_locale` skips resources that carry it. The sets narrowed only to keep regional files out still receive the new language.
+- Test: `test_added_language_skips_the_folder_set_but_reaches_the_other_sets` in `test_projconf_folder_set`. The contract `docs/contracts/project-config-change.v1.md` documents the marker.
+
+## Review of 2fe04352^..294a039e (medium)
+
+- Findings inside these commits' files: `ondisk.found_regional` keeps one entry per locale tag, so the same tag in two uncovered folders offers a button for the first folder only (the second appears after the first is set up and a re-scan). Left as is; no data is written wrongly.
+- Findings in other files of the range (page gate, folder sizes, model-folder wording, per-tab direct ops, helper restart polling) belong to other work and were not changed here.
+- The empty-language-list case of add-folder-set is unreachable: a project with no languages fails configuration parsing before the op runs.
+- Regional English card warning audit: the attention state (found on disk) carries Add Found Regional English for covered files and Set Up This Folder for each uncovered folder; a failed set-up adds Open Languages and the failure line. No warning lacks a fix.
+
+## Final-tree checks after the add-locales fix
+
+| File | Result |
+|---|---|
+| `scripts/.shared/hub/tests/test_projconf_folder_set.py` | 7 of 7 pass |
+| `scripts/.shared/hub/tests/test_variants_ondisk.py` | 11 of 11 pass |
+| `scripts/.shared/hub/tests/test_projconf.py` | 49 of 49 pass |
+| `scripts/.shared/hub/tests/test_cli_json_flags.py` | 25 of 25 pass |
+| `scripts/.shared/hub/tests/test_variants_generate.py` | 45 of 45 pass |
+| `scripts/.shared/hub/tests/test_variants_adapt.py` | 20 of 20 pass |
+| `extension/out/test/unit/translate.screen.test.js` | 87 of 87 pass |
+| `extension/out/test/unit/translate.controller.test.js` | 136 of 136 pass |
+| `scripts/build.py check` | PASS |
+
+`npx tsc -p .` completed without errors before the extension runs.

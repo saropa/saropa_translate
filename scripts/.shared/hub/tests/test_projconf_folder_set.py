@@ -69,6 +69,20 @@ class FolderSetTests(_Case):
         # The file spelling of the files on disk is kept (en_GB), so the adapter finds them.
         self.assertEqual(second["file_tags"], {"en-AU": "en_AU", "en-GB": "en_GB"})
 
+    def test_added_language_skips_the_folder_set_but_reaches_the_other_sets(self):
+        """A language added later (Setup > Languages) must not create files in the regional folder."""
+        self.change("add-folder-set", EXTRA)
+        code, doc = self.change("add-locales", "fr")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        copy = json.loads(self.copy_file().read_text(encoding="utf-8"))
+        first, second = copy["resources"][0], copy["resources"][1]
+        # The set that was narrowed only to keep the regional files out still gets the new language.
+        self.assertIn("fr", first["locales"])
+        # The folder's own set keeps exactly the languages found there, and stays marked as fixed.
+        self.assertEqual(sorted(second["locales"]), ["en-AU", "en-GB"])
+        self.assertTrue(second["locales_fixed"])
+        self.assertIn("fr", copy["locales"])
+
     def test_undo_takes_the_change_back(self):
         """The change's backup run restores the project's earlier state exactly."""
         _c, before = self.cli("show", "--json")[:2]

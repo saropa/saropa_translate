@@ -875,6 +875,10 @@ def _add_locale(data: dict, value: str, found: list[detect.Detected]) -> None:
         return
     data["locales"] = [*data.get("locales", []), locale]
     for resource in data.get("resources", []):
+        # A set whose list was chosen for it alone (a folder of regional files) must not gain the language: that
+        # would make stray files in its folder.
+        if resource.get("locales_fixed") is True:
+            continue
         # A resource with its own list would otherwise silently skip the new language.
         if "locales" in resource:
             resource["locales"] = [*resource["locales"], locale]
@@ -1047,6 +1051,8 @@ def _add_folder_set(data: dict, value: str, folder: Path) -> None:
         for resource in data.get("resources", []):
             resource.setdefault("locales", list(previous))
     entry["locales"] = list(spec.locales)
+    # The list belongs to this folder alone: a language added later is not appended to it (see _add_locale).
+    entry["locales_fixed"] = True
     data["resources"] = [*data.get("resources", []), entry]
     have = {fold(x) for x in previous}
     data["locales"] = [*previous, *(tag for tag in spec.locales if fold(tag) not in have)]

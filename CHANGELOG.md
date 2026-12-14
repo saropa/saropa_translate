@@ -86,6 +86,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - What a widening switch allows (online services, keys from the environment, assistants on their own, caps) is now a visible line in the switch's own row, so it is still read before the click.
 - An open question in one card no longer grays sibling buttons: Add Steps on After Run, the website cards' previews and writes, and the speed test choices wait only for their own card's question.
 - Every program the extension starts now has all AI-agent markers removed from its environment (not only the one the Claude Code extension leaks), and a queued job that fails raises one error notice instead of two.
+- Adding a language on Setup > Languages no longer appends it to the file set made by Set Up This Folder, which would have created stray files in the regional folder; that set is marked `locales_fixed` and keeps only the languages found there.
 
 ### Internal
 - `kit.fold` takes `count` or `fact` for its pill and marks a header without one; `screens.collapsible.test.ts` mounts Setup > Engine in every fixture state and scans every screen for raw details and fold calls without a pill; style guide 7.17

@@ -105,8 +105,8 @@ Why the rules:
   (a line break would end the prompt line early); absent keeps the generic
   wording. The screen suggests a description from the project's own files
   (``hub.project_config.describe``) and the person accepts or edits it.
-* Resource keys besides ``name``, ``adapter``, ``locales``, ``profile`` and
-  ``variety_fallback`` go to the adapter as they are; the adapter (contract
+* Resource keys besides ``name``, ``adapter``, ``locales``, ``profile``,
+  ``variety_fallback`` and ``locales_fixed`` go to the adapter as they are; the adapter (contract
   C4) validates them.
 """
 from __future__ import annotations
@@ -184,7 +184,9 @@ MAX_AUDIENCE = 200
 REGISTER_RULE_KEYS = ("value", "locales", "key", "resource")
 # Resource keys WS07 reads itself; the rest belong to the adapter.
 # ``variety_fallback`` (WS27) is the hub's, not the adapter's, so it is kept out of ``cfg``.
-RESOURCE_KEYS = ("name", "adapter", "locales", "profile", "variety_fallback")
+# ``locales_fixed`` marks a language list chosen for that set alone (a folder of regional files): adding a
+# language to the project never appends it to such a set (``projconf add-locales``).
+RESOURCE_KEYS = ("name", "adapter", "locales", "profile", "variety_fallback", "locales_fixed")
 # The languages a screen offers to add (``projconf show``: ``available``), tag to
 # English name. Here so a person picks from a list and never types a tag. The
 # prompt has its own table (``hub.prompts.languages``): it names scripts for a
@@ -242,6 +244,8 @@ class Resource:
     profile: str | None = None
     # WS27: "full" or "base"; None means the adapter's default (hub.variants.varieties.variety_fallback).
     variety_fallback: str | None = None
+    # True when the language list belongs to this set alone, so new project languages are not added to it.
+    locales_fixed: bool = False
 
 
 @dataclass(frozen=True)
@@ -828,13 +832,18 @@ def _resources(raw: object, project_locales: list[str], problems: list[str]) -> 
             problems.append(f"{where}.variety_fallback: must be one of {', '.join(_varieties.FALLBACKS)}, "
                             f"got {fallback!r}")
             fallback = None
+        fixed = item.get("locales_fixed", False)
+        # A non-boolean flag would be read as "true" by truthiness and silently freeze the list.
+        if not isinstance(fixed, bool):
+            problems.append(f"{where}.locales_fixed: must be true or false, got {fixed!r}")
+            fixed = False
         # Only a fully valid resource is kept, so later checks see real names.
         if name is None or adapter not in adapters.NAMES:
             continue
         cfg = {k: v for k, v in item.items() if k not in RESOURCE_KEYS}
         cfg["locales"] = list(locales)
         out.append(Resource(name=name, adapter=adapter, locales=tuple(locales), cfg=cfg, profile=profile,
-                            variety_fallback=fallback))
+                            variety_fallback=fallback, locales_fixed=fixed))
     return out
 
 
