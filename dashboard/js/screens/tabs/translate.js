@@ -177,8 +177,9 @@
   }
 
   /** A readiness fix as a button; Restart Background Helper waits while a run of this screen goes (it would end the run). */
+  // Secondary, not a link: the fixes are mixed (restart, recheck and reload act; the others navigate), and a link must be navigation only (style guide 5.2).
   function readyFixButton(fix) {
-    const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "link", busyOnClick: false, onClick: readyFixClick(fix) });
+    const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "secondary", busyOnClick: false, onClick: readyFixClick(fix) });
     if (fix.act === "restart_helper") { node.disabled = busy(); }
     return node;
   }
@@ -1122,7 +1123,7 @@
           el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
           // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
           el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
-            ? kit.button({ label: folder, kind: "link", icon: "folder", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
+            ? kit.button({ label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
             : el("code", { class: "kit-path", text: folder })),
           // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
           folderPreview(r, folder),

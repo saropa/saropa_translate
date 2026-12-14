@@ -1582,6 +1582,8 @@ export const CONTROLS: ControlSpec[] = [
   // Ollama's logs and downloads (enginesData.ts): sizes and Clean Up, and the move behind a junction with Undo Move.
   { fn: "engines.ollama_data", label: "Clean Up", gate: "delete" },
   { fn: "engines.ollama_data_move", label: "Move Ollama Logs and Downloads", gate: "write" },
+  // Folders and disk row (enginesFolders.ts): Change, Use Default and Undo set or clear the OLLAMA_MODELS variable.
+  { fn: "engines.model_folder", label: "Change Model Folder", gate: "write" },
   // The Larger model card (enginesLlamacpp.ts): both fetch from the network, each behind its own confirmation.
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
   { fn: "llamacpp.download", label: "Download Larger Model Files", gate: "download" },

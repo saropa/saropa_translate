@@ -423,6 +423,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.ollama_data", "engines"),
   // Moves Ollama's logs, downloads and settings folder behind a junction, with Undo Move (Windows).
   control("engines.ollama_data_move", "engines"),
+  // Folders and disk row: Change, Use Default and Undo run `engines model-folder` (screens/tabs/enginesFolders.ts).
+  control("engines.model_folder", "engines"),
   // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
   control("engines.nllb_folder", "engines", { dev: true }),
   // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.
@@ -437,7 +439,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("llamacpp.folder", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
   // The size picker on the same card: Use This Size runs `llamacpp quant --set`, Choose Automatically `--default`.
-  control("llamacpp.quant", "engines", { flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
+  // The size picker is also declared by the Compare Models tab (a size fixed per contestant), so the row names both.
+  control("llamacpp.quant", "engines", { also: ["benchmark"], flags: [{ flag: "--set", by: "screens/tabs/enginesLlamacpp.ts" },
     { flag: "--default", by: "screens/tabs/enginesLlamacpp.ts" }] }),
 
   // ---- Setup > Settings ----
@@ -464,6 +467,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("daemon.status", "settings", { dev: true }),
   auto("daemon.signals", "settings", { dev: true }),
   // WS25: the MCP server is started by VS Code itself through the extension's server definition.
+  // Hub backends whose screens are not built yet: pinned as known gaps so the list only shrinks (owner rule R34).
+  without("handover", null, "missing", "Brief for AI Tool: the command works, no screen offers it yet"),
+  without("brands", null, "missing", "Brand and do-not-translate words: the command works, no screen offers it yet"),
   without("mcp", null, "none", "VS Code starts it for its agents through the extension's MCP server definition"),
 ];
 

@@ -194,7 +194,8 @@ interface Tab {
 }
 
 /** Functions no screen offers. Adding one here needs a reason; wiring one removes it. */
-const MISSING: string[] = [];
+// Known gaps: commands whose hub backend exists and whose screen is not built yet.
+const MISSING: string[] = ["brands", "handover"];
 
 describe("screen controls (registry.TABS)", () => {
   const tabs = Object.values(loadRegistry().TABS as object) as Tab[];
