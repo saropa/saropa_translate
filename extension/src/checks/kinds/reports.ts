@@ -16,6 +16,7 @@ import * as path from "path";
 
 import { LOG_SUFFIX, LogInfo, describeLog, isProtectedFolder, LOG_FOLDER } from "../../logFile";
 import { gateArgs, gateOptionsOf, parseGate } from "../../screens/tabs/gateOptions";
+import { mergeArgs } from "../../screens/tabs/mergeCheck";
 import { publishArgs } from "../../screens/tabs/publishCheck";
 import { CheckContext, CheckDefinition, CliResult, CoverageReadme, GuardStatus, ReportFile, ReportsData } from "../types";
 
@@ -169,13 +170,19 @@ export async function runReports(ctx: CheckContext, fsx: ReportsFs = REAL_FS): P
   const publishChange = publish?.target === "publish" && publish.step
     ? doc<GuardStatus>(await ctx.cli(publishArgs(project, publish.installed ? "remove" : "install", true)), "guard.v1")
     : null;
+  // Check Before Every Merge: the merge hook's state and the preview of the opposite change. An older tool has no
+  // merge target and answers nothing the schema accepts (its target is not "merge"), so the card reads as unknown.
+  const merge = doc<GuardStatus>(await ctx.cli(mergeArgs(project, "status")), "guard.v1");
+  const mergeChange = merge?.target === "merge"
+    ? doc<GuardStatus>(await ctx.cli(mergeArgs(project, merge.installed ? "remove" : "install", true)), "guard.v1")
+    : null;
   const readme = doc<CoverageReadme>(await ctx.cli(["coverage_report", "--readme", "--project", project, "--preview", "--json"]),
     "coverage-readme.v1");
   // The release check under the rules the user ticked. Exit 1 (something would block) still prints the
   // document, so only a missing or malformed document leaves it null.
   const gateOptions = gateOptionsOf(project);
   const gate = parseGate((await ctx.cli(gateArgs(project, gateOptions))).json);
-  return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, publish, publishChange, readme, gate,
+  return { folder, toolReports, files: listed.files, total: listed.total, guard, guardChange, publish, publishChange, merge, mergeChange, readme, gate,
     gateOptions };
 }
 

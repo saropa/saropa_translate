@@ -864,8 +864,11 @@ export interface GuardStatus {
    */
   preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean; by_hand?: boolean } | null;
   refused: Refusal[];
-  /** Publish target only (findings surfacing item 6); absent from the commit output and from older tools. */
-  target?: "commit" | "publish";
+  /**
+   * Publish target (findings surfacing item 6) and merge target (the pre-merge-commit hook); absent from the commit
+   * output and from older tools.
+   */
+  target?: "commit" | "publish" | "merge";
   step?: string | null;
   steps?: { id: string; file: string; kind: string; supported: boolean; installed: boolean }[];
 }
@@ -917,6 +920,12 @@ export interface ReportsData {
   /** Check Before Every Publish: the chosen step's state, and the preview of the one change its button makes. */
   publish?: GuardStatus | null;
   publishChange?: GuardStatus | null;
+  /**
+   * Check Before Every Merge (guard.v1 --target merge): the merge hook's state, and the preview of the one change its
+   * button makes. Absent from results cached before the merge target; null when an older tool cannot answer it.
+   */
+  merge?: GuardStatus | null;
+  mergeChange?: GuardStatus | null;
   /** The preview of the README progress table; null when it could not be read. */
   readme: CoverageReadme | null;
   /** What the release check (`catalog_check`) stops with, under the rules the user ticked; null when unreadable. */

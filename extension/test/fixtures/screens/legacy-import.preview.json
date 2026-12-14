@@ -1,0 +1,176 @@
+{
+  "schema": "legacy-import.v1",
+  "action": "preview",
+  "project": "my_app",
+  "source": "C:/old_app",
+  "attention": false,
+  "kinds": [
+    {
+      "id": "known_bad",
+      "title": "Known problems",
+      "brings": "the list of translations already marked wrong",
+      "destination": "the project's known problems",
+      "unit": "entry",
+      "writes": "project",
+      "state": "ready",
+      "entries": 51000,
+      "files": [
+        {
+          "file": "scripts/l10n/l10n_known_bad_translations.jsonl",
+          "path": "C:/old_app/scripts/l10n/l10n_known_bad_translations.jsonl",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found (lines): 51,000.",
+      "counts": {
+        "add": 50990,
+        "already": 0,
+        "skipped": 10,
+        "unreadable": 0
+      },
+      "groups": [
+        {
+          "status": "skipped",
+          "reason": "locale_not_in_project",
+          "count": 3,
+          "what": "3 entries were skipped because their language is not in this project.",
+          "why": "This project does not translate into those languages.",
+          "do": "Add the language to the project first, then preview again.",
+          "examples": [
+            "xx: Hello",
+            "yy: Bye",
+            "zz: Hi"
+          ]
+        }
+      ],
+      "items": [],
+      "items_truncated": false,
+      "blocked": null,
+      "apply_blocked": null,
+      "applied": false,
+      "written": 0,
+      "run_id": null,
+      "needs_save": false
+    },
+    {
+      "id": "manual_overrides",
+      "title": "Manual corrections",
+      "brings": "hand-written corrections",
+      "destination": "a file for Import Corrections",
+      "unit": "entry",
+      "writes": "hub_file",
+      "state": "ready",
+      "entries": 12,
+      "files": [
+        {
+          "file": "scripts/.shared/l10n/manual_translation_overrides.json",
+          "path": "C:/old_app/scripts/.shared/l10n/manual_translation_overrides.json",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found: 12 corrections.",
+      "counts": {
+        "add": 12,
+        "already": 0,
+        "skipped": 0,
+        "unreadable": 0
+      },
+      "groups": [],
+      "items": [],
+      "items_truncated": false,
+      "blocked": null,
+      "apply_blocked": null,
+      "applied": false,
+      "written": 0,
+      "run_id": null,
+      "needs_save": false
+    },
+    {
+      "id": "identical_values",
+      "title": "Allowed identical texts",
+      "brings": "texts that may stay the same as English",
+      "destination": "the project's settings",
+      "unit": "entry",
+      "writes": "settings",
+      "state": "ready",
+      "entries": 40,
+      "files": [
+        {
+          "file": "assets/l10n/identical_allowed_values.json",
+          "path": "C:/old_app/assets/l10n/identical_allowed_values.json",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found: 40 texts.",
+      "counts": {
+        "add": 40,
+        "already": 0,
+        "skipped": 0,
+        "unreadable": 0
+      },
+      "groups": [],
+      "items": [],
+      "items_truncated": false,
+      "blocked": null,
+      "apply_blocked": null,
+      "applied": false,
+      "written": 0,
+      "run_id": null,
+      "needs_save": false
+    },
+    {
+      "id": "cognate_patterns",
+      "title": "Cognate patterns",
+      "brings": "name patterns that may stay the same",
+      "destination": "the project's settings",
+      "unit": "entry",
+      "writes": "settings",
+      "state": "missing",
+      "entries": 0,
+      "files": [
+        {
+          "file": "assets/l10n/cognate_patterns.json",
+          "path": "C:/old_app/assets/l10n/cognate_patterns.json",
+          "required": true,
+          "state": "missing",
+          "bytes": 0,
+          "reason": "file_missing",
+          "what": "The cognate patterns file was not found in the old project.",
+          "why": "The old project has no file at assets/l10n/cognate_patterns.json.",
+          "do": "Choose the old project's own folder, or skip this kind."
+        }
+      ],
+      "summary": "Not found.",
+      "counts": {
+        "add": 0,
+        "already": 0,
+        "skipped": 0,
+        "unreadable": 0
+      },
+      "groups": [],
+      "items": [],
+      "items_truncated": false,
+      "blocked": null,
+      "apply_blocked": null,
+      "applied": false,
+      "written": 0,
+      "run_id": null,
+      "needs_save": false
+    }
+  ],
+  "counts": {
+    "add": 51042,
+    "already": 0,
+    "skipped": 10,
+    "unreadable": 0
+  },
+  "runs": [],
+  "needs_save": false,
+  "summary": "51,042 entries can be brought in, 10 are skipped."
+}

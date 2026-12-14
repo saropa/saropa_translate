@@ -1,0 +1,68 @@
+{
+  "schema": "gates.v1",
+  "status": "failed",
+  "summary": {
+    "total": 2,
+    "ok": 1,
+    "failed": 1
+  },
+  "gates": [
+    {
+      "id": "literals",
+      "title": "Hardcoded text",
+      "about": "Counts user-facing text typed straight into Dart code and fails when a file has more than its accepted count.",
+      "status": "ok",
+      "message": "No file has more hardcoded texts than accepted.",
+      "items": [],
+      "fix": null,
+      "can_accept": true,
+      "data": {
+        "total": 10,
+        "files": 2,
+        "baseline_total": 4,
+        "ranking": [
+          {
+            "path": "lib/ui/home.dart",
+            "count": 7,
+            "baseline": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "cdn_drift",
+      "title": "Public web address",
+      "about": "Checks that one service is always reached through one public host.",
+      "status": "failed",
+      "message": "One service is reached through two different hosts.",
+      "items": [
+        {
+          "path": "scripts/upload.py",
+          "text": "scripts/upload.py uses pub-aaa111.r2.dev",
+          "host": "pub-aaa111.r2.dev"
+        },
+        {
+          "path": "lib/data/images.dart",
+          "text": "lib/data/images.dart uses pub-bbb222.r2.dev",
+          "host": "pub-bbb222.r2.dev"
+        }
+      ],
+      "fix": {
+        "kind": "text",
+        "action": "",
+        "label": "",
+        "text": "Choose the right host, then change the other files to use it."
+      },
+      "can_accept": false,
+      "data": {
+        "scanned": 9,
+        "hosts": [
+          "pub-aaa111.r2.dev",
+          "pub-bbb222.r2.dev"
+        ]
+      }
+    }
+  ],
+  "accepted": null,
+  "refused": []
+}

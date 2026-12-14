@@ -191,6 +191,13 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("guard.status", "finish"),
   control("guard.install", "finish"),
   control("guard.remove", "finish"),
+  // Check Before Every Merge is the same guard functions with --target merge (a target only narrows the command, so it
+  // has no rows of its own): its Add and Remove buttons sit in the commit check's card, and the controller test pins
+  // the arguments it sends (finish.controller.test.ts).
+  // Project Checks (gates.v1): a closed fold on Finish. Run reads files only; Accept Current Counts is the fix action
+  // of a failed gate and writes the tool's own folder of the project.
+  control("gates.run", "finish"),
+  control("gates.accept", "finish"),
 
   // ---- Run > Translate ----
   control("run.dry_run", "translate"),
@@ -321,6 +328,11 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("projconf.save", "languages"),
   // The note card for literal package.json text (Setup > Languages since W9): preview the %key% fix, then write it.
   control("projconf.manifest_text", "languages"),
+  // Bring In Old Project Data (a closed fold): choose the old project's folder and read its files, preview what each kind
+  // would bring in (writes nothing), then bring it in after an inline question, with an Undo per backup run.
+  control("legacy_import.list", "languages"),
+  control("legacy_import.preview", "languages"),
+  control("legacy_import.apply", "languages"),
   // The project's registry entry. E3 (its languages) is granular and stays inside the project: Setup > Languages. E1 is edited on Setup > Projects only (UI plan 4.3b, owner ruling); Languages shows it
   // read-only, and so does Translate (item 35: a read-only line with Change in Projects).
   control("projects.set_locales", "languages"),

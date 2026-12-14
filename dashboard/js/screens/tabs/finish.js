@@ -385,23 +385,36 @@
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       label: t(g.state === "installed" ? "finish.guard.remove" : "finish.guard.install"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.op(g.state === "installed" ? "guardRemove" : "guardInstall"); } });
+    // The merge control (Check Before Every Merge) lives in this card; its refusals may need the same approval.
+    const m = g.merge || null;
     // Only the approval refusal has a one-click fix here; any other refusal is cleared at its cause, then read again.
-    const approve = g.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); });
+    const approve = g.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); })
+      || Boolean(m && m.refused.some(function (r) { return /\.not_approved$/.test(r.reason_key); }));
     // One whole sentence per state. Fix: "Off." was followed by "A commit with wrong texts is stopped", which is
     // only true while the check is on.
     const status = t(g.state === "installed" ? "finish.guard.on" : g.state === "absent" ? "finish.guard.off" : "finish.guard.unknown_body");
     // Fix (duplicate warning): the "changes not allowed" refusal drew its own warning line right above the approval
     // line, which says the same with its Allow Changes fix. The approval line alone carries that fact now.
     const others = g.refused.filter(function (r) { return !(approve && /\.not_approved$/.test(r.reason_key)); });
+    // Removing the commit check while the merge hook calls it is refused; its fix is removing the merge check, in the
+    // same line. Every other refusal is cleared at its cause and read again.
+    const usesMerge = others.filter(function (r) { return /\.merge_uses_it$/.test(r.reason_key); });
+    const rest = others.filter(function (r) { return !/\.merge_uses_it$/.test(r.reason_key); });
+    const mergeAsking = Boolean(m && state.confirm && m.pending !== null);
     const refusedNote = g.approvalNote;
     return card(t("finish.guard.title"), [
       el("p", { text: status }),
       // A commit stopped by wrong texts is cleared on Problems; this card only links there.
       el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })),
-      others.map(function (r) { return noteLine("attention", r.reason); }),
+      rest.map(function (r) { return noteLine("attention", r.reason); }),
       // Fix (style guide 7.11): beside the approval line, other refusals showed with no way to clear them.
-      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      rest.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      usesMerge.map(function (r) {
+        // The bar of the merge question replaces the button, so one question is open at a time.
+        return noteLine("attention", r.reason, mergeAsking ? null : kit.button({ label: t("finish.merge.remove"), kind: "secondary",
+          busyOnClick: false, onClick: function () { ctx.op("mergeRemove"); } }));
+      }),
       approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
         onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
       // A refused Allow Changes keeps its log one click away; the button above it is the way to try again.
@@ -416,9 +429,66 @@
       ] : null,
       change ? el("div", { class: "kit-actions" }, change) : null,
       g.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
+      m ? mergeBlock(state, ctx, usesMerge.length > 0) : null,
       // The commit check's run bar (progress, failure) appears under its button.
       kit.runSlot("guard"),
       guardNote(g.note, ctx)
+    ]);
+  }
+
+  /** The merge check's last click (added, removed, refused, failed), worded like the commit check's. */
+  function mergeNote(n, ctx) {
+    if (!n) { return null; }
+    if (n.code === "installed" || n.code === "removed") {
+      return noteLine("ok", t(n.code === "installed" ? "finish.merge.installed" : "finish.merge.removed"));
+    }
+    const fix = n.code === "refused" ? t("finish.guard.refused_fix")
+      : t(n.logRef ? "finish.guard.failed_log_fix" : "finish.guard.failed_fix");
+    return noteLine("attention", (n.text || t("finish.merge.failed")) + " " + fix,
+      [n.code === "refused" ? guardRecheck(ctx) : null, logButton(n.logRef, ctx)]);
+  }
+
+  /**
+   * Check Before Every Merge, a control of the commit check's card: a clean merge runs no commit hook, so this puts the
+   * same check in the repository's merge hook. `removalShown`: the commit check's own line already carries Remove Merge
+   * Check (its refusal), so this block does not draw a second button with the same label.
+   */
+  function mergeBlock(state, ctx, removalShown) {
+    const g = state.guard;
+    const m = g.merge;
+    if (m.state === "loading") { return null; }
+    const asking = Boolean(state.confirm) && m.pending !== null;
+    const preview = m.preview;
+    // Adding it before the commit check stands is refused; the fix is that button, in this line.
+    const needsCommit = m.refused.filter(function (r) { return /\.no_commit_check$/.test(r.reason_key); });
+    // The approval refusal is carried by the card's one approval line; a refusal the commit check already says is not
+    // said twice (the same text on one card).
+    const said = g.refused.map(function (r) { return r.reason; });
+    const others = m.refused.filter(function (r) {
+      return !/\.(no_commit_check|not_approved)$/.test(r.reason_key) && said.indexOf(r.reason) < 0;
+    });
+    const blocked = Boolean(m.refused.length) || !preview;
+    const change = m.state === "unknown" || asking || blocked || (m.state === "installed" && removalShown) ? null : kit.button({
+      label: t(m.state === "installed" ? "finish.merge.remove" : "finish.merge.install"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op(m.state === "installed" ? "mergeRemove" : "mergeInstall"); } });
+    const status = t(m.state === "installed" ? "finish.merge.on" : m.state === "absent" ? "finish.merge.off" : "finish.merge.unknown_body");
+    return el("div", { class: "finish-merge" }, [
+      el("p", { text: status }),
+      needsCommit.map(function (r) {
+        return noteLine("attention", r.reason, kit.button({ label: t("finish.guard.install"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.op("guardInstall"); } }));
+      }),
+      others.map(function (r) { return noteLine("attention", r.reason); }),
+      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      asking && preview ? [
+        el("p", { text: t(preview.action === "install" ? "finish.guard.adds" : "finish.guard.removes", { file: preview.file }) }),
+        el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") }),
+        preview.chains_existing ? el("p", { class: "kit-muted", text: t("finish.guard.keeps") }) : null,
+        ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action })
+      ] : null,
+      change ? el("div", { class: "kit-actions" }, change) : null,
+      m.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
+      mergeNote(m.note, ctx)
     ]);
   }
 
@@ -488,6 +558,79 @@
     ]);
   }
 
+  /** One item behind a failed gate: its project file as a link, with the tool's own words about it. */
+  function gateItem(i) {
+    // The tool's sentence often names the file itself; then it stands alone, so the file is not said twice.
+    const words = i.text && (!i.path || i.text.indexOf(i.path) >= 0) ? i.text : i.path ? i.path + (i.text ? " " + i.text : "") : "";
+    return el("li", { text: words });
+  }
+
+  /** One gate: its verdict, the files behind a failure, and the fix in the same row (style guide 7.11). */
+  function gateRow(g, view, ctx) {
+    const items = g.items.length ? el("ul", { class: "finish-gate-items" }, g.items.map(gateItem)
+      .concat(g.more ? [el("li", { class: "kit-muted", text: t("finish.gates.more", { count: kit.number(g.more) }) })] : [])) : null;
+    // A fix button waits while the approval it needs is missing: the approval line below says so and carries its button.
+    const fix = !g.fix ? null : g.fix.kind === "action"
+      ? [fixWords(g.fix.text), view.needsApproval ? null : el("div", { class: "kit-actions" }, kit.button({ label: g.fix.label, kind: "secondary",
+        busyOnClick: false, disabled: Boolean(view.busy), onClick: function () { ctx.op("gatesAccept", { gate: g.id }); } }))]
+      : fixWords(g.fix.text);
+    return el("li", { class: "finish-gate" }, [
+      el("p", { class: "finish-gate-head" }, [kit.status({ level: g.ok ? "ok" : "problem", compact: true }).node,
+        el("span", { class: "finish-gate-title", title: g.about, text: g.title })]),
+      el("p", { text: g.message }), items, fix]);
+  }
+
+  /** The Project Checks' last click (accepted, failed, refused), each with its fix in the fold. */
+  function gatesNote(n, ctx) {
+    if (!n) { return null; }
+    if (n.code === "accepted") {
+      return noteLine("ok", t("finish.gates.accepted", { total: kit.number(n.total), files: kit.number(n.files), file: n.file }));
+    }
+    // A refusal for a project the tool never writes cannot be cleared: plain information, not a warning.
+    if (n.code === "refused" && n.readOnly) { return noteLine(null, n.text || t("finish.gates.read_only")); }
+    // The missing approval is the approval line's fix, drawn beside this sentence.
+    if (n.code === "refused") {
+      return noteLine("attention", (n.text || t("finish.gates.refused")) + (n.notApproved ? "" : " " + t("finish.gates.refused_fix")));
+    }
+    const fix = t(n.logRef ? "finish.gates.failed_log_fix" : "finish.gates.failed_fix");
+    return noteLine("attention", (n.text || t("finish.gates.failed")) + " " + fix, logButton(n.logRef, ctx));
+  }
+
+  /**
+   * Project Checks (gates.v1): a closed fold. Run Project Checks reads files only; each gate is a row with its verdict,
+   * the files behind a failure and its fix. The header carries the worst status, so a closed fold never hides a failure.
+   */
+  function gatesFold(state, ctx) {
+    const g = state.gates;
+    const busy = Boolean(g.busy);
+    const asking = Boolean(state.confirm) && g.pending !== null;
+    const run = kit.button({ label: t(g.busy === "run" ? "finish.gates.running" : "finish.gates.run"), kind: "secondary", icon: "play",
+      busyOnClick: false, disabled: busy, onClick: function () { ctx.op("gatesRun"); } });
+    // Accepting writes into the project: without the approval the fix button waits and this line carries Allow Changes.
+    const approve = g.needsApproval || Boolean(g.note && g.note.notApproved);
+    const failed = g.gates.filter(function (r) { return !r.ok; }).length;
+    const level = g.state === "running" ? "checking" : g.worst === "failed" ? "problem" : g.worst === "ok" ? "ok" : null;
+    const word = g.worst === "failed" ? tp("finish.gates.failed_word", failed, { count: kit.number(failed) })
+      : g.worst === "ok" ? t("finish.gates.passed") : null;
+    const fold = kit.fold({ id: "finish.gates", title: t("finish.gates.title"), class: "kit-card finish-gates",
+      level: level, word: word, note: g.worst === null && g.state !== "running" ? t("finish.gates.not_run") : "",
+      children: [
+        el("p", { class: "kit-muted", text: t("finish.gates.about") }),
+        g.gates.length ? el("ul", { class: "finish-gate-list" }, g.gates.map(function (r) { return gateRow(r, g, ctx); })) : null,
+        g.readOnly ? el("p", { class: "kit-muted", text: t("finish.gates.read_only") }) : null,
+        approve ? [kit.approvalLine({ state: "needed", text: t("finish.gates.approve"), primary: false, switch: g.approvalSwitch || null,
+          onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("gatesApprove"); } }),
+        g.approvalNote ? noteLine("attention", g.approvalNote.text || t("finish.guard.approve_failed"), logButton(g.approvalNote.logRef, ctx)) : null] : null,
+        asking ? ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action }) : null,
+        el("div", { class: "kit-actions" }, run),
+        kit.runSlot("gates"),
+        gatesNote(g.note, ctx)
+      ] });
+    // A question or a result inside must not sit in a closed fold.
+    if (asking || g.note || approve) { fold.reveal(); }
+    return fold.node;
+  }
+
   /** Every state that replaces the lists: no project, no Git, no repository, a failed first read. */
   function blocked(state, ctx) {
     switch (state.status) {
@@ -538,12 +681,12 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot"),
-          guard: slot("finish-slot"), publish: slot("finish-slot") };
+          guard: slot("finish-slot"), publish: slot("finish-slot"), gates: slot("finish-slot") };
         // No heading of its own: the verdict inside ("3 translation files changed") is this section's title, and
         // a "Changed translation files" heading above it said the same thing twice.
         slots.filesCard = el("section", { class: "finish-card", "aria-label": t("finish.files.title") }, slots.files.node);
         holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.publish.node,
-          slots.settings.node);
+          slots.gates.node, slots.settings.node);
       }
       const off = state.status !== "ok";
       slots.blocked.draw(off ? [state.status, state.error] : null, function () { return off ? blocked(state, ctx) : null; });
@@ -553,14 +696,21 @@
       const noFolder = state.status === "no_folder";
       slots.guard.node.hidden = noFolder;
       slots.publish.node.hidden = noFolder;
+      slots.gates.node.hidden = noFolder;
       slots.settings.node.hidden = noFolder;
       if (!noFolder) {
-        const confirmId = state.confirm && state.guard.pending ? state.confirm.id : null;
+        // The merge control is part of this card: its question is this card's too.
+        const confirmId = state.confirm && (state.guard.pending || (state.guard.merge && state.guard.merge.pending)) ? state.confirm.id : null;
         slots.guard.draw([state.guard, confirmId], function () { return guardCard(state, ctx); });
         // The publish card under it, with its own open question (each card owns the bar it asked).
         const publishConfirm = state.confirm && state.publish && state.publish.pending ? state.confirm.id : null;
         if (state.publish) {
           slots.publish.draw([state.publish, publishConfirm], function () { return publishCard(state, ctx); });
+        }
+        // Project Checks, a closed fold under the publish check (the question it asked is its own).
+        const gatesConfirm = state.confirm && state.gates && state.gates.pending ? state.confirm.id : null;
+        if (state.gates) {
+          slots.gates.draw([state.gates, gatesConfirm], function () { return gatesFold(state, ctx); });
         }
         // The Git choices stay visible while Git cannot be read (they wait for the next run).
         slots.settings.draw(state.settings, function () { return settingsCard(state, ctx); });

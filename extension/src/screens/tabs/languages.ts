@@ -33,6 +33,10 @@ import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, 
   translateSettingsView } from "./projectSettings";
 import { FinishView, gitSettingsOf, saveGitSetting } from "./finish";
 import { AfterRunData } from "../../checks/kinds/afterRun";
+import { LEGACY_APPROVAL_KEY, LegacyConfirm, LegacyView, applyLegacy, approveForLegacy, askLegacyApply, askLegacyCorrections,
+  forgetLegacyQuestion, importLegacyCorrections, isLegacyConfirm, legacyApprovalByOp, legacyView, pickLegacySource, previewLegacy,
+  relist } from "./legacyImport";
+import { isUndoData } from "../undo";
 
 /** The tab id, used for its own anchors and by tests. */
 export const LANGUAGES_TAB = "languages";
@@ -152,6 +156,8 @@ export interface LanguagesState {
   pageTexts: PageTextsView | null;
   /** Names kept in English (the project's do-not-translate list); null until the settings are read. */
   dnt: DntView | null;
+  /** Bring In Old Project Data (legacy-import.v1): a closed fold; its rows, previews, questions and Undo lines. */
+  legacy: LegacyView;
 }
 
 /** saropa.com's page texts, as the Translation files part names them. */
@@ -201,6 +207,11 @@ export const CONTROLS: ControlSpec[] = [
   // ops add-dnt and remove-dnt, so they are covered by the projconf.change row above.
   { fn: "doctor", label: "Project settings notes", gate: "auto" },
   { fn: "projconf.manifest_text", label: "Fix Literal Text", gate: "write" },
+  // Bring In Old Project Data: Choose Old Project Folder reads the old project's files (list), Preview shows what each
+  // kind would bring (writes nothing), Bring In Data writes after an inline question and offers Undo per backup run.
+  { fn: "legacy_import.list", label: "Choose Old Project Folder", gate: "read" },
+  { fn: "legacy_import.preview", label: "Preview", gate: "read" },
+  { fn: "legacy_import.apply", label: "Bring In Data", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -359,6 +370,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     notes: o.notes, hubRepo: o.hubRepo, notesResult: o.notesResult, manifestText: o.manifestText,
     // saropa.com support: the page texts line in the files part and the names kept in English.
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
+    legacy: legacyView(ctx),
   };
 }
 
@@ -371,6 +383,32 @@ function level(ctx: TabContext): StatusLevel | null {
   return o.view === "only_english" ? "attention" : null;
 }
 
+/** One answer of the Bring In Old Project Data fold (a confirmed question, or the redeemed Allow Changes click). */
+async function confirmLegacy(ctx: TabContext, data: LegacyConfirm): Promise<void> {
+  // A confirmed answer can start more than one run; stepped() lets the run bar show each step.
+  ctx = stepped(ctx);
+  if (data.kind === "legacy_approve") {
+    // Only a redeemed click changes the approval.
+    if (ctx.clicked) {
+      await approveForLegacy(ctx, data.name, data.allow);
+    } else {
+      ctx.refresh();
+    }
+    return;
+  }
+  // A question's confirm button is the owner's click; anything else only redraws.
+  if (!ctx.clicked) {
+    forgetLegacyQuestion(ctx);
+    ctx.refresh();
+    return;
+  }
+  if (data.kind === "legacy_apply") {
+    await applyLegacy(ctx, data.kinds);
+  } else {
+    await importLegacyCorrections(ctx);
+  }
+}
+
 export const controller: TabController = {
   id: "languages",
   section: "setup",
@@ -378,7 +416,8 @@ export const controller: TabController = {
   // settings for the catalog text and the project choices; prereq first, as on every tab.
   checks: ["prereq", "project", "projconf", "settings"],
   // The count of steps after translation (its own tab reads them): drawn when known, never run for this page.
-  watches: ["after_run"],
+  // review: the project's write approval, which the old project's import may need Allow Changes for.
+  watches: ["after_run", "review"],
   controls: CONTROLS,
   state: (ctx) => languagesState(ctx),
   // The sidebar shows numbers only for Translate, Review, Problems and Issues (UI plan 4.1).
@@ -417,6 +456,14 @@ export const controller: TabController = {
       case "removeDnt":
         // The names card holds the field, the rows and their result line.
         return "dnt";
+      case "legacyPick":
+      case "legacyList":
+      case "legacyPreview":
+      case "legacyApply":
+      case "legacyCorrections":
+      case "legacyApprove":
+        // The Bring In Old Project Data fold holds every button, its question, run bar and result.
+        return "legacy";
       case "save":
         return "save";
       case "approveProject":
@@ -430,6 +477,10 @@ export const controller: TabController = {
         return "git";
       case "oneClick":
         // `args` is the one-click key; the approval switch's key starts with "approval".
+        // The old project import's Allow Changes and Undo buttons open their run bar in their own fold.
+        if (args === LEGACY_APPROVAL_KEY || (typeof args === "string" && args.startsWith("undo:legacy:"))) {
+          return "legacy";
+        }
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
       default:
         return null;
@@ -531,6 +582,27 @@ export const controller: TabController = {
         // Names kept in English (owner decision 3): one name per click, in the tool's copy of the settings.
         await changeDnt(ctx, op === "addDnt" ? "add-dnt" : "remove-dnt", (args as { term?: unknown } | null)?.term);
         return;
+      case "legacyPick":
+        await pickLegacySource(ctx);
+        return;
+      case "legacyList":
+        await relist(ctx);
+        return;
+      case "legacyPreview":
+        await previewLegacy(ctx, (args as { kind?: unknown } | null)?.kind);
+        return;
+      case "legacyApply":
+        askLegacyApply(ctx, (args as { kind?: unknown } | null)?.kind, "legacy");
+        ctx.refresh();
+        return;
+      case "legacyCorrections":
+        askLegacyCorrections(ctx, "legacy");
+        ctx.refresh();
+        return;
+      case "legacyApprove":
+        // An op is not a click: the inline Allow Changes acts only through its one-click token (confirm()).
+        legacyApprovalByOp(ctx);
+        return;
       case "openAfter":
         // The one line about the steps after translation: opens their own step in Setup.
         ctx.open?.("after");
@@ -569,6 +641,15 @@ export const controller: TabController = {
     // One answer is one action, whichever part of the page asked: a Stop starts no further run (steps.ts).
     ctx = stepped(ctx);
     const data = ctx.confirmData() as { kind?: unknown } | null;
+    // The old project import's own answers: its questions, and its one-click Allow Changes.
+    if (isLegacyConfirm(data)) {
+      await confirmLegacy(ctx, data);
+      return;
+    }
+    // Any other answer (Cancel, another bar, an Undo) closes the fold's question; its Undo lines are Overview's helper.
+    if (!isUndoData(data)) {
+      forgetLegacyQuestion(ctx);
+    }
     if (data && data.kind === "projectSetting") {
       // Online services (C5): saved from this click only; the tool still checks the approval and the click.
       forgetSettingConfirm(ctx);

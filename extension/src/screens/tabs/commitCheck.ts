@@ -13,6 +13,7 @@
 import { GuardStatus, Refusal, ReportsData } from "../../checks/types";
 import { ApprovalSwitch, approvalOpLine, approvalSwitch, changeApproval } from "../approval";
 import { TabContext } from "../tab";
+import { MergeCheckView, mergeCheckView } from "./mergeCheck";
 import { Note, unsuccessful } from "./reports";
 
 /** Memory keys of the commit check card (on the tab that shows it). */
@@ -40,6 +41,12 @@ export interface CommitCheckView {
   /** The one-click Allow Changes button shown when a refusal is only about the missing approval. */
   approvalSwitch: ApprovalSwitch | null;
   approvalNote: Note | null;
+  /**
+   * Check Before Every Merge (guard.v1 --target merge): a control of this card (mergeCheck.ts). Its refusals carry
+   * their fix here too: no_commit_check offers Add Commit Check, and the commit check's merge_uses_it refusal offers
+   * Remove Merge Check.
+   */
+  merge: MergeCheckView;
 }
 
 /** The reports check's data: this run's, else the last good one, so a failed recheck hides nothing. */
@@ -54,7 +61,7 @@ export function commitCheckView(ctx: TabContext): CommitCheckView {
   const data = reportsData(ctx);
   const base = { refused: [] as Refusal[], preview: null, note, pending: (ctx.memory[PENDING] as GuardPending | undefined) || null,
     approvalSwitch: approvalSwitch(ctx, (allow, name): GuardConfirm => ({ kind: "approve", name, allow })),
-    approvalNote: (ctx.memory[APPROVAL_NOTE] as Note | undefined) || null };
+    approvalNote: (ctx.memory[APPROVAL_NOTE] as Note | undefined) || null, merge: mergeCheckView(ctx) };
   if (!data) {
     // No answer yet ("loading"), or the whole check failed ("unknown", fixed by Check Again in the card).
     return { ...base, state: ctx.check("reports") ? "unknown" : "loading" };

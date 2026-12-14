@@ -41,8 +41,10 @@ function context(answers: Record<string, string | null>): { ctx: CheckContext; c
   const ctx = { project: { name: "my_app", folder: PROJECT }, repo: TOOL, python: ["py"],
     cli: (args: string[]) => {
       calls.push(args);
+      // A guard call may be answered for its target ("guard status merge") before the answer given for every target.
+      const target = args[3] === "--target" ? args[4] : "";
       const key = args[0] === "guard" ? `guard ${args[2]}` : args[0];
-      return Promise.resolve(answer(answers[key] ?? null));
+      return Promise.resolve(answer(answers[`${key} ${target}`.trim()] ?? answers[key] ?? null));
     } } as unknown as CheckContext;
   return { ctx, calls };
 }
@@ -94,6 +96,8 @@ describe("reports check", () => {
     // (an older tool) asks for no preview.
     assert.deepEqual(calls, [["guard", PROJECT, "status", "--json"], ["guard", PROJECT, "remove", "--preview", "--json"],
       ["guard", PROJECT, "status", "--target", "publish", "--json"],
+      // The merge check's status follows; an answer that is not the merge target (an older tool) asks for no preview.
+      ["guard", PROJECT, "status", "--target", "merge", "--json"],
       ["coverage_report", "--readme", "--project", PROJECT, "--preview", "--json"],
       ["catalog_check", PROJECT, "--format", "json"]]);
     // A tool that prints nothing for the gate leaves it unknown, never "nothing blocks".
@@ -105,6 +109,24 @@ describe("reports check", () => {
     assert.equal(data.readme?.file, "README.md");
   });
 
+  it("reads the merge check's state and previews its opposite change (Check Before Every Merge)", async () => {
+    const { ctx, calls } = context({ "guard status": "guard.installed", "guard remove": "guard.installed",
+      "guard status merge": "guard.merge.absent", "guard install merge": "guard.merge.absent" });
+    const data = await runReports(ctx, folder(["report.html"]));
+    assert.deepEqual(calls.filter((c) => c.includes("merge")), [["guard", PROJECT, "status", "--target", "merge", "--json"],
+      ["guard", PROJECT, "install", "--target", "merge", "--preview", "--json"]]);
+    assert.equal(data.merge?.target, "merge");
+    assert.equal(data.mergeChange?.preview?.file, ".git/hooks/pre-merge-commit");
+  });
+
+  it("an older tool's answer for the merge target (no target field) asks for no preview and leaves the merge check unread", async () => {
+    const { ctx, calls } = context({ "guard status": "guard.installed", "guard remove": "guard.installed" });
+    const data = await runReports(ctx, folder(["report.html"]));
+    // The same document answered the merge status, but it is not the merge target's: no second merge call.
+    assert.equal(calls.filter((c) => c.includes("merge")).length, 1);
+    assert.equal(data.mergeChange, null);
+  });
+
   it("keeps the files when a command answers nothing, and reads the tool's folder for a protected project", async () => {
     const { ctx, calls } = context({});
     const fsx = folder(["report.md"], true);
@@ -112,8 +134,9 @@ describe("reports check", () => {
     assert.equal(data.guard, null);
     assert.equal(data.guardChange, null);
     assert.equal(data.readme, null);
-    // Without a status there is no change to preview: the publish status, the README preview and the release check remain.
-    assert.equal(calls.length, 4);
+    // Without a status there is no change to preview: the publish and merge statuses, the README preview and the release
+    // check remain.
+    assert.equal(calls.length, 5);
     assert.equal(data.publishChange, null);
     assert.equal(data.files.length, 1);
     assert.deepEqual(fsx.listed, [path.join(TOOL, "reports")]);

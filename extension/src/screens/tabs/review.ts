@@ -643,7 +643,7 @@ function undoView(ctx: TabContext, shown: readonly Row[]): ReviewView["undo"] {
 }
 
 /** The run id of a real import (import.v1 `run_id`), which restore --run undoes; null for none. */
-function importRunOf(json: unknown): string | null {
+export function importRunOf(json: unknown): string | null {
   const run = (json as { run_id?: unknown } | null)?.run_id;
   return typeof run === "string" && run ? run : null;
 }

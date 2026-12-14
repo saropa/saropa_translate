@@ -1,0 +1,86 @@
+{
+  "schema": "gates.v1",
+  "status": "failed",
+  "summary": {
+    "total": 2,
+    "ok": 0,
+    "failed": 2
+  },
+  "gates": [
+    {
+      "id": "literals",
+      "title": "Hardcoded text",
+      "about": "Counts user-facing text typed straight into Dart code and fails when a file has more than its accepted count.",
+      "status": "failed",
+      "message": "2 files have more hardcoded texts than accepted.",
+      "items": [
+        {
+          "path": "lib/ui/home.dart",
+          "text": "lib/ui/home.dart: 7 hardcoded texts (accepted 4)",
+          "was": 4,
+          "now": 7
+        },
+        {
+          "path": "lib/ui/settings.dart",
+          "text": "lib/ui/settings.dart: 3 hardcoded texts (not accepted yet)",
+          "was": 0,
+          "now": 3
+        }
+      ],
+      "fix": {
+        "kind": "action",
+        "action": "accept_baseline",
+        "label": "Accept Current Counts",
+        "text": "Move the texts into the translation files, or accept the current counts so only new texts fail."
+      },
+      "can_accept": true,
+      "data": {
+        "total": 10,
+        "files": 2,
+        "baseline_total": 4,
+        "ranking": [
+          {
+            "path": "lib/ui/home.dart",
+            "count": 7,
+            "baseline": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "cdn_drift",
+      "title": "Public web address",
+      "about": "Checks that one service is always reached through one public host.",
+      "status": "failed",
+      "message": "One service is reached through two different hosts.",
+      "items": [
+        {
+          "path": "scripts/upload.py",
+          "text": "scripts/upload.py uses pub-aaa111.r2.dev",
+          "host": "pub-aaa111.r2.dev"
+        },
+        {
+          "path": "lib/data/images.dart",
+          "text": "lib/data/images.dart uses pub-bbb222.r2.dev",
+          "host": "pub-bbb222.r2.dev"
+        }
+      ],
+      "fix": {
+        "kind": "text",
+        "action": "",
+        "label": "",
+        "text": "Choose the right host, then change the other files to use it."
+      },
+      "can_accept": false,
+      "data": {
+        "scanned": 9,
+        "hosts": [
+          "pub-aaa111.r2.dev",
+          "pub-bbb222.r2.dev"
+        ]
+      }
+    }
+  ],
+  "accepted": null,
+  "refused": []
+}

@@ -1,0 +1,14 @@
+{
+  "schema": "guard.v1",
+  "target": "merge",
+  "installed": false,
+  "hook": ".git/hooks/pre-merge-commit",
+  "step": null,
+  "preview": null,
+  "refused": [
+    {
+      "reason_key": "guard.refused.not_approved",
+      "reason": "Changes to this project are not approved yet."
+    }
+  ]
+}

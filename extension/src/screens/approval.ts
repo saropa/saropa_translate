@@ -198,7 +198,8 @@ export function approvalOpLine(ctx: TabContext): string {
  * confirm bar whose button carried the same label. The owner ruled both directions one click each,
  * so the button itself carries a host-issued token and its first click is the act.
  */
-export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: string) => unknown): ApprovalSwitch | null {
+export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: string) => unknown,
+                               key: string = approvalKey()): ApprovalSwitch | null {
   const approved = approvedNow(ctx);
   // Unknown (no Review result yet, or it could not tell): no button rather than a wrong one.
   if (approved !== true && approved !== false) {
@@ -215,7 +216,8 @@ export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: str
   }
   // The click asks for the other state than the one shown.
   const allow = !approved;
-  const key = approvalKey();
+  // `key`: a card that shares its tab with another approval button (Setup > Languages' own switch) names its own
+  // key, so its token never carries the other card's data (one-click tokens are stored per key).
   return { allowed: approved, token: ctx.oneClick(key, data(allow, name)), ...oneClickExtras(ctx, key) };
 }
 

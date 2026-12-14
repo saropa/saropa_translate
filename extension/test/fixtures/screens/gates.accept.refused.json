@@ -1,0 +1,17 @@
+{
+  "schema": "gates.v1",
+  "status": "failed",
+  "summary": {
+    "total": 0,
+    "ok": 0,
+    "failed": 0
+  },
+  "gates": [],
+  "accepted": null,
+  "refused": [
+    {
+      "reason_key": "gates.refused.not_approved",
+      "reason": "Changes to this project are not approved yet."
+    }
+  ]
+}

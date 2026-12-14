@@ -1,0 +1,17 @@
+{
+  "schema": "guard.v1",
+  "target": "merge",
+  "installed": false,
+  "hook": ".git/hooks/pre-merge-commit",
+  "step": null,
+  "preview": {
+    "action": "install",
+    "file": ".git/hooks/pre-merge-commit",
+    "lines": [
+      "# saropa-translate-check",
+      "sh \"$(dirname \"$0\")/saropa-translate-check\" || exit 1"
+    ],
+    "chains_existing": false
+  },
+  "refused": []
+}

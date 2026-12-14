@@ -34,6 +34,7 @@
  *
  * No vscode import: tested with temporary repositories and a fake diff.
  */
+import { stepped } from "../steps";
 import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
 import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch,
@@ -43,6 +44,9 @@ import { JobRow } from "../../types";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { CommitCheckView, GuardConfirm, approvalByOp, approveForGuard, askGuard, commitCheckView, forgetGuardQuestion,
   writeGuard } from "./commitCheck";
+import { GATES_APPROVAL_KEY, GatesConfirm, GatesView, acceptGate, approveForGates, askAccept, forgetGatesQuestion, gatesApprovalByOp, gatesView,
+  runGates } from "./gatesCheck";
+import { MergePending, askMerge, forgetMergeQuestion, writeMerge } from "./mergeCheck";
 import { PublishCheckView, PublishPending, askPublish, forgetPublishQuestion, pickPublishStep, publishCheckView,
   writePublish } from "./publishCheck";
 
@@ -122,6 +126,8 @@ export interface FinishView {
   guard: CommitCheckView;
   /** Check Before Every Publish (findings surfacing item 6), under the commit check; drawn in the same states. */
   publish: PublishCheckView;
+  /** Project Checks (gates.v1), a closed fold under the publish check; drawn in the same states. */
+  gates: GatesView;
 }
 
 /** Memory keys of this tab. */
@@ -318,7 +324,8 @@ function state(ctx: TabContext): FinishView {
     patternsError: null, writing: false, rereading: false, settingsFile: { name: null, inHub: false, copyDamaged: false, ref: null },
     files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
-    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx) };
+    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx),
+    gates: gatesView(ctx) };
   if (!ctx.project) {
     return { ...base, status: "no_folder" };
   }
@@ -416,11 +423,35 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   switch (op) {
     case "guardInstall":
     case "guardRemove":
+      // One bar at a time on this tab: a question of the merge control or the publish card is closed first.
+      forgetMergeQuestion(ctx);
+      forgetPublishQuestion(ctx);
       askGuard(ctx, op === "guardInstall" ? "install" : "remove", "guard");
       ctx.refresh();
       return;
+    case "mergeInstall":
+    case "mergeRemove":
+      // The merge control sits in the commit check's card ("guard"); its bar opens there.
+      forgetGuardQuestion(ctx);
+      forgetPublishQuestion(ctx);
+      askMerge(ctx, op === "mergeInstall" ? "install" : "remove", "guard");
+      ctx.refresh();
+      return;
+    case "gatesRun":
+      await runGates(ctx);
+      return;
+    case "gatesAccept":
+      askAccept(ctx, a.gate, "gates");
+      ctx.refresh();
+      return;
+    case "gatesApprove":
+      // An op is not a click: the inline Allow Changes of the Project Checks acts only through its one-click token.
+      gatesApprovalByOp(ctx);
+      return;
     case "publishInstall":
     case "publishRemove":
+      forgetGuardQuestion(ctx);
+      forgetMergeQuestion(ctx);
       askPublish(ctx, op === "publishInstall" ? "install" : "remove", "publish");
       ctx.refresh();
       return;
@@ -573,6 +604,11 @@ const controls: ControlSpec[] = [
   { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
   { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
+  // Project Checks (gates.v1): Run Project Checks reads files only; a gate's fix action writes the tool's own folder
+  // of the project and asks the project's approval like every write. Check Before Every Merge is the same guard
+  // functions with --target merge (a target only narrows the command, so it has no rows of its own).
+  { fn: "gates.run", label: "Run Project Checks", gate: "read" },
+  { fn: "gates.accept", label: "Accept Current Counts", gate: "write" },
 ];
 
 /**
@@ -631,19 +667,42 @@ export const controller: TabController = {
    * so its run bar, question and Allow Changes open in its card ("guard").
    */
   anchor: (op, args) => {
-    if (op === "guardInstall" || op === "guardRemove" || op === "approveProject" || op === "recheckReports") {
+    if (op === "guardInstall" || op === "guardRemove" || op === "mergeInstall" || op === "mergeRemove" || op === "approveProject"
+      || op === "recheckReports") {
       return "guard";
+    }
+    // The Project Checks fold's own clicks open their bar and run bar in that fold.
+    if (op === "gatesRun" || op === "gatesAccept" || op === "gatesApprove") {
+      return "gates";
     }
     // The publish card's own clicks open their bar and run bar in that card.
     if (op === "publishInstall" || op === "publishRemove" || op === "publishStep") {
       return "publish";
     }
     // `args` of a one-click is its key; the approval button's key starts with "approval".
+    if (op === "oneClick" && args === GATES_APPROVAL_KEY) {
+      return "gates";
+    }
     return op === "oneClick" && typeof args === "string" && args.startsWith("approval") ? "guard" : null;
   },
   /** The commit check's confirmed change, or the inline Allow Changes of its refusal (a one-click token). */
   async confirm(_id, ctx) {
-    const data = ctx.confirmData() as GuardConfirm | null;
+  // A confirmed answer can start more than one run; stepped() lets the run bar show each step.
+  ctx = stepped(ctx);
+    const data = ctx.confirmData() as GuardConfirm | GatesConfirm | null;
+    // The Project Checks' Allow Changes and its confirmed accept come before the commit check's answers.
+    if (data && data.kind === "gates_approve") {
+      if (ctx.clicked) {
+        await approveForGates(ctx, data.name, data.allow);
+      } else {
+        ctx.refresh();
+      }
+      return;
+    }
+    if (data && data.kind === "gates_accept") {
+      await acceptGate(ctx, data.gate);
+      return;
+    }
     if (data && data.kind === "approve") {
       // Only a redeemed click changes the approval.
       if (ctx.clicked) {
@@ -657,6 +716,11 @@ export const controller: TabController = {
       await writeGuard(ctx, data.kind);
       return;
     }
+    const mergeData = data as { kind?: unknown } | null;
+    if (mergeData && (mergeData.kind === "merge_install" || mergeData.kind === "merge_remove")) {
+      await writeMerge(ctx, mergeData.kind as MergePending);
+      return;
+    }
     const publishData = data as { kind?: unknown } | null;
     if (publishData && (publishData.kind === "publish_install" || publishData.kind === "publish_remove")) {
       await writePublish(ctx, publishData.kind as PublishPending);
@@ -665,6 +729,8 @@ export const controller: TabController = {
     // Cancel, or an answer this tab did not ask: both cards' questions are closed.
     forgetGuardQuestion(ctx);
     forgetPublishQuestion(ctx);
+    forgetMergeQuestion(ctx);
+    forgetGatesQuestion(ctx);
     ctx.refresh();
   },
 };

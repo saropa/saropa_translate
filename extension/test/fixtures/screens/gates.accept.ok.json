@@ -1,0 +1,40 @@
+{
+  "schema": "gates.v1",
+  "status": "ok",
+  "summary": {
+    "total": 1,
+    "ok": 1,
+    "failed": 0
+  },
+  "gates": [
+    {
+      "id": "literals",
+      "title": "Hardcoded text",
+      "about": "Counts user-facing text typed straight into Dart code and fails when a file has more than its accepted count.",
+      "status": "ok",
+      "message": "No file has more hardcoded texts than accepted.",
+      "items": [],
+      "fix": null,
+      "can_accept": true,
+      "data": {
+        "total": 10,
+        "files": 2,
+        "baseline_total": 4,
+        "ranking": [
+          {
+            "path": "lib/ui/home.dart",
+            "count": 7,
+            "baseline": 4
+          }
+        ]
+      }
+    }
+  ],
+  "accepted": {
+    "gate": "literals",
+    "files": 2,
+    "total": 10,
+    "file": ".saropa/translate/literal_baseline.json"
+  },
+  "refused": []
+}

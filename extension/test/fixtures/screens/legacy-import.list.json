@@ -1,0 +1,93 @@
+{
+  "schema": "legacy-import.v1",
+  "action": "list",
+  "project": "my_app",
+  "source": "C:/old_app",
+  "attention": false,
+  "kinds": [
+    {
+      "id": "known_bad",
+      "title": "Known problems",
+      "brings": "the list of translations already marked wrong",
+      "destination": "the project's known problems",
+      "unit": "entry",
+      "writes": "project",
+      "state": "ready",
+      "entries": 51000,
+      "files": [
+        {
+          "file": "scripts/l10n/l10n_known_bad_translations.jsonl",
+          "path": "C:/old_app/scripts/l10n/l10n_known_bad_translations.jsonl",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found (lines): 51,000."
+    },
+    {
+      "id": "manual_overrides",
+      "title": "Manual corrections",
+      "brings": "hand-written corrections",
+      "destination": "a file for Import Corrections",
+      "unit": "entry",
+      "writes": "hub_file",
+      "state": "ready",
+      "entries": 12,
+      "files": [
+        {
+          "file": "scripts/.shared/l10n/manual_translation_overrides.json",
+          "path": "C:/old_app/scripts/.shared/l10n/manual_translation_overrides.json",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found: 12 corrections."
+    },
+    {
+      "id": "identical_values",
+      "title": "Allowed identical texts",
+      "brings": "texts that may stay the same as English",
+      "destination": "the project's settings",
+      "unit": "entry",
+      "writes": "settings",
+      "state": "ready",
+      "entries": 40,
+      "files": [
+        {
+          "file": "assets/l10n/identical_allowed_values.json",
+          "path": "C:/old_app/assets/l10n/identical_allowed_values.json",
+          "required": true,
+          "state": "found",
+          "bytes": 1200
+        }
+      ],
+      "summary": "Found: 40 texts."
+    },
+    {
+      "id": "cognate_patterns",
+      "title": "Cognate patterns",
+      "brings": "name patterns that may stay the same",
+      "destination": "the project's settings",
+      "unit": "entry",
+      "writes": "settings",
+      "state": "missing",
+      "entries": 0,
+      "files": [
+        {
+          "file": "assets/l10n/cognate_patterns.json",
+          "path": "C:/old_app/assets/l10n/cognate_patterns.json",
+          "required": true,
+          "state": "missing",
+          "bytes": 0,
+          "reason": "file_missing",
+          "what": "The cognate patterns file was not found in the old project.",
+          "why": "The old project has no file at assets/l10n/cognate_patterns.json.",
+          "do": "Choose the old project's own folder, or skip this kind."
+        }
+      ],
+      "summary": "Not found."
+    }
+  ]
+}

@@ -573,6 +573,135 @@
       retry: { label: t("languages.try_again"), onClick: function () { ctx.send({ type: "refresh" }); } } }));
   }
 
+  // Which groups of skipped entries show their examples ("kind|status|reason"): kept here so a redraw does not close them.
+  const shownExamples = {};
+
+  /** One sentence made of the tool's what, why and do (each already a whole plain sentence). */
+  function threeSentences(w) {
+    return [w.what, w.why, w.do].filter(Boolean).join(" ");
+  }
+
+  /** A line with its marker and optional buttons; no marker for plain information. */
+  function legacyLine(level, text, actions) {
+    return el("p", { class: "lang-note", role: "status" }, [level ? kit.status({ level: level, compact: true }).node : null,
+      el("span", { text: text }), actions || null]);
+  }
+
+  /** One file of a kind: its path (a link), and for a file that is not usable the tool's what, why and do beside it. */
+  function legacyFile(f) {
+    return el("li", {}, [el("span", { text: f.path }),
+      f.words ? el("span", { class: "kit-muted", text: " " + threeSentences(f.words) }) : null]);
+  }
+
+  /** One group of skipped or unreadable entries: the three sentences, and its examples behind a toggle. */
+  function legacyGroup(kindId, g, ctx) {
+    const key = kindId + "|" + g.status + "|" + g.what;
+    // `let`: the toggle flips it, so a click can show the examples again after hiding them without a redraw.
+    let open = Boolean(shownExamples[key]);
+    const list = g.examples.length ? el("ul", { class: "lang-legacy-examples", hidden: !open },
+      g.examples.map(function (x) { return el("li", { text: x }); })) : null;
+    const toggle = list ? kit.button({ label: t(open ? "languages.legacy.hide_examples" : "languages.legacy.show_examples"),
+      kind: "link", busyOnClick: false, onClick: function () {
+        // Kept by group, so a redraw of the page (any new state) leaves the examples as the person left them.
+        shownExamples[key] = !open;
+        list.hidden = open;
+        // The button's own label span (kit.button), found without a selector.
+        const label = Array.prototype.filter.call(toggle.children, function (c) { return String(c.className || "").indexOf("btn-label") >= 0; })[0];
+        if (label) { label.textContent = t(open ? "languages.legacy.show_examples" : "languages.legacy.hide_examples"); }
+        open = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+      } }) : null;
+    if (toggle) { toggle.setAttribute("aria-expanded", String(open)); }
+    return el("li", {}, [el("span", { text: tp("languages.legacy.group", g.count, { count: kit.number(g.count) }) + " " + threeSentences(g) }),
+      toggle, list]);
+  }
+
+  /** The marker level of a kind's row: only a file the kind needs and cannot use is a warning. */
+  function legacyLevel(k) {
+    if (k.blocked || k.state === "unreadable") { return "problem"; }
+    if (k.state === "partial" && k.files.some(function (f) { return f.state !== "found" && f.required; })) { return "attention"; }
+    if (k.state === "missing" || k.state === "empty") { return "neutral"; }
+    return "ok";
+  }
+
+  /** One kind of the old project: what it brings in, where it goes, its files, its counts and its own buttons. */
+  function legacyRow(k, L, ctx) {
+    const busy = Boolean(L.busy);
+    const counts = k.counts ? t("languages.legacy.counts", { add: kit.number(k.counts.add), already: kit.number(k.counts.already),
+      skipped: kit.number(k.counts.skipped), unreadable: kit.number(k.counts.unreadable) }) : null;
+    const blocked = k.applyBlocked;
+    return el("li", { class: "lang-legacy-row" }, [
+      el("p", { class: "lang-legacy-head" }, [kit.status({ level: legacyLevel(k), compact: true }).node,
+        el("span", { class: "lang-name", text: k.title }),
+        el("span", { class: "kit-muted", text: " " + t("languages.legacy.state." + k.state) })]),
+      // Two lines of their own: the tool's texts carry no closing punctuation this screen could rely on.
+      el("p", { text: t("languages.legacy.brings", { brings: k.brings }) }),
+      el("p", { text: t("languages.legacy.goes", { destination: k.destination }) }),
+      el("p", { class: "kit-muted", text: k.summary }),
+      k.files.length ? el("ul", { class: "lang-legacy-files" }, k.files.map(legacyFile)) : null,
+      // A kind that cannot run: the tool's what, why and do, which says what to do (the fix is that sentence).
+      k.blocked ? legacyLine("problem", threeSentences(k.blocked)) : null,
+      counts ? el("p", { text: counts }) : null,
+      k.groups.length ? el("ul", { class: "lang-legacy-groups" }, k.groups.map(function (g) { return legacyGroup(k.id, g, ctx); })) : null,
+      // Preview works but writing would not: not approved is cleared by Allow Changes in this fold; the others by the sentence.
+      blocked ? legacyLine(blocked.approval ? "attention" : "problem", threeSentences(blocked)) : null,
+      k.applied ? legacyLine("ok", tp("languages.legacy.applied", k.written, { count: kit.number(k.written) })) : null,
+      k.corrections && !L.needsApproval ? legacyLine(null, t("languages.legacy.corrections", { file: k.corrections.file }),
+        kit.button({ label: t("languages.legacy.import_corrections"), kind: "secondary", busyOnClick: false, disabled: busy,
+          onClick: function () { ctx.op("legacyCorrections"); } })) : null,
+      el("div", { class: "kit-actions" }, [
+        k.canPreview ? kit.button({ label: t("languages.legacy.preview"), kind: "secondary", busyOnClick: false, disabled: busy,
+          onClick: function () { ctx.op("legacyPreview", { kind: k.id }); } }) : null,
+        k.canApply ? kit.button({ label: t("languages.legacy.apply"), kind: "secondary", busyOnClick: false, disabled: busy,
+          onClick: function () { ctx.op("legacyApply", { kind: k.id }); } }) : null])
+    ]);
+  }
+
+  /**
+   * Bring In Old Project Data (legacy-import.v1): a closed fold. Choose the old project's folder, read what each kind of
+   * its data would bring in, preview, then bring it in after an inline question, with an Undo per backup run. The header
+   * carries a warning's level while closed; every warning inside has its fix in the same row or line (style guide 7.11).
+   */
+  function legacyFold(state, ctx) {
+    const L = state.legacy;
+    if (!L) { return null; }
+    const busy = Boolean(L.busy);
+    const asking = Boolean(state.confirm) && L.pending !== null;
+    const pick = kit.button({ label: t("languages.legacy.pick"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+      disabled: busy || !L.canPick, onClick: function () { ctx.op("legacyPick"); } });
+    const previewAll = L.canPreviewAll ? kit.button({ label: t("languages.legacy.preview_all"), kind: "secondary", busyOnClick: false,
+      disabled: busy, onClick: function () { ctx.op("legacyPreview"); } }) : null;
+    const applyAll = L.canApplyAll ? kit.button({ label: t("languages.legacy.apply_all"), kind: "secondary", busyOnClick: false,
+      disabled: busy, onClick: function () { ctx.op("legacyApply"); } }) : null;
+    const n = L.note;
+    const level = L.busy ? "checking" : L.attention ? "attention" : null;
+    const fold = kit.fold({ id: "languages.legacy", title: t("languages.legacy.title"), class: "kit-card lang-fold",
+      level: level, note: L.attention && !L.busy ? t("languages.more.warn") : "",
+      children: [
+        el("p", { class: "kit-muted", text: t("languages.legacy.about") }),
+        L.source ? el("p", {}, [el("span", { class: "kit-muted", text: t("languages.legacy.source") + " " }), el("span", { text: L.source })]) : null,
+        L.kinds.length ? el("ul", { class: "lang-legacy-list" }, L.kinds.map(function (k) { return legacyRow(k, L, ctx); })) : null,
+        L.summary ? el("p", { text: L.summary }) : null,
+        // The settings kinds change only the tool's copy: the existing Save to Project bar writes the project's file.
+        L.needsSave ? el("p", { class: "kit-muted", text: t("languages.legacy.needs_save") }) : null,
+        L.needsApproval ? [kit.approvalLine({ state: "needed", text: t("languages.legacy.approve"), primary: false,
+          switch: L.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("legacyApprove"); } }),
+        L.approvalNote ? legacyLine("attention", L.approvalNote.text, logButton(L.approvalNote.logRef, ctx)) : null] : null,
+        // A failed read or write: what failed and why is the tool's sentence; what to do is the next sentence and its buttons.
+        n ? legacyLine(n.tone === "problem" ? "problem" : null, n.tone === "problem"
+          ? n.line + " " + t(n.logRef ? "languages.legacy.failed_log_fix" : "languages.legacy.failed_fix") : n.line,
+          n.tone === "problem" ? [logButton(n.logRef, ctx), L.source ? kit.button({ label: t("languages.legacy.again"), kind: "secondary",
+            busyOnClick: false, onClick: function () { ctx.op("legacyList"); } }) : null] : null) : null,
+        asking ? ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action }) : null,
+        el("div", { class: "kit-actions" }, [pick, previewAll, applyAll]),
+        L.undos.map(function (u) { return kit.undoLine(u.line, ctx); }),
+        kit.runSlot("legacy")
+      ] });
+    // A question, a result or a warning inside must not sit in a closed fold.
+    if (asking || n || L.undos.length || L.needsApproval) { fold.reveal(); }
+    return fold.node;
+  }
+
   /** The whole page for one state. */
   function draw(state, ctx) {
     if (state.view === "first_check") {
@@ -591,7 +720,8 @@
       unread ? null : languagesPart(state, ctx),
       // Two closed folds hold everything else (density limit); each says on its own header when a fix waits inside.
       filesFold(state, ctx),
-      wordingFold(state, ctx)
+      wordingFold(state, ctx),
+      legacyFold(state, ctx)
     ];
   }
 
