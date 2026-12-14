@@ -73,7 +73,7 @@ from hub.l10n import t
 from hub.locale_tags import fold, language_of
 from hub.project_config import ConfigError
 from hub.settings import registry
-from hub.variants import english, varieties
+from hub.variants import english, ondisk, varieties
 from hub.variants.generate import (
     VariantPlan,
     apply_plan,
@@ -212,7 +212,11 @@ def _document(project: ProjectRef, plan, vplan=None) -> dict:
             "stale": [{"resource": p, "key": k, "locale": loc} for p, k, loc in plan.stale],
             "errors": [{"resource": p, "key": k, "locale": loc, "detail": d} for p, k, loc, d in plan.errors],
             # Additive (task 11): every reader of the English fields keeps working.
-            "varieties": _varieties_block(project, vplan) if vplan is not None else _empty_varieties()}
+            "varieties": _varieties_block(project, vplan) if vplan is not None else _empty_varieties(),
+            # Additive: regional English files found on disk that the settings do not list. Without this the card
+            # read "Not set up" for a project whose files exist in a folder the settings never named.
+            "found_on_disk": [{"locale": f.locale, "source": f.source, "folder": f.folder, "covered": f.covered}
+                              for f in ondisk.found_regional(project.root, project.config)]}
 
 
 def _empty_varieties() -> dict:

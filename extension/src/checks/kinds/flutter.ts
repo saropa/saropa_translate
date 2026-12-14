@@ -149,6 +149,20 @@ export interface RegionalFacts {
   errors: number;
   /** WS27: the regional varieties of other languages (variants-dry.v1 `varieties`); absent from an older tool. */
   varieties?: VarietyFacts;
+  /**
+   * Regional English files found on disk that the settings do not list (variants-dry.v1 `found_on_disk`). `covered`
+   * is true when a settings resource already reads that folder, so adding the language is enough. Absent from an
+   * older tool, which reads as none found.
+   */
+  found?: FoundRegionalFact[];
+}
+
+/** One regional English locale found on disk and missing from the settings. */
+export interface FoundRegionalFact {
+  locale: string;
+  /** Project-relative folder of the set the file sits in ("" for the project root). */
+  folder: string;
+  covered: boolean;
 }
 
 /** One region tag of variants-dry.v1 `varieties.locales` (WS27 Design 8), the counts the card names. */
@@ -418,8 +432,13 @@ function varietyFacts(block: unknown): VarietyFacts | undefined {
 
 /** Shorten a variants-dry.v1 document to what the screen shows. */
 export function regionalFacts(doc: { locales?: string[]; writes?: number; would_create?: { locale: string }[];
-  changes?: { locale: string; previous: string | null; value: string }[]; errors?: unknown[]; varieties?: unknown }): RegionalFacts {
+  changes?: { locale: string; previous: string | null; value: string }[]; errors?: unknown[]; varieties?: unknown;
+  found_on_disk?: unknown }): RegionalFacts {
   const varieties = varietyFacts(doc.varieties);
+  // Only well-formed rows: a damaged document must not put a nameless language on the card.
+  const found: FoundRegionalFact[] = (Array.isArray(doc.found_on_disk) ? doc.found_on_disk : [])
+    .filter((f): f is { locale: string; folder?: unknown; covered?: unknown } => !!f && typeof (f as { locale?: unknown }).locale === "string")
+    .map((f) => ({ locale: f.locale, folder: typeof f.folder === "string" ? f.folder : "", covered: f.covered === true }));
   return {
     locales: doc.locales || [],
     writes: doc.writes || 0,
@@ -427,6 +446,8 @@ export function regionalFacts(doc: { locales?: string[]; writes?: number; would_
     changes: (doc.changes || []).slice(0, REGIONAL_SAMPLE)
       .map((c) => ({ locale: c.locale, previous: c.previous, value: c.value })),
     errors: (doc.errors || []).length,
+    // Kept only when something was found, so a project with nothing on disk reads exactly as before.
+    ...(found.length ? { found } : {}),
     // Kept only when the tool sent the block, so an English-only project reads exactly as before.
     ...(varieties ? { varieties } : {}),
   };

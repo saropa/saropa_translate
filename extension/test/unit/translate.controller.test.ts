@@ -175,7 +175,10 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     return tabs[tabs.length - 1].state;
   };
   const op = (name: string, args?: unknown) => message({ type: "op", tab: "translate", op: name, args });
-  const confirm = () => message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id });
+  // Owner ruling: the first click is the go-ahead, so the fallback question of Translate and Translate Only is direct and
+  // the host redeems it at once; no bar is left to click. With a bar open (the gear option or a paused run keeps the
+  // question) the click is sent; without one the run has already started, so there is nothing more to send.
+  const confirm = () => state().confirm ? message({ type: "confirm", tab: "translate", confirmId: state().confirm!.id }) : flush(30);
   // Update Flutter Text List is one click (plan 6b): its button's own token is the act, no confirm bar.
   const update = () => message({ type: "confirm", tab: "translate", confirmId: state().manifestUpdate!.token });
   // Create Regional English / Varieties is one click too (plan 6b and 9.8): its token is the act.
@@ -385,6 +388,18 @@ describe("translate check kind", () => {
     assert.equal(data.regional!.writes, 1);
     assert.equal(calls.length, 2);
     assert.equal(data.manifest, null);
+  });
+
+  it("keeps the regional files found on disk, dropping malformed rows, and nothing when none", async () => {
+    const found = [{ locale: "en-GB", folder: "x", covered: true }, { locale: "en-AU", covered: false }, { nope: 1 }, null];
+    const withFound = await runTranslateFacts(context({
+      variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } },
+    }, false, []), () => null);
+    assert.deepEqual(withFound.regional!.found, [{ locale: "en-GB", folder: "x", covered: true }, { locale: "en-AU", folder: "", covered: false }]);
+    const none = await runTranslateFacts(context({
+      variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: [] } },
+    }, false, []), () => null);
+    assert.equal(none.regional!.found, undefined);
   });
 
   // WS27 task 13: the Regional differences part is read only when the project has regional versions, with
@@ -648,14 +663,13 @@ describe("translate tab view model", () => {
 });
 
 describe("translate tab runs", () => {
-  it("the click on the button only asks; the confirm click hands the go-ahead to that one child", async () => {
+  // Owner ruling: the first click is the go-ahead. The fallback question is direct, so the host redeems it at once and
+  // the run starts with the owner go-ahead on that one child; no bar is drawn.
+  it("the click on the button starts the run at once: no bar, the go-ahead reaches that one child", async () => {
     const r = await rig();
     await r.op("translate");
-    assert.equal(r.spawn.calls.length, 0);
-    assert.equal(r.state().confirm!.action, "Translate 6 Texts");
-    // The model is named once, in the engine card, so the question does not repeat it.
-    assert.doesNotMatch(r.state().confirm!.text, /qwen3:8b/);
-    await r.confirm();
+    assert.equal(r.state().confirm, null, "a direct question is redeemed, never drawn");
+    assert.ok(r.spawn.calls.length > 0, "the first click started the run");
     const call = r.spawn.last;
     assert.deepEqual(runCommand(call.args), ["run", "proj", "--locale", "de", "--locale", "ja"]);
     assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
@@ -670,6 +684,18 @@ describe("translate tab runs", () => {
     const s = r.state();
     assert.equal(s.running, null);
     assert.deepEqual([s.result!.phase, s.result!.written, s.result!.left, s.result!.level], ["finished", 4, 2, "attention"]);
+  });
+
+  // The user's own opt-in ("Ask before every file change") keeps the question: the click only asks, the bar's click starts.
+  it("with Ask before every file change on, the click only asks; the bar's click hands the go-ahead to that one child", async () => {
+    const r = await rig({ options: { "run.confirmWrites": true } });
+    await r.op("translate");
+    assert.equal(r.spawn.calls.length, 0);
+    assert.equal(r.state().confirm!.action, "Translate 6 Texts");
+    // The model is named once, in the engine card, so the question does not repeat it.
+    assert.doesNotMatch(r.state().confirm!.text, /qwen3:8b/);
+    await r.confirm();
+    assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
   });
 
   // UX redesign W7: the home's run panel counts each language against what waited at the start, and an ended run
@@ -718,7 +744,8 @@ describe("translate tab runs", () => {
   });
 
   it("texts ticked in the preview reach the run as --key; the model is the one setting (no --limit, no --model)", async () => {
-    const r = await rig();
+    // The question's own words are asserted, so the user's opt-in keeps the bar open.
+    const r = await rig({ options: { "run.confirmWrites": true } });
     await r.op("preview");
     await r.op("pickText", { key: "hello", on: true });
     // A text the preview does not show cannot be ticked.
@@ -770,7 +797,8 @@ describe("translate tab runs", () => {
 
   it("short graphics memory warns in the engine card before the click and never blocks the question", async () => {
     const short = { ...engines(), memory: [{ tag: "qwen3:8b", code: "vram" as const, need_bytes: 7087696462, free_bytes: 7029653504 }] };
-    const r = await rig({ engines: short });
+    // The question's own action is asserted, so the user's opt-in keeps the bar open.
+    const r = await rig({ engines: short, options: { "run.confirmWrites": true } });
     assert.equal(r.state().engine.level, "attention");
     assert.deepEqual(r.state().engine.memory, [{ code: "vram", model: "qwen3:8b", need: "6.60", free: "6.55", short: 56, smaller: false }]);
     // The check at model load is the gate: the question still opens, and nothing has run.
@@ -814,7 +842,8 @@ describe("translate tab runs", () => {
   it("the confirm bar names the language files the run creates, counting only ticked languages", async () => {
     // A manifest with no German or Japanese file yet: the dry run lists both files.
     const create = [{ path: "package.nls.de.json", locale: "de" }, { path: "package.nls.ja.json", locale: "ja" }];
-    const r = await rig({ facts: () => facts([["de", "missing", 3], ["ja", "missing", 2]], { create }) });
+    // The question's own words are asserted, so the user's opt-in keeps the bar open.
+    const r = await rig({ facts: () => facts([["de", "missing", 3], ["ja", "missing", 2]], { create }), options: { "run.confirmWrites": true } });
     await r.op("translate");
     assert.match(r.state().confirm!.text, /2 missing language files are created/);
     // German alone (handed over by another tab): Japanese's file is not part of this run.
@@ -1519,9 +1548,9 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.deepEqual(r.state().varieties!.adapt, { locales: ["pt"], candidates: 5 });
     // With adapt on, outdated adapted texts are made again by the model.
     assert.deepEqual(r.state().varieties!.languages.find((l) => l.locale === "pt")!.tags[0].notes.map((n) => n.fixes.map((f) => f.fix)), [["adapt"]]);
+    // Owner ruling: the Adapt click is the go-ahead; its direct question is redeemed at once, so no bar is drawn.
     await r.op("adapt");
-    assert.equal(r.spawn.calls.length, 0);
-    await r.confirm();
+    assert.equal(r.state().confirm, null);
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--adapt", "--language", "pt"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], OWNER_GO_VALUE);
   });
@@ -1529,8 +1558,8 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   it("Translate Again runs redo of the named texts from a temporary list, with the go-ahead of its click", async () => {
     const r = await rig({ facts: () => withVarieties({ waiting_for_base: { variety_unknown: 1 } }) });
     await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
-    assert.equal(r.state().confirm!.action, "Translate Again");
-    await r.confirm();
+    // Owner ruling: the Translate Again click is the go-ahead (a backup is kept), so no bar is drawn.
+    assert.equal(r.state().confirm, null);
     const args = r.spawn.last.args.slice(1);
     assert.deepEqual(args.slice(0, 3), ["redo", "run", "proj"]);
     // redo run requires --engine (review fix): every engine is named, then the temporary list.
@@ -1546,10 +1575,12 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     const r = await rig({ facts: () => ({ ...base, varietyPreview: { ...base.varietyPreview!, fixLists: { base_old_variety: many },
       fixTotals: { base_old_variety: { pt: FIX_LIST_MAX + 3 } } } }) });
     await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
-    const confirm = r.state().confirm!;
-    // The bar names this run's share, the total and the rest the note keeps with its button.
-    assert.match(confirm.text, /Translate 500 of 503 texts of .* again\? The other 3 stay listed for the next Translate Again\./);
-    assert.match(confirm.action, /Translate Again/);
+    // The click is the go-ahead, so the run starts at once with this run's share (no bar names it any more); the
+    // rest stays listed in the note for the next Translate Again.
+    assert.equal(r.state().confirm, null);
+    const select = r.spawn.last.args.slice(1);
+    assert.deepEqual(select.slice(0, 3), ["redo", "run", "proj"]);
+    assert.ok(select.includes("--select"));
   });
 
   it("while changes are not allowed, a fix that writes is not offered and the note says where to allow", async () => {

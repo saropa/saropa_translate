@@ -482,6 +482,24 @@ describe("translate screen states", () => {
     button(l.panel, "Add Regional English").click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
+
+  it("regional files on disk that the settings lack read as found, not as Not set up, each with its fix", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const empty = { ...base.regional, locales: [], create: [], writes: 0, changes: [], errors: 0 };
+    // A folder a settings resource reads: the button adds the languages.
+    const covered = show("ready", { regional: { ...empty, found: [{ locale: "en-GB", folder: "one", covered: true }] } });
+    assert.match(covered.panel.textContent, /Found on disk, not set up/);
+    button(covered.panel, "Add Found Regional English").click();
+    const sent = covered.posted[covered.posted.length - 1];
+    assert.deepEqual([sent.type, sent.tab, sent.op], ["op", "translate", "regionalAddFound"]);
+    // A folder no resource covers: a plain sentence and Open Languages, no add button.
+    const loose = show("ready", { regional: { ...empty, found: [{ locale: "en-AU", folder: "some/folder", covered: false }] } });
+    assert.match(loose.panel.textContent, /no file set in this project's settings covers/);
+    assert.match(loose.panel.textContent, /some\/folder/);
+    assert.throws(() => button(loose.panel, "Add Found Regional English"));
+    button(loose.panel, "Open Languages").click();
+    assert.deepEqual(loose.posted[loose.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+  });
 });
 
 describe("translate screen: regional ticks and the text list place", () => {

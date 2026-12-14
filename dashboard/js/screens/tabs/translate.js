@@ -985,6 +985,32 @@
     // WS27: with regional versions of other languages the card is Create Regional Varieties.
     const other = Boolean(r.otherLanguages);
     const varietyNotes = varietyBlocks();
+    if (!r.locales.length && r.found && r.found.length) {
+      // Regional English files exist on disk but the settings do not list them. The card says so and carries the fix:
+      // Add Found Regional English for files a settings resource already reads, and a plain sentence plus Open
+      // Languages for a folder no resource covers (a file set must be added first, which only Setup > Languages does).
+      const covered = r.found.filter(function (f) { return f.covered; });
+      const loose = r.found.filter(function (f) { return !f.covered; });
+      const names = function (list) { return regionalNames(list.map(function (f) { return f.locale; })); };
+      const folders = Array.from(new Set(loose.map(function (f) { return f.folder || "."; })));
+      const note = r.foundNote || null;
+      view.regional.appendChild(card("regional", t("translate.regional.title"), "attention", t("translate.regional.word_found"), [
+        el("p", { class: "kit-muted", text: t("translate.regional.about") }),
+        covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
+        covered.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add_found"), kind: "secondary",
+          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null,
+        loose.length ? el("p", { text: t("translate.regional.found_loose", { languages: names(loose) }) }) : null,
+        loose.length ? el("p", { class: "kit-log" }, folders.map(function (f) { return el("code", { class: "kit-path", text: f }); })) : null,
+        loose.length ? el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") }) : null,
+        loose.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })) : null,
+        // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
+        note ? el("p", { class: note.level === "problem" ? "" : "kit-muted", text: note.line }) : null,
+        note && note.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+          busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); } })) : null,
+        kit.runSlot("regional")], true));
+      return;
+    }
     if (!r.locales.length) {
       // The fix is a regional language added on Setup > Languages, which the button opens. Fix (UI plan 4.4c):
       // it opened Overview, a Check page, so a translation task sent the user out of the setup flow.
@@ -1596,7 +1622,10 @@
         s.app ? appRow(s.app) : null,
         // Nearby texts as examples (C12): a plain switch that saves on its click; it widens nothing, so it never asks.
         s.nearby ? choiceRow(s.nearby, settingSwitch(s.nearby, false), null) : null,
-        s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, true), null, settingConfirm(s.cloud)) : null,
+        // Owner ruling: the switch's click is the go-ahead, so it flips at once (confirm false). What turning it on
+        // allows was the question's sentence; it stays visible in the row. A re-asked question still draws below it.
+        s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, false), null, el("div", {}, [
+          s.cloud.widens ? el("p", { class: "kit-muted", text: s.cloud.widens }) : null, settingConfirm(s.cloud)])) : null,
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
         // The per-language choice is background to the one above, so it sits in a closed disclosure.
         s.reuseLocales ? kit.fold({ id: "translate.settings.reuse_locales", title: s.reuseLocales.label, class: "translate-details",

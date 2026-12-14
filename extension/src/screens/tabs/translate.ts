@@ -37,7 +37,7 @@
  *
  * No vscode import.
  */
-import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig } from "../../checks/types";
+import { CheckResult, EnginesStatus, ProjectCheck, ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { FINAL_JOB_STATES as ENDED_JOB_STATES } from "../../services/cancelStuck";
 import { JobRow } from "../../types";
 import { GitData, classify, translationPatterns } from "../../git/finishModel";
@@ -319,7 +319,11 @@ export interface TranslateState {
    * `off` are the regional languages the user unticked: only the ticked ones are written (variants --locale).
    * Shown as ticks only when there is more than one regional language to choose from.
    */
-  regional: (Omit<RegionalFacts, "varieties"> & { names: Record<string, string>; off: string[]; otherLanguages?: boolean }) | null;
+  regional: (Omit<RegionalFacts, "varieties"> & { names: Record<string, string>; off: string[]; otherLanguages?: boolean;
+    /** How the last Add Found Regional English ended, shown in the regional card; absent until one ran. */
+    foundNote?: { level: "ok" | "problem"; line: string; logRef?: string | null };
+    /** True while Add Found Regional English runs, so the button cannot be pressed twice. */
+    foundBusy?: boolean }) | null;
   regionalError: LogView | null;
   /**
    * WS27: regional versions of other languages (translateVarieties.ts): per language and version the notes
@@ -1183,6 +1187,9 @@ export function translateState(ctx: TabContext): TranslateState {
     regional: facts?.regional ? { locales: regionalLocales(facts), writes: regionalWrites(facts), create: regionalCreates(facts),
       changes: facts.regional.changes, errors: facts.regional.errors + (facts.regional.varieties?.errors || 0),
       names: Object.fromEntries(names), off: regionalOff(ctx, regionalLocales(facts)),
+      ...(facts.regional.found?.length ? { found: facts.regional.found } : {}),
+      ...(ctx.memory.regionalFoundNote ? { foundNote: ctx.memory.regionalFoundNote as NonNullable<TranslateState["regional"]>["foundNote"] } : {}),
+      ...(ctx.memory.regionalFoundBusy ? { foundBusy: true } : {}),
       ...(varietyTags(facts).region.length || varietyTags(facts).script.length ? { otherLanguages: true } : {}) } : null,
     varieties: varietiesView(ctx),
     varietyRefusal: varietyRefusal(ctx),
@@ -1435,7 +1442,17 @@ function askTranslate(ctx: TabContext): void {
   }
   // Free graphics memory is read again as the question opens, so the warning above it is current.
   ctx.requestCheck("engines", "translate asked");
-  ctx.askConfirm(question);
+  ctx.askConfirm({ ...question, direct: directTranslate(ctx) });
+}
+
+/**
+ * Owner ruling: the Translate click is the go-ahead (a run keeps a backup and offers Undo This Run), so the fallback
+ * question, asked only when no one-click token is available, is redeemed at once. It stays a question when the user's
+ * own "Ask before every file change" option is on, and when a paused run waits (a new run replaces it, and it can no
+ * longer be resumed or undone from the panel).
+ */
+function directTranslate(ctx: TabContext): boolean {
+  return !ctx.option("run.confirmWrites") && !ctx.pausedRun?.();
 }
 
 /**
@@ -1577,7 +1594,9 @@ function askOnly(ctx: TabContext, locale: unknown): void {
   }
   // Free graphics memory is read again as the question opens, as for the Translate button.
   ctx.requestCheck("engines", "translate asked");
-  ctx.askConfirm(question);
+  // Same rule as the Translate button (directTranslate): the row's own click is the go-ahead unless the user's
+  // option or a waiting paused run asks for the question.
+  ctx.askConfirm({ ...question, direct: directTranslate(ctx) });
 }
 
 /**
@@ -1928,6 +1947,72 @@ function regionalOpLine(ctx: TabContext): void {
   const line = ctx.t("The screen was out of date, so nothing changed. Click the button again.");
   ctx.memory.ended = { kind: "regional", previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
     view: { kind: "regional", level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null, fixInLine: true } } as Ended;
+  ctx.refresh();
+}
+
+/**
+ * Add Found Regional English: the regional files the tool found on disk go into the project's languages through the
+ * same change Setup > Languages makes (`projconf change --op add-locales`), then the settings are saved to the project
+ * so the add takes effect at once (no second trip to Setup > Languages). Only locales of a folder a settings resource
+ * already reads are added: a folder no resource covers needs a file set first, which the card says in words.
+ * The list comes from the tool's own check at the click, never from the screen, so a stale button adds nothing the
+ * tool did not report. Every ending sets a note in the card, so the click is never silent.
+ */
+async function addFoundRegional(ctx: TabContext): Promise<void> {
+  const folder = ctx.project?.folder;
+  const found = dataOf(ctx.check<TranslateFacts>("flutter"))?.regional?.found || [];
+  const locales = found.filter((f) => f.covered).map((f) => f.locale);
+  const note = (level: "ok" | "problem", line: string, logRef?: string | null): void => {
+    ctx.memory.regionalFoundNote = { level, line, ...(logRef ? { logRef } : {}) };
+  };
+  // A stale button: the files were added meanwhile, or the folder has no resource. The card says so; nothing runs.
+  if (!folder || !locales.length) {
+    note("problem", ctx.t("No regional English is waiting to be added. The screen is read again."));
+    ctx.requestCheck("flutter", "regional English");
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.regionalFoundBusy = true;
+  delete ctx.memory.regionalFoundNote;
+  ctx.refresh();
+  const label = ctx.t("Adding {languages}", { languages: locales.join(", ") });
+  const added = await ctx.run({ label, script: "translate",
+    args: ["projconf", folder, "change", "--op", "add-locales", "--value", locales.join("\n"), "--json"], log: "onFailure", resultInTab: true });
+  const change = added.json as ProjectConfigChange | null;
+  let failure: { line: string; log?: string | null } | null = null;
+  if (added.reason === "cancel") {
+    // Stopped by the person: nothing changed and the card reads as before.
+    failure = null;
+    ctx.memory.regionalFoundBusy = false;
+    ctx.refresh();
+    return;
+  }
+  if (change?.refused?.length) {
+    // The tool's own reason, in plain words (what failed and why).
+    failure = { line: change.refused[0].reason };
+  } else if (!added.ok) {
+    failure = { line: added.summary || ctx.t("The languages could not be added. Open the log, then try again."), log: added.log };
+  }
+  // The settings change lives in the tool's copy until saved; a project with its own settings file needs the save.
+  if (!failure && change?.needs_save) {
+    const saved = await ctx.run({ label: ctx.t("Saving the project's languages"), script: "translate",
+      args: ["projconf", folder, "save", "--apply", "--json"], log: "onFailure", resultInTab: true });
+    const doc = saved.json as { refused?: { reason: string }[] } | null;
+    if (doc?.refused?.length) {
+      failure = { line: doc.refused[0].reason };
+    } else if (!saved.ok) {
+      failure = { line: saved.summary || ctx.t("The languages were added but not saved to the project. Open the log, then try again."), log: saved.log };
+    }
+  }
+  ctx.memory.regionalFoundBusy = false;
+  if (failure) {
+    note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
+  } else {
+    note("ok", ctx.t("Added {languages}. Regional English now follows the spelling rules for them.", { languages: locales.join(", ") }));
+  }
+  // The languages and the regional preview both change with the settings.
+  ctx.requestCheck("projconf", "regional English added");
+  ctx.requestCheck("flutter", "regional English added");
   ctx.refresh();
 }
 
@@ -2371,6 +2456,7 @@ export const controller: TabController = {
       case "allLanguages":
         return "translate";
       case "regional":
+      case "regionalAddFound":
         return "regional";
       case "manifest":
       case "manifestFolder":
@@ -2494,6 +2580,8 @@ export const controller: TabController = {
         }
       }
       ctx.refresh();
+    } else if (op === "regionalAddFound") {
+      await addFoundRegional(ctx);
     } else if (op === "manifestFolder" || op === "manifestTemplate") {
       // The shared store (manifestPlace.ts): the same choice Setup > Languages shows and changes.
       await pickManifestPlace(ctx, op === "manifestFolder");
