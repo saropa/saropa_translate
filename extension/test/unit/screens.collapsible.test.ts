@@ -38,12 +38,9 @@ function callText(source: string, from: number): string {
 }
 
 /**
- * kit.fold calls that give their pill later, through update() on the fold they return (the wrapper functions that
- * draw many sections with one fold call each). Each entry is the file and the id text the call starts with.
+ * kit.fold calls that give their pill later, through update() on the fold they return. Each entry is the file and the id text the call starts with.
  */
 const PILL_BY_UPDATE: { file: string; start: string; why: string }[] = [
-  { file: "engines.js", start: "id: \"engines.fold.\"", why: "section() wrapper: its update() passes count or fact for every section" },
-  { file: "engines.js", start: "id: \"engines.more.\"", why: "more() wrapper: its update() passes count or fact for every expander" },
   { file: "problems.js", start: "spec)", why: "the long-translations spec carries count or fact where it is built" },
   { file: "benchmark.js", start: "id: \"benchmark.advanced\"", why: "benchmark.js is edited by another change; its fold gets the pill there" },
 ];

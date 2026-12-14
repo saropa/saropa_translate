@@ -50,6 +50,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Ticked sizes are compared against any other model on the sample texts (each size is its own run of `bench_run --quant`, never saved to a setting) and the result is one plain verdict card (better, worse or about the same on N texts) with the scores, what to do next and Use This Model, which also chooses the winning size.
 
 ### Fixed
+- Every collapsible section on every screen now shows a small muted count pill in its header (the number of items inside, or one key fact where the content cannot be counted), including Overview notes, Setup sections, Activity's other programs, each issue and the unused-files lists
 - Add Found Regional English now confirms in the card once the languages are added, naming them in plain words, instead of showing nothing after they leave the found list
 - A model's Download, Try on 20 Texts, Compare and every other reversible action now start on the first click with progress and Stop in their own card; the second confirm card is gone and no button is greyed by an open prompt, while deletes and data moves keep their question
 - A download refused before it started (another run on the screen, tool files missing) now says why in the model's own row instead of doing nothing; rows show the exact model name and explain Older, General and Translation only in tooltips
@@ -80,6 +81,7 @@ A failed action now says so where it was clicked, and the steps before translati
 - Every program the extension starts now has all AI-agent markers removed from its environment (not only the one the Claude Code extension leaks), and a queued job that fails raises one error notice instead of two.
 
 ### Internal
+- `kit.fold` takes `count` or `fact` for its pill and marks a header without one; `screens.collapsible.test.ts` mounts Setup > Engine in every fixture state and scans every screen for raw details and fold calls without a pill; style guide 7.17
 - The Activity tab's remaining-log links carry the arrow-right mark so the link-kind style guard reads them as navigation links.
 - Converted askConfirm sites carry `direct: true` with a why-comment; tests assert it (`after.tab`, `project.settings`) and the Translate rig keeps a bar only under the "Ask before every file change" option.
 - `LlamaCppBackend.quant_override` and `RoutingClient(quant_override=)` carry the per-run size on the backend object only (engine settings are never written; `test_llamacpp_bench.py` asserts it); `run_meta.json` gains `quant`, which `bench.resume` compares.

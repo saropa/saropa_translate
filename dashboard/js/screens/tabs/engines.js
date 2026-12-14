@@ -538,7 +538,7 @@
     });
     if (actions.length) { parts.push(el("div", { class: "kit-actions" }, actions)); }
     // Secondary (nothing here is needed for setup to work), so it starts closed with its action count.
-    return kit.fold({ id: "engines.follow", title: ctx.t("engines.follow.title"), count: actions.length || null,
+    return kit.fold({ id: "engines.follow", title: ctx.t("engines.follow.title"), count: actions.length, countLabel: kit.tp("engines.count.followups", actions.length),
       class: "engines-follow", children: parts }).node;
   }
 
@@ -1118,10 +1118,13 @@
       children.push(r.unused ? el("p", { text: blobsSay(ctx, r.unused.say) }) : el("p", { class: "kit-muted", text: ctx.t("engines.blobs.none") }));
       if (r.unused) {
         // Collapsed: the facts a person wants before deleting. Each file is one list item with each fact once.
-        children.push(el("details", { class: "engines-blobs-why" }, [el("summary", { text: ctx.t("engines.blobs.why_title") }),
-          el("p", { class: "kit-muted", text: ctx.t("engines.blobs.why_note") }),
-          el("ul", { class: "engines-blobs-list" }, r.unused.items.map(function (i) { return blobsFile(ctx, i); })
-            .concat(r.unused.more ? [el("li", { class: "kit-muted", text: ctx.t("engines.blobs.more", { count: r.unused.more }) })] : []))]));
+        // Through kit.fold (not a raw details element) so the header carries the count pill of unused files like every section.
+        const unusedCount = r.unused.items.length + (Number(r.unused.more) || 0);
+        children.push(kit.fold({ id: "engines.blobs.why", title: ctx.t("engines.blobs.why_title"), class: "engines-blobs-why",
+          count: unusedCount, countLabel: kit.tp("engines.count.files", unusedCount), children: [
+            el("p", { class: "kit-muted", text: ctx.t("engines.blobs.why_note") }),
+            el("ul", { class: "engines-blobs-list" }, r.unused.items.map(function (i) { return blobsFile(ctx, i); })
+              .concat(r.unused.more ? [el("li", { class: "kit-muted", text: ctx.t("engines.blobs.more", { count: r.unused.more }) })] : []))] }).node);
       }
       if (r.blocked) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.blocked) })); }
       if (r.partial) { children.push(el("p", { class: "kit-muted", text: blobsSay(ctx, r.partial) })); }
@@ -1315,7 +1318,10 @@
     // A default clicked here that the llama.cpp model still outranks says so beside the card's buttons.
     const kept = llamaKeptIn(ctx, view, "llamacppOllama", warns(v.level));
     body.push(tooOld, kept, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
+    // The pill counts the model sizes offered inside (fit and too big).
+    const sizeCount = v.sizes ? v.sizes.fit.length + v.sizes.tooBig.length : 0;
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
+      count: sizeCount, countLabel: kit.tp("engines.count.sizes", sizeCount),
       children: llamaAdvanced(ctx, v, whole, locked, drawnOps, ollamaUp).filter(Boolean) });
     const box = el("div", { class: "engines-blobs engines-llama", "aria-label": ctx.t("engines.llamacpp.title", { name: v.name }) },
       body.concat([advanced.node]).filter(Boolean));
@@ -1551,11 +1557,13 @@
       children.push(el("p", { class: "kit-muted" }, [el("span", { text: ctx.t("engines.data.moved_to") + " " }), path(d.linkedTo)]));
     }
     if (d.files.length) {
-      children.push(el("details", { class: "engines-blobs-why" }, [el("summary", { text: ctx.t("engines.data.files") }),
-        el("ul", { class: "engines-blobs-list" }, d.files.map(function (f) {
-          return el("li", { class: "engines-blobs-file" }, [path(f.path),
-            el("span", { text: " " + (f.inUse ? ctx.t("engines.data.file_in_use", { size: f.size }) : f.size) })]);
-        }))]));
+      // Through kit.fold (not a raw details element) so the header shows how many files are listed.
+      children.push(kit.fold({ id: "engines.data.files", title: ctx.t("engines.data.files"), class: "engines-blobs-why",
+        count: d.files.length, countLabel: kit.tp("engines.count.files", d.files.length), children: [
+          el("ul", { class: "engines-blobs-list" }, d.files.map(function (f) {
+            return el("li", { class: "engines-blobs-file" }, [path(f.path),
+              el("span", { text: " " + (f.inUse ? ctx.t("engines.data.file_in_use", { size: f.size }) : f.size) })]);
+          }))] }).node);
     }
     if (d.unfinished) {
       children.push(el("p", { role: "alert", text: ctx.t("engines.data.unfinished") }), row([d.unfinished.button]));
@@ -1621,7 +1629,7 @@
       drawnLines.forEach(function (d) { d.node.hidden = sectionOpen && (!d.inside || d.inside()); });
       fixBox.hidden = !lines || drawnLines.every(function (d) { return d.node.hidden; });
     }
-    fold = kit.fold({ id: "engines.fold." + name, title: title, class: "engines-fold", onToggle: sync });
+    fold = kit.fold({ id: "engines.fold." + name, title: title, count: 0, class: "engines-fold", onToggle: sync });
     const node = el("div", { class: "engines-section engines-section-" + name }, [fold.node, fixBox]);
     /** Open without remembering it: a click elsewhere asked for something inside. */
     function open() { fold.reveal(); sync(); }
@@ -1630,7 +1638,8 @@
       defaultOpen: function (on) { fold.defaultOpen(on); sync(); },
       /** Header level, count (a pill named by countLabel) and note, and the closed fixes; the lines are rebuilt only when their data changed. */
       update: function (spec) {
-        fold.update({ level: spec.level, count: spec.count, countLabel: spec.countLabel, note: spec.note });
+        // fact: the pill of a section whose content cannot be counted (sign-in on/off, speed test state).
+        fold.update({ level: spec.level, count: spec.count, countLabel: spec.countLabel, fact: spec.fact, note: spec.note });
         const key = sig(spec.fixes.map(function (f) { return [f.text, f.key]; }));
         if (key !== fixSig) {
           fixSig = key;
@@ -1658,13 +1667,13 @@
    */
   function more(name, onToggle) {
     // onToggle lets the section around it recheck which of its fix lines are still needed under its header.
-    const fold = kit.fold({ id: "engines.more." + name, title: "", class: "engines-more", onToggle: onToggle });
+    const fold = kit.fold({ id: "engines.more." + name, title: "", count: 0, class: "engines-more", onToggle: onToggle });
     // A click elsewhere (a link, a question) that needs something inside opens it without remembering the choice.
     fold.node.engineReveal = function () { fold.reveal(); if (onToggle) { onToggle(true); } };
     return { node: fold.node, body: fold.body, isOpen: fold.isOpen, open: function () { fold.reveal(); if (onToggle) { onToggle(true); } },
       /** Header words, the count of what is inside (a pill named by countLabel), the worst level inside and whether to start open. */
       update: function (spec) {
-        fold.update({ title: spec.title, count: spec.count === undefined ? null : spec.count, countLabel: spec.countLabel, level: spec.level || null });
+        fold.update({ title: spec.title, count: spec.count === undefined ? null : spec.count, countLabel: spec.countLabel, fact: spec.fact, level: spec.level || null });
         fold.defaultOpen(Boolean(spec.open));
       } };
   }
@@ -2092,29 +2101,34 @@
       });
       const modelLines = modelFixes(ctx, view).concat(llamaLines);
       sections.models.node.hidden = !view.models.length;
-      sections.models.update({ level: warnLevel(modelLines), count: view.models.length || null,
+      sections.models.update({ level: warnLevel(modelLines), count: view.models.length,
         countLabel: kit.tp("engines.count.models", view.models.length), note: "", fixes: modelLines });
       // Density limit: closed in every state. While setup is unfinished the Model step above carries its own
       // Download or Try buttons, and a model row with a warning shows its fix under this closed header.
       sections.models.defaultOpen(false);
       const signin = signinFixes(ctx, view.signin);
       sections.signin.node.hidden = !view.signin;
-      sections.signin.update({ level: warnLevel(signin), count: null, note: "", fixes: signin });
+      // Not countable: the pill says whether Ollama starts at sign-in.
+      sections.signin.update({ level: warnLevel(signin), fact: ctx.t(view.signin && view.signin.line === "engines.signin.off" ? "engines.fact.off" : "engines.fact.on"), note: "", fixes: signin });
       // Model checks: the header carries the worst verdict inside; a verdict that needs the person opens the section by itself.
       const checks = view.checks || null;
       const checkLines = checksFixes(checks);
       sections.checks.node.hidden = !checks;
+      const checkCount = checks ? checks.cards.length : 0;
       sections.checks.update({ level: checks && checks.level !== "neutral" ? checks.level : null,
-        count: null, note: "", fixes: checkLines });
+        count: checkCount, countLabel: kit.tp("engines.count.checks", checkCount), note: "", fixes: checkLines });
       sections.checks.defaultOpen(checkLines.length > 0);
       const online = onlineFixes(ctx, shownEngines, revealEngine);
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       sections.online.node.hidden = !(shownEngines.length || view.keysNote || (view.hiddenEngines || []).length || switches);
-      sections.online.update({ level: warnLevel(online), count: shownEngines.length || null,
+      sections.online.update({ level: warnLevel(online), count: shownEngines.length,
         countLabel: kit.tp("engines.count.services", shownEngines.length), note: "", fixes: online });
       const folders = folderFixes(ctx, view);
       sections.folders.node.hidden = !(view.flow.length || view.blobs);
-      sections.folders.update({ level: warnLevel(folders), count: null, note: diskNote(ctx, view.blobs), fixes: folders });
+      // One folder card per store the tab manages: Ollama's data, the program and the model files.
+      const folderCount = [view.ollamaData, view.program, view.blobs].filter(Boolean).length;
+      sections.folders.update({ level: warnLevel(folders), count: folderCount, countLabel: kit.tp("engines.count.folders", folderCount),
+        note: diskNote(ctx, view.blobs), fixes: folders });
     }
 
     /**
@@ -2125,29 +2139,36 @@
       const llama = view.llamacpp || null;
       mores.llama.node.hidden = !llama;
       if (llama) {
+        // Not countable: the pill is the model's state (working, needs attention, or ready).
         mores.llama.update({ title: ctx.t("engines.llamacpp.title", { name: llama.name }), level: warns(llama.level) ? llama.level : null,
+          fact: ctx.t(llama.busy ? "engines.fact.working" : warns(llama.level) ? "engines.fact.attention" : "engines.fact.ready"),
           open: warns(llama.level) || Boolean(llama.busy) || Boolean(llama.outcome && !llama.outcome.ok) });
       }
       mores.settings.node.hidden = !settingRows.length;
-      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length || null,
+      mores.settings.update({ title: ctx.t("engines.models.settings_more"), count: settingRows.length,
         countLabel: kit.tp("engines.count.models", settingRows.length), open: false });
       const hidden = (view.hiddenEngines || []).length;
       const switches = view.settings && (view.settings.keysFromEnv || view.settings.thinkOff);
       mores.online.node.hidden = !(laterEngines.length || hidden || switches);
-      mores.online.update({ title: ctx.t("engines.online.more"), count: laterEngines.length || null,
+      mores.online.update({ title: ctx.t("engines.online.more"), count: laterEngines.length,
         countLabel: kit.tp("engines.count.services", laterEngines.length),
         level: warnLevel(onlineFixes(ctx, laterEngines, revealEngine)), open: false });
       const data = view.ollamaData || null;
       const program = view.program || null;
       mores.files.node.hidden = !(data || program);
-      mores.files.update({ title: ctx.t("engines.folders.files_more"), level: (data && warns(data.level)) || (program && warns(program.level)) ? "attention" : null,
+      mores.files.update({ title: ctx.t("engines.folders.files_more"), count: Number(Boolean(data)) + Number(Boolean(program)),
+        countLabel: kit.tp("engines.count.folders", Number(Boolean(data)) + Number(Boolean(program))), level: (data && warns(data.level)) || (program && warns(program.level)) ? "attention" : null,
         open: Boolean((data && warns(data.level)) || (program && warns(program.level))) });
       const blobs = view.blobs || null;
       mores.cleanup.node.hidden = !blobs;
-      mores.cleanup.update({ title: ctx.t("engines.folders.cleanup_more"), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
+      // The stores the last scan found (0 before a scan).
+      const storeCount = blobs && blobs.result && blobs.result.stores ? blobs.result.stores.length : 0;
+      mores.cleanup.update({ title: ctx.t("engines.folders.cleanup_more"), count: storeCount, countLabel: kit.tp("engines.count.stores", storeCount), level: blobs && warns(blobs.level) ? blobs.level : null, open: Boolean(blobs && warns(blobs.level)) });
       const lookup = view.online.state === "failed" || view.online.state === "offline";
       mores.about.node.hidden = false;
-      mores.about.update({ title: ctx.t("engines.folders.about_more"), level: lookup ? "attention" : null, open: lookup });
+      // Not countable (free text): the pill is the model-list lookup's state.
+      mores.about.update({ title: ctx.t("engines.folders.about_more"),
+        fact: ctx.t(view.online.state === "failed" ? "engines.fact.lookup_failed" : view.online.state === "offline" ? "engines.fact.lookup_offline" : "engines.fact.lookup_ok"), level: lookup ? "attention" : null, open: lookup });
     }
 
     /** True while a run of this screen is under way. */
@@ -2169,7 +2190,8 @@
         return root.SaropaBench.speed(d.speed, ctx, d.locked);
       });
       // No level on the header: the section has no standing warning; a failure inside carries its own Try Again.
-      sections.speed.update({ level: null, count: null, note: "", fixes: [] });
+      // Not countable: the pill says whether a speed test result exists.
+      sections.speed.update({ level: null, fact: ctx.t(view.speed && view.speed.result ? "engines.fact.speed_done" : "engines.fact.speed_none"), note: "", fixes: [] });
     }
 
     /** Draw the whole view by parts. */

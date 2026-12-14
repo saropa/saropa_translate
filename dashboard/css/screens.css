@@ -840,7 +840,7 @@ html:not(.codicons-ready) .codicon-go-to-file::before {
   padding: 0 6px;
   border-radius: 11px;
   /* Quiet by design (owner): small, muted text on a faint neutral fill, not the loud badge colors. */
-  background: color-mix(in srgb, var(--screen-muted) 14%, transparent);
+  background: var(--screen-hover);
   color: var(--screen-muted);
   font-size: 11px;
   font-weight: normal;

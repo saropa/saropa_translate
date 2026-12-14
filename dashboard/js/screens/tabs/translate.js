@@ -1833,7 +1833,7 @@
       view.tableFailure = el("div", { class: "translate-table-failure" });
       // The table sits in a closed section (its header carries the worst status); the failure card stays outside it.
       view.tableHolder = el("div", { class: "translate-table-holder" });
-      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title",
+      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title", count: 0,
         class: "kit-card translate-card", children: view.tableHolder });
       view.langFold.node.hidden = true;
       view.languages = el("div", { class: "translate-languages" }, [view.tableFailure, view.langFold.node]);
