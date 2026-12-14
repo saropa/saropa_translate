@@ -247,6 +247,22 @@ function list(v: unknown): Record<string, unknown>[] {
   return Array.isArray(v) ? v.map(obj) : [];
 }
 
+/**
+ * The first absolute file of a restore.v1 `files` array. Fix: the whole-file restore answers with plain strings
+ * (project-relative, or the full path for the tool's own settings copy), but this read `{path}` objects, so the
+ * link was always empty. A relative string cannot be opened without the project folder, so it is skipped.
+ */
+function absoluteFile(files: unknown): string | null {
+  const entries = Array.isArray(files) ? files : [];
+  for (const f of entries) {
+    const p = typeof f === "string" ? f : str(obj(f).path);
+    if (/^([A-Za-z]:[\\/]|\/)/.test(p)) {
+      return p;
+    }
+  }
+  return null;
+}
+
 /** The handover-result.v1 document as a view, or null for anything else. */
 export function parseResult(ctx: TabContext, json: unknown): ResultView | null {
   const doc = obj(json);
@@ -510,7 +526,7 @@ export async function undoBrief(ctx: TabContext, project: string, key: string): 
     // always has a clickable file to review.
     const first = rec.files[0]?.path ?? rec.result?.warnings.find((w) => w.path)?.path
       ?? rec.result?.actions.find((a) => a.path)?.path
-      ?? list(reply.files).map((f) => str(f.path)).find((p) => p) ?? null;
+      ?? absoluteFile(reply.files) ?? null;
     say(ctx, key, { tone: changed ? "warn" : "neutral", text: str(reply.summary) || (changed
       ? ctx.t("A language file changed after the check, so the edits were not undone and nothing was overwritten. Open the file, review the change, then press Check Result.")
       : ctx.t("There is nothing to undo for this brief.")), path: changed ? first : null, ref: changed && first ? ctx.ref(first) : null });
