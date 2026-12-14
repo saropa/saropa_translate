@@ -245,8 +245,11 @@ export class SuiteHost {
     } catch (err) {
       // A read-only folder or a locked file: the Problems tab still has everything.
       this.deps.log(`envelope ${folder}: ${String((err as Error)?.message || err)}`);
-      reportError("findings envelope write", err, { what: this.deps.t("The findings file for other tools could not be written."),
-        todo: this.deps.t("The Problems tab still shows everything; fix the folder rights to share the findings."),
+      // Wording fix: the plain-words style guard bans "finding" in user-facing text, and this
+      // screen family calls the same concept "problems" (the Problems tab). The internal
+      // operation label above is a log tag, not user text, so it stays unchanged.
+      reportError("findings envelope write", err, { what: this.deps.t("The problems file for other tools could not be written."),
+        todo: this.deps.t("The Problems tab still shows everything; fix the folder rights to share the problems."),
         paths: [folder], severity: "warning", quiet: true });
     }
   }
