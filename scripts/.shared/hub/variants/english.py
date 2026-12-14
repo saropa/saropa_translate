@@ -196,7 +196,8 @@ def respell_text(text: str, locale: str, rules: Rules | None = None) -> str:
 
 
 def respell(text: str, locale: str, *, profile: str = "generic", dnt_terms: Sequence[str] = (),
-            protected_phrases: Iterable[str] = (), rules: Rules | None = None) -> str:
+            protected_phrases: Iterable[str] = (), rules: Rules | None = None,
+            project: str | None = None) -> str:
     """Respell one catalog value from US English to *locale*, keeping every protected span.
 
     A thin caller of ``rules.apply_rules`` (WS27 task 5). Raises
@@ -210,4 +211,4 @@ def respell(text: str, locale: str, *, profile: str = "generic", dnt_terms: Sequ
     if tag is None:
         raise ValueError(f"{locale!r} is not a rule-made English variant")
     return _engine.apply_rules(text, tag, rules.rule_set(tag), profile=profile, dnt_terms=dnt_terms,
-                               protected_phrases=protected_phrases)
+                               protected_phrases=protected_phrases, project=project)

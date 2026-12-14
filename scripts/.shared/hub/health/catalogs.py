@@ -180,6 +180,7 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
                 continue
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
+                              project=config.name,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
         # The context is frozen and hashable, so it is part of the key as a whole.
         verdict_key = (entry.english, value, ctx)
@@ -277,7 +278,7 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
     locales = list(dict.fromkeys(ref.locale for _res, _src, ref in pairs))
     # Verdicts shared by every file of this check (see evaluate).
     memo: dict = {}
-    old = oldchecks.OldChecks(config.dnt_terms)
+    old = oldchecks.OldChecks(config.dnt_terms, project=config.name)
     # Keys each language file holds, read once however many English files it is paired with.
     held: dict[str, list[str]] = {}
     for index, (res, source, ref) in enumerate(pairs):

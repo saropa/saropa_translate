@@ -209,6 +209,11 @@ def _project_override(project: str, root: Path) -> tuple[str, ...]:
     return _texts(settings.get(TOOL_WIDE_SETTING)) if isinstance(settings, dict) else ()
 
 
+def accepted(project: str, root: Path | None = None) -> tuple[str, ...]:
+    """The terms the developer accepted for *project* (stored hub-side); empty when none."""
+    return tuple(state(root).get("accepted", {}).get(project, ()))
+
+
 def state(root: Path | None = None) -> dict:
     """The stored decisions with every section present: ``accepted``, ``rejected`` and ``switched_off``."""
     doc = _read_object((root or hub_root()) / "settings" / STATE_FILE)
@@ -227,14 +232,21 @@ def _dedupe(terms: Iterable[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(t for t in terms if t))
 
 
-# (scope, hub root) -> (file stamp, answer) for the tool-wide answer.
-_answer_cache: dict[tuple[str, str], tuple[tuple, tuple[str, ...]]] = {}
+# (scope, hub root, project) -> (file stamp, answer) for answers that need no caller-supplied terms.
+_answer_cache: dict[tuple[str, str, str | None], tuple[tuple, tuple[str, ...]]] = {}
 
 
-def _stamp(root: Path) -> tuple:
-    """Modification time and size of the two files the tool-wide answer reads (None for a missing file)."""
+def _stamp(root: Path, project: str | None = None) -> tuple:
+    """Modification time and size of the files an answer reads (None for a missing file).
+
+    Always the tool-wide setting and the stored decisions; with a project also that project's override file, so
+    editing it is seen at once by a long-running process.
+    """
+    names = ["shared.json", STATE_FILE]
+    if project is not None:
+        names.append(f"projects/{project}.json")
     out = []
-    for name in ("shared.json", STATE_FILE):
+    for name in names:
         try:
             st = (root / "settings" / name).stat()
             out.append((st.st_mtime_ns, st.st_size))
@@ -252,10 +264,13 @@ def effective(scope: str = SCOPE_PARSER, *, project: str | None = None, project_
     the project's config ``dnt_terms``, passed in because the caller already holds the loaded config.
     """
     base = root or hub_root()
-    # The parser asks for the tool-wide answer on every parse: answer from memory while neither file changed.
-    stamp = _stamp(base) if project is None and not project_terms else None
-    if stamp is not None and (scope, str(base)) in _answer_cache and _answer_cache[(scope, str(base))][0] == stamp:
-        return _answer_cache[(scope, str(base))][1]
+    # The parser asks on every parse: answer from memory while no file it reads changed. Fix: the memo used to be
+    # tool-wide only, so a per-project answer (accepted and switched-off terms) re-read the files on every parse;
+    # it is now kept per project. Not used when the caller adds its own terms, which the key cannot see.
+    stamp = _stamp(base, project) if not project_terms else None
+    cache_key = (scope, str(base), project)
+    if stamp is not None and cache_key in _answer_cache and _answer_cache[cache_key][0] == stamp:
+        return _answer_cache[cache_key][1]
     stored = state(base)
     off = set(stored["switched_off"].get(ALL_PROJECTS, ()))
     extras: list[str] = list(tool_wide(base))
@@ -273,17 +288,18 @@ def effective(scope: str = SCOPE_PARSER, *, project: str | None = None, project_
     if scope == SCOPE_SHIELD and extras:
         result = tuple(sorted(result, key=len, reverse=True))
     if stamp is not None:
-        _answer_cache[(scope, str(base))] = (stamp, result)
+        _answer_cache[cache_key] = (stamp, result)
     return result
 
 
-def fingerprint(scope: str = SCOPE_PARSER) -> str:
-    """Empty while the tool-wide answer equals the shipped list, otherwise the answer joined into one text.
+def fingerprint(scope: str = SCOPE_PARSER, *, project: str | None = None) -> str:
+    """Empty while the answer (for *project*, or tool-wide) equals the shipped list, otherwise it joined into one text.
 
     For cache keys: a cache of parses or validation findings must not outlive a change of the list, but a key that
     gains a part for everybody would throw away every stored entry once. Empty keeps the old keys valid.
     """
-    now = effective(scope)
+    # Fix: a project's accepted and switched-off terms change parses and findings, so they must change the key too.
+    now = effective(scope, project=project)
     return "" if now == shipped(scope) else "\n".join(now)
 
 

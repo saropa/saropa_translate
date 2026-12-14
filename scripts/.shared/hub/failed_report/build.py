@@ -163,7 +163,7 @@ def _profiles(config) -> dict[str, str]:
     return out
 
 
-def placeholders(english: str, profile: str, dnt_terms=()) -> dict:
+def placeholders(english: str, profile: str, dnt_terms=(), project: str | None = None) -> dict:
     """What a translation must keep: ``placeholders`` (exact texts), ``plural_blocks`` and ``keep_as_is`` terms.
 
     Every list is in source order without repeats. A text that does not parse under
@@ -172,7 +172,7 @@ def placeholders(english: str, profile: str, dnt_terms=()) -> dict:
     """
     out: dict = {"placeholders": [], "plural_blocks": [], "keep_as_is": []}
     try:
-        parsed = parse(english, profile, tuple(dnt_terms))
+        parsed = parse(english, profile, tuple(dnt_terms), project=project)
     except (SpanParseError, ValueError):
         return out
     for _path, span in iter_spans(parsed):
@@ -283,7 +283,8 @@ def _items(snap: Snapshot, glossary: list[dict]) -> list[dict]:
         item = items.get(ident)
         if item is None:
             resource = resource_of.get(row["file"], "")
-            kept = placeholders(row["english"], profiles.get(resource, _DEFAULT_PROFILE), config.dnt_terms)
+            kept = placeholders(row["english"], profiles.get(resource, _DEFAULT_PROFILE), config.dnt_terms,
+                           config.name)
             item = items[ident] = {
                 "id": _item_id(row["file"], row["locale"], row["key"]),
                 "language": snap.names.get(row["locale"], row["locale"]), "locale": row["locale"],

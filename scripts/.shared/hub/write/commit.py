@@ -139,6 +139,7 @@ def validate_context(project: ProjectRef, resource: Resource, entry, locale: str
     """The C2 context of one value, from the project config (same fields WS07's audit uses)."""
     return ValidateContext(
         locale=locale, profile=resource.profile or entry.profile, dnt_terms=project.config.dnt_terms,
+        project=project.config.name,
         parity_exception=project.config.parity_exception(resource.name, entry.key, locale),
         known_bad_values=known_bad)
 

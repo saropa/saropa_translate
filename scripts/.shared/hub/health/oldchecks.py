@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 from hub.locale_tags import language_of
+from hub.spans import brand_list
 
 from . import kinds as K
 from . import store
@@ -67,11 +68,16 @@ def _garbage_kind(reason: str) -> str:
 class OldChecks:
     """The two old checks for one project: its allow list, and one memo per run."""
 
-    def __init__(self, dnt_terms) -> None:
-        """Load the allow list; the project's do-not-translate words stay English on purpose."""
+    def __init__(self, dnt_terms, project: str | None = None) -> None:
+        """Load the allow list; the project's do-not-translate words stay English on purpose.
+
+        *project* adds the terms the developer accepted for it (stored hub-side), which stay English too.
+        """
         allow = _verify.load_allow(ALLOW_FILE)
         self._values = allow["values"]
-        self._words = allow["words"] | {w.lower() for term in dnt_terms for w in _verify.WORD.findall(term)}
+        # Fix: accepted terms never reached this check, so an accepted brand was reported as untranslated.
+        terms = (*dnt_terms, *(brand_list.accepted(project) if project else ()))
+        self._words = allow["words"] | {w.lower() for term in terms for w in _verify.WORD.findall(term)}
         # Build copies hold the same texts again; each (language, English, value) is judged once.
         self._memo: dict[tuple[str, str, str], tuple] = {}
 

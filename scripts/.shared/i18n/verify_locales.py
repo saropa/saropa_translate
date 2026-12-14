@@ -219,7 +219,10 @@ def audit_project(project, allow: dict) -> dict:
         values = {e.key: e.value for e in item.entries if e.value is not None}
         checked += len(values)
         # The project's do-not-translate terms stay English, so they are not "identical" findings.
-        words = {w.lower() for term in config.dnt_terms for w in WORD.findall(term)}
+        # Accepted terms (stored hub-side) stay English too; the hub list is imported on use, like project_mode.
+        from hub.spans import brand_list  # noqa: PLC0415
+        terms = (*config.dnt_terms, *brand_list.accepted(config.name))
+        words = {w.lower() for term in terms for w in WORD.findall(term)}
         found = audit_pair(english, values, {**allow, "words": allow["words"] | words}, locale)
         # Extra keys come from the file itself; entries only ever carry English keys.
         found["extra"] = [{"key": k} for k in item.extra]

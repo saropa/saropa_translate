@@ -96,7 +96,7 @@ def _context_part(ctx: ValidateContext) -> bytes:
     parts = [ctx.locale, ctx.profile, list(ctx.dnt_terms), ctx.parity_exception, sorted(ctx.known_bad_values)]
     # A change of the tool-wide brand list changes the findings, so it changes the key; while the list equals the
     # shipped one nothing is added and every stored key stays valid.
-    hub_list = brand_list.fingerprint()
+    hub_list = brand_list.fingerprint(project=ctx.project)
     if hub_list:
         parts.append(hub_list)
     return json.dumps(parts, ensure_ascii=False).encode("utf-8")

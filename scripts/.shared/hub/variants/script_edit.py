@@ -88,7 +88,8 @@ def post_edit(config, resource, tag: str, value: str, *, profile: str = "generic
     phrases = settings.protected_phrases if settings is not None else ()
     try:
         text, fired = _rules.apply_rules_traced(value, rule_set.tag, rule_set, profile=profile,
-                                                dnt_terms=config.dnt_terms, protected_phrases=phrases)
+                                                dnt_terms=config.dnt_terms, protected_phrases=phrases,
+                                                project=config.name)
     except _rules.VariantError:
         # A value the span parser cannot read is left to the validator, never edited.
         return None

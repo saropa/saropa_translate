@@ -127,7 +127,8 @@ class Fix:
 def _parse_pair(english: str, value: str, ctx: ValidateContext) -> tuple[Parsed, Parsed]:
     """Both texts parsed with the context's profile; a parse failure has no safe fix."""
     try:
-        return (parse(english, ctx.profile, ctx.dnt_terms), parse(value, ctx.profile, ctx.dnt_terms))
+        return (parse(english, ctx.profile, ctx.dnt_terms, project=ctx.project),
+                parse(value, ctx.profile, ctx.dnt_terms, project=ctx.project))
     except SpanParseError:
         # Text that does not parse cannot be lined up span by span.
         raise NoFix(NO_SAFE_FIX) from None
@@ -781,7 +782,7 @@ _BRACKETS = {"(": ")", "[": "]", "（": "）"}
 
 
 def collapse_repeat(value: str, locale: str, *, english: str = "", profile: str = "generic",
-                    dnt_terms: Sequence[str] = ()) -> str | None:
+                    dnt_terms: Sequence[str] = (), project: str | None = None) -> str | None:
     """*value* with a looped word or phrase said once ("X: X" and "X X X" -> "X"), or None when there is no loop.
 
     The loop is found by the checks' own readers (``loops.run_span``,
@@ -793,7 +794,7 @@ def collapse_repeat(value: str, locale: str, *, english: str = "", profile: str 
     if span is None:
         # The echo check reads spans as line ends; blanking them in place keeps the offsets of the value.
         try:
-            parsed = parse(value, profile, tuple(dnt_terms))
+            parsed = parse(value, profile, tuple(dnt_terms), project=project)
         except SpanParseError:
             return None
         chars = list(value)
@@ -875,7 +876,8 @@ def repeat_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     the loop, or the answer runs on past it), no rule can mend it: ``repair.skip.repeat_incomplete`` says so, and
     the row's own Revert This Text to English is the fix.
     """
-    collapsed = collapse_repeat(value, ctx.locale, english=english, profile=ctx.profile, dnt_terms=ctx.dnt_terms)
+    collapsed = collapse_repeat(value, ctx.locale, english=english, profile=ctx.profile, dnt_terms=ctx.dnt_terms,
+                              project=ctx.project)
     # No loop the readers can find (a runaway answer with no repeat), or nothing to remove.
     if collapsed is None or collapsed == value or not _whole_without_repeat(english, collapsed, ctx):
         raise NoFix(REPEAT_INCOMPLETE)

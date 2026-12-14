@@ -272,6 +272,7 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
             and not (entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale, entry.english)):
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
+                              project=config.name,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
         # Fix (owner report 2026-12-08): every Review check ran every validator over every stored text again
         # (about 470,000 in contacts, minutes per command). The memo keeps hard findings keyed by every input of

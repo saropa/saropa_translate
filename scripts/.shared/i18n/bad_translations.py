@@ -132,20 +132,23 @@ def _unexcused(rx: re.Pattern, en: str, loc: str) -> str | None:
     return next((ch for ch in rx.findall(loc) if ch not in en), None)
 
 
-def _brand_terms() -> tuple[str, ...]:
-    """Do-not-translate terms: the one brand list, legacy-shield scope, the same terms the shield protects."""
+def _brand_terms(project: str | None = None) -> tuple[str, ...]:
+    """Do-not-translate terms: the one brand list, legacy-shield scope, the same terms the shield protects.
+
+    *project* adds that project's stored layers (accepted terms, switched-off defaults); None is tool-wide only.
+    """
     # bad_translations imports target_paths above, so scripts/.shared is on sys.path and the hub list imports.
     from hub.spans import brand_list  # noqa: PLC0415 - kept lazy so the CLI loads without the hub unless used
 
-    return brand_list.effective(brand_list.SCOPE_SHIELD)
+    return brand_list.effective(brand_list.SCOPE_SHIELD, project=project)
 
 
-def _strip_literals(s: str) -> str:
+def _strip_literals(s: str, project: str | None = None) -> str:
     """Remove placeholders, code spans, URLs and brand names so only prose remains."""
     s = BACKTICK.sub(" ", s)
     s = URL.sub(" ", s)
     s = PH.sub(" ", s)
-    for term in _brand_terms():
+    for term in _brand_terms(project):
         s = s.replace(term, " ")
     return s
 
@@ -157,7 +160,8 @@ def load_blocklist(path: Path = BLOCKLIST_PATH) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8")).get("entries", [])
 
 
-def detect(en: str, loc: str, locale: str, blocklist: list[dict]) -> list[tuple[str, str]]:
+def detect(en: str, loc: str, locale: str, blocklist: list[dict],
+           project: str | None = None) -> list[tuple[str, str]]:
     """Return [(severity, reason)] for one translation; severity is 'hard' or 'soft'."""
     out: list[tuple[str, str]] = []
     if not loc.strip():
@@ -177,7 +181,7 @@ def detect(en: str, loc: str, locale: str, blocklist: list[dict]) -> list[tuple[
     for msg in placeholder_problems(en, loc):
         out.append(("hard", f"placeholder:{msg}"))
 
-    prose = _strip_literals(en)
+    prose = _strip_literals(en, project)
     letters = WORD.findall(prose)
     # Wrong script: real English prose in, none of the locale's script out.
     rx = _SCRIPT_RE.get(locale)
@@ -205,7 +209,7 @@ def detect(en: str, loc: str, locale: str, blocklist: list[dict]) -> list[tuple[
     # placeholder-heavy source ("{pkg} {to} needs {dep} {range}") looks short in
     # English but long in the locale and false-flags a correct translation.
     n_en = len(prose.strip())
-    n_loc = len(_strip_literals(loc).strip())
+    n_loc = len(_strip_literals(loc, project).strip())
     if n_en >= _MIN_EN_LEN_FOR_BLOWUP and n_loc > _BLOWUP_FACTOR * n_en + _BLOWUP_SLACK:
         out.append(("hard", f"blowup:{n_loc}>{_BLOWUP_FACTOR}x{n_en}"))
     out.extend(_mt_echo_flags(en, loc))
@@ -368,7 +372,7 @@ def check_cache(project, *, purge: bool = False) -> dict:
         for entry in item.entries:
             if entry.english.strip():
                 wanted[(item.ref.locale, entry.english)] = tags
-    judged = judge_saved(wanted)
+    judged = judge_saved(wanted, project.name)
     undo_id = None
     # Save only when something goes, so a clean purge leaves the files and their backups alone.
     if purge and judged.doomed:
@@ -478,7 +482,7 @@ class Judged:
     cache: dict[str, str]   # the loaded cache, for a purge to save
 
 
-def judge_saved(wanted: dict[tuple[str, str], tuple[str, ...]]) -> Judged:
+def judge_saved(wanted: dict[tuple[str, str], tuple[str, ...]], project: str | None = None) -> Judged:
     """Judge the saved translations of ``(language, English) -> tag spellings``; writes nothing.
 
     One judge for ``--check``/``--purge`` and for the project check, so their counts agree.
@@ -505,7 +509,7 @@ def judge_saved(wanted: dict[tuple[str, str], tuple[str, ...]]) -> Judged:
                 # A value a person set by hand is theirs: not judged, never removed.
                 if provenance.get(key) == "manual":
                     continue
-                hard = [r for s, r in detect(english, value, project_mode.base_language(locale), blocklist)
+                hard = [r for s, r in detect(english, value, project_mode.base_language(locale), blocklist, project)
                         if s == "hard"]
                 if not hard:
                     continue

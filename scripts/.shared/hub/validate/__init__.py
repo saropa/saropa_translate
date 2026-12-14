@@ -79,18 +79,20 @@ _PARSE_CACHE_SIZE = 65536
 
 
 @functools.lru_cache(maxsize=_PARSE_CACHE_SIZE)
-def _parse_cached(text: str, profile: str, dnt_terms: tuple[str, ...], hub_list: str = "") -> Parsed:
+def _parse_cached(text: str, profile: str, dnt_terms: tuple[str, ...], hub_list: str = "",
+                  project: str | None = None) -> Parsed:
     """One parse per (text, profile, terms, hub list); a SpanParseError is raised again each time, never cached.
 
     *hub_list* only keys the cache: the parser reads the tool-wide brand list itself, so a change of that list in a
     long-running process (the background helper) must not be answered from a parse made under the old one.
     """
-    return parse(text, profile, dnt_terms)
+    return parse(text, profile, dnt_terms, project=project)
 
 
 def _parse(text: str, ctx: ValidateContext) -> Parsed:
-    """Parse with the context's profile and project terms (raises SpanParseError)."""
-    return _parse_cached(text, ctx.profile, ctx.dnt_terms, brand_list.fingerprint())
+    """Parse with the context's profile, project terms and project brand layers (raises SpanParseError)."""
+    # The project's own fingerprint keys the cache: its accepted / switched-off terms change what the parser finds.
+    return _parse_cached(text, ctx.profile, ctx.dnt_terms, brand_list.fingerprint(project=ctx.project), ctx.project)
 
 
 def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:

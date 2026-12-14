@@ -348,15 +348,15 @@ def _apply_parsed(parsed: Parsed, rule_set: RuleSet, fired: set[str] | None) -> 
 
 
 def apply_rules_traced(text: str, locale: str, rule_set: RuleSet, *, profile: str = "generic",
-                       dnt_terms: Sequence[str] = (), protected_phrases: Iterable[str] = ()
-                       ) -> tuple[str, tuple[str, ...]]:
+                       dnt_terms: Sequence[str] = (), protected_phrases: Iterable[str] = (),
+                       project: str | None = None) -> tuple[str, tuple[str, ...]]:
     """:func:`apply_rules` plus the sorted ids of the rows that changed the value (``rule_rows``)."""
     # Applying one tag's rows to another tag's catalog is a programming error, never a silent edit.
     if fold(locale) != fold(rule_set.tag):
         raise ValueError(f"rule set is for {rule_set.tag}, not {locale!r}")
     terms = (*rule_set.protected_phrases, *protected_phrases, *dnt_terms)
     try:
-        parsed = parse(text, profile, terms)
+        parsed = parse(text, profile, terms, project=project)
     except SpanParseError as exc:
         # A value the parser cannot read is never guessed at (WS24 plan 3.7 item 1).
         raise VariantError(str(exc)) from exc
@@ -365,14 +365,15 @@ def apply_rules_traced(text: str, locale: str, rule_set: RuleSet, *, profile: st
 
 
 def apply_rules(text: str, locale: str, rule_set: RuleSet, *, profile: str = "generic",
-                dnt_terms: Sequence[str] = (), protected_phrases: Iterable[str] = ()) -> str:
+                dnt_terms: Sequence[str] = (), protected_phrases: Iterable[str] = (),
+                project: str | None = None) -> str:
     """Edit one catalog value for *locale* with *rule_set*, keeping every protected span.
 
     Raises VariantError when the value does not parse under *profile*, and
     ValueError when *rule_set* writes another tag.
     """
     return apply_rules_traced(text, locale, rule_set, profile=profile, dnt_terms=dnt_terms,
-                              protected_phrases=protected_phrases)[0]
+                              protected_phrases=protected_phrases, project=project)[0]
 
 
 # ---- language rule files (pt, es, fr, zh) -----------------------------------------------------

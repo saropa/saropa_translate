@@ -129,7 +129,7 @@ class ContextTests(unittest.TestCase):
     def test_fields_and_defaults(self):
         """Field order and defaults as C2 states them."""
         names = [f.name for f in dataclasses.fields(ValidateContext)]
-        self.assertEqual(names, ["locale", "profile", "dnt_terms", "parity_exception", "known_bad_values"])
+        self.assertEqual(names, ["locale", "profile", "dnt_terms", "parity_exception", "known_bad_values", "project"])
         ctx = ValidateContext("de", "generic")
         self.assertEqual((ctx.dnt_terms, ctx.parity_exception, ctx.known_bad_values), ((), False, frozenset()))
 

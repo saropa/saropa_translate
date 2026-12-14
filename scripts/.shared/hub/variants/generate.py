@@ -216,7 +216,8 @@ def _plan_file(project, adapter, res, ref, source, settings, plan: VariantPlan) 
         try:
             value = english.respell(entry.english, ref.locale, profile=res.profile or entry.profile,
                                     dnt_terms=project.config.dnt_terms,
-                                    protected_phrases=settings.protected_phrases)
+                                    protected_phrases=settings.protected_phrases,
+                                    project=project.config.name)
         except english.VariantError as exc:
             plan.errors.append((ref.path, entry.key, ref.locale, str(exc)))
             continue
@@ -549,7 +550,7 @@ def _glossary_pairs(glossary: Sequence, bare: str, base: str, tag: str) -> list[
 
 
 def _glossary_layer(text: str, english: str, tag: str, pairs, profile: str, dnt_terms,
-                    protected_phrases) -> tuple[str, tuple[str, ...]]:
+                    protected_phrases, project: str | None = None) -> tuple[str, tuple[str, ...]]:
     """*text* with every glossary base term present in *english* replaced by its variety term (Design 3)."""
     from . import rules as _rules  # noqa: PLC0415
 
@@ -559,7 +560,7 @@ def _glossary_layer(text: str, english: str, tag: str, pairs, profile: str, dnt_
         return text, ()
     rule_set = _rules.build_rule_set(tag, rows)
     return _rules.apply_rules_traced(text, tag, rule_set, profile=profile, dnt_terms=dnt_terms,
-                                     protected_phrases=protected_phrases)
+                                     protected_phrases=protected_phrases, project=project)
 
 
 def _wanted(only: Sequence[str]) -> set[str]:
@@ -760,9 +761,10 @@ def _derive(ctx: _Ctx, entry, base_text: str, rule_set, pairs) -> tuple[str, tup
         return base_text, (), False
     profile = ctx.res.profile or entry.profile
     text, fired = _rules.apply_rules_traced(base_text, ctx.tag, rule_set, profile=profile,
-                                            dnt_terms=ctx.project.config.dnt_terms, protected_phrases=keep_phrases)
+                                            dnt_terms=ctx.project.config.dnt_terms, protected_phrases=keep_phrases,
+                                            project=ctx.project.config.name)
     text, glossary_fired = _glossary_layer(text, entry.english, ctx.tag, pairs, profile,
-                                           ctx.project.config.dnt_terms, keep_phrases)
+                                           ctx.project.config.dnt_terms, keep_phrases, ctx.project.config.name)
     return text, tuple(sorted({*fired, *glossary_fired})), True
 
 
@@ -1069,7 +1071,8 @@ def _script_item(project: ProjectRef, res, ref, entry, rule_set, current_ids: fr
         return None
     try:
         text, fired = _rules.apply_rules_traced(value, rule_set.tag, rule_set, profile=res.profile or entry.profile,
-                                                dnt_terms=project.config.dnt_terms, protected_phrases=phrases)
+                                                dnt_terms=project.config.dnt_terms, protected_phrases=phrases,
+                                                project=project.config.name)
     except _rules.VariantError as exc:
         plan.errors.append((ref.path, entry.key, ref.locale, str(exc)))
         return None

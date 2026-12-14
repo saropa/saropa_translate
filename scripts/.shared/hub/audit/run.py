@@ -288,6 +288,7 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
                 continue
         ctx = ValidateContext(locale=ref.locale, profile=resource.profile or entry.profile,
                               dnt_terms=config.dnt_terms,
+                              project=config.name,
                               parity_exception=config.parity_exception(resource.name, entry.key, ref.locale))
         judged = validate(entry.english, entry.value, ctx)
         # The store is read only for a text that has findings.

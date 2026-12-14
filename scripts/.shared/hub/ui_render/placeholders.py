@@ -58,7 +58,7 @@ def _collect(parsed: Parsed, out: list[str]) -> None:
                 _collect(branch.body, out)
 
 
-def names_of_text(value: str, dnt_terms: tuple[str, ...] = ()) -> list[str]:
+def names_of_text(value: str, dnt_terms: tuple[str, ...] = (), project: str | None = None) -> list[str]:
     """Names in a value the ICU parser refused: plain spans plus the ICU arguments still readable.
 
     The generic profile has no ICU, so it never refuses a brace; the ICU
@@ -70,7 +70,7 @@ def names_of_text(value: str, dnt_terms: tuple[str, ...] = ()) -> list[str]:
         # One entry per name, however many blocks share it.
         if match.group(1) not in out:
             out.append(match.group(1))
-    for name in names(parse(value, "generic", dnt_terms)):
+    for name in names(parse(value, "generic", dnt_terms, project=project)):
         if name not in out:
             out.append(name)
     return out

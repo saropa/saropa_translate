@@ -216,20 +216,25 @@ def _dnt_index(terms: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
     return {k: tuple(v) for k, v in index.items()}
 
 
-def parse(text: str, profile: str = "generic", dnt_terms: Sequence[str] = ()) -> Parsed:
+def parse(text: str, profile: str = "generic", dnt_terms: Sequence[str] = (), *, project: str | None = None) -> Parsed:
     """Split *text* into runs and protected spans under *profile*.
 
     *dnt_terms* are project additions to the shared do-not-translate list
     (``brand_list.effective``: shipped list plus the tool-wide setting). Raises ``SpanParseError`` when the profile is
     ICU and the message is not valid ICU (never guess, plan 3.7 item 1), and
     ValueError for an unknown profile.
+
+    *project* names the registered project whose stored brand layers apply (terms the developer accepted, shipped
+    terms switched off for it); None gives the tool-wide list only.
     """
     prof = get_profile(profile)
     patterns = tuple((k, p) for k, p in _PATTERNS if _kind_on(prof, k))
     # Fix: the tool-wide do_not_translate setting never reached the parser, so a term the developer added there was
     # neither masked before a model call nor counted by dnt.count. The one resolver now supplies shipped defaults
     # plus that setting; the project's own terms still come in through *dnt_terms*.
-    terms = (*brand_list.effective(brand_list.SCOPE_PARSER), *dnt_terms) if "dnt" in prof.kinds else ()
+    # Fix: accepted and switched-off terms of a project never reached the parser (only the tool-wide list did);
+    # *project* now selects those layers, so a switched-off default is no longer masked or counted for it.
+    terms = (*brand_list.effective(brand_list.SCOPE_PARSER, project=project), *dnt_terms) if "dnt" in prof.kinds else ()
     ctx = _Ctx(prof, _dnt_index(terms), patterns)
     items = _scan(text, 0, len(text), ctx, in_plural=False)
     return Parsed(text, prof.name, items)

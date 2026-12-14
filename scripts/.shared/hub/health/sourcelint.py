@@ -123,11 +123,11 @@ def damaged_forms(term: str) -> list[str]:
     return sorted(f for f in forms if f != term and f not in term)
 
 
-def brand_table(dnt_terms: tuple[str, ...] | list[str]) -> dict[str, list[str]]:
+def brand_table(dnt_terms: tuple[str, ...] | list[str], project: str | None = None) -> dict[str, list[str]]:
     """Brand -> damaged forms for the one brand list (shipped + tool-wide) plus the project's own terms."""
     table: dict[str, list[str]] = {}
     # The same resolver the parser reads, so the source lint and dnt.count agree on what a brand is.
-    for term in (*brand_list.effective(brand_list.SCOPE_PARSER), *dnt_terms):
+    for term in (*brand_list.effective(brand_list.SCOPE_PARSER, project=project), *dnt_terms):
         forms = damaged_forms(term)
         if forms:
             table[term] = forms
@@ -201,7 +201,7 @@ def _ui_tight(key: str) -> bool:
 
 def source_notes(root: Path, config) -> list[dict]:
     """Whitespace, brand and length-hint notes: one note per English file and rule that has a hit."""
-    table = brand_table(config.dnt_terms)
+    table = brand_table(config.dnt_terms, config.name)
     notes: list[dict] = []
     for res, ref, entries in _english_files(root, config):
         lines = _lines(res, root, ref)
@@ -330,7 +330,7 @@ def untracked_notes(root: Path, hub: Path, config) -> list[dict]:
     made only where the sample holds a suspect text, because a note with nothing to fix would be a
     warning without a fix.
     """
-    table = brand_table(config.dnt_terms)
+    table = brand_table(config.dnt_terms, config.name)
     rows: list[tuple[str, str, str, str, str, int]] = []
     # language -> (a language file of it, untracked total, sampled, class counts)
     suspects: dict[str, tuple[str, int, int, Counter]] = {}

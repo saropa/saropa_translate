@@ -207,6 +207,8 @@ class ValidateContext:
             differ, every other check still runs.
         known_bad_values: values a reviewer rejected for this string
             (plan 4.3 step 4); seeing one again is a hard finding.
+        project: registered project name; selects that project's stored brand layers (accepted terms, switched-off
+            defaults) for the parser. None means the tool-wide list only.
     """
 
     locale: str
@@ -214,6 +216,7 @@ class ValidateContext:
     dnt_terms: tuple[str, ...] = ()
     parity_exception: bool = False
     known_bad_values: frozenset[str] = field(default_factory=frozenset)
+    project: str | None = None
 
     def __post_init__(self) -> None:
         """Freeze list arguments, so a context built from JSON or YAML stays hashable."""

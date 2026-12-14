@@ -627,7 +627,8 @@ def _nearby_pool(project: ProjectRef, rows: Sequence, entries, known_bad: KnownB
         # The same profile rule as _item, so the check reads the value as a run would.
         profile = profiles.get(resource_name) or (entry.profile if entry else "generic")
         english = entry.english if entry else ""
-        ctx = ValidateContext(locale=locale, profile=profile, dnt_terms=project.config.dnt_terms)
+        ctx = ValidateContext(locale=locale, profile=profile, dnt_terms=project.config.dnt_terms,
+                              project=project.config.name)
         return bool(validate(english, value, ctx))
 
     return nearby_texts.from_rows(rows, known_bad=known_bad.values_for, parked=parks.keys(), doubtful=doubtful)
@@ -660,7 +661,7 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
     resource = next(r for r in project.config.resources if r.name == row.resource_name)
     profile = resource.profile or (entry.profile if entry else "generic")
     try:
-        parsed = parse(row.english, profile, project.config.dnt_terms)
+        parsed = parse(row.english, profile, project.config.dnt_terms, project=project.config.name)
     except SpanParseError as exc:
         raise RunRefused(f"{row.resource} {row.key}: the English does not parse ({exc})") from exc
     context = {# Where it appears, and what its placeholders hold, from the English entry's own metadata.
@@ -676,6 +677,7 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                "audience": project.config.app_audience}
     sid = StringId(row.resource, row.key, row.locale)
     vctx = ValidateContext(locale=row.locale, profile=profile, dnt_terms=project.config.dnt_terms,
+                           project=project.config.name,
                            parity_exception=project.config.parity_exception(row.resource_name, row.key, row.locale),
                            known_bad_values=known_bad.values_for(sid))
     options = {"num_ctx": settings.num_ctx, "temperature": settings.temperature, "seed": settings.seed}

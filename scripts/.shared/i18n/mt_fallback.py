@@ -568,6 +568,25 @@ _BRAND_PATTERNS: dict[str, re.Pattern[str]] = {
     term: re.compile(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])")
     for term in _DO_NOT_TRANSLATE
 }
+# The terms every shield function walks. The shipped (plus tool-wide) list until a project run selects its own
+# layers with :func:`use_project_brands`; resolved at selection, never mid-run, so sentinel numbers stay stable.
+_active_terms: tuple[str, ...] = _DO_NOT_TRANSLATE
+
+
+def use_project_brands(project: str | None) -> tuple[str, ...]:
+    """Make the shield use *project*'s brand layers (accepted terms, switched-off defaults); None resets.
+
+    Fix: the shield was frozen at import to the tool-wide list, so terms a developer accepted for a project were
+    never shielded before a model call and switched-off defaults still were. Returns the terms now in force.
+    """
+    global _active_terms
+    terms = _DO_NOT_TRANSLATE if project is None else brand_list.effective(brand_list.SCOPE_SHIELD, project=project)
+    # Patterns are built once per term; a project's added terms were not in the import-time table.
+    for term in terms:
+        if term not in _BRAND_PATTERNS:
+            _BRAND_PATTERNS[term] = re.compile(rf"(?<![A-Za-z]){re.escape(term)}(?![A-Za-z])")
+    _active_terms = terms
+    return terms
 
 
 def _sentinel(index: int) -> str:
@@ -589,7 +608,7 @@ def shield_placeholders(text: str) -> tuple[str, list[str]]:
         return _sentinel(len(originals) - 1)
 
     masked = _PLACEHOLDER_FULL.sub(repl, text)
-    for term in _DO_NOT_TRANSLATE:
+    for term in _active_terms:
         masked = _BRAND_PATTERNS[term].sub(repl, masked)
     return masked, originals
 
@@ -608,7 +627,7 @@ def _shield_brand_only(text: str) -> tuple[str, list[str]]:
         return _sentinel(len(originals) - 1)
 
     masked = text
-    for term in _DO_NOT_TRANSLATE:
+    for term in _active_terms:
         masked = _BRAND_PATTERNS[term].sub(repl, masked)
     return masked, originals
 
@@ -657,7 +676,7 @@ def _cache_value_is_clean(source: str, cached: str) -> bool:
         return False
     if _LLM_CONTROL_RE.search(cached):
         return False
-    for term in _DO_NOT_TRANSLATE:
+    for term in _active_terms:
         if _BRAND_PATTERNS[term].search(source) and term not in cached:
             return False
     return True
@@ -722,7 +741,7 @@ def should_skip_machine_translate(text: str) -> bool:
     # ("Saropa", "Saropa "). Counting these as missing forever is noise — the
     # brand has one spelling worldwide.
     brandless = s
-    for term in _DO_NOT_TRANSLATE:
+    for term in _active_terms:
         brandless = _BRAND_PATTERNS[term].sub("", brandless)
     if brandless != s and re.fullmatch(r"[\s·—…▶↪]*", brandless):
         return True

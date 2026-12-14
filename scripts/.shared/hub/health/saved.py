@@ -60,7 +60,7 @@ def count(hub: Path, folder: Path, config) -> tuple[dict | None, str]:
             return kept, ""
         import bad_translations  # noqa: PLC0415 - pulls in the heavy cache module; only when needed
 
-        judged = bad_translations.judge_saved(_wanted(folder, resources))
+        judged = bad_translations.judge_saved(_wanted(folder, resources), project=config.name)
         result = {"checked": judged.checked, "found": len(judged.doomed)}
     except Exception as exc:  # noqa: BLE001 - an optional part: a damaged cache never fails the check
         return None, f"saved translations: {type(exc).__name__}: {exc}"

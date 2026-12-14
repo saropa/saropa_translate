@@ -243,6 +243,8 @@ class _Judge:
     locale: str
     dnt_terms: object
     identical_ok: object
+    # Registered project name: selects its stored brand layers (accepted / switched-off terms) for the parser.
+    project: str | None = None
 
     def passes(self, key: str, value: str | None) -> bool:
         """True when *value* is a non-empty translation that the validators accept (and is not English left in place)."""
@@ -255,7 +257,8 @@ class _Judge:
         # A copy of English is a fallback, not a translation, unless the project keeps this text in English.
         if value == english and not self.identical_ok(key):
             return False
-        ctx = ValidateContext(locale=self.locale, profile=self.profiles.get(key, ""), dnt_terms=self.dnt_terms)
+        ctx = ValidateContext(locale=self.locale, profile=self.profiles.get(key, ""), dnt_terms=self.dnt_terms,
+                           project=self.project)
         return not any(f.severity == HARD for f in validate(english, value, ctx))
 
     def same_as_english(self, key: str, value: str | None) -> bool:
@@ -529,7 +532,8 @@ def _judge_for(project: ProjectRef, resource, adapter, ref, sources) -> _Judge:
             continue
     config = project.config
     return _Judge(english, profiles, ref.locale, config.dnt_terms,
-                  lambda key: config.identical_ok(resource.name, key, ref.locale, english.get(key)))
+                  lambda key: config.identical_ok(resource.name, key, ref.locale, english.get(key)),
+                  config.name)
 
 
 def _read(project: ProjectRef, ref: adapter_base.ResourceRef) -> bytes:

@@ -179,7 +179,7 @@ def way_out_for(project: ProjectRef, row: Row, findings, ref=None) -> tuple[str,
     resource = next((r for r in project.config.resources if r.name == row.resource_name), None)
     suggestion = collapse_repeat(row.value, row.locale, english=row.english,
                                  profile=(resource.profile if resource else None) or "generic",
-                                 dnt_terms=project.config.dnt_terms)
+                                 dnt_terms=project.config.dnt_terms, project=project.config.name)
     if suggestion is None or ref is None:
         return REVIEW, None
     try:

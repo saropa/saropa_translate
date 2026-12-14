@@ -264,6 +264,7 @@ class ProjectIndex:
             return row
         context = ValidateContext(locale=ref.locale, profile=spec.profile or entry.profile,
                                   dnt_terms=config.dnt_terms,
+                                  project=config.name,
                                   parity_exception=config.parity_exception(spec.name, key, ref.locale))
         row["problems"] = kinds.problems(validate(entry.english, entry.value, context), ref.path, key, ref.locale)
         return row
