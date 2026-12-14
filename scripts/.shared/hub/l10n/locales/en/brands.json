@@ -1,5 +1,5 @@
 {
-  "brands.help": "Suggest, accept or reject brand and do-not-translate words (reads English texts only)",
+  "brands.help": "Suggest, list, accept, reject and edit brand and do-not-translate words (reads English texts only)",
   "brands.suggest.help": "List brand-word suggestions found in the project's English texts (read only)",
   "brands.accept.help": "Keep these words in English in every language (stored for the project)",
   "brands.reject.help": "Refuse these suggestions so they are not offered again",
@@ -14,8 +14,23 @@
   "brands.suggest.head": "{count} suggested brand words in {strings} English texts of {project}:",
   "brands.suggest.row": "{term}: {uses} texts ({kind}); e.g. {example}",
   "brands.suggest.next": "Keep one in English with: translate.py brands accept {project} WORD. Refuse one with: translate.py brands reject {project} WORD.",
-  "brands.accepted": "Kept in English for {project}: {term}",
-  "brands.rejected": "Not a brand name for {project}: {term}",
+  "brands.accept_done": "Kept in English for {project}: {term}",
+  "brands.reject_done": "Not a brand name for {project}: {term}",
   "brands.unchanged": "Already recorded for {project}: {term}",
-  "brands.error.bad_term": "That word cannot be recorded: {reason}"
+  "brands.error.bad_term": "That word cannot be recorded: {reason}",
+  "brands.switch_off.help": "Stop keeping these built-in words as written for this project",
+  "brands.switch_on.help": "Keep these built-in words as written again for this project",
+  "brands.forget.help": "Take these words out of the accepted and refused lists (the Undo of accept and reject)",
+  "brands.list.help": "Show the brand list of the project in layers (read only)",
+  "brands.opt.json_list": "print the layers as JSON",
+  "brands.opt.json_change": "print which words changed as JSON",
+  "brands.switch_off_done": "Built-in word switched off for {project}: {term}",
+  "brands.switch_on_done": "Built-in word on again for {project}: {term}",
+  "brands.forget_done": "Back to undecided for {project}: {term}",
+  "brands.list.head": "{count} words kept as written in every language for {project}.",
+  "brands.list.accepted": "Added for this project: {terms}",
+  "brands.list.project": "In the project settings: {terms}",
+  "brands.list.tool_wide": "For every project: {terms}",
+  "brands.list.off": "Built-in words switched off: {terms}",
+  "brands.list.shipped": "Built-in words in use: {count}"
 }
