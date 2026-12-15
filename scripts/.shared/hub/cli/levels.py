@@ -150,8 +150,9 @@ def configure(parser) -> None:
         if name == "queue":
             child.add_argument("--include-translated", action="store_true",
                                help=t("cli.levels.opt.include_translated"))
-        # Review's Approve names its action, so the Undo it offers can take back exactly that action.
-        if name == "approve":
+        # Review's Approve names its action, so the Undo it offers can take back exactly that action. The editor's
+        # quick fix names its Queue action the same way, so its Undo takes back exactly that one marking.
+        if name in ("approve", "queue"):
             child.add_argument("--action-id", dest="action_id", metavar="ID", default=None,
                                help=t("cli.levels.opt.action_id"))
         # Fix (code review): Review said "Approved N texts." from the count it sent, although approve skips

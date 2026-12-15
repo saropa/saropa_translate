@@ -223,3 +223,28 @@ describe("problems panel: helpers", () => {
     assert.deepEqual(readChoices(get), { level: "warnings", unused: true, settings: false });
   });
 });
+
+describe("problems panel: fix on the line", () => {
+  it("a text problem a fix or new translation can clear carries its fix target; missing, unused and notes do not", () => {
+    const entries = panelEntries(doc(), choices("everything"), FOLDER, t);
+    const placeholder = entries.find((e) => e.rule === "placeholder_changed");
+    assert.ok(placeholder?.fix, "placeholder problems are fixable on the line");
+    assert.equal(placeholder!.fix!.project, "demo", "the tool takes the registered name, not the folder");
+    assert.equal(placeholder!.fix!.problemId, placeholder!.code);
+    assert.equal(placeholder!.fix!.resource, "lib/l10n/app_de.arb");
+    for (const e of entries.filter((x) => x.rule === "unused_text" || x.code.includes("."))) {
+      assert.equal(e.fix, undefined, e.code);
+    }
+  });
+
+  it("the controller finds the fix by line and message, and forgets it with the entries", () => {
+    const files: Map<string, PanelEntry[]>[] = [];
+    const controller = new PanelController({ replace: (m) => files.push(m), clear: () => files.push(new Map()) }, () => DEFAULT_CHOICES, t);
+    controller.onResult({ kind: "project", ok: true, at: "t", data: doc() } as unknown as CheckResult, FOLDER);
+    const entry = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).find((e) => e.fix)!;
+    assert.equal(controller.fixAt(entry.line, entry.message)?.key, entry.fix!.key);
+    controller.folderChanged(path.join(FOLDER, "other"));
+    assert.equal(controller.fixAt(entry.line, entry.message), null);
+  });
+});
+

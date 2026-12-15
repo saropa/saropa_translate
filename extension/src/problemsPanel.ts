@@ -10,8 +10,11 @@
  * problems are left out by the same filter the Problems screen uses. Saropa Lints' hard-coded strings are never
  * added: Lints reports them itself (one finding, one owner).
  *
- * One quick fix per entry, "Show in Saropa Translate": it opens the row (or the settings notes) where fix, edit and
- * "fine" already exist with their inline confirmation. Nothing is written from the editor.
+ * Quick fixes per entry: "Show in Saropa Translate" opens the row (or the settings notes) where fix, edit and "fine"
+ * already exist with their inline confirmation. A text problem a fix or a new translation can clear also gets the
+ * fix itself on its line ("Fix this string" / "Re-translate this string", services/findingFix.ts): a rule repair when
+ * one is safe, else the text is marked for the next run, with a backup and Undo in the notice. Nothing is translated
+ * from the editor.
  *
  * panelEntries is pure; PanelController owns the one collection through a small sink, so both are tested under
  * plain node. registerProblemsPanel (the only vscode user) requires vscode when called, like hover.ts.
@@ -21,6 +24,7 @@ import * as path from "path";
 import { CheckResult, ProjectCheck } from "./checks/types";
 import { DIAGNOSTIC_SOURCE, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
 import { kindLabel } from "./envelope";
+import { FindingFixTarget, fixTitle, isFixableRule } from "./services/findingFix";
 import { listedProblems } from "./screens/tabs/problemsModel";
 import { Translate } from "./types";
 
@@ -32,6 +36,8 @@ export const PANEL_CAP = 500;
 export const FINDING_LINK = "saropaTranslate.openFinding";
 /** The quick fix's command for a settings note or the remainder entry: the public page link. */
 export const PAGE_LINK = "saropaTranslate.openPage";
+/** The fix-on-the-line quick fix's command (registered by the extension; argument: a FindingFixTarget). */
+export const FIX_COMMAND = "saropaTranslate.fixFinding";
 
 /** The panel level picker (setting saropaTranslate.problemsPanel.level). */
 export type PanelLevel = "off" | "broken" | "warnings" | "everything";
@@ -71,6 +77,11 @@ export interface PanelEntry {
   code: string;
   tags: ("unnecessary")[];
   target: ShowTarget;
+  /**
+   * What the fix-on-the-line quick fix needs, only for a text problem a fix or a new translation can clear (never for
+   * a short label, a missing or unused text, a settings note). Absent: the entry has only "Show in Saropa Translate".
+   */
+  fix?: FindingFixTarget;
 }
 
 /** The remainder entry's internal id (one per check at most); its shown rule is RULE_MORE_PROBLEMS. */
@@ -150,8 +161,12 @@ export function panelEntries(doc: ProjectCheck, choices: PanelChoices, project: 
     }
     // The kind decides the readable rule; the hash stays the internal id for dedupe and the quick fix.
     const rule = ruleOfKind(p.kind);
+    // The tool takes the project by its registered name; a check with no name cannot be fixed from the editor.
+    const fix: FindingFixTarget | null = isFixableRule(rule) && doc.project?.name && p.resource && p.key && p.locale
+      ? { project: doc.project.name, problemId: p.id, resource: p.resource, key: p.key, locale: p.locale, language, rule } : null;
     out.push({ file: forward(p.file || p.resource), line: line || 1, severity, message: withRule(rule, parts.filter(Boolean).join(" ")),
-      rule, code: p.id, tags: [], target: { command: FINDING_LINK, args: { project, key: p.key, locale: p.locale, problemId: p.id } } });
+      rule, code: p.id, tags: [], target: { command: FINDING_LINK, args: { project, key: p.key, locale: p.locale, problemId: p.id } },
+      ...(fix ? { fix } : {}) });
   }
   addUnused(out, doc, choices, project, t);
   addNotes(out, doc, choices, project, t);
@@ -285,6 +300,8 @@ export class PanelController {
    * rule name, so it no longer identifies one entry; the quick fix finds its entry by place and text instead.
    */
   private byPlace = new Map<string, ShowTarget>();
+  /** The fix-on-the-line target per place, for the newest entries (same key as byPlace). */
+  private fixByPlace = new Map<string, FindingFixTarget>();
 
   constructor(private readonly sink: PanelSink, private readonly choices: () => PanelChoices, private readonly t: Translate) {}
 
@@ -317,6 +334,7 @@ export class PanelController {
     const entries = panelEntries(doc, choices, folder, this.t);
     this.targets = new Map(entries.map((e) => [e.code, e.target]));
     this.byPlace = new Map(entries.map((e) => [placeKey(e.line, e.message), e.target]));
+    this.fixByPlace = new Map(entries.filter((e) => !!e.fix).map((e) => [placeKey(e.line, e.message), e.fix!]));
     this.sink.replace(byFile(entries, folder));
   }
 
@@ -349,9 +367,15 @@ export class PanelController {
     return this.byPlace.get(placeKey(line, message)) || null;
   }
 
+  /** The fix-on-the-line target of a shown diagnostic, by its 1-based line and message; null when it has none (or is stale). */
+  fixAt(line: number, message: string): FindingFixTarget | null {
+    return this.fixByPlace.get(placeKey(line, message)) || null;
+  }
+
   private clear(): void {
     this.targets.clear();
     this.byPlace.clear();
+    this.fixByPlace.clear();
     this.sink.clear();
   }
 }
@@ -420,6 +444,15 @@ export function registerProblemsPanel(choices: () => PanelChoices, t: Translate)
         // An entry from an older result (the list was replaced meanwhile) has no target: no dead action.
         if (!target) {
           continue;
+        }
+        // The fix itself comes first (the preferred action, Ctrl+.), named for the act it does.
+        const fix = controller.fixAt(d.range.start.line + 1, d.message);
+        if (fix) {
+          const fixAction = new vscode.CodeAction(fixTitle(fix.rule, t), vscode.CodeActionKind.QuickFix);
+          fixAction.diagnostics = [d];
+          fixAction.isPreferred = true;
+          fixAction.command = { title: fixAction.title, command: FIX_COMMAND, arguments: [fix] };
+          actions.push(fixAction);
         }
         const action = new vscode.CodeAction(t("Show in Saropa Translate"), vscode.CodeActionKind.QuickFix);
         action.diagnostics = [d];

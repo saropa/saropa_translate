@@ -64,7 +64,9 @@ import { REAL_TIMERS } from "./checks/watch";
 import { CAPTURE_EXTENSIONS } from "./siblings/capture";
 import { CaptureLog } from "./siblings/captureLog";
 import { hoverProviders, kindWords } from "./hover";
-import { PanelController, readChoices, registerProblemsPanel } from "./problemsPanel";
+import { FIX_COMMAND, PanelController, readChoices, registerProblemsPanel } from "./problemsPanel";
+import { FindingFix, FindingFixTarget } from "./services/findingFix";
+import { problemsFiles } from "./screens/tabs/problems";
 import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
@@ -264,6 +266,8 @@ class Extension {
   private readonly afterRun: AfterRunAuto;
   /** The setting "Always remove broken translations" carried out after each project check (C12 points 1-2). */
   private readonly alwaysRemove: AlwaysRemoveBroken;
+  /** The quick fix on a flagged text's line: a rule repair, else the text marked for the next run (services/findingFix.ts). */
+  private readonly findingFix: FindingFix;
   /** The three screens (Setup, Translate, Check). */
   private readonly screens: ScreenHost;
   /** The open screen panels, to know whether the user can see a result (no notification then). */
@@ -543,6 +547,16 @@ class Extension {
         text: count === 1 ? t("Removed 1 broken translation in {project} (Always remove broken translations is on). The app shows US English there.", { project })
           : t("Removed {count} broken translations in {project} (Always remove broken translations is on). The app shows US English there.", { project, count }),
         actions: [{ label: t("Show Removed Translations"), run: () => this.openScreen("problems") }] }),
+    });
+    this.findingFix = new FindingFix({
+      t, start: (request) => this.runs.start(request), log: (line) => this.log.appendLine(line),
+      // The one notice gate: the outcome of a quick fix is always shown, one at a time with the window's other notices.
+      notify: (severity, text, actions) => this.notices.offer({ severity, text, actions }),
+      writeTemp: (text) => problemsFiles.writeTemp(text), removeTemp: (file) => problemsFiles.removeTemp(file),
+      // The tool's own action id format: 32 lowercase hex characters.
+      newActionId: () => crypto.randomUUID().replace(/-/g, ""),
+      openTranslate: () => this.openScreen("translate"), openProblems: () => this.openScreen("problems"),
+      openLog: (file) => void safe("extension open fix log", () => this.openFile(file)),
     });
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
@@ -2071,6 +2085,15 @@ class Extension {
     // W9: the dashboard's place is the Translate home, which holds Overview's language table now.
     register("saropaTranslate.openDashboard", () => this.openScreen("translate"));
     register("saropaTranslate.openFindings", () => this.openScreen("problems"));
+    // The lightbulb's fix on a flagged text's line (problemsPanel.ts): its click is the go-ahead for the rule repair or
+    // the marking; the outcome is always a notice. A malformed argument (a stale or foreign call) is ignored, never run.
+    register(FIX_COMMAND, (target?: unknown) => {
+      const x = target as Partial<FindingFixTarget> | null | undefined;
+      if (x && [x.project, x.problemId, x.resource, x.key, x.locale, x.language, x.rule].every((v) => typeof v === "string" && v)) {
+        return this.findingFix.fix(x as FindingFixTarget);
+      }
+      return undefined;
+    });
     register("saropaTranslate.refresh", () => this.refresh(true));
     register("saropaTranslate.statusMenu", () => this.statusMenu());
     // One place for everything under way (owner report 2026-12-04): status menu and the Command Palette. W4: the

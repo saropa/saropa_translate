@@ -483,6 +483,24 @@ class ApproveAcceptsTests(_Base):
         self.assertEqual((code, json.loads(out)["refused_reason"]), (1, "changed"))
         self.assertNotIn(("greeting", "de"), self.preview())
 
+    def test_queue_takes_an_action_id_and_undo_takes_back_exactly_that_marking(self):
+        """The editor quick fix names its Queue action; levels undo then removes that one marking (and reports it).
+
+        Why: the quick fix marks one text for the next run and offers Undo. Queue used to refuse --action-id
+        (only approve took it), so there was no way to take back exactly one marking.
+        """
+        sid = StringId(DE, "greeting", "de")
+        code, out, err = self.cli("queue", "seeded_app", "--select", self.select(False), "--reason", "Review screen",
+                                  "--action-id", self.ACTION, "--apply", "--json")
+        self.assertEqual(code, 0, out + err)
+        doc = json.loads(out)
+        self.assertEqual((doc["action"], doc["action_id"], doc["written"]), ("queue", self.ACTION, 1))
+        self.assertEqual(LevelStore.for_project(self.root).history(sid)[-1]["action_id"], self.ACTION)
+        code, out, err = self.undo()
+        self.assertEqual((code, json.loads(out)), (0, {"ok": True, "levels": 1, "findings": 0}), err)
+        # Undone: the store reads as before the marking, so the text is no longer queued.
+        self.assertEqual(LevelStore.for_project(self.root).level(sid, "failed"), "failed")
+
     def test_bad_action_id_is_usage(self):
         """A malformed id never reaches the history files."""
         code, _, err = self.cli("approve", "seeded_app", "--select", self.select(True), "--action-id", "x", "--apply")

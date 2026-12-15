@@ -234,6 +234,7 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "retranslate",
         "remove",
         "where"
       ],
@@ -274,6 +275,7 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "retranslate",
         "remove",
         "where"
       ],
@@ -369,6 +371,7 @@
       "words": [],
       "allow": null,
       "actions": [
+        "retranslate",
         "remove",
         "where"
       ],
@@ -408,6 +411,7 @@
       "words": [],
       "allow": "parity",
       "actions": [
+        "retranslate",
         "remove",
         "where"
       ],
@@ -495,6 +499,7 @@
       ],
       "allow": null,
       "actions": [
+        "retranslate",
         "keepText",
         "keepWord",
         "remove",
@@ -536,6 +541,7 @@
       "words": [],
       "allow": null,
       "actions": [
+        "retranslate",
         "revertEnglish",
         "remove",
         "where"
@@ -576,6 +582,7 @@
       "words": [],
       "allow": null,
       "actions": [
+        "retranslate",
         "remove",
         "where"
       ],
@@ -612,6 +619,7 @@
       ],
       "allow": "identical",
       "actions": [
+        "retranslate",
         "keepText",
         "keepWord",
         "remove"
@@ -655,6 +663,7 @@
       ],
       "allow": "identical",
       "actions": [
+        "retranslate",
         "keepText",
         "keepWord",
         "remove",

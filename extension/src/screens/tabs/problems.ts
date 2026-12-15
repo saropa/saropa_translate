@@ -74,6 +74,7 @@ import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "
 import { controller as overview, partCtx, repairCards, setTargetLine, shownResult } from "./overview";
 import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, applyMayHaveWritten, askAppUpdate, dismissAppUpdate,
   mayHaveWritten, recordRepairWrite, repairWroteAt, runAppUpdate, splitCounts } from "../repairStatus";
+import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
 import * as os from "os";
@@ -92,7 +93,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  BLOWUP_CHECK, FixAllView, checkerWasUpdated, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, checkerWasUpdated, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, canRetranslate, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -114,7 +115,7 @@ import { FixSummary, GUIDED_OPS, GuidedDeps, GuidedScope, guidedAnchor, guidedCh
 import { ImportOrigin, importArgs, newImportRunId } from "./reviewModel";
 import { ImportOptions, prepareImport, reviewHooks } from "./review";
 import { issueOfRow, toolFixable } from "./issuesModel";
-import { modelLabel, queueArgs, selectionJson } from "./reviewModel";
+import { levelsUndoArgs, modelLabel, queueArgs, selectionJson } from "./reviewModel";
 // The History filter is the Issues record drawn inside this screen: its controller runs with a context of its own
 // (historyCtx), the way Overview's Repairs needed card does (cardCtx). Fix N Problems also runs its project-file step.
 import { controller as issuesTab, fixProjectFiles, issuesState } from "./issues";
@@ -367,6 +368,11 @@ type Undo =
    * translations back, except any saved again since.
    */
   | { kind: "bad"; id: string }
+  /**
+   * Retranslate: the texts were marked for the next run under this action id (levels queue --action-id). Undo takes back
+   * exactly that marking (levels undo --action-id); no translation file was written, so there is no backup run.
+   */
+  | { kind: "queue"; actionId: string }
   /**
    * Fix N Problems: every Undo its steps made (rule fixes, unused-text removals, bad saved translations, project files),
    * oldest first, taken back newest first by one click. What an Undo could not reach stays here, so the next click
@@ -1317,7 +1323,8 @@ async function fixByRule(ctx: TabContext, rows: RowView[]): Promise<void> {
     // Only suggestions to check were chosen: the line names their fix, the Accept on each row.
     setNotice(ctx, "warn", review.length
       ? ctx.t("These suggestions need a check first. Read each one, then use Accept on its row.")
-      : ctx.t("None of these texts has a safe fix. A person who reads the language can fix them by hand: open For Translators."));
+      : ctx.t("None of these texts has a safe fix. A person who reads the language can fix them by hand: open For Translators."),
+    false, null, review.length ? undefined : openTabFix("translators", ctx.t("Open For Translators")));
     return;
   }
   await doFix(ctx, byRule);
@@ -1353,6 +1360,20 @@ function rejectSuggestion(ctx: TabContext, row: RowView | null): void {
   }
   mem.rejected = [...new Set([...mem.rejected, row.repair.id])];
   ctx.refresh();
+}
+
+/**
+ * The button of a warning that only a new check clears (a list that went stale, a read that never finished). The
+ * sentence used to tell the person to refresh; a card carries the button itself (UI guide 7.11 and 7.20).
+ */
+function checkAgainFix(ctx: TabContext): ScreenFix {
+  return { label: ctx.t("Check Again"), command: "saropaTranslate.refreshScreen" };
+}
+
+/** The button of a warning whose fix is on another tab: it opens that tab (a click, never automatic). */
+function openTabFix(tab: TabId, label: string): ScreenFix {
+  // The label arrives already translated: the string collector reads only literal t() calls.
+  return { label, tab };
 }
 
 /** Set the notice line and redraw (the visible outcome of an op that ran nothing). Standing Undos are not touched. */
@@ -1447,7 +1468,10 @@ function outdatedRefused(ctx: TabContext): boolean {
   if (!old) {
     return false;
   }
-  setNotice(ctx, "warn", ctx.t("{sentence} Use Reload Window at the top of this tab, then fix again.", { sentence: outdatedSentence(ctx.t, old) }));
+  // The notice carries Reload Window itself (the window restart clears the out-of-date state), so no sentence sends the
+  // person to a button elsewhere on the tab.
+  setNotice(ctx, "warn", ctx.t("{sentence} Reload the window, then fix again.", { sentence: outdatedSentence(ctx.t, old) }), false, null,
+    { label: ctx.t("Reload Window"), command: "workbench.action.reloadWindow" });
   return true;
 }
 
@@ -2419,7 +2443,8 @@ async function doFine(ctx: TabContext, rows: RowView[], reasonId: string): Promi
   // The hand tools sit in translatorActions (For Translators), so the check looks at both lists.
   const fine = rows.filter((r) => offers(r, "fine"));
   if (!fine.length) {
-    setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. A person who reads the language can edit them in For Translators."));
+    setNotice(ctx, "warn", ctx.t("These texts cannot be marked as fine here. A person who reads the language can edit them in For Translators."),
+      false, null, openTabFix("translators", ctx.t("Open For Translators")));
     return;
   }
   // Short labels and outdated texts go to their own command, one run per kind; every other check is accepted row by
@@ -2575,7 +2600,8 @@ async function doKeep(ctx: TabContext, row: RowView, word: string | null): Promi
   const value = word || row.key;
   // A word that is not in the row's English is not something this row offered.
   if (word && !row.words.includes(word)) {
-    setNotice(ctx, "bad", ctx.t("That word is not part of this text."));
+    // The list the click came from is stale (the row's English changed): a new check redraws the row with its real words.
+    setNotice(ctx, "bad", ctx.t("That word is not part of this text."), false, null, checkAgainFix(ctx));
     return;
   }
   const outcome = await ctx.run({ label: word ? ctx.t("Keeping {word} in English", { word }) : ctx.t("Keeping this text in English"),
@@ -2722,12 +2748,14 @@ async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
   const cause = outcome.cause;
   if (cause?.code === "all_held") {
     // The checks held the new text back again: the row's Edit button is the fix that is left.
-    setNotice(ctx, "warn", ctx.t("Not written: the checks held the new text back again. Write it by hand in For Translators."));
+    setNotice(ctx, "warn", ctx.t("Not written: the checks held the new text back again. Write it by hand in For Translators."),
+      false, null, openTabFix("translators", ctx.t("Open For Translators")));
     return;
   }
   if (cause) {
     // Any other reason (writes refused, nothing to send): the cause's own words and fix.
-    setNotice(ctx, "warn", `${cause.line} ${cause.fix}`);
+    // The cause's own button (Open Review, Open Problems...) comes with its words, so the warning is never a dead end.
+    setNotice(ctx, "warn", `${cause.line} ${cause.fix}`, false, null, undefined, cause.action);
     return;
   }
   setNotice(ctx, "ok", ctx.t("Sent once more. The list updates after the next check."));
@@ -2892,6 +2920,20 @@ async function runEntry(ctx: TabContext, entry: UndoEntry): Promise<void> {
     await undoBad(ctx, entry, undo.id);
     return;
   }
+  // Retranslate's marking: taken back by its action id; a refusal for good (the text changed since) ends the Undo with its reason.
+  if (undo.kind === "queue") {
+    const outcome = await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: levelsUndoArgs(projectArg(ctx), undo.actionId),
+      writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
+    const doc = record(outcome.json);
+    if (outcome.ok && doc.ok !== false) {
+      endUndo(ctx, entry, "ok", ctx.t("Undone: the texts are no longer marked for the next run."));
+    } else if (typeof doc.refused_reason === "string") {
+      endUndo(ctx, entry, "neutral", typeof doc.reason === "string" && doc.reason ? doc.reason : ctx.t("The marking was already undone or the texts changed since."));
+    } else {
+      keepUndo(ctx, entry, "bad", refusal(ctx, outcome), outcome.log);
+    }
+    return;
+  }
   if (undo.kind === "files") {
     await undoFiles(ctx, entry, undo);
     return;
@@ -3040,7 +3082,8 @@ function clickedUnusedRows(ctx: TabContext, tokenIds: readonly string[]): RowVie
   const rows = rowsOf(ctx, { ids }).filter((r) => r.actions.includes("removeUnused"));
   if (!rows.length) {
     // The list changed between the redraw and the click: nothing was removed, and the line says what to do.
-    setNotice(ctx, "warn", ctx.t("The list changed before the click, so nothing was removed. Press the button again."));
+    // A new check redraws the list; the button names that fix instead of leaving "press the button again" to guess.
+    setNotice(ctx, "warn", ctx.t("The list changed before the click, so nothing was removed. Check again for the new list."), false, null, checkAgainFix(ctx));
     return null;
   }
   return rows;
@@ -3229,8 +3272,8 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
             setResult(ctx, "warn", ctx.t("The removal finished, but its answer could not be read, so some texts may have been removed from the language files. Undo puts every language file back as it was. Click Refresh at the top of this screen to see what is left."),
               { kind: "files", run: cutOff, what: "unused", ids: [], locales: writesLocales }, "", outcome.log);
           } else {
-            setNotice(ctx, "warn", ctx.t("The removal finished, but its answer could not be read. Click Refresh at the top of this screen to see what is left."),
-              false, outcome.log);
+            setNotice(ctx, "warn", ctx.t("The removal finished, but its answer could not be read. Check again to see what is left."),
+              false, outcome.log, checkAgainFix(ctx));
           }
           return;
         }
@@ -3471,16 +3514,18 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       if (writeBlocked(ctx)) {
         return;
       }
-      const rows = rowsOf(ctx, args).filter((r) => needsRetranslation(r));
+      const rows = rowsOf(ctx, args).filter((r) => canRetranslate(r));
       if (!rows.length) {
         setNotice(ctx, "neutral", t("That text is no longer on the list."));
         return;
       }
       const file = problemsFiles.writeTemp(selectionJson(rows));
+      // The action id names this marking, so the result line's Undo takes back exactly it (levels undo --action-id).
+      const actionId = reviewHooks.newActionId();
       let outcome: RunOutcome;
       try {
         outcome = await ctx.run({ label: rows.length === 1 ? t("Marking 1 text for the next run") : t("Marking {count} texts for the next run", { count: rows.length }),
-          script: "translate", args: queueArgs(projectArg(ctx), file), writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
+          script: "translate", args: [...queueArgs(projectArg(ctx), file), "--action-id", actionId, "--json"], writesProject: true, writesLocales: [], log: "onFailure", resultInTab: true });
       } finally {
         problemsFiles.removeTemp(file);
       }
@@ -3488,11 +3533,20 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         sayRunFailed(ctx, outcome, t("The texts could not be marked for the next run."));
         return;
       }
-      // The fix of this line is Translate, where the owner starts the run: this button never does.
-      setNotice(ctx, "ok", rows.length === 1
-        ? t("1 text is marked for the next translation run. Nothing was translated. Start the run on Translate when ready.")
-        : t("{count} texts are marked for the next translation run. Nothing was translated. Start the run on Translate when ready.", { count: rows.length }),
-      false, outcome.log, { label: t("Open Translate"), tab: "translate" });
+      // The fix of this line is Translate, where the owner starts the run: this button never does. The line keeps its
+      // Open Translate button and gains Undo (the marking is reversible, so it runs on the click with no question).
+      const marked = record(outcome.json).written;
+      // Exit 0 with nothing written: the texts are already marked, approved or locked, so no Undo exists to offer. The
+      // line says what to do (the row's own buttons) instead of claiming a marking.
+      if (typeof marked === "number" && marked < 1) {
+        setNotice(ctx, "neutral", t("Nothing was marked: the text is already marked, approved or locked. Use Edit on its row to change it by hand."), false, outcome.log);
+        return;
+      }
+      const count = typeof marked === "number" ? marked : rows.length;
+      setResult(ctx, "ok", count === 1
+        ? t("1 text is marked for the next translation run. Nothing was translated. Start the run on Translate when ready. Undo takes the marking back.")
+        : t("{count} texts are marked for the next translation run. Nothing was translated. Start the run on Translate when ready. Undo takes the marking back.", { count }),
+      { kind: "queue", actionId }, "", outcome.log);
       return;
     }
     case "fix":
@@ -3956,7 +4010,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const known = problemsState(ctx).languages.find((l) => l.locale === locale && l.missing > 0);
       if (!known) {
         // The screen showed a language that is done by now (a stale list): the line names its fix, a new check.
-        setNotice(ctx, "warn", t("That language has nothing left to translate. Use Refresh List to update the list."));
+        setNotice(ctx, "warn", t("That language has nothing left to translate. The list is out of date."), false, null, checkAgainFix(ctx));
         return;
       }
       if (ctx.open) {
@@ -3965,7 +4019,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       }
       // A host without cross-tab opening still gives the click a visible outcome with the way there.
       // Fix (item 13): the line named the old screens (Run, then Translate); the screen is Translate now.
-      setNotice(ctx, "warn", t("Open Translate, then press Translate."));
+      setNotice(ctx, "warn", t("Translate runs from its own tab."), false, null, openTabFix("translate", ctx.t("Open Translate")));
       return;
     }
     case "loadAll":

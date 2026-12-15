@@ -41,6 +41,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 Fewer false alarms from the garble checker on repeated words and on short acronyms. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-1)
 
+### Added
+
+- Every problem listed on Problems can be fixed from its card: Retranslate (mark the text for the next run, no model, Undo on the result line) now shows on every kind with a saved translation that has no rule fix (brand name, placeholder, plural, markup, English left, short label, wrong script, outdated), not only garbled text; the same fix is the lightbulb quick fix "Fix this string" / "Re-translate this string" on the diagnostic in the editor (rule repair with backup and Undo first, else the text is marked for the next run, always with a notice); `levels queue` takes `--action-id` so Undo takes back exactly that marking.
+
 ### Fixed
 
 - Garble checker: a repeated word with a colon, Arabic comma or dash between the copies and more text around them (`تم: تم تغيير`) is no longer flagged as a stutter, an Arabic `واحدة واحدة` is excused when the English says "one" twice, and `length.ratio` skips English of two characters or fewer (`FS`, `AI`); real stutters and truncations are still flagged.

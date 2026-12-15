@@ -363,6 +363,26 @@ export interface FixAllView {
   retranslate: number;
 }
 
+/**
+ * The problem kinds whose saved translation a new translation can replace (owner: everything listed on Problems is
+ * fixable from the screen). A kind outside this list has its own way: a missing text is translated by the next run (the
+ * Translate block), an unused text is removed (Remove Unused Texts). One list, used by the row button, its handler and
+ * the editor quick fix (services/findingFix.ts, through the readable rule names).
+ */
+export const RETRANSLATE_KINDS: readonly string[] = [
+  "placeholder_changed", "plural_broken", "markup_broken", "english_left", "garbage", "short_label", "brand_changed",
+  "script_wrong", "outdated",
+];
+
+/**
+ * True when Retranslate (mark the text for the next run, no model) is a fix this row can have: its kind is in
+ * RETRANSLATE_KINDS and a translation is saved. Wider than needsRetranslation (looped or garbled values only), which
+ * still decides what Fix N Problems counts and sends.
+ */
+export function canRetranslate(row: Pick<RowView, "kind" | "locale" | "value">): boolean {
+  return RETRANSLATE_KINDS.includes(row.kind) && !!row.locale && row.value !== null;
+}
+
 /** True for a row whose value needs new words from the model (a looped or garbled value): only Retranslate queues it. */
 export function needsRetranslation(row: Pick<RowView, "kind" | "locale" | "value">): boolean {
   // Garbage covers looped words and garbled output; a text with no saved value has nothing to queue again.
@@ -861,8 +881,12 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
       actions.splice(afterFix(actions), 0, "retry");
     }
     // A looped or garbled saved value cannot be fixed by a rule: it needs new words. Retranslate queues it (no model run).
-    if (needsRetranslation({ kind: p.kind, locale: p.locale, value: p.value }) && !actions.includes("retranslate")) {
-      actions.splice(afterFix(actions), 0, "retranslate");
+    // Every other kind with a saved translation gets the same button when no rule fix exists (owner: all listed problems
+    // are fixable here): the rule fix stays the first choice, a new translation is the fallback.
+    if ((needsRetranslation({ kind: p.kind, locale: p.locale, value: p.value }) || (!repair && canRetranslate({ kind: p.kind, locale: p.locale, value: p.value })))
+      && !actions.includes("retranslate")) {
+      // After Translate Again when the row has it (the model retry is the first next step), else right after the fix.
+      actions.splice(actions.includes("retry") ? actions.indexOf("retry") + 1 : afterFix(actions), 0, "retranslate");
     }
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,

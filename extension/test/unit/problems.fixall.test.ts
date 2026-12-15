@@ -72,6 +72,47 @@ describe("Retranslate", () => {
   });
 });
 
+describe("Retranslate on every kind with a saved translation", () => {
+  /** The fixture plus one broken brand-name text no rule can fix (no repair, no skip reason needed for the button). */
+  function branded() {
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const problem = { id: "p-bbbbbbbbbbbbbbbb", kind: "brand_changed", severity: "broken", checks: ["brand.kept"], resource: "lib/l10n/app_de.arb",
+      key: "toolName", locale: "de", english: "Use VS Code", value: "Visual Studio verwenden", detail: "brand name dropped",
+      known: false, found_by: [], fix: { available: false, id: null }, where: [], file: "lib/l10n/app_de.arb", line: 11 };
+    check.problems = [...check.problems, problem] as ProjectCheck["problems"];
+    return { problem, r: rig({ checks: { project: passed("project", check), repairs: passed("repairs", repairsData()) },
+      outcome: (req) => (req.args[0] === "levels" && req.args[1] === "queue" ? { json: { written: 1 } } : req.args[1] === "undo" ? { json: { ok: true, levels: 1, findings: 0 } } : {}) }) };
+  }
+
+  it("a brand-name problem without a rule fix offers Retranslate, which marks it with an action id and offers Undo", async () => {
+    const { problem, r } = branded();
+    const row = r.state().rows.find((x) => x.id === problem.id)!;
+    assert.ok(row.actions.includes("retranslate"), "every listed problem has a fix button");
+    await controller.handle("retranslate", { ids: [problem.id] }, r.ctx);
+    const queue = r.runs[0];
+    assert.deepEqual(queue.args.slice(0, 2), ["levels", "queue"]);
+    assert.ok(!queue.ownerGo, "marking never asks for the model go-ahead");
+    const at = queue.args.indexOf("--action-id");
+    assert.match(queue.args[at + 1], /^[0-9a-f]{32}$/);
+    // The result line carries Undo (a reversible action runs on the click), and says nothing was translated.
+    const state = r.state();
+    assert.equal(state.undos.length, 1);
+    assert.match(state.undos[0].text, /Nothing was translated.*Undo takes the marking back/);
+    await controller.handle("undo", null, r.ctx);
+    const undo = r.runs.find((x) => x.args[1] === "undo")!;
+    assert.deepEqual(undo.args.slice(0, 5), ["levels", "undo", "my_app", "--action-id", queue.args[at + 1]]);
+    assert.equal(r.state().undos.length, 0);
+  });
+
+  it("nothing written (already marked) says so and offers no Undo", async () => {
+    const { problem, r } = branded();
+    const quiet = rig({ checks: r.checks, outcome: () => ({ json: { written: 0 } }) });
+    await controller.handle("retranslate", { ids: [problem.id] }, quiet.ctx);
+    assert.equal(quiet.state().undos.length, 0);
+    assert.match(quiet.state().notice!.text, /Nothing was marked.*Edit/);
+  });
+});
+
 describe("Issues is the History filter of Problems", () => {
   it("has no tab of its own but stays a tab id", () => {
     assert.ok(HIDDEN_TABS.includes("issues"));
