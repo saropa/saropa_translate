@@ -129,7 +129,8 @@ describe("Problems: broken files (screen)", () => {
     s.show(JSON.parse(JSON.stringify(rig({ checks: { project: passed("project", check) } }).state())));
     const text = s.panel().textContent;
     assert.match(text, /German cannot be read: its translation file is not valid JSON at line 3, column 7/);
-    assert.match(text, /There is no automatic fix\. Correct that place by hand, then check again\./);
+    // The card's fix sentence (problems.broken.json_fix) says the check reruns on save, so no "check again" step is asked of the person.
+    assert.match(text, /There is no automatic fix\. Correct that place by hand; the check runs again when the file is saved\./);
     assert.equal(s.panel().findAll((el: FakeElement) => el.tagName === "button" && el.textContent === "Resolve Conflict").length, 0);
     assert.equal(s.panel().findAll((el: FakeElement) => el.tagName === "button" && el.textContent === "Open File").length, 1);
   });
