@@ -97,7 +97,7 @@ export interface WebsiteState {
   prereq: { state: PrereqData["state"]; version: string | null; minimum: string; path: string | null } | null;
   project: string | null;
   /** The status read: loading, failed (its sentence and log) or ready. */
-  read: { state: "loading" | "failed" | "ready"; line: string | null; logRef: string | null };
+  read: { state: "loading" | "failed" | "ready" | "not_applicable"; line: string | null; logRef: string | null };
   /** Whether the tool may write this project, as every tab with a write shows it. */
   approval: { state: ApprovalState; switch: ApprovalSwitch | null; note: { text: string; logRef: string | null } | null };
   /** The publish gate: the bar as a whole percent, a row per started language and the problems met reading them. */
@@ -205,7 +205,9 @@ export function websiteState(ctx: TabContext): WebsiteState {
   const result = ctx.check<SiteData>("site");
   const data = dataOf(result);
   const canWrite = approval === "ok_or_unknown";
+  // A project with no website (no site block) is neutral information with its own sentence, never a failed read.
   const read: WebsiteState["read"] = !result ? { state: "loading", line: null, logRef: null }
+    : data?.notApplicable ? { state: "not_applicable", line: data.notApplicable, logRef: null }
     : data ? { state: "ready", line: null, logRef: null }
       : { state: "failed", line: result.error?.line ?? ctx.t("The website could not be read."), logRef: result.error?.log ? ctx.ref(result.error.log) : null };
   const stems = data ? data.status.catalogs.map((c) => c.stem) : [];

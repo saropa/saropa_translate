@@ -16,6 +16,8 @@
   "site_cli.done": "{action} finished for {project}.",
   "site_cli.error.config": "The project could not be read ({error}). Pick a registered project in Projects, or open the folder that holds .saropa/translate/, then try again.",
   "site_cli.error.site_config": "The project's settings have no usable site block: {problems}. Open the project's config.yaml, fix the entries named here, then try again.",
+  "site_cli.not_applicable": "This project has no website, so there is nothing to check here. A project with a website needs a site block in its config.yaml with site.site_base, site.catalog_dir, site.tm_dir and site.pages.",
+  "site_cli.error.no_site": "This project has no website settings, so this step has nothing to work on. Add a site block to the project's config.yaml with site.site_base, site.catalog_dir, site.tm_dir and site.pages, then try again.",
   "site_cli.error.no_generator": "Say which generator to run: {valid}.",
   "site_cli.error.no_resource": "The project has no html_tm resource, so there is no translation run to scope. Add the site's resource under Setup > Languages first.",
   "site_cli.error.scope_write": "The choice was not saved ({detail}). Allow changes for this project under Projects, then try again.",

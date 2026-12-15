@@ -239,8 +239,18 @@ def parse(raw: object) -> SiteConfig:
         generators=dict(generators), all_stems=stems)
 
 
+# The fields a site block cannot do without; no default can be inferred for any of them, so a missing block names them.
+REQUIRED_FIELDS = ("site.site_base", "site.catalog_dir", "site.tm_dir", "site.pages")
+
+
+def has_site(extra: Mapping) -> bool:
+    """True when the project declares a ``site`` block. An app project has none, and that is a normal state."""
+    return "site" in extra
+
+
 def from_project(extra: Mapping) -> SiteConfig:
     """The site config of a loaded project (``ProjectConfig.extra``); ``SiteConfigError`` when it has no ``site`` block."""
-    if "site" not in extra:
-        raise SiteConfigError(["site: the project config has no site block"])
+    if not has_site(extra):
+        # Name every field the block needs: "no site block" alone gave the person nothing to add.
+        raise SiteConfigError([f"the project config has no site block; add {', '.join(REQUIRED_FIELDS)}"])
     return parse(extra["site"])

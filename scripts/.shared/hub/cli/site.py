@@ -86,6 +86,10 @@ class _Refused(Exception):
     """The action cannot go on; the sentence says what failed, why and what to do."""
 
 
+class _NotApplicable(Exception):
+    """The project has no website: a result, not a failure (exit 0). Carries the project's name for the document."""
+
+
 def _load(args):
     """``(target, root, site config)``; raises ``_Refused`` with the sentence when the project cannot be used."""
     from hub.site import config as site_config  # noqa: PLC0415 - read only by this command
@@ -95,6 +99,12 @@ def _load(args):
         config = project_config.load(target.root, target.name, fallback=target.hub_config)
     except (LookupError, registry.RegistryError, project_config.ConfigError, OSError, ValueError) as exc:
         raise _Refused(t("site_cli.error.config", error=str(exc))) from exc
+    if not site_config.has_site(config.extra):
+        # No site block is a normal state (an app project), not bad settings: status reports it as "not applicable";
+        # every other action cannot work without a site, so it is refused with the exact fields to add.
+        if args.action == "status":
+            raise _NotApplicable(config.name)
+        raise _Refused(t("site_cli.error.no_site"))
     try:
         cfg = site_config.from_project(config.extra)
     except site_config.SiteConfigError as exc:
@@ -318,6 +328,9 @@ def _print(args, doc: dict) -> None:
         _common.print_json(doc)
         return
     _say(t("site_cli.done", action=args.action, project=args.project))
+    # The "no website" answer carries its own sentence (what it means and where to add a site block).
+    if doc.get("message"):
+        _say(doc["message"])
     for key in ("written", "would_write"):
         for path in doc.get(key) or []:
             _say(f"{key}: {path}")
@@ -333,6 +346,12 @@ def run(args) -> int:
     """Run one action; 0 done, 1 refused or failed, 2 unknown project or bad settings."""
     try:
         target, root, cfg, config = _load(args)
+    except _NotApplicable as exc:
+        # Distinct "no website" answer: exit 0 so no caller treats it as an error; the sentence says where to add one.
+        doc = {"schema": SCHEMA, "action": args.action, "project": str(exc), "applied": False, "status": "not_applicable",
+               "message": t("site_cli.not_applicable"), "catalogs": [], "gate": [], "problems": []}
+        _print(args, doc)
+        return _common.OK
     except _Refused as exc:
         return _fail(args, str(exc), _common.USAGE)
     try:

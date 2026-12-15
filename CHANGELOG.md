@@ -45,6 +45,7 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 
 - Garble checker: a repeated word with a colon, Arabic comma or dash between the copies and more text around them (`تم: تم تغيير`) is no longer flagged as a stutter, an Arabic `واحدة واحدة` is excused when the English says "one" twice, and `length.ratio` skips English of two characters or fewer (`FS`, `AI`); real stutters and truncations are still flagged.
 - Flutter's "plural part is overridden by a later plural part" warning on Persian, French, Hindi, Bengali and Portuguese files is cleared: where the `one` form serves exactly 0 and 1, the earlier of a differently worded `=1`/`one` pair (the branch gen-l10n already ignores) is removed, as long as the kept form writes the count, so the app shows the same text as before, and a run now applies this by itself with a backup and Undo.
+- Translate > Website on a project with no website (an app project with no `site` block) now says so as plain information instead of failing with "no usable site block"; `site <folder> status --json` answers `not_applicable` with exit 0, and any other site step names the fields to add (`site.site_base`, `site.catalog_dir`, `site.tm_dir`, `site.pages`).
 
 ### Internal
 

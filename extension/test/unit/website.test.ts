@@ -41,7 +41,7 @@ function siteData(over: Partial<SiteData> = {}): SiteData {
         { locale: "fr", started: true, percent: 97, ships: true, short_by_words: 0, message: "French ships." }] },
     scope: { schema: "site.v1", action: "scope", project: "my_site", resource: "pages", skipped: ["articles-generated"], default_skipped: ["articles-generated"],
       catalogs: [{ stem: "index", skipped: false }, { stem: "about", skipped: false }, { stem: "articles-generated", skipped: true }], written: false },
-    scopeRefused: null, ...over,
+    scopeRefused: null, notApplicable: null, ...over,
   };
 }
 
@@ -568,6 +568,22 @@ describe("website: the check, the registry and the inventory", () => {
     assert.equal(got.scopeRefused, "No website translation.");
   });
 
+  it("a project with no website is not applicable: one status call, no scope call, the tool's sentence kept", async () => {
+    const message = "This project has no website, so there is nothing to check here. Add site.site_base, site.catalog_dir, site.tm_dir and site.pages.";
+    const { ctx, calls } = checkCtx([{ code: 0, json: { schema: "site.v1", action: "status", project: "app", applied: false, status: "not_applicable", message,
+      catalogs: [], gate: [], problems: [] } }]);
+    const got = await runSite(ctx);
+    // The scope read would only be refused, so it is never asked.
+    assert.deepEqual(calls, [["site", FOLDER, "status", "--json"]]);
+    assert.equal(got.notApplicable, message);
+    assert.equal(got.scope, null);
+    // The tab shows it as neutral information with the sentence, not as a failed read.
+    const s = websiteState(fakeCtx({ ...results(true, null), site: passed("site", got) }).ctx);
+    assert.equal(s.read.state, "not_applicable");
+    assert.equal(s.read.line, message);
+    assert.equal(s.read.logRef, null);
+  });
+
   it("the tab is registered on the Translate screen after Commit, with a control for every site function", () => {
     assert.deepEqual([...SECTION_TABS.run], ["translate", "activity", "review", "finish", "website"]);
     assert.equal(controller.section, "run");
@@ -773,6 +789,16 @@ describe("website screen", () => {
     assert.ok(!s.root.textContent.includes("German test run"));
     s.buttons("Check Again")[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "website", op: "recheck", args: null });
+  });
+
+  it("a project with no website shows one neutral sentence: no warning marker, no failure, no write card", () => {
+    const message = "This project has no website, so there is nothing to check here. Add site.site_base, site.catalog_dir, site.tm_dir and site.pages.";
+    const s = screen(stateFor({ ...results(true, null), site: passed("site", siteData({ notApplicable: message })) }));
+    assert.ok(s.root.textContent.includes(message));
+    // Neutral info: no Check Again (that is a failure's fix), no status marker, none of the website cards.
+    assert.equal(s.buttons("Check Again").length, 0);
+    assert.ok(!s.root.textContent.includes("German test run"));
+    assert.equal(s.root.findAll((e) => (e.getAttribute("class") || "").includes("kit-failure")).length, 0);
   });
 
   it("the tab shows no blue button and its folds start closed apart from Languages", () => {

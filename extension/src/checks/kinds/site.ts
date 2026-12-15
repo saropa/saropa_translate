@@ -55,6 +55,10 @@ export interface SiteStatus {
   bar: number;
   gate: SiteGateRow[];
   problems: SiteNote[];
+  /** "not_applicable" when the project has no website (no `site` block); absent for a website project. */
+  status?: "not_applicable";
+  /** For not_applicable: the plain sentence (no website here, and which fields a site block needs). */
+  message?: string;
 }
 
 /** The `site scope` document: what a translation run skips. */
@@ -79,6 +83,11 @@ export interface SiteData {
   scope: SiteScope | null;
   /** The sentence of the refused scope read, shown in the scope card with its fix. */
   scopeRefused: string | null;
+  /**
+   * The sentence of a project that has no website (an app project), else null. This is a normal state, not a failure:
+   * the tab shows it as neutral information and offers no website cards.
+   */
+  notApplicable: string | null;
 }
 
 /** Read a site document of one action; anything that is not site.v1 is a failure with one plain line. */
@@ -105,6 +114,12 @@ export async function runSite(ctx: CheckContext): Promise<SiteData> {
   ctx.step?.({ id: "site_status", index: 1, total: 2 });
   const out = await ctx.cli(["site", folder, "status", "--json"]);
   const status = parseSite<SiteStatus>(out.json, "status", out.stderr, "The website could not be read.");
+  // A project with no site block answers "not_applicable" (exit 0). Stop here: the scope read would only be refused,
+  // and the empty lists keep every consumer of the status safe.
+  if (status.status === "not_applicable") {
+    return { status: { ...status, catalogs: [], gate: [], problems: [] }, scope: null, scopeRefused: null,
+      notApplicable: status.message || "This project has no website, so there is nothing to check here." };
+  }
   if (!Array.isArray(status.catalogs) || !Array.isArray(status.gate)) {
     throw new CheckFailed("The website could not be read.", out.stderr);
   }
@@ -113,12 +128,12 @@ export async function runSite(ctx: CheckContext): Promise<SiteData> {
     const read = await ctx.cli(["site", folder, "scope", "--json"]);
     const doc = read.json as (SiteScope & { refused?: unknown }) | null;
     if (doc && doc.schema === "site.v1" && doc.action === "scope" && Array.isArray(doc.skipped)) {
-      return { status, scope: doc, scopeRefused: null };
+      return { status, scope: doc, scopeRefused: null, notApplicable: null };
     }
-    return { status, scope: null, scopeRefused: typeof doc?.refused === "string" ? doc.refused : null };
+    return { status, scope: null, scopeRefused: typeof doc?.refused === "string" ? doc.refused : null, notApplicable: null };
   } catch {
     // The status already says what the site has; the scope card tells the person to read again.
-    return { status, scope: null, scopeRefused: null };
+    return { status, scope: null, scopeRefused: null, notApplicable: null };
   }
 }
 

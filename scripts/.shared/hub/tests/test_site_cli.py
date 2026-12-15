@@ -173,5 +173,43 @@ class UnapprovedProjectTests(SiteCliTests):
     test_scope_set_writes_through_projconf_and_reaches_the_adapter = None
 
 
+class NoSiteBlockTests(unittest.TestCase):
+    """An app project: valid config, no ``site`` block. That is a normal state, not a failure."""
+
+    approved = True
+    # Borrow the fixture and the runner of the site tests without inheriting (and rerunning) their test methods.
+    setUp = SiteCliTests.setUp
+    tearDown = SiteCliTests.tearDown
+    site = SiteCliTests.site
+
+    def _drop_site_block(self) -> None:
+        """Rewrite the project's config without its site block (what an app project has)."""
+        path = self.root / ".saropa/translate/config.yaml"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        del config["site"]
+        _json(path, config)
+
+    def test_status_reports_not_applicable_with_exit_zero(self) -> None:
+        """Status answers "no website" as a result: exit 0, a distinct status and the fields to add, no error."""
+        self._drop_site_block()
+        code, doc, err = self.site("status")
+        self.assertEqual(code, 0)
+        self.assertEqual(doc["status"], "not_applicable")
+        self.assertNotIn("refused", doc)
+        self.assertEqual(err, "")
+        for field in ("site.site_base", "site.catalog_dir", "site.tm_dir", "site.pages"):
+            self.assertIn(field, doc["message"])
+
+    def test_other_actions_name_the_fields_to_add(self) -> None:
+        """Any other action cannot work without a site: refused, naming each field and where to add it."""
+        self._drop_site_block()
+        code, doc, _ = self.site("gate")
+        # 2: the project's settings cannot serve this action (the same code as other bad settings).
+        self.assertEqual(code, 2)
+        for field in ("site.site_base", "site.catalog_dir", "site.tm_dir", "site.pages"):
+            self.assertIn(field, doc["refused"])
+        self.assertIn("config.yaml", doc["refused"])
+
+
 if __name__ == "__main__":
     unittest.main()

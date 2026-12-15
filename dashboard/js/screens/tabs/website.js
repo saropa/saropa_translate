@@ -218,12 +218,15 @@
     const failed = state.read.state === "failed" ? kit.failure({ line: state.read.line, fix: t(state.read.logRef ? "website.failed_fix" : "website.failed_fix_no_log"),
       retry: { label: t("website.recheck"), onClick: function () { ctx.op("recheck"); } },
       onOpenLog: state.read.logRef ? function () { ctx.openRef(state.read.logRef); } : null }) : null;
-    const allow = a.state === "needed" ? kit.approvalLine({ state: "needed", text: t("website.approval"), primary: false, switch: a.switch || null,
+    // No website in this project: neutral information (no marker), with the sentence saying what to add and where.
+    // Nothing can be written, so Allow Changes is not offered.
+    const none = state.read.state === "not_applicable" ? noteLine("neutral", state.read.line) : null;
+    const allow = none ? null : a.state === "needed" ? kit.approvalLine({ state: "needed", text: t("website.approval"), primary: false, switch: a.switch || null,
       onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } })
       : a.state === "read_only" ? kit.approvalLine({ state: "read_only" }) : null;
     return el("div", { class: "kit-card lang-card web-intro" }, [
       el("h2", { class: "kit-headline-title" }, el("span", { text: t("website.title", { project: name }) })),
-      sentence(t("website.about"), true), failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
+      none ? null : sentence(t("website.about"), true), none, failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
       a.note ? noteLine("problem", a.note.text, logButton(a.note.logRef, ctx)) : null, kit.runSlot(anchor("intro"))]);
   }
 
@@ -465,7 +468,8 @@
 
   /** The cards, in order. A failed read shows its failure and nothing that would only fail the same way. */
   function cards(state, ctx) {
-    if (state.read.state === "failed") { return [introCard(state, ctx)]; }
+    // A failed read, or a project with no website, shows the intro alone: the other cards would have nothing to act on.
+    if (state.read.state === "failed" || state.read.state === "not_applicable") { return [introCard(state, ctx)]; }
     return [introCard(state, ctx), gateCard(state, ctx).node, textsCard(state, ctx).node, buildCard(state, ctx).node, sitemapCard(state, ctx).node,
       generatorsCard(state, ctx).node, scopeCard(state, ctx).node, testCard(state, ctx).node];
   }
