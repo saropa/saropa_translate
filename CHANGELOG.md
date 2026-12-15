@@ -31,7 +31,6 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
-- `sidebarModel.doubledPluralTexts` reads the repairs check's `plurals` block (texts plus texts left for a hand edit) for the sidebar Problems row; two tests in `test/unit/sidebar.test.ts` pin the yellow level, the sentence and that red stays red.
 
     Published version: "version" in extension/package.json.
 -->
@@ -64,6 +63,7 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 - `plural_forms.overridden_choice` no longer depends on the language table (`flutter_zero_one`); a pair whose kept text has no count placeholder is still left for a hand edit, and the Problems card and CLI sentence for those texts now say why
 - `projconf change --op set-locale-lists` (contract `project-config-change.v1`) stores a picked file as the explicit `locale_lists`; project check `language_lists.choices` (contract `project-check.v1`) lists the competing files with the best candidate; detection takes `picks`; `locale_lists` is a managed settings key
 - `validate/endonyms.py` is the one table of native language names: regional rows added and `native_name()` for the lists that hold native names
+- `sidebarModel.doubledPluralTexts` reads the repairs check's `plurals` block (texts plus texts left for a hand edit) for the sidebar Problems row; two tests in `test/unit/sidebar.test.ts` pin the yellow level, the sentence and that red stays red.
 
 
 ---
