@@ -1,6 +1,6 @@
 # BUG: Hub generates ARBs for locales the consumer project never registers
 
-**Status: Resolved for projects whose files show their lists (hub finds the lists itself, registers locales for CLI runs and background jobs, with an Undo button; no tier setting and no hand-written config). A project whose files do not show which list is right is refused with the file to edit.**
+**Status: Closed**
 
 Created: 2026-12-14
 Area: Tooling (project config to consumer locale lists)
@@ -96,8 +96,19 @@ Owner ruling (tier and hand-written lists removed): the per-language tier settin
 - Removed: `settings/fields.py` (`locale_tiers`, `DEFAULT_LOCALE_TIER`), `settings/catalog.py` row C13, `settings.row.c13.*` strings, the C13 pin and the `language_tiers` joint in `test_settings_catalog.py` (rows 147 to 146).
 - Tests: `hub/tests/test_locale_detect.py` (contacts-shaped fixture, no-list project, ambiguous projects, hand edit ends refusal, explicit override, project check sentence and note), `test_locale_register.py`, `daemon/tests/test_daemon_register_locales.py`, `test_settings_catalog.py`, `test_setupchecks.py`, `test_health.py`.
 
-Remaining (why this stays in bugs/):
+Remaining items, done (2026-12-15):
 
-1. Probed read-only against the real contacts folder: detection finds `config.py`, the Dart list, Android, both plists and Gradle, but also about ten other Python files with full-language tables of their own (NLLB code map, script maps, a second PRIMARY/SECONDARY copy in `scripts/static_data/translate_json_bundle.py`), so contacts reads as `unclear` and a run names a file to edit. Which of those tables is the one to keep in step is an owner decision; an explicit `locale_lists` block in the contacts settings (the six entries of the first version of this fix) resolves it today.
-2. The project check's plain "new languages are added automatically" sentence is in the check document and the console summary; the extension's Overview card does not show it yet.
-3. Native-name: only English names (hub language registry) are written; the contacts tables hold English names.
+1. Ambiguous lists (contacts reads as `unclear`): `locale_detect.detect` takes `picks` and returns `choices` (`kind`, competing `files`, `best`: a PRIMARY/SECONDARY pair first, then a LANGUAGES/LOCALES name, then coverage; contacts: 6 Python files, best `scripts/.shared/l10n/setup/config.py`). The project check's `language_lists.choices` carries them. `projconf change --op set-locale-lists` re-runs detection with the pick and stores the answer as the explicit `locale_lists` (managed key, tool copy, backup run, one Undo, then Save to Project); a pick that does not settle it is refused with `projconf.refused.lists_unclear`, which names the file to edit. Setup > Languages has a Language lists card: radios per competing file with the suggested one checked, Use This File / Use These Files, the outcome line in the card. Read-only detection stays automatic; no modal.
+2. The check's `language_lists` sentence is drawn once in that card (found and none as plain information, unclear as a warning whose fix is the picker or, with no competing files, the sentence naming the file to edit). It is on Setup > Languages: Overview has no tab of its own any more (its parts moved there).
+3. Native names: `_py_dict_add` detects per table whether the existing values are native names (strict majority of entries equal to the registry's native name) and then writes native names; English tables keep English names. The registry is `hub/validate/endonyms.py` (the one table of native names); regional rows (es-ES, es-419, es-MX, fr-FR, fr-CA, pt-PT, zh-CN, zh-TW, zh-HK) and `native_name()` were added there.
+
+Tests Added:
+
+- `hub/tests/test_locale_detect.py`: competing files give a choice with a default; a pair beats a plain table; a pick settles the competition (stale pick changes nothing).
+- `hub/tests/test_locale_register.py` (`NativeNames`): native table gets native names, English table keeps English, no evidence stays English, region fallback.
+- `hub/tests/test_projconf_locale_lists.py` (new): the op stores the pick with a backup run, an unsettled pick is refused naming the file, an empty pick is refused.
+- `extension/test/unit/languages.tab.test.ts` (language lists card): no claim without the field, sentence once, picker with suggested file and Use This File, unreadable list shows the sentence, pick runs the op, refusal line in the card.
+
+Commits:
+
+- `6814b1bc` feat: pick the language list file when several compete, show the lists sentence, native names
