@@ -84,6 +84,14 @@ describe("failure causes: words and fixes", () => {
     assert.equal(causeText(t, cause, "engines").action, undefined);
   });
 
+  // Every problem fixable: a second background helper was a sentence only; the button opens the tab that holds Stop Background Helper.
+  it("another running background helper offers Open Background Helper", () => {
+    const text = causeText(t, { code: "helper_running", facts: {} }, "problems");
+    assert.deepEqual({ label: text.action?.label, tab: text.action?.tab }, { label: "Open Background Helper", tab: "helper" });
+    // On the Background Helper tab itself the button would only reopen it, so it is left out there.
+    assert.equal(causeText(t, { code: "helper_running", facts: {} }, "helper").action, undefined);
+  });
+
   // Owner bug report: a resource the settings do not list said "Press the button again", which can never fix it.
   it("an unlisted resource names the settings file as the fix, never pressing again", () => {
     const cause: Cause = { code: "resource_unknown", facts: { resource: "lib/l10n/app_en.arb", file: ".saropa/translate/config.json" } };

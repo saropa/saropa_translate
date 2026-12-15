@@ -1518,6 +1518,21 @@ describe("Problems screen: the Failed translations card", () => {
     assert.ok(card.findAll((el) => el.getAttribute("data-anchor") === "failed").length === 1);
   });
 
+  // Every problem fixable: an unreadable record and an old report were sentences only (Refresh was named, not offered).
+  it("an unreadable record and an old report each carry their own button that sends a new check", () => {
+    const s = screen();
+    const old = { ...failed, unread: ["held"], fingerprint: "sha256:newer" };
+    s.show(model({ checks: { failed: passed("failed", old) } }));
+    const card = s.panel().findAll((el) => el.classList.contains("pr-failed"))[0];
+    assert.match(card.textContent, /answers held back by runs could not be read/);
+    assert.match(card.textContent, /made before the last check/);
+    assert.ok(!/Refresh to make a new one/.test(card.textContent));
+    const before = s.posted.length;
+    buttons(card, "Try Again")[0].click();
+    buttons(card, "Make New Report")[0].click();
+    assert.deepEqual(s.posted.slice(before).map((m) => m.type), ["refresh", "refresh"]);
+  });
+
   it("is not drawn while nothing failed and no report was ever made", () => {
     const s = screen();
     const empty = { ...failed, counts: { ...failed.counts, items: 0, languages: 0, check: 0 }, preview: [], reports: [] };

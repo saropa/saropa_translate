@@ -1788,6 +1788,15 @@
     }
 
     /**
+     * Try Again for a card whose read failed: the same request as the header's Refresh (a new check reads every record again),
+     * so a warning about an unreadable record or a missing report carries its own fix (UI guide 7.11 and 7.20).
+     */
+    function retryButton() {
+      return kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
+        onClick: function () { ctx.send({ type: "refresh" }); } });
+    }
+
+    /**
      * Failed translations (owner, 2026-12-13: "an easy way ... to see reports (automatically created) that I can give to
      * an AI (etc) for manual translation & fixing"). The report is made by itself after every check; the card says how
      * many texts failed, shows the first few, and hands the report over: Copy for AI (the blue step when texts failed and
@@ -1810,7 +1819,9 @@
           kit.status({ level: "problem", compact: true }).node,
           el("span", { class: "pr-text", text: t("problems.failed.failed_line", { reason: f.error || "" }) }),
           f.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
-            onClick: function () { ctx.openRef(f.logRef); } }) : null]));
+            onClick: function () { ctx.openRef(f.logRef); } }) : null,
+          // Fix (every problem fixable): a report that could not be made had Open Log only; a new check makes it again.
+          retryButton()]));
       }
       if (f.items > 0) {
         children.push(el("p", { text: tp("problems.failed.text", f.items, { languages: kit.number(f.languages) }) }));
@@ -1821,12 +1832,15 @@
         children.push(el("p", { class: "kit-muted", text: t("problems.failed.none") }));
       }
       f.unread.forEach(function (part) {
-        children.push(el("p", { class: "kit-muted", text: t("problems.failed.unread." + part) }));
+        // Fix: a record that could not be read had no way on; reading it again is what clears it.
+        children.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-text kit-muted", text: t("problems.failed.unread." + part) }), retryButton()]));
       });
       if (f.latest && f.items > 0) {
         children.push(el("p", { class: "kit-muted" }, [kit.relTime(f.latest.at, "problems.failed.latest")]));
         if (!f.current) {
-          children.push(el("p", { class: "kit-muted", text: t("problems.failed.old") }));
+          // Fix: the sentence told the person to refresh; the button makes the new report (a check, which then writes it).
+          children.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-text kit-muted", text: t("problems.failed.old") }),
+            kit.button({ label: t("problems.failed.renew"), kind: "secondary", icon: "refresh", onClick: function () { ctx.send({ type: "refresh" }); } })]));
         }
         // Gray, not blue: failed texts are broken rows, so the tab's one blue button is already its fix (style guide 5.2).
         children.push(el("div", { class: "kit-actions" }, [
@@ -2369,7 +2383,8 @@
       if (!r) { return; }
       const children = [];
       if (r.unreadable) {
-        children.push(el("p", { text: t("problems.removals.unreadable") }));
+        // Fix: "Use Refresh" was a sentence; the card carries the button that reads the record again.
+        children.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-text", text: t("problems.removals.unreadable") }), retryButton()]));
       } else if (r.texts) {
         children.push(el("p", { text: tp("problems.removals.text", r.texts, { removals: kit.number(r.removals) }) }));
         if (r.bySetting) {

@@ -1202,7 +1202,8 @@ describe("Problems guided path", () => {
     await controller.handle("accept", { ids: ["p-7690cf30b2fb2895"] }, r.ctx);
     assert.equal(r.runs.length, 0);
     assert.equal(r.state().notice!.tone, "warn");
-    assert.match(r.state().notice!.text, /0\.4\.3 is installed\. Use Reload Window/);
+    assert.match(r.state().notice!.text, /0\.4\.3 is installed\. Reload the window/);
+    assert.deepEqual(r.state().notice!.fix, { label: "Reload Window", command: "workbench.action.reloadWindow" });
   });
 });
 
@@ -1970,7 +1971,9 @@ describe("Problems walk fixes", () => {
     await r.clickOneClick("removeUnused");
     assert.ok(ids.every((id) => r.state().rows.some((x) => x.id === id)));
     assert.equal(r.state().undos.length, 0);
-    assert.match(r.state().notice!.text, /could not be read\. Click Refresh at the top of this screen/);
+    assert.match(r.state().notice!.text, /could not be read\. Check again to see what is left\./);
+    // Every problem fixable: the warning carries the button that clears it, not a sentence about a button elsewhere.
+    assert.deepEqual(r.state().notice!.fix, { label: "Check Again", command: "saropaTranslate.refreshScreen" });
   });
 
   // Fix: after a removal English still holds the text, so the next check lists it with Remove again; a second press
@@ -2023,7 +2026,8 @@ describe("Problems walk fixes", () => {
     await r.clickOneClick("removeUnused");
     assert.equal(r.runs.length, 0);
     assert.equal(r.state().notice!.tone, "warn");
-    assert.equal(r.state().notice!.text, "The list changed before the click, so nothing was removed. Press the button again.");
+    assert.equal(r.state().notice!.text, "The list changed before the click, so nothing was removed. Check again for the new list.");
+    assert.deepEqual(r.state().notice!.fix, { label: "Check Again", command: "saropaTranslate.refreshScreen" });
   });
 
   // Style guide 7.14 and 7.11: one failure line, in the action bar's card, with its fix; the run bar steps aside.
@@ -2068,7 +2072,8 @@ describe("Problems walk fixes", () => {
     r.ctx.open = undefined;
     const lang = r.state().languages.find((l) => l.missing > 0)!;
     await controller.handle("translateMissing", { locale: lang.locale }, r.ctx);
-    assert.equal(r.state().notice!.text, "Open Translate, then press Translate.");
+    assert.equal(r.state().notice!.text, "Translate runs from its own tab.");
+    assert.deepEqual(r.state().notice!.fix, { label: "Open Translate", tab: "translate" });
   });
 
   it("Import Corrections from Problems uses its own wording and lists left-out rows when nothing is written", async () => {

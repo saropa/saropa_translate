@@ -563,7 +563,11 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
         then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
     case "helper_running":
-      return made(t("Another background helper is already running."), then(t("In This PC > Background Helper, turn off Translate when the PC is idle, then press Stop Background Helper.")));
+      // Fix (every problem fixable): this was a sentence only, though Stop Background Helper sits on the Background Helper
+      // tab. The button takes the person there, where Stop Background Helper and the idle switch are; the stop itself
+      // stays a click on that tab, which owns the helper's state.
+      return made(t("Another background helper is already running."), then(t("In This PC > Background Helper, turn off Translate when the PC is idle, then press Stop Background Helper.")),
+        open("helper", t("Open Background Helper")));
     case "gpu_lock_held": {
       // Another GPU job (a Saropa Workspace pin, an old Contacts script, a second tool window) holds the machine-wide lock
       // file, so the run was refused before any model loaded. The fix is to wait: no button can end another program's job.
