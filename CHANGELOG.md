@@ -31,6 +31,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
+- `sidebarModel.doubledPluralTexts` reads the repairs check's `plurals` block (texts plus texts left for a hand edit) for the sidebar Problems row; two tests in `test/unit/sidebar.test.ts` pin the yellow level, the sentence and that red stays red.
 
     Published version: "version" in extension/package.json.
 -->
@@ -52,6 +53,7 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 - Translate > Website on a project with no website (an app project with no `site` block) now says so as plain information instead of failing with "no usable site block"; `site <folder> status --json` answers `not_applicable` with exit 0, and any other site step names the fields to add (`site.site_base`, `site.catalog_dir`, `site.tm_dir`, `site.pages`).
 - Flutter's "plural part is overridden by a later plural part" warning is now cleared in every language (Filipino, German, Russian and the rest, not only Persian, French, Hindi, Bengali and Portuguese): the earlier of an `=N` and keyword pair is removed (display unchanged) when the kept text writes the count placeholder, from Fix Plural Texts on the Problems tab and after each run
 - Problems: every warning now carries its own button instead of a sentence about a button elsewhere: Try Again on an unreadable record of removed translations, on held or removed records the failed-translations report could not read and on a report that could not be made, Make New Report on an old report, Check Again on a stale list, Reload Window on the out-of-date notice, Open For Translators and Open Translate where the sentence named them, and Open Background Helper when another background helper is already running.
+- Sidebar: the Problems row now turns yellow and its tooltip says "N texts have a doubled plural form. Open Problems and press Fix Plural Texts." when Flutter plural forms replace each other; before, the row stayed green because the project totals do not count them, so the Fix Plural Texts card (backup, Undo, result in the card) was never opened.
 
 ### Internal
 
