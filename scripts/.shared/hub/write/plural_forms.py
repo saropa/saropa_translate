@@ -176,25 +176,27 @@ def zero_split(block: IcuBlock, pair: tuple[str, str], locale: str | None, split
 
 
 def overridden_choice(block: IcuBlock, pair: tuple[str, str], locale: str | None) -> str | None:
-    """The earlier branch of an ``=1``/``one`` pair, which gen-l10n overrides, or None when it is not safe to drop.
+    """The earlier branch of an ``=N``/keyword pair, which gen-l10n overrides, or None when it is not safe to drop.
 
-    gen-l10n gives both selectors one slot and the LATER branch wins, so the
-    earlier text is never shown: removing it changes nothing the app displays
-    and ends the "overridden by a later plural part" warning, however the two
-    texts are worded. Applied only where ``one`` serves exactly 0 and 1
-    (``flutter_zero_one``: fa, fr, hi, bn, pt), the languages where the pair is
-    generated for a count ``one`` already covers. The kept text must write the
-    block's count as ``{argument}``: a kept text without it would show fixed
-    words for 0 and 1 and that is a decision for a person (stays left).
+    gen-l10n gives ``=0``/``zero``, ``=1``/``one`` and ``=2``/``two`` one slot
+    each and the LATER branch wins, so the earlier text is never shown:
+    removing it changes nothing the app displays and ends the "overridden by a
+    later plural part" warning, however the two texts are worded. This holds in
+    every language (Persian, French, Filipino, German, Russian, ...), so no
+    language table is consulted. The kept text must write the block's count as
+    ``{argument}``: a kept text without it would show fixed words for every
+    count the slot serves, and that is a decision for a person (stays left).
+    *locale* is unused; it stays in the signature so the callers of the
+    pair rules keep one shape.
     """
-    # Only the =1/one pair, and only in a language whose "one" is exactly 0 and 1.
-    if set(pair) != {"=1", "one"} or not locale or not cldr_plurals.flutter_zero_one(locale):
-        return None
     order = [b.selector for b in block.branches]
+    # Both members of the pair must be branches of this block (overlapping() guarantees it; a stray pair is refused).
+    if any(sel not in order for sel in pair):
+        return None
     # The earlier of the two is the overridden one; the later is what the app shows today.
     early, late = sorted(pair, key=order.index)
     kept = next(b.body for b in block.branches if b.selector == late)
-    # The kept text must carry the count placeholder, or the repaired message would show fixed words for 0 and 1.
+    # The kept text must carry the count placeholder, or the repaired message would show fixed words for the slot.
     if not shows_number(kept, block.argument):
         return None
     return early

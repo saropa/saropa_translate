@@ -133,8 +133,8 @@ class CutTests(unittest.TestCase):
         """
         for locale, value in (
                 ("fr", "{minutes, plural, one{Dans {minutes} minutes} =1{Dans 1 minute} other{{minutes} min}}"),
-                # Words, no digit: nothing proves the keyword says the same thing.
-                ("ru", "{n, plural, =1{\u043e\u0434\u0438\u043d \u0444\u0430\u0439\u043b} one{{n} \u0444\u0430\u0439\u043b} few{c} many{d} other{e}}")):
+                # Words, no digit, and the later "=1" holds no count: cutting "one" would show fixed words for 1.
+                ("ru", "{n, plural, one{{n} \u0444\u0430\u0439\u043b} =1{\u043e\u0434\u0438\u043d \u0444\u0430\u0439\u043b} few{c} many{d} other{e}}")):
             with self.subTest(value=value):
                 self.assertEqual(engine.extra_ranges(value, locale), [])
                 self.assertTrue(engine.left_for_hand(value, locale))
@@ -165,13 +165,44 @@ class CutTests(unittest.TestCase):
                 before = _shown_texts(value, locale)
                 self.assertEqual(before, _shown_texts(kept, locale))
 
-    def test_exact_text_that_is_the_plural_copy_never_replaces_the_keyword(self):
-        """Where the keyword is exact (German), an "=1" worded like "other" is not kept over a different "one"."""
-        for value in ("{n, plural, =1{{n} Dateien} one{{n} Datei} other{{n} Dateien}}",
-                      "{n, plural, =1{1 Dateien} one{{n} Datei} other{{n} Dateien}}"):
+    def test_exact_text_that_is_the_plural_copy_is_overridden_not_kept(self):
+        """German: an "=1" before "one" is never shown (the later "one" wins), so it is cut; "one" stays.
+
+        Display-identical: gen-l10n already showed the "one" text for 1. When
+        the plural-copy "=1" comes LAST it is the text shown today, so "one"
+        is the overridden branch and goes (the count placeholder is kept).
+        """
+        for value, kept in (("{n, plural, =1{{n} Dateien} one{{n} Datei} other{{n} Dateien}}",
+                             "{n, plural, one{{n} Datei} other{{n} Dateien}}"),
+                            ("{n, plural, =1{1 Dateien} one{{n} Datei} other{{n} Dateien}}",
+                             "{n, plural, one{{n} Datei} other{{n} Dateien}}"),
+                            ("{n, plural, one{{n} Datei} =1{{n} Dateien} other{{n} Dateien}}",
+                             "{n, plural, =1{{n} Dateien} other{{n} Dateien}}")):
             with self.subTest(value=value):
-                self.assertEqual(engine.extra_ranges(value, "de"), [])
-                self.assertTrue(engine.left_for_hand(value, "de"))
+                self.assertEqual(fixed(value, "de"), kept)
+                self.assertFalse(engine.left_for_hand(value, "de"))
+                self.assertEqual(_shown_texts(value, "de"), _shown_texts(kept, "de"))
+
+    def test_overridden_branch_goes_in_any_language_for_every_pair(self):
+        """Filipino (and any language): the earlier of "=N"/keyword is cut for N in 0, 1, 2, display unchanged.
+
+        The contacts shape: ``=1{1 araw ang nakalipas} one{{days} araw na ang nakalipas}``.
+        A kept text without the count placeholder, or a distinct "=2", is not touched.
+        """
+        for locale, value, kept in (
+                ("fil", "{days, plural, =1{1 araw ang nakalipas} one{{days} araw na ang nakalipas} other{{days} araw}}",
+                 "{days, plural, one{{days} araw na ang nakalipas} other{{days} araw}}"),
+                # Unknown language: no keyword rule applies, but the overridden =0 and =2 still go.
+                ("xx", "{days, plural, =0{a} zero{{days} b} =2{c} two{{days} d} other{{days} e}}",
+                 "{days, plural, zero{{days} b} two{{days} d} other{{days} e}}"),
+                ("xx", "{n, plural, =1{a} one{{n} b} other{{n} c}}", "{n, plural, one{{n} b} other{{n} c}}")):
+            with self.subTest(locale=locale, value=value):
+                self.assertEqual(fixed(value, locale), kept)
+                self.assertFalse(engine.left_for_hand(value, locale))
+        # The kept text has no count placeholder: left for a hand edit, nothing changes.
+        stays = "{days, plural, =1{{days} a} one{b} other{{days} c}}"
+        self.assertEqual(engine.extra_ranges(stays, "fil"), [])
+        self.assertTrue(engine.left_for_hand(stays, "fil"))
 
     def test_hand_corrected_form_is_left_as_it_is(self):
         """"one{{count} singular}" holds no pair: nothing is removed and nothing is listed."""
@@ -249,11 +280,10 @@ class ZeroSplitTests(unittest.TestCase):
         """Wider languages, an "=1" copied from "other", and English without "=1" or with its own "=0"."""
         value = "{n, plural, =1{1 d} one{{n} dd} other{{n} dd}}"
         copy = "{n, plural, =1{{n} dd} one{{n} d} other{{n} dd}}"
-        for text, locale, english in (
-                (value, "ru", ONE_DAY), (value, "fil", ONE_DAY)):
-            with self.subTest(text=text, locale=locale, english=english):
-                self.assertEqual(engine.extra_ranges(text, locale, english), [])
-                self.assertTrue(engine.left_for_hand(text, locale, english=english))
+        # ru/fil: "one" (with the count) after "=1" overrides it, so "=1" is cut instead (overridden_choice).
+        for locale in ("ru", "fil"):
+            self.assertEqual(engine.cut(value, engine.extra_ranges(value, locale, ONE_DAY)),
+                             "{n, plural, one{{n} dd} other{{n} dd}}")
 
     def test_added_zero_is_allowed_only_where_one_is_zero_and_one(self):
         """The validator accepts the added "=0" for Hindi and refuses it for German."""
