@@ -689,3 +689,17 @@ describe("screenshot fixtures", () => {
     assert.equal(draw("setup-needed").entries.translate.level, "attention");
   });
 });
+
+describe("the sidebar Problems row and doubled plural forms", () => {
+  // The project totals do not count them; the row must still turn yellow and name the card's button.
+  const repairs = (texts: number, left = 0) => ({ plurals: { schema: "plural-forms.v1", texts, left, files: [] } });
+  it("turns yellow and names Fix Plural Texts when the repairs check holds doubled plural forms", () => {
+    const e = sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(300) }), t).entries.problems;
+    assert.equal(e.level, "attention");
+    assert.match(e.tooltip, /300 texts have a doubled plural form\. Open Problems and press Fix Plural Texts\./);
+  });
+  it("stays green with no doubled plural forms, and red stays red", () => {
+    assert.equal(sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(0) }), t).entries.problems.level, "ok");
+    assert.equal(sidebarState(input({ project: totals(2, 0, 0), repairs: repairs(5) }), t).entries.problems.level, "problem");
+  });
+});

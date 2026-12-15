@@ -15,6 +15,7 @@
  * Pure data and pure functions, no vscode import, so the unit tests check it and package.json
  * against each other.
  */
+import type { RepairsData } from "./checks/kinds/repairs";
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
 import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
@@ -290,6 +291,24 @@ function engines(result: CheckResult | null, t: Translate): Judged | null {
   }
 }
 
+/**
+ * The texts holding a doubled Flutter plural form (gen-l10n: "the plural part is overridden by a later plural part"),
+ * from the newest repairs check. Why here: the project totals do not count them, so a project with hundreds of them
+ * showed Problems as clean in the sidebar and the card that fixes them was never opened.
+ */
+export function doubledPluralTexts(result: CheckResult | null): number {
+  const found = goodData<RepairsData>(result)?.data?.plurals;
+  // Fixable texts plus the ones left for a hand edit: both are on the card.
+  return found ? Math.max(0, Number(found.texts) || 0) + Math.max(0, Number(found.left) || 0) : 0;
+}
+
+/** The sidebar sentence for doubled plural forms; it names the button so the row carries its own fix. */
+function pluralReason(count: number, t: Translate): string {
+  return count === 1
+    ? t("1 text has a doubled plural form. Open Problems and press Fix Plural Texts.")
+    : t("{count} texts have a doubled plural form. Open Problems and press Fix Plural Texts.", { count });
+}
+
 /** The two entries that read the project check: Problems and Translate. */
 function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t: Translate): Judged | null {
   const result = input.check("project");
@@ -322,6 +341,11 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
   }
   if (totals.warnings > 0) {
     return { level: "attention", reason: t("Texts that may be wrong: {count}", { count: n(totals.warnings) }) };
+  }
+  // Doubled plural forms are not in the totals; they make the row yellow, and the reason names the card's button.
+  const plurals = doubledPluralTexts(input.check("repairs"));
+  if (plurals > 0) {
+    return { level: "attention", reason: pluralReason(plurals, t) };
   }
   return problems === 0 ? { level: "ok", reason: t("No texts are translated wrongly.") } : null;
 }
@@ -455,6 +479,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // (one fact once per tooltip). A blocked step's sentence and where its fix is come right after it.
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
       shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || entry.hint || "",
+      // The count line hides the reason, so the doubled-plural sentence (with its fix) is its own line on Problems.
+      tab === "problems" && shown && input.folder && doubledPluralTexts(input.check("repairs")) > 0
+        ? pluralReason(doubledPluralTexts(input.check("repairs")), t) : "",
       stepWords ? `${stepWords.sentence} ${t("Open Translate for the step that fixes it.")}` : "",
       checked ? t("Checked {time}", { time: input.time(checked) }) : ""];
     entries[tab] = {
