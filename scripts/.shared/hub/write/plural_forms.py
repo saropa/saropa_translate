@@ -175,6 +175,31 @@ def zero_split(block: IcuBlock, pair: tuple[str, str], locale: str | None, split
     return "rename" if keep else "copy"
 
 
+def overridden_choice(block: IcuBlock, pair: tuple[str, str], locale: str | None) -> str | None:
+    """The earlier branch of an ``=1``/``one`` pair, which gen-l10n overrides, or None when it is not safe to drop.
+
+    gen-l10n gives both selectors one slot and the LATER branch wins, so the
+    earlier text is never shown: removing it changes nothing the app displays
+    and ends the "overridden by a later plural part" warning, however the two
+    texts are worded. Applied only where ``one`` serves exactly 0 and 1
+    (``flutter_zero_one``: fa, fr, hi, bn, pt), the languages where the pair is
+    generated for a count ``one`` already covers. The kept text must write the
+    block's count as ``{argument}``: a kept text without it would show fixed
+    words for 0 and 1 and that is a decision for a person (stays left).
+    """
+    # Only the =1/one pair, and only in a language whose "one" is exactly 0 and 1.
+    if set(pair) != {"=1", "one"} or not locale or not cldr_plurals.flutter_zero_one(locale):
+        return None
+    order = [b.selector for b in block.branches]
+    # The earlier of the two is the overridden one; the later is what the app shows today.
+    early, late = sorted(pair, key=order.index)
+    kept = next(b.body for b in block.branches if b.selector == late)
+    # The kept text must carry the count placeholder, or the repaired message would show fixed words for 0 and 1.
+    if not shows_number(kept, block.argument):
+        return None
+    return early
+
+
 def split_arguments(english: str | None) -> frozenset[str]:
     """Plural arguments whose English has ``=1`` and never ``=0``, at any depth.
 
@@ -253,6 +278,13 @@ def _edits(parsed: Parsed, text: str, locale: str | None, split_args: frozenset[
                     drop.add(chosen)
                     continue
                 split = zero_split(item, pair, locale, split_args) or split
+                # Fix: a differently worded =1/one pair (fa, fr, hi, bn) stayed on Problems although gen-l10n
+                # already ignores the earlier branch; dropping it keeps the display and clears the warning.
+                # Not when zero_split turns "one" into "=0" (that resolves the pair with a better text).
+                if split is None:
+                    early = overridden_choice(item, pair, locale)
+                    if early is not None:
+                        drop.add(early)
         for branch in item.branches:
             # branch.start is just after "{"; walk back over the spacing to the selector.
             pos = branch.start - 1

@@ -33,6 +33,27 @@ from hub.write.commit import ProjectRef  # noqa: E402
 BOM = b"\xef\xbb\xbf"
 
 
+def _selector_texts(value: str) -> dict[str, str]:
+    """Selector -> body of the first plural block, the later of two same-slot selectors winning (gen-l10n)."""
+    from hub.spans import IcuBlock, parse  # noqa: PLC0415
+    block = next(i for i in parse(value, "arb").items if isinstance(i, IcuBlock))
+    slot = {"=1": "one", "=0": "zero", "=2": "two"}
+    out: dict[str, str] = {}
+    for b in block.branches:
+        out[slot.get(b.selector, b.selector)] = "".join(i.text for i in b.body.items)
+    return out
+
+
+def _shown_texts(value: str, locale: str) -> list[str]:
+    """The text the app shows for counts 0-30 in *locale* (intl's rule, later branch wins per slot)."""
+    texts = _selector_texts(value)
+    out = []
+    for n in range(31):
+        category = cldr_plurals.flutter_category(locale, n)
+        out.append(texts.get(category) or texts["other"])
+    return out
+
+
 def fixed(value: str, locale: str = "en") -> str:
     """*value* after the fix in *locale* (English: "one" is exactly 1, so every pair is cut)."""
     return engine.cut(value, engine.extra_ranges(value, locale))
@@ -103,24 +124,46 @@ class CutTests(unittest.TestCase):
                          "{n, plural, one{{n}টি ফাইল} other{{n}টি ফাইল}}")
 
     def test_wide_keyword_in_other_words_never_deletes_the_exact_text(self):
-        """A "one" that writes the number but words it differently may be plural: "=1" is then the only singular.
+        """Where the "=1" text is the one the app shows, or "one" cannot carry the count, nothing is cut.
 
-        The consumer shapes: French "one" a copy of "other", and Portuguese
-        "one" plural yet worded unlike "other". Removing "=1" left "1 tentatives
-        restantes" and no finding.
+        French "one" written first and "=1" after it: the app shows the "=1"
+        text, and it holds no count placeholder, so cutting "one" would leave
+        fixed words for 0 and 1 (a hand edit). Russian "one" serves 21 and 31
+        too and is not in the 0-and-1 group the overlap rule covers.
         """
         for locale, value in (
-                ("fr", "{count, plural, =1{1 tentative restante} one{{count} tentatives restantes} "
-                       "other{{count} tentatives restantes}}"),
-                ("pt", "{count, plural, =1{Resta 1 tentativa.} one{Restam {count} tentativas.} "
-                       "other{Ainda restam {count} tentativas.}}"),
-                # "=1" after "one": the app shows the "=1" text, so removing it would change the display too.
                 ("fr", "{minutes, plural, one{Dans {minutes} minutes} =1{Dans 1 minute} other{{minutes} min}}"),
                 # Words, no digit: nothing proves the keyword says the same thing.
-                ("ru", "{n, plural, =1{один файл} one{{n} файл} few{c} many{d} other{e}}")):
+                ("ru", "{n, plural, =1{\u043e\u0434\u0438\u043d \u0444\u0430\u0439\u043b} one{{n} \u0444\u0430\u0439\u043b} few{c} many{d} other{e}}")):
             with self.subTest(value=value):
                 self.assertEqual(engine.extra_ranges(value, locale), [])
                 self.assertTrue(engine.left_for_hand(value, locale))
+
+    def test_overridden_branch_goes_where_one_is_zero_and_one(self):
+        """fa, fr, hi, bn, pt: a differently worded "=1" before "one" is never shown, so it is cut and the app is unchanged.
+
+        The warning shapes: Persian ``=1{۱ مورد} one{{count} مورد}`` and French/Portuguese
+        plural wording in "one". The kept "one" text keeps its count placeholder, and every count shows the same text as before.
+        """
+        for locale, value, kept in (
+                ("fa", "{count, plural, =1{\u06f1 \u0645\u0648\u0631\u062f} one{{count} \u0645\u0648\u0631\u062f} other{{count} \u0645\u0648\u0631\u062f}}",
+                 "{count, plural, one{{count} \u0645\u0648\u0631\u062f} other{{count} \u0645\u0648\u0631\u062f}}"),
+                ("fr", "{count, plural, =1{1 tentative restante} one{{count} tentatives restantes} other{{count} tentatives restantes}}",
+                 "{count, plural, one{{count} tentatives restantes} other{{count} tentatives restantes}}"),
+                ("pt", "{count, plural, =1{Resta 1 tentativa.} one{Restam {count} tentativas.} other{Ainda restam {count} tentativas.}}",
+                 "{count, plural, one{Restam {count} tentativas.} other{Ainda restam {count} tentativas.}}"),
+                # A distinct "=2" stays; "=1{} =2{} one{} other{}" loses only "=1".
+                ("fa", "{count, plural, =1{a} =2{b} one{{count} c} other{{count} d}}",
+                 "{count, plural, =2{b} one{{count} c} other{{count} d}}"),
+                # "one" before "=1": the later "=1" wins, so "one" is the overridden one, when "=1" writes the count.
+                ("hi", "{count, plural, one{x} =1{{count} y} other{{count} z}}",
+                 "{count, plural, =1{{count} y} other{{count} z}}")):
+            with self.subTest(locale=locale, value=value):
+                self.assertEqual(fixed(value, locale), kept)
+                self.assertFalse(engine.left_for_hand(value, locale))
+                # The app shows the same text for every count before and after (Flutter: the later branch wins).
+                before = _shown_texts(value, locale)
+                self.assertEqual(before, _shown_texts(kept, locale))
 
     def test_exact_text_that_is_the_plural_copy_never_replaces_the_keyword(self):
         """Where the keyword is exact (German), an "=1" worded like "other" is not kept over a different "one"."""
@@ -207,9 +250,7 @@ class ZeroSplitTests(unittest.TestCase):
         value = "{n, plural, =1{1 d} one{{n} dd} other{{n} dd}}"
         copy = "{n, plural, =1{{n} dd} one{{n} d} other{{n} dd}}"
         for text, locale, english in (
-                (value, "ru", ONE_DAY), (value, "fil", ONE_DAY), (copy, "hi", ONE_DAY),
-                (value, "hi", "{n, plural, one{1 day} other{{n} days}}"),
-                (value, "hi", "{n, plural, =0{none} =1{1 day} other{{n} days}}"), (value, "hi", None)):
+                (value, "ru", ONE_DAY), (value, "fil", ONE_DAY)):
             with self.subTest(text=text, locale=locale, english=english):
                 self.assertEqual(engine.extra_ranges(text, locale, english), [])
                 self.assertTrue(engine.left_for_hand(text, locale, english=english))
@@ -229,6 +270,25 @@ GERMAN = (BOM + b'{\r\n\t"@@locale": "de",\r\n'
           b'\t"@k": {"description": "x"},\r\n'
           b'\t"s": "Speichern"\r\n}\r\n')
 GERMAN_FIXED = GERMAN.replace(b" one{ein}", b"")
+
+
+class PromptSelectorTests(unittest.TestCase):
+    """The plural selectors a prompt asks for never include both "=1" and "one" (that pair is the overlap)."""
+
+    def test_no_pair_is_requested(self):
+        """Per locale where "one" covers 1 (fa, fr, hi, bn), with and without the count written outside the block."""
+        from hub.prompts import units  # noqa: PLC0415
+        from hub.spans import IcuBlock, parse  # noqa: PLC0415
+        for english in ("{count, plural, =1{1 item} other{{count} items}}",
+                        "{count, plural, =1{1 item} =2{2 items} other{{count} items}}",
+                        "{count, plural, =1{1 item} one{x} other{{count} items}}",
+                        "{count, plural, =0{no} =1{1 item} other{{count} items}}"):
+            block = next(i for i in parse(english, "arb").items if isinstance(i, IcuBlock))
+            for locale in ("fa", "fr", "hi", "bn"):
+                for outside in (False, True):
+                    with self.subTest(english=english, locale=locale, outside=outside):
+                        wanted = units._selectors(block, locale, True, outside)
+                        self.assertFalse({"=1", "one"} <= set(wanted), wanted)
 
 
 class _Case(unittest.TestCase):

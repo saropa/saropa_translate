@@ -44,8 +44,8 @@ from hub.write import commit as commit_mod
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import (brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, placeholder_extra_fix,
-               span_guard)
+from . import (brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, overlap_fix,
+               placeholder_extra_fix, span_guard)
 
 SCHEMA = "repair.v1"
 APPLY_SCHEMA = "repair-apply.v1"
@@ -297,6 +297,9 @@ _LABEL_CHECKS = frozenset({"label.infinitive", "length.ratio"})
 _ENGLISH_CHECKS = frozenset({"english.bracketed", "english.leftover", "english.word_kept"})
 _SCRIPT_CHECKS = frozenset({"script.wrong"})
 _BRAND_CHECKS = frozenset({"dnt.count"})
+# The checks a row may carry for the plural-overlap rule: the overlap itself (a keyword removed or turned "=0" leaves
+# a categories note at most); any other check there means more is wrong than the rule fixes.
+_OVERLAP_CHECKS = frozenset({"icu.selector_overlap", "icu.categories_extra"})
 # The check each rule repair exists to clear (None: the rule fixes damage the check does not measure, so only
 # "no new finding" is required). A repair whose target is still reported afterwards is refused.
 RULE_TARGETS: dict[str, str | None] = {
@@ -308,6 +311,7 @@ RULE_TARGETS: dict[str, str | None] = {
     gloss_fix.REMOVE_GLOSS: "english.bracketed",
     code_token_fix.CODE_NAME: None,
     code_token_fix.COMMAND_WORDS: None,
+    overlap_fix.REMOVE_OVERLAP: "icu.selector_overlap",
 }
 # The rule repairs whose wording comes from the data file (rule_tables.json): reported so a screen can say so.
 TABLE_RULES = frozenset({brand_fix.BRAND_RESTORE, label_verb_fix.LABEL_INFINITIVE, label_tail_fix.LABEL_TAIL,
@@ -327,6 +331,10 @@ def candidate(row: Row) -> fixes.Fix:
     elif row.kind == kinds.PLURAL and row.checks & _PLURAL_FIXED and row.checks <= _PLURAL_CHECKS:
         # Accepted forms are left as they are; revalidate still refuses a new value that needs a new "It's Fine".
         fix = fixes.plural_fix(english, value, row.ctx, keep_shared=row.keep_shared)
+    # An "=1"/"one" pair gen-l10n overrides (icu.selector_overlap): the earlier branch is cut, so a run clears the
+    # warning without the button. Placed after the plural branch, which owns rows that also lack a form.
+    elif row.kind == kinds.PLURAL and "icu.selector_overlap" in row.checks and row.checks <= _OVERLAP_CHECKS:
+        fix = overlap_fix.overlap_fix(english, value, row.ctx)
     # Only the typed line break wrong in this row's markup: anything else there needs a person.
     elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
         fix = fixes.line_break_fix(english, value)

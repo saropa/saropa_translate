@@ -692,5 +692,45 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual(json.loads(backup_file.read_text(encoding="utf-8")), french)
 
 
+class OverlapRuleTests(unittest.TestCase):
+    """The after-run rule for ``icu.selector_overlap``: the overridden plural branch is cut through ``engine.candidate``."""
+
+    ENGLISH = "{count, plural, =1{1 item} other{{count} items}}"
+    FA = ("{count, plural, =1{\u06f1 \u0645\u0648\u0631\u062f} one{{count} \u0645\u0648\u0631\u062f} "
+          "other{{count} \u0645\u0648\u0631\u062f}}")
+
+    @staticmethod
+    def row(english: str, value: str, locale: str) -> engine.Row:
+        """The plural row of an ARB value (profile ``arb``: the overlap check exists only there)."""
+        ctx = ValidateContext(locale=locale, profile="arb", dnt_terms=())
+        found = [f for f in validate(english, value, ctx) if kinds.kind_of(f) == kinds.PLURAL]
+        entry = SimpleNamespace(english=english, value=value, key="k")
+        return engine.Row("p-0000000000000000", kinds.PLURAL, frozenset(f.check_id for f in found), None, entry, None, ctx)
+
+    def test_overlap_is_registered_as_a_rule_with_its_target(self):
+        """The kind is a rule repair aimed at the overlap check, so Undo and the rule summary apply to it."""
+        self.assertEqual(engine.RULE_TARGETS["remove_plural_overlap"], "icu.selector_overlap")
+        self.assertTrue(engine.rule_info("remove_plural_overlap")["summary"])
+
+    def test_persian_pair_is_repaired_and_clears_the_check(self):
+        """The Persian warning shape: "=1" is cut, "one" keeps {count}, and the overlap finding is gone."""
+        row = self.row(self.ENGLISH, self.FA, "fa")
+        self.assertIn("icu.selector_overlap", row.checks)
+        fix = engine.candidate(row)
+        self.assertEqual(fix.kind, "remove_plural_overlap")
+        self.assertNotIn("=1", fix.after)
+        self.assertIn("one{{count}", fix.after)
+        # A removal changes nothing the app shows, so nothing is flagged for review.
+        self.assertFalse(fix.needs_review)
+        ctx = row.ctx
+        self.assertNotIn("icu.selector_overlap", {f.check_id for f in validate(self.ENGLISH, fix.after, ctx)})
+
+    def test_pair_that_cannot_be_cut_safely_is_skipped(self):
+        """A kept text without the count (written first, "=1" after it) has no safe cut and stays on Problems."""
+        value = "{count, plural, one{{count} a} =1{fixed words} other{{count} c}}"
+        with self.assertRaises(fixes.NoFix):
+            engine.candidate(self.row("{count, plural, one{1 item} other{{count} items}}", value, "fr"))
+
+
 if __name__ == "__main__":
     unittest.main()

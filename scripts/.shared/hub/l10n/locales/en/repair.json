@@ -48,5 +48,6 @@
   "repair.rule.restore_label_infinitive": "Writes the button label with the infinitive form of its verb.",
   "repair.rule.remove_english_gloss": "Removes an English word repeated in brackets after its translation.",
   "repair.rule.restore_code_name": "Puts a file name or code word back as the English text writes it.",
-  "repair.rule.restore_command_words": "Puts the English words of a command line back where they were translated."
+  "repair.rule.restore_command_words": "Puts the English words of a command line back where they were translated.",
+  "repair.rule.remove_plural_overlap": "Removes the plural form that Flutter ignores because a later form with the same count replaces it."
 }
