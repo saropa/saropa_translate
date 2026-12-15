@@ -44,6 +44,11 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 ### Fixed
 
 - Garble checker: a repeated word with a colon, Arabic comma or dash between the copies and more text around them (`تم: تم تغيير`) is no longer flagged as a stutter, an Arabic `واحدة واحدة` is excused when the English says "one" twice, and `length.ratio` skips English of two characters or fewer (`FS`, `AI`); real stutters and truncations are still flagged.
+- Flutter's "plural part is overridden by a later plural part" warning on Persian, French, Hindi, Bengali and Portuguese files is cleared: where the `one` form serves exactly 0 and 1, the earlier of a differently worded `=1`/`one` pair (the branch gen-l10n already ignores) is removed, as long as the kept form writes the count, so the app shows the same text as before, and a run now applies this by itself with a backup and Undo.
+
+### Internal
+
+- New rule repair `remove_plural_overlap` (`hub/repair/overlap_fix.py`) registered in `RULE_TARGETS` with the `icu.selector_overlap` check as its target; `plural_forms.overridden_choice` decides the removal; the prompt selectors were checked and never ask for both `=1` and `one`, now pinned by a test.
 
 ---
 
