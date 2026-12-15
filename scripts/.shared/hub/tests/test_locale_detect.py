@@ -246,6 +246,39 @@ class Ambiguous(Base):
         self.assertEqual(result.files, ())
         self.assertEqual(before, {n: self.read(project, n) for n in self.TWO_PY})
 
+    def test_competing_files_are_offered_as_a_choice_with_a_default(self):
+        """Two Python files competing give one python choice listing both, with the likeliest file preselected."""
+        project = make(self.tmp, self.TWO_PY)
+        found = ld.lists_of(project)
+        self.assertEqual(len(found.choices), 1)
+        choice = found.choices[0]
+        self.assertEqual((choice.kind, choice.files), ("python", ("tools/a.py", "tools/b.py")))
+        # LOCALES says it is the language list; LANGS does not: b.py is the default.
+        self.assertEqual(choice.best, "tools/b.py")
+        # The project check sends the same choice to the screen.
+        said = setupchecks.language_lists(Path(project.root), project.config)
+        self.assertEqual(said["choices"], [{"kind": "python", "files": ["tools/a.py", "tools/b.py"], "best": "tools/b.py"}])
+
+    def test_a_pair_beats_a_plain_table_as_the_default(self):
+        """A PRIMARY/SECONDARY pair is the shape the tool writes into, so its file is preselected over a bigger table."""
+        files = {
+            "tools/map.py": 'LANGUAGE_MAP = {\n' + "".join(f'    "{c}": "{c}",\n' for c in SHIPPED[:8]) + '}\n',
+            "setup/config.py": 'PRIMARY_LANGUAGES = {\n' + "".join(f'    "{c}": "{c}",\n' for c in SHIPPED[:4]) + '}\n'
+                               'SECONDARY_LANGUAGES = {\n' + "".join(f'    "{c}": "{c}",\n' for c in SHIPPED[4:8]) + '}\n',
+        }
+        found = ld.lists_of(make(self.tmp, files))
+        self.assertEqual(found.choices[0].best, "setup/config.py")
+
+    def test_picking_one_file_settles_the_competition(self):
+        """Detection run with a pick keeps only that file's list and is then found; no pick leaves it unclear."""
+        project = make(self.tmp, self.TWO_PY)
+        picked = ld.resolve(project.root, project.config.locales, ["tools/a.py"])
+        self.assertEqual(picked.state, ld.FOUND)
+        self.assertEqual([e.file for e in picked.entries], ["tools/a.py"])
+        # A pick that names no competing file changes nothing: still unclear.
+        stale = ld.resolve(project.root, project.config.locales, ["tools/gone.py"])
+        self.assertEqual(stale.state, ld.UNCLEAR)
+
     def test_a_hand_edit_ends_the_refusal_for_that_language(self):
         """A language every found list already names needs no write, so it is not refused."""
         project = make(self.tmp, self.TWO_PY)

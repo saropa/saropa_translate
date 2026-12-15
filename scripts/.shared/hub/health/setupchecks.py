@@ -236,7 +236,7 @@ def notes(folder: Path, config: object, found: Sequence[detect.Detected]) -> lis
 
 
 def language_lists(folder: Path, config: object) -> dict:
-    """What the check says about the project's own language lists: ``{state, text, file, files}``.
+    """What the check says about the project's own language lists: ``{state, text, file, files, choices}``.
 
     ``state`` is ``found`` (new languages are added to them automatically), ``none`` (the project names its
     languages in no list the tool knows, so there is nothing to add) or ``unclear`` (a person edits ``file``).
@@ -252,8 +252,11 @@ def language_lists(folder: Path, config: object) -> dict:
         return {"state": found.state, "text": t("health.lists.found", files=", ".join(files)), "file": "", "files": files}
     if found.state == locale_detect.NONE:
         return {"state": found.state, "text": t("health.lists.none"), "file": "", "files": []}
+    # ``choices``: the competing files a person can pick between (Setup > Languages shows the picker with ``best``
+    # preselected); empty when the cause is not a competition, where the sentence's fix is to edit ``file``.
+    choices = [{"kind": c.kind, "files": list(c.files), "best": c.best} for c in found.choices]
     return {"state": found.state, "text": t("health.lists.unclear", file=found.file, why=found.detail),
-            "file": found.file, "files": files}
+            "file": found.file, "files": files, "choices": choices}
 
 
 def _language_label(config: object, tags: Sequence[str]) -> str:

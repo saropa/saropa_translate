@@ -12,6 +12,7 @@
   "projconf.refused.not_approved": "Writing into this project is not approved yet.",
   "projconf.refused.protected": "This folder is protected from changes.",
   "projconf.refused.invalid_value": "This value cannot be used.",
+  "projconf.refused.lists_unclear": "New languages cannot be added to the language lists automatically ({file}: {why}). Open that file and add each new language to its list yourself.",
   "projconf.refused.unreadable": "The settings file of the project cannot be read.",
   "projconf.skipped.unreadable": "package.json or package.nls.json cannot be read, so this text is left as it is.",
   "projconf.skipped.no_line": "This text was not found on a line of its own, so it is left as it is.",

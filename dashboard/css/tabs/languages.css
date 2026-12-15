@@ -32,6 +32,11 @@
 .lang-defaults { display: flex; flex-direction: column; gap: 4px; }
 .lang-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; overflow-wrap: anywhere; }
 
+/* The language lists card: a group of competing files is a bare fieldset (no box of its own), one radio per file. */
+.lang-lists-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lang-lists-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lang-lists-file .kit-path { overflow-wrap: anywhere; }
+
 /* After translation finishes: one step per row, its command and output wrap or scroll inside the card. */
 .lang-steps { gap: 12px; }
 .lang-step { display: flex; flex-direction: column; gap: 4px; }

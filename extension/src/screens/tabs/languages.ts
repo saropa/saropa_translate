@@ -23,7 +23,7 @@
  * No vscode import.
  */
 import { reportError } from "../../errorReport";
-import { ProjectConfig, ProjectConfigChange } from "../../checks/types";
+import { LanguageListsCheck, ProjectCheck, ProjectConfig, ProjectConfigChange } from "../../checks/types";
 import { TAB_IDS } from "../protocol";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -169,10 +169,24 @@ export interface LanguagesState {
   /** Bring In Old Project Data (legacy-import.v1): a closed fold; its rows, previews, questions and Undo lines. */
   legacy: LegacyView;
   /**
+   * The project's own language lists (project check `language_lists`): what the tool does with them, the competing files a
+   * person may pick between, and the last pick's outcome. Null until the settings check has been read (nothing to say).
+   */
+  lists: LanguageListsView | null;
+  /**
    * Brand words: the words kept as written in every language, the built-in ones this project may switch off, and the
    * suggested words to accept or refuse (brandWords.ts); null with no open project.
    */
   brands: BrandWordsView | null;
+}
+
+/** The language lists card: the check's sentence, its competing files, and the last pick's line. */
+export interface LanguageListsView extends LanguageListsCheck {
+  choices: { kind: "python" | "dart"; files: string[]; best: string }[];
+  /** The last pick: stored (ok) or refused or failed (problem, with the log). Shown in the card where the pick was made. */
+  note: { level: "ok" | "problem"; line: string; logRef?: string | null } | null;
+  /** True while the pick is being stored, so a second click cannot race it. */
+  busy: boolean;
 }
 
 /** saropa.com's page texts, as the Translation files part names them. */
@@ -207,6 +221,8 @@ function afterSteps(ctx: TabContext): LanguagesState["afterSteps"] {
 export const CONTROLS: ControlSpec[] = [
   { fn: "projconf.change", label: "Add a Language", gate: "write" },
   { fn: "projconf.save", label: "Save to Project", gate: "write" },
+  // The language lists card: a pick between competing files runs projconf.change with the op set-locale-lists.
+  { fn: "projconf.change", label: "Use This File", gate: "write" },
   // UI plan 9.5: "Keep" (the default languages as the project's own list) runs projconf.change with the op
   // use-default-languages, so it is covered by the projconf.change row above.
   { fn: "projects.approve", label: "Changes to this project's files: Allowed", gate: "write" },
@@ -289,6 +305,62 @@ async function keepDefaults(ctx: TabContext): Promise<void> {
   }
   // The list (no longer from the defaults) and the save bar follow the change.
   ctx.requestCheck("projconf", "default languages kept");
+  ctx.refresh();
+}
+
+/**
+ * The language lists card's view from the project check's `language_lists`. Null when the check did not say (the settings
+ * check is off, the check failed before it, or an older tool): the card then claims nothing. The last good result counts
+ * beside a failed one, like every other part of this page.
+ */
+export function listsOf(ctx: TabContext): LanguageListsView | null {
+  const result = ctx.check<ProjectCheck>("project");
+  const lists = (result ? (result.ok ? result.data : result.lastGood?.data ?? null) : null)?.language_lists;
+  if (!lists || typeof lists.text !== "string") {
+    return null;
+  }
+  return { ...lists, files: lists.files ?? [], choices: Array.isArray(lists.choices) ? lists.choices : [],
+    note: (ctx.memory.listsNote as LanguageListsView["note"] | undefined) || null, busy: ctx.memory.listsBusy === true };
+}
+
+/**
+ * Store the person's pick between competing language-list files (`projconf change --op set-locale-lists`). Like every
+ * settings change it writes only the tool's copy (backed up, one Undo); the Save to Project bar then offers the write. From
+ * then on the stored lists override detection, so the tool adds new languages to them by itself. The result line says what
+ * happened (a refusal names the file to edit), so the click is never silent; the check is read again so the card follows.
+ */
+async function chooseLists(ctx: TabContext, files: unknown): Promise<void> {
+  const folder = ctx.project?.folder;
+  const picked = Array.isArray(files) ? files.filter((f): f is string => typeof f === "string" && f.trim() !== "") : [];
+  ctx.memory.listsNote = null;
+  // No open project or no file chosen changes nothing; the line says why, so the click is never silent.
+  if (!folder || !picked.length) {
+    ctx.memory.listsNote = { level: "problem", line: ctx.t("Choose a file first, then press Use This File.") };
+    ctx.refresh();
+    return;
+  }
+  ctx.memory.listsBusy = true;
+  ctx.refresh();
+  const out = await ctx.run({ label: ctx.t("Choosing the language list file"), script: "translate",
+    // The card's own line says the result (with the log on a failure), so the run bar steps aside after the run.
+    args: ["projconf", folder, "change", "--op", "set-locale-lists", "--value", picked.join("\n"), "--json"], log: "onFailure", resultInTab: true });
+  ctx.memory.listsBusy = false;
+  const refused = (out.json as ProjectConfigChange | null)?.refused;
+  if (out.reason === "cancel") {
+    // Stopped by the person: no line, the card is read again.
+    ctx.memory.listsNote = null;
+  } else if (refused && refused.length) {
+    // The tool's sentence names the file to edit when the pick did not settle the lists.
+    ctx.memory.listsNote = { level: "problem", line: refused[0].reason };
+  } else if (!out.ok) {
+    ctx.memory.listsNote = { level: "problem", line: out.summary || ctx.t("The choice could not be stored. Open the log, then try again."),
+      logRef: out.log ? ctx.ref(out.log) : null };
+  } else {
+    ctx.memory.listsNote = { level: "ok", line: ctx.t("Stored. New languages are now added to these lists automatically. Save to the project to keep it.") };
+  }
+  // The settings (the save bar) and the check (this card's sentence) follow the change.
+  ctx.requestCheck("projconf", "language lists chosen");
+  ctx.requestCheck("project", "language lists chosen");
   ctx.refresh();
 }
 
@@ -409,6 +481,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
     legacy: legacyView(ctx),
     brands: brandWordsView(ctx),
+    // The project's own language lists (what the tool does with them, and the pick between competing files).
+    lists: listsOf(ctx),
     // W11: the model each language may use, from the engine check; null until it has been read.
     localeModels: localeModelsView(ctx),
   };
@@ -505,6 +579,9 @@ export const controller: TabController = {
       case "removeDnt":
         // The names card holds the field, the rows and their result line.
         return "dnt";
+      case "chooseLists":
+        // The language lists card holds the picker, its run bar and its result line.
+        return "lists";
       case "legacyPick":
       case "legacyList":
       case "legacyPreview":
@@ -658,6 +735,10 @@ export const controller: TabController = {
       case "removeDnt":
         // Names kept in English (owner decision 3): one name per click, in the tool's copy of the settings.
         await changeDnt(ctx, op === "addDnt" ? "add-dnt" : "remove-dnt", (args as { term?: unknown } | null)?.term);
+        return;
+      case "chooseLists":
+        // A pick between competing language-list files: one file per ambiguity, stored in the tool's copy.
+        await chooseLists(ctx, (args as { files?: unknown } | null)?.files);
         return;
       case "brandAccept":
         await decideSuggestion(ctx, args, "accept");

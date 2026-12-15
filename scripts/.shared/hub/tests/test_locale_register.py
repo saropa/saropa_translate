@@ -157,6 +157,37 @@ class Register(unittest.TestCase):
         self.assertIn("Locale('bg'),\r\n", text)
 
 
+class NativeNames(unittest.TestCase):
+    """A table that holds native names gets native names; one that holds English names keeps getting English ones."""
+
+    ENTRY = lr.LocaleListFile("cfg.py", "py_dict", "NAMES")
+
+    def test_a_native_table_gets_native_names(self):
+        """Existing entries in their own script: the new language is written in its own script too."""
+        text = 'NAMES = {\n    "de": "Deutsch",\n    "fr": "Fran\u00e7ais",\n    "ja": "\u65e5\u672c\u8a9e",\n}\n'
+        out = lr._py_dict_add(text, self.ENTRY, ["bg", "fi"])
+        self.assertIn('"bg": "\u0411\u044a\u043b\u0433\u0430\u0440\u0441\u043a\u0438",', out)
+        self.assertIn('"fi": "Suomi",', out)
+
+    def test_an_english_table_keeps_english_names(self):
+        """Existing entries in English: the new language is written in English, as before."""
+        text = 'NAMES = {\n    "de": "German",\n    "fr": "French",\n}\n'
+        out = lr._py_dict_add(text, self.ENTRY, ["bg"])
+        self.assertIn('"bg": "Bulgarian",', out)
+
+    def test_no_evidence_means_english(self):
+        """An empty table has nothing to copy the style from; English is what the tool always wrote."""
+        out = lr._py_dict_add("NAMES = {\n}\n", self.ENTRY, ["fi"])
+        self.assertIn('"fi": "Finnish",', out)
+
+    def test_a_region_without_a_native_row_falls_back_to_its_language(self):
+        """The registry names pt-PT natively; an unknown region reads as its language."""
+        from hub.validate import endonyms  # noqa: PLC0415
+        self.assertEqual(endonyms.native_name("pt-PT"), "Portugu\u00eas (Portugal)")
+        self.assertEqual(endonyms.native_name("de-AT"), "Deutsch")
+        self.assertIsNone(endonyms.native_name("xx"))
+
+
 class Refuse(unittest.TestCase):
     """A list the tool cannot read refuses the language whole."""
 

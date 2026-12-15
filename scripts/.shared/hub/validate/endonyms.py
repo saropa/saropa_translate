@@ -38,7 +38,28 @@ ENDONYMS: dict[str, str] = {
     "th": "ไทย", "tr": "Türkçe", "uk": "Українська", "ur": "اردو", "vi": "Tiếng Việt",
     # The two Chinese writings are both shown in a picker, so both names are known.
     "zh": "中文", "zh-Hans": "简体中文", "zh-Hant": "繁體中文",
+    # Regional target languages (hub.locale_tags.TARGET_LOCALES): without a row of their own a list that holds
+    # native names would have to fall back to the bare language name for them (native_name below).
+    "es-ES": "Español (España)", "es-419": "Español (Latinoamérica)", "es-MX": "Español (México)",
+    "fr-FR": "Français (France)", "fr-CA": "Français (Canada)", "pt-PT": "Português (Portugal)",
+    "zh-CN": "简体中文 (中国大陆)", "zh-TW": "繁體中文 (台灣)", "zh-HK": "繁體中文 (香港)",
 }
+
+
+def native_name(tag: str) -> str | None:
+    """The language's name in its own script, or None when this table has none for *tag*.
+
+    Why here: this table is the one place the hub keeps native names (the script checks read it too), so a
+    language list that holds native names (``locale_register``) takes them from here instead of a second copy.
+    The exact tag is tried first (``pt-BR``), then its language subtag (``de-AT`` -> ``de``); case and ``_`` vs
+    ``-`` do not matter.
+    """
+    folded = {key.lower(): value for key, value in ENDONYMS.items()}
+    norm = tag.strip().replace("_", "-").lower()
+    if norm in folded:
+        return folded[norm]
+    # A region with no row of its own reads as its language: the closest honest native name.
+    return folded.get(norm.split("-")[0])
 
 # Longest name first, so "English (UK)" is tried before "English" and "Português (Brasil)"
 # before "Português"; a shorter name must never eat the head of a longer one.

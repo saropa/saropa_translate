@@ -9,7 +9,7 @@ import * as assert from "node:assert/strict";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { CheckKind, CheckResult, ProjectConfig } from "../../src/checks/types";
+import { CheckKind, CheckResult, LanguageListsCheck, ProjectCheck, ProjectConfig } from "../../src/checks/types";
 import { SECTION_TABS } from "../../src/screens/protocol";
 import { LanguagesState, controller, languagesState } from "../../src/screens/tabs/languages";
 import { manifestPlace } from "../../src/screens/tabs/manifestPlace";
@@ -452,5 +452,82 @@ describe("languages: the model for each language (W11)", () => {
       .flatMap((r) => r.findAll((e) => (e.getAttribute("class") || "").includes("lang-model-now")))[0]?.textContent;
     assert.equal(now("de"), "Uses Gemma 3, 12B");
     assert.equal(now("fr"), "Default");
+  });
+});
+
+// The project's own language lists (project check `language_lists`): the sentence is shown once, and competing files get a
+// picker whose pick is stored as the project's explicit lists (op set-locale-lists), with the refusal naming the file.
+describe("languages: the language lists card", () => {
+  const withLists = (lists: LanguageListsCheck): Partial<Record<CheckKind, CheckResult>> => {
+    const r = results();
+    const check = r.project!.data as ProjectCheck;
+    return { ...r, project: passed("project", { ...check, language_lists: lists }) };
+  };
+  const FOUND: LanguageListsCheck = { state: "found", text: "New languages are added to your language lists automatically (a.py).", file: "", files: ["a.py"] };
+  const COMPETING: LanguageListsCheck = { state: "unclear", text: "New languages cannot be added to your language lists automatically (b.py: two tables).",
+    file: "b.py", files: ["a.py"], choices: [{ kind: "python", files: ["a.py", "b.py"], best: "b.py" }] };
+  const UNREADABLE: LanguageListsCheck = { state: "unclear", text: "New languages cannot be added to your language lists automatically (x.gradle: not a list). Add them there yourself.",
+    file: "x.gradle", files: [], choices: [] };
+  const stateOf = (r: Partial<Record<CheckKind, CheckResult>>) => ({ ...languagesState(fakeCtx(r).ctx), confirm: null });
+
+  it("says nothing without the check's field (older tool, or the settings check off)", () => {
+    assert.equal(languagesState(fakeCtx(results()).ctx).lists, null);
+    assert.ok(!screen(stateOf(results())).root.textContent.includes("Language lists"));
+  });
+
+  it("shows the check's sentence once, as plain information with no button, when the lists are found", () => {
+    const s = screen(stateOf(withLists(FOUND)));
+    assert.equal(s.root.textContent.split("New languages are added to your language lists automatically").length, 2, "the sentence once");
+    assert.equal(s.buttons("Use This File").length, 0);
+  });
+
+  it("competing files: a warning card with the picker, the suggested file checked, and Use This File as its fix", () => {
+    const s = screen(stateOf(withLists(COMPETING)));
+    const text = s.root.textContent;
+    assert.ok(text.includes("Several files list the project's languages."));
+    assert.ok(text.includes("a.py") && text.includes("b.py"));
+    assert.ok(text.includes("Suggested"));
+    // The check's own sentence is not repeated beside the picker.
+    assert.ok(!text.includes("two tables"));
+    s.buttons("Use This File")[0].click();
+    // Nothing was changed by hand: the suggested file is what is sent.
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "chooseLists", args: { files: ["b.py"] } });
+  });
+
+  it("an unreadable list (no competing files) is the check's sentence, which names the file and what to do; no picker", () => {
+    const s = screen(stateOf(withLists(UNREADABLE)));
+    assert.ok(s.root.textContent.includes("x.gradle: not a list). Add them there yourself."));
+    assert.equal(s.buttons("Use This File").length, 0);
+  });
+
+  it("a pick runs set-locale-lists with the files one per line, in the card's own run, and the result line says it", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(withLists(COMPETING), { memory });
+    assert.equal(controller.anchor!("chooseLists", { files: ["a.py"] }, ctx), "lists");
+    await controller.handle("chooseLists", { files: ["a.py", "src/b.dart"] }, ctx);
+    assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "set-locale-lists", "--value", "a.py\nsrc/b.dart", "--json"]);
+    assert.ok(!rec.runs[0].ownerGo);
+    assert.equal(rec.runs[0].resultInTab, true);
+    const note = languagesState(ctx).lists?.note;
+    assert.equal(note?.level, "ok");
+    assert.ok(note?.line.includes("Save to the project"));
+  });
+
+  it("a refused pick shows the tool's sentence (which names the file to edit) in the card; an empty pick runs nothing", async () => {
+    const memory: Record<string, unknown> = {};
+    const { ctx, rec } = fakeCtx(withLists(COMPETING), { memory });
+    ctx.run = async (request) => {
+      rec.runs.push(request);
+      return { ok: false, code: 1, reason: "exit", json: { refused: [{ reason_key: "projconf.refused.lists_unclear",
+        reason: "New languages cannot be added (c.py: two tables). Open that file and add each new language yourself." }] },
+        log: "L.log", summary: "" } as Awaited<ReturnType<typeof ctx.run>>;
+    };
+    await controller.handle("chooseLists", { files: ["a.py"] }, ctx);
+    assert.deepEqual(languagesState(ctx).lists?.note, { level: "problem",
+      line: "New languages cannot be added (c.py: two tables). Open that file and add each new language yourself." });
+    const empty = fakeCtx(withLists(COMPETING), { memory: {} });
+    await controller.handle("chooseLists", { files: [] }, empty.ctx);
+    assert.equal(empty.rec.runs.length, 0);
+    assert.equal(languagesState(empty.ctx).lists?.note?.level, "problem");
   });
 });

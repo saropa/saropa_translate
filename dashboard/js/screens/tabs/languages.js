@@ -276,6 +276,59 @@
   }
 
   /**
+   * One group of competing files (one ambiguity): a radio per file, the suggested one checked. The chosen file is kept
+   * in `picks` (not read back from the DOM), so the button sends exactly what the radios show. The file names are plain
+   * text inside the label: the host links every path it finds in text (style guide 7.15), so each opens on click.
+   */
+  function listChoice(choice, index, picks, disabled) {
+    const name = "lang-lists-" + index;
+    picks[index] = choice.best;
+    return el("fieldset", { class: "lang-lists-group" }, [
+      el("legend", { class: "kit-muted", text: t(choice.kind === "dart" ? "languages.lists.dart" : "languages.lists.python") }),
+      el("ul", { class: "lang-list" }, choice.files.map(function (file) {
+        const radio = el("input", { type: "radio", name: name, value: file, checked: file === choice.best, disabled: disabled });
+        kit.listen(radio, "change", "languages lists pick", function () { picks[index] = file; });
+        return el("li", { class: "lang-row" }, el("label", { class: "lang-lists-file" }, [radio, el("span", { class: "kit-path", text: file }),
+          // The tool's own best candidate says so, so the default is never a silent guess.
+          file === choice.best ? el("span", { class: "kit-muted", text: t("languages.lists.suggested") }) : null]));
+      }))
+    ]);
+  }
+
+  /**
+   * The project's own language lists (project check `language_lists`, contract project-check.v1). The check's sentence is
+   * shown once, as it is: found and none are plain facts (no status, nothing to fix). Unclear is a warning whose fix is in
+   * the same card: with competing files, a picker (the tool's best candidate checked) and Use This File; with no
+   * competition (a list the tool cannot read) the check's own sentence names the file and says to add the language there,
+   * and the host makes that file clickable. The pick's outcome (stored, or why not and which file to edit) is the card's line.
+   */
+  function listsCard(state, ctx) {
+    const l = state.lists;
+    if (!l) { return null; }
+    const unclear = l.state === "unclear";
+    const choices = l.choices || [];
+    const picks = [];
+    const body = [];
+    if (unclear && choices.length) {
+      // One sentence says what is wrong and what the buttons do; the check's own text would repeat the file.
+      body.push(el("p", { text: t("languages.lists.pick") }));
+      choices.forEach(function (c, i) { body.push(listChoice(c, i, picks, Boolean(state.busy || l.busy))); });
+      const use = kit.button({ label: t(choices.length > 1 ? "languages.lists.use_many" : "languages.lists.use_one"), kind: "secondary",
+        disabled: Boolean(state.busy || l.busy), onClick: function () { ctx.op("chooseLists", { files: picks.filter(Boolean) }); } });
+      body.push(el("div", { class: "kit-actions" }, kit.withWhy(use, state.busy)));
+    } else {
+      body.push(el("p", { class: unclear ? "" : "kit-muted", text: l.text }));
+    }
+    const n = l.note;
+    if (n) {
+      body.push(el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
+        logButton(n.logRef, ctx)]));
+    }
+    body.push(kit.runSlot("lists"));
+    return card(t("languages.lists.title"), unclear ? "attention" : null, body);
+  }
+
+  /**
    * W11: the model each language uses (moved from the Models row menu, language first): one row per project language with
    * a pick of the downloaded models, Use Model, and Use the Default. A change is applied on the click and shows an Undo
    * line in this card. With no model downloaded the card says so and links to Models; before the engine check was read it
@@ -858,6 +911,8 @@
       // A failed check keeps the last good list under its card, which says the list may be old.
       failed ? failedCard(state, ctx, !unread) : null,
       unread ? null : languagesPart(state, ctx),
+      // The project's own language lists: what the tool does with them, and the pick between competing files.
+      unread ? null : listsCard(state, ctx),
       // W11: the model each language uses.
       unread ? null : modelCard(state, ctx),
       // Two closed folds hold everything else (old project data is a section of the first) (density limit); each says on its own header when a fix waits inside.

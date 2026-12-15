@@ -45,6 +45,9 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 ### Added
 
 - Every problem listed on Problems can be fixed from its card: Retranslate (mark the text for the next run, no model, Undo on the result line) now shows on every kind with a saved translation that has no rule fix (brand name, placeholder, plural, markup, English left, short label, wrong script, outdated), not only garbled text; the same fix is the lightbulb quick fix "Fix this string" / "Re-translate this string" on the diagnostic in the editor (rule repair with backup and Undo first, else the text is marked for the next run, always with a notice); `levels queue` takes `--action-id` so Undo takes back exactly that marking.
+- Setup > Languages: when several files each look like the project's language list, a Language lists card shows them with the tool's best candidate checked; Use This File stores the pick as the project's own language lists (backed up, Undo, then Save to Project), so new languages are added to them automatically. A pick that does not settle it says which file to edit
+- Setup > Languages: the Language lists card shows what the tool does with the project's own language lists (added automatically, none the tool knows, or which file to edit), taken from the project check
+- A language list that holds native names (`"de": "Deutsch"`) now gets the new language's native name; a list that holds English names keeps getting English names
 
 ### Fixed
 
@@ -59,6 +62,9 @@ Fewer false alarms from the garble checker on repeated words and on short acrony
 
 - New rule repair `remove_plural_overlap` (`hub/repair/overlap_fix.py`) registered in `RULE_TARGETS` with the `icu.selector_overlap` check as its target; `plural_forms.overridden_choice` decides the removal; the prompt selectors were checked and never ask for both `=1` and `one`, now pinned by a test.
 - `plural_forms.overridden_choice` no longer depends on the language table (`flutter_zero_one`); a pair whose kept text has no count placeholder is still left for a hand edit, and the Problems card and CLI sentence for those texts now say why
+- `projconf change --op set-locale-lists` (contract `project-config-change.v1`) stores a picked file as the explicit `locale_lists`; project check `language_lists.choices` (contract `project-check.v1`) lists the competing files with the best candidate; detection takes `picks`; `locale_lists` is a managed settings key
+- `validate/endonyms.py` is the one table of native language names: regional rows added and `native_name()` for the lists that hold native names
+
 
 ---
 

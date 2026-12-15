@@ -141,7 +141,10 @@ CHANGE_OPS = ("add-locale", "remove-locale", "add-dnt", "remove-dnt", "add-engli
               # What the product is and who uses it, sent in every translation request (``context``).
               "set-app-description", "set-app-audience",
               # A website project: the catalogs a translation run skips (resource ``exclude_catalogs``).
-              "set-catalog-scope")
+              "set-catalog-scope",
+              # Setup > Languages: a person settles which file is THE language list when the project's files compete
+              # (one file per ambiguity, one per line); stored as the project's explicit ``locale_lists``.
+              "set-locale-lists")
 # The context ops -> the part of ``context`` each one sets.
 CONTEXT_OPS = {"set-app-description": "description", "set-app-audience": "audience"}
 # Variety ops that change which bare texts count as written in the base: they need Allow Changes and
@@ -212,7 +215,7 @@ CHANGE_RUN_PREFIX = "projconf-change"
 # add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
 # change is the same kind of tool-copy edit.
 UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources", "point-resource", "add-locales",
-                   "add-folder-set")
+                   "add-folder-set", "set-locale-lists")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -229,7 +232,9 @@ MANAGED = ("locales", "resources", "dnt_terms", "english_only",
            "context",
            # Legacy import: English texts allowed to stay the same (by value), and the key classes whose English
            # echo is right; both are written by ``legacy_import`` and must reach the project on Save to Project.
-           "identical_allowed_values", "echo_key_patterns")
+           "identical_allowed_values", "echo_key_patterns",
+           # The project's own language lists (explicit override of detection), written by set-locale-lists.
+           "locale_lists")
 # Managed keys an op can remove entirely (no rule left): absent from the copy means removed on save.
 # ``context`` too: clearing the description and audience removes the key, and the save must remove it as well.
 _REMOVABLE = ("register", "context")
@@ -852,6 +857,19 @@ def _file_spellings(data: Mapping) -> dict[str, list[str]]:
 
 class _Invalid(ValueError):
     """The value cannot be used for this change."""
+
+
+class _Refused(_Invalid):
+    """The value cannot be used, and the refusal has its own plain sentence (*key* with *params*).
+
+    Why: the generic "This value cannot be used" does not tell a person which file to edit; a language-list
+    choice that detection still cannot settle must name that file (the refusal says what to do and where).
+    """
+
+    def __init__(self, key: str, **params: str) -> None:
+        super().__init__(key)
+        self.key = key
+        self.params = params
 
 
 def _file_tag(resource: Mapping, locale: str, found: list[detect.Detected]) -> str:
@@ -1671,6 +1689,8 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         _remove_locale(data, value.strip())
     elif op == "set-source":
         _set_source(data, value, folder)
+    elif op == "set-locale-lists":
+        _set_locale_lists(data, value, folder)
     elif op == "add-dnt":
         word = _word(value)
         if word not in data.get("dnt_terms", []):
@@ -1690,6 +1710,35 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
         if key in _keys(data):
             data["english_only"] = [x for x in data["english_only"] if x["key"] != key]
     return None
+
+
+def _set_locale_lists(data: dict, value: str, folder: Path) -> None:
+    """Store the language lists detection finds once the person picked *value* (one project file per line).
+
+    Why: when several files each look like THE language list, the tool refuses to write into any (a wrong guess
+    edits a file nobody asked for). The picker on Setup > Languages sends the chosen file(s); detection is run
+    again with them settled, and only a clean answer is stored, as the project's explicit ``locale_lists``
+    (the existing override, which wins over detection from then on). Anything still unclear is refused with
+    the file to edit, so a pick can never store a list the tool would not write into.
+    """
+    from hub.write import locale_detect  # noqa: PLC0415 - the write layer's reader, loaded on use only
+    picks = _resource_lines(value)
+    # An empty pick is a mistake, not "already so": nothing would be stored and nothing said.
+    if not picks:
+        raise _Invalid(value)
+    found = locale_detect.resolve(folder, data.get("locales", []), picks)
+    if found.state != locale_detect.FOUND:
+        raise _Refused("projconf.refused.lists_unclear", file=found.file or picks[0], why=found.detail)
+    rows = []
+    for entry in found.entries:
+        row = {"file": entry.file, "format": entry.format}
+        # Optional keys are written only when set, so the file holds what the schema reads and nothing else.
+        if entry.name:
+            row["name"] = entry.name
+        if entry.tier:
+            row["tier"] = entry.tier
+        rows.append(row)
+    data["locale_lists"] = rows
 
 
 def _resource_lines(value: str) -> list[str]:
@@ -1831,6 +1880,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
                 # force now: its outdate_variety rows are written in the same step (Design 6, 6b).
                 if op in VARIETY_SWITCH_OPS and state.saved is None:
                     outdated = settings_rows.outdate_variety_rows(state.folder, state.name, before, data)
+        except _Refused as exc:
+            # A refusal with its own sentence (names the file to edit).
+            refused.append({"reason_key": exc.key, "reason": t(exc.key, **exc.params)})
         except (_Invalid, project_config.ConfigError):
             refused.append(_reason(INVALID))
         except BackupError as exc:
@@ -1935,6 +1987,9 @@ _CHOICE_DIFFS = (
     # write, and would then remove the tool's copy that holds them.
     ("identical_allowed_values", lambda d: _identical_value_lines(d.get("identical_allowed_values"))),
     ("echo_key_patterns", lambda d: [str(p) for p in d.get("echo_key_patterns") or []]),
+    # The language list files a person settled (Setup > Languages); one line per file and list.
+    ("locale_lists", lambda d: [f"{r.get('file', '')} ({r.get('name') or r.get('format', '')})"
+                                for r in d.get("locale_lists") or [] if isinstance(r, Mapping)]),
     ("glossary", lambda d: [r.get("term", "") for r in _glossary_view(d)]),
     # WS27 task 11: the regional variety choices, one line per setting.
     ("varieties", lambda d: _variety_lines(d)),

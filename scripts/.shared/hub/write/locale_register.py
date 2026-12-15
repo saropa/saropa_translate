@@ -36,6 +36,7 @@ from pathlib import Path
 
 from hub.project_config.schema import LocaleListFile
 from hub.prompts import languages
+from hub.validate import endonyms
 
 from . import file_undo
 from .atomic import atomic_write_bytes
@@ -189,6 +190,31 @@ def _py_dict_read(text: str, entry: LocaleListFile) -> set[str]:
     return {_norm(m.group(1)) for m in re.finditer(r"""["']([A-Za-z][\w-]*)["']\s*:""", body)}
 
 
+def _holds_native_names(body: str) -> bool:
+    """True when the dictionary body names its languages in their own script rather than in English.
+
+    Counts the entries whose value is the registry's native name against the entries whose value is the registry's
+    English name. Native wins only by a strict majority, so a list with no evidence (empty, or names the registry
+    does not know) stays English, which is what the tool always wrote before.
+    """
+    native = english = 0
+    for tag, value in re.findall(r"""["']([A-Za-z][\w-]*)["']\s*:\s*["']([^"'\n]+)["']""", re.sub(r"#[^\n]*", "", body)):
+        shown = value.strip().casefold()
+        own = endonyms.native_name(tag)
+        try:
+            plain = languages.name(tag)
+        except languages.UnknownLanguage:
+            plain = None
+        # A name that is both (Filipino-like or an English-only list's "English") counts for neither side.
+        if own and plain and own.casefold() == plain.casefold():
+            continue
+        if own and shown == own.casefold():
+            native += 1
+        elif plain and shown == plain.casefold():
+            english += 1
+    return native > english
+
+
 def _py_dict_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
     """Write ``"tag": "Name",`` lines before the closing brace of the named dictionary."""
     open_at, close = _py_dict_span(text, entry.name)
@@ -198,11 +224,18 @@ def _py_dict_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
     last = re.findall(r"^([ \t]+)[\"']", body, re.MULTILINE)
     indent = last[-1] if last else "    "
     lines = []
+    # A list that already holds native names ("de": "Deutsch") gets native names for the new languages; one that
+    # holds English names keeps getting English names. Decided per list from its own entries, never from a setting.
+    native = _holds_native_names(body)
     for tag in tags:
         try:
             label = languages.name(tag)
         except languages.UnknownLanguage as exc:
             raise _Unrecognized(UNNAMED, str(exc)) from exc
+        if native:
+            # The registry may lack a native name for a tag; the English name still names the language, so the
+            # list stays valid (one odd entry beats refusing the language).
+            label = endonyms.native_name(tag) or label
         lines.append(f'{indent}"{tag}": "{label}",{nl}')
     # The closing brace sits on its own line: the new lines go before that line.
     at = _line_start(text, close)

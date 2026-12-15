@@ -307,6 +307,12 @@ export interface ProjectCheck {
     file?: string | null; line?: number | null }[] | null;
   /** True when the settings check was skipped because the project folder is the hub's own repository; absent otherwise. */
   hub_repo?: boolean;
+  /**
+   * What the tool does with the project's own language lists (project-check.v1 `language_lists`, only with the settings check).
+   * `text` is the plain sentence for a card; `file` the file to edit when `unclear`; `choices` (additive, absent from an older
+   * tool) are the competing files a person can pick between, each with the tool's own best candidate.
+   */
+  language_lists?: LanguageListsCheck;
   release: { ready: boolean; blockers: { kind: string; count: number }[] };
   since_last: { at: string; changes: { locale: string; kind: string; delta: number }[] } | null;
   /**
@@ -349,6 +355,15 @@ export interface ProjectCheck {
    * written in code that belong in a catalog. Absent when Lints found none.
    */
   not_in_catalog?: NotInCatalog[];
+}
+
+/** project-check.v1 `language_lists`. */
+export interface LanguageListsCheck {
+  state: "found" | "none" | "unclear";
+  text: string;
+  file: string;
+  files: string[];
+  choices?: { kind: "python" | "dart"; files: string[]; best: string }[];
 }
 
 /** One language file that cannot be read as JSON (project-check.v1 `broken_files`). */
