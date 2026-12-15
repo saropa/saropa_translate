@@ -37,6 +37,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.10.1] - Unreleased
+
+Fewer false alarms from the garble checker on repeated words and on short acronyms. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-1)
+
+### Fixed
+
+- Garble checker: a repeated word with a colon, Arabic comma or dash between the copies and more text around them (`تم: تم تغيير`) is no longer flagged as a stutter, an Arabic `واحدة واحدة` is excused when the English says "one" twice, and `length.ratio` skips English of two characters or fewer (`FS`, `AI`); real stutters and truncations are still flagged.
+
+---
+
 ## [0.10.0] - 2026-12-14
 
 Problems gains a Brief for AI Tool and a one-button Fix This Language for developers who do not read the language, a new For Translators tab holds the manual tools, brand words can be managed on Setup > Languages, more problems are fixed by automatic rule repairs with Undo, problem codes in the editor are readable names, and a failed action now says so where it was clicked. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-0)

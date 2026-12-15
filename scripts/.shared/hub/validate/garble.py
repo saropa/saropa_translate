@@ -421,10 +421,30 @@ def _after_span(text: str, start: int, span_char: str = "\n") -> bool:
     return head.endswith(span_char)
 
 
+# Separators that make a label word and the same word after it two items, not a stutter
+# ("تم: تم تغيير" = "Done: done changing"). Subset of the echo separators: colon, Arabic comma, dashes.
+_LABEL_SEPARATORS = ":،-–—"
+# Arabic number words that translate English "one" and recur in "one by one" / "one or one" phrasings.
+_NUMBER_WORDS: dict[str, frozenset[str]] = {"ar": frozenset({"واحد", "واحدة"})}
+# English "one" as a word, counted to see whether the source itself repeats it.
+_ENGLISH_ONE = re.compile(r"\bone\b", re.IGNORECASE)
+
+
 def _echo_excused(text: str, english: str, lang: str, first, second, span_char: str = "\n") -> bool:
     """True when this pair of equal words is correct in the value (the report's correct values)."""
     # The language's own reduplication ("sik sik", German "Sie sie").
     if _real_double(first[1].lower(), second[1], lang):
+        return True
+    # Fix: a label word, a separator and the same word starting the next phrase ("تم: تم تغيير") flagged
+    # as a stutter. A separator between the copies makes them two items; real stutters have none. The pair
+    # alone ("X: X") has no other text, so it stays an echo.
+    gap = text[first[3]:second[2]]
+    if any(c in gap for c in _LABEL_SEPARATORS):
+        rest = text[:first[2]] + text[second[3]:]
+        if _LETTER.search(rest):
+            return True
+    # Fix: a number word said twice where the English itself says "one" twice ("one by one" = "واحدة واحدة").
+    if first[1].lower() in _NUMBER_WORDS.get(lang, frozenset()) and len(_ENGLISH_ONE.findall(english)) >= 2:
         return True
     # A hyphenated plural ("anak-anak").
     if lang in _HYPHEN_REDUPLICATION and text[first[3]:second[2]] in _HYPHENS:

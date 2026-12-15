@@ -195,12 +195,18 @@ def length_blowup(english: str, value: str, en_parsed: Parsed | None = None,
 
 # English length floor for the ratio test (see length_ratio).
 RATIO_MIN_BASE = 12
+# English this short or shorter (acronyms like "FS", "AI") is not judged by length.
+_RATIO_MIN_ENGLISH_LEN = 2
 
 
 def length_ratio(english: str, value: str) -> list[Finding]:
     """length.ratio (soft): value length over English length outside 0.3-3.0."""
     # Short values are not judged (see _RATIO_MIN_VALUE_LEN); nor is empty English.
     if len(value) <= _RATIO_MIN_VALUE_LEN or not english:
+        return []
+    # Fix: English of two characters or fewer (acronyms such as "FS", "AI") has no meaningful length to
+    # compare: any translation, correct or not, is many times longer, so the ratio is noise there.
+    if len(english.strip()) <= _RATIO_MIN_ENGLISH_LEN:
         return []
     # Fix: a short English word grows in a correct translation ("Saving..." to "Enregistrement en cours...",
     # "In use" to "En cours d'utilisation"), so the ratio is taken against at least RATIO_MIN_BASE characters

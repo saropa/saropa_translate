@@ -39,8 +39,50 @@ class LengthRatioTests(unittest.TestCase):
                                           "Court texte ici ok", "fr"))
 
     def test_abbreviation_mistranslation_is_still_flagged(self):
-        """The Arabic storage.col.fs value reads as 'financial system' (unverified): kept visible."""
-        self.assertIn("length.ratio", ids("FS", "النظام المالي", "ar"))
+        """A 3 to 4 letter capital abbreviation that became a long phrase stays visible."""
+        self.assertIn("length.ratio", ids("NAS", "نظام التخزين المتصل بالشبكة", "ar"))
+
+    def test_two_letter_english_is_not_judged(self):
+        """Acronyms of two letters ('FS', 'AI') are skipped: the ratio is noise at that length."""
+        self.assertNotIn("length.ratio", ids("FS", "النظام المالي", "ar"))
+        self.assertNotIn("length.ratio", ids("AI", "الذكاء الاصطناعي المتقدم", "ar"))
+
+    def test_truncation_ratio_is_still_flagged(self):
+        """A value at about a fifth of the English length (real 0.18-0.27 rows) still trips."""
+        self.assertIn("length.ratio", ids("Choose the settings file that you want to open right now, please", "اختر ملف الإعدادات", "ar"))
+
+
+class AdjacentSeparatorTests(unittest.TestCase):
+    """loop.adjacent / loop.echo: a separator or a repeated English 'one' excuses a repeated word."""
+
+    def test_label_colon_word_is_not_a_stutter(self):
+        """Real Arabic rows levels.applied and engines.opt.old: 'X: X ...' is label and phrase."""
+        for english, value in (("Applied: changed", "تم: تم تغيير"),
+                               ("Default: current default", "الافتراضي: الافتراضي الحالي")):
+            found = ids(english, value, "ar")
+            self.assertNotIn("loop.adjacent", found, value)
+            self.assertNotIn("loop.echo", found, value)
+
+    def test_number_word_repeated_with_english_one_twice(self):
+        """English 'one by one, one only' repeats 'one', so 'واحدة واحدة' is faithful."""
+        found = ids("one by one, one only", "واحدة واحدة", "ar")
+        self.assertNotIn("loop.adjacent", found)
+        self.assertNotIn("loop.echo", found)
+
+    def test_real_stutters_are_still_flagged(self):
+        """No separator and no English repeat: still a loop finding."""
+        for english, value in (("Previous reset", "إعادة سابقة سابقة"), ("Setting", "إعداد إعداد")):
+            found = ids(english, value, "ar")
+            self.assertTrue({"loop.adjacent", "loop.echo"} & found, value)
+
+    def test_pair_alone_with_separator_is_still_flagged(self):
+        """'X: X' with no other text has nothing to excuse it: still an echo."""
+        self.assertIn("loop.echo", ids("Setting", "إعداد: إعداد", "ar"))
+
+    def test_number_word_without_english_repeat_is_flagged(self):
+        """The number-word excuse needs 'one' twice in the English."""
+        found = ids("one only", "واحدة واحدة", "ar")
+        self.assertTrue({"loop.adjacent", "loop.echo"} & found)
 
 
 class LabelInfinitiveTests(unittest.TestCase):
