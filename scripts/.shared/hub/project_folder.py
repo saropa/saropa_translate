@@ -5,10 +5,14 @@ tool, so only the ``translate/`` folder inside it is the hub's: nothing here
 reads, moves, ignores or un-ignores anything else in it.
 
 Projects set up earlier have ``<project>/.saropa-translate/``. The first use of
-:func:`project_folder` moves it, with these rules: an existing file in the new
-folder is never overwritten, nothing is deleted except folders left empty by the
-move, a read-only (protected) project is not touched, and when the move cannot
-happen the old folder keeps being used.
+:func:`project_folder` moves it, with these rules: when both folders hold a file of
+one name the newer one is kept and the other is saved under ``MERGE_BACKUP`` inside
+the new folder, nothing is deleted except folders left empty by the move, a
+read-only (protected) project is not touched, a file in use stays where it is and
+is moved by a later call, and when the move cannot happen the old folder keeps
+being used. Files git tracks are moved with ``git mv`` so git shows a rename, not a
+deletion; :func:`last_report` says in plain data what the latest move did, for the
+Problems screen.
 
 The folder is committed with the project, but many projects ignore all of
 ``.saropa/``. :func:`keep_committed` and the move adjust the root ``.gitignore``
@@ -18,6 +22,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # The shared Saropa folder of a project, and the hub's own folder inside it.
@@ -25,6 +31,11 @@ SHARED_FOLDER = ".saropa"
 PROJECT_FOLDER = f"{SHARED_FOLDER}/translate"
 # The folder used before; read only to move it.
 OLD_PROJECT_FOLDER = ".saropa-translate"
+# Inside the new folder: the loser of a same-name conflict is kept here, so a merge deletes nothing.
+MERGE_BACKUP = "merged-from-old-folder"
+# Seconds before a move that left files behind (in use) is tried again; keeps the many callers of
+# project_folder from running git and renames on every call while a file stays locked.
+_RETRY_SECONDS = 30.0
 
 # Ignore lines that exclude the whole shared folder. Git cannot re-include anything below an excluded
 # folder, so each is rewritten to exclude the folder's contents instead. Anchored stays anchored.
@@ -40,6 +51,33 @@ _IGNORE_LINE = f"/{PROJECT_FOLDER}/"
 _PROBE = "config.yaml"
 
 
+@dataclass
+class MoveReport:
+    """What one move of the old folder did; the Problems screen words it (see ``setupchecks``)."""
+
+    # Files that arrived in the new folder, relative with forward slashes.
+    moved: list[str] = field(default_factory=list)
+    # Same-name files saved under MERGE_BACKUP (relative to the new folder) instead of being overwritten.
+    backed_up: list[str] = field(default_factory=list)
+    # Files still in the old folder after the attempt.
+    left_behind: list[str] = field(default_factory=list)
+    # Why files were left: "" (none), "protected" (read-only project) or "in_use" (locked or blocked).
+    reason: str = ""
+    # True when git tracks moved files, so the person commits the rename.
+    tracked: bool = False
+    # When the attempt ended (monotonic), for the retry throttle.
+    at: float = 0.0
+
+
+# The latest move per project, so the health check can say what happened without moving anything again.
+_REPORTS: dict[str, MoveReport] = {}
+
+
+def last_report(project_root: Path) -> MoveReport | None:
+    """The latest move of this project made in this process; None when nothing was moved or left behind."""
+    return _REPORTS.get(str(Path(project_root)))
+
+
 def project_folder(project_root: Path) -> Path:
     """The hub's folder of the project at *project_root*, moving an old one there first.
 
@@ -51,10 +89,10 @@ def project_folder(project_root: Path) -> Path:
     old = root / OLD_PROJECT_FOLDER
     # One stat for every project that has nothing to move.
     if old.is_dir():
-        # Committed old folder: it stays the project's folder, even if a new one also exists.
-        if _tracked(root):
-            return old
-        migrate(root)
+        previous = _REPORTS.get(str(root))
+        # A move that left files (in use) is retried, but not on every call.
+        if previous is None or not previous.left_behind or time.monotonic() - previous.at >= _RETRY_SECONDS:
+            migrate_report(root)
         # Read-only project, or the move failed: the data is still in the old folder.
         if old.is_dir() and not new.is_dir():
             return old
@@ -64,40 +102,60 @@ def project_folder(project_root: Path) -> Path:
 def migrate(project_root: Path) -> list[str]:
     """Move ``.saropa-translate/`` to ``.saropa/translate/``; returns the files left behind.
 
-    A file stays behind when the new folder already has one of that name, or when
-    it cannot be moved (in use). An empty list means nothing is left to move.
+    An empty list means nothing is left to move. See :func:`migrate_report` for the full outcome.
+    """
+    return migrate_report(project_root).left_behind
+
+
+def migrate_report(project_root: Path) -> MoveReport:
+    """Move the old folder into the new one and say what happened.
+
+    Safe to repeat: with no old folder nothing happens. Never deletes data: a same-name conflict keeps the
+    newer file and saves the other under ``MERGE_BACKUP``; a file that cannot be moved (in use) stays and is
+    tried again by the next call; a protected project and a linked folder are not touched.
     """
     root = Path(project_root)
     old = root / OLD_PROJECT_FOLDER
     new = root / PROJECT_FOLDER
+    report = MoveReport(at=time.monotonic())
     # Nothing to move. A linked folder points somewhere this tool did not create, so it is left as it is.
     if not old.is_dir() or old.is_symlink() or os.path.isjunction(old):
-        return []
+        return report
+    _REPORTS[str(root)] = report
     # A read-only project is never changed, not even to tidy the hub's own folder.
     if _protected(root):
-        return _files(old)
-    # Fix: a health check moved Contacts' 18 committed files into a folder its .gitignore ignores,
-    # so git showed them all as deleted. Committed files are never moved by the tool.
-    if _tracked(root):
-        return _files(old)
+        report.left_behind, report.reason = _files(old), "protected"
+        return report
     # Asked before the move, while git still knows the old paths.
+    tracked = _tracked_files(root)
     ignored = _was_ignored(root)
-    moved = False
     # No new folder yet: one rename moves everything or nothing.
     if not os.path.lexists(new):
+        before = _files(old)
         try:
             new.parent.mkdir(exist_ok=True)
-            os.rename(old, new)
-            moved = True
+            _rename(root, old, new, bool(tracked))
+            report.moved = before
         except OSError:
             # In use, or ``.saropa`` is a file: nothing moved, the old folder stays in use.
-            return _files(old)
+            report.left_behind, report.reason = _files(old), "in_use"
+            return report
     else:
-        moved = _merge(old, new)
-    # The ignore rules follow the files only when some actually moved.
-    if moved and ignored is not None:
+        _merge(root, old, new, tracked, report)
+    report.tracked = bool(tracked) and bool(report.moved)
+    # Fix: committed files used to be left in the old folder because the move showed them as deleted in git.
+    # Now ``git mv`` moves them (git shows a rename); the new folder must not stay ignored or the moved files
+    # could never be committed again, so a rule that ignores it is removed first.
+    if report.tracked:
+        _drop_narrow_ignore(root)
+    # The ignore rules follow the files only when some actually moved. Committed files are the exception: they
+    # stay committed, so the old folder's ignore rule must not be copied onto the new folder.
+    if report.moved and ignored is not None and not report.tracked:
         _set_ignored(root, ignored)
-    return _files(old)
+    report.left_behind = _files(old)
+    if report.left_behind and not report.reason:
+        report.reason = "in_use"
+    return report
 
 
 def keep_committed(project_root: Path) -> None:
@@ -120,21 +178,38 @@ def keep_committed_for(file: Path) -> None:
             return
 
 
-def _merge(old: Path, new: Path) -> bool:
-    """Move each file of *old* that *new* does not have; True when at least one moved."""
-    moved = False
+def _merge(root: Path, old: Path, new: Path, tracked: set[str], report: MoveReport) -> None:
+    """Move each file of *old* into *new*; a same-name file keeps the newer copy and backs up the other."""
     for relative in _files(old):
         source = old / relative
         target = new / relative
-        # The new folder's file wins; the old one stays where it is for the person to compare.
-        if os.path.lexists(target):
-            continue
+        is_tracked = f"{OLD_PROJECT_FOLDER}/{relative}" in tracked
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            os.rename(source, target)
-            moved = True
+            if not os.path.lexists(target):
+                _rename(root, source, target, is_tracked)
+                report.moved.append(relative)
+                continue
+            # A name in both folders: the newer copy stays in place, the other goes to the backup folder.
+            backup = _backup_path(new, relative)
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            if source.stat().st_mtime > target.stat().st_mtime:
+                # Old copy is newer: park the new folder's copy first, then put the old one in its place.
+                os.rename(target, backup)
+                try:
+                    _rename(root, source, target, is_tracked)
+                except OSError:
+                    # The old file is locked: put the new folder's copy back so nothing changed.
+                    os.rename(backup, target)
+                    raise
+                report.moved.append(relative)
+            else:
+                # New copy is newer (or equal): the old file is the one kept aside, nothing is overwritten.
+                _rename(root, source, backup, is_tracked)
+            report.backed_up.append(backup.relative_to(new).as_posix())
         except OSError:
             # In use or blocked: it stays in the old folder and is tried again next time.
+            report.reason = "in_use"
             continue
     # Deepest first; rmdir refuses a folder that still holds anything, so no data can be removed.
     for folder, _, _ in sorted(os.walk(old), key=lambda item: len(item[0]), reverse=True):
@@ -142,7 +217,30 @@ def _merge(old: Path, new: Path) -> bool:
             os.rmdir(folder)
         except OSError:
             continue
-    return moved
+
+
+def _backup_path(new: Path, relative: str) -> Path:
+    """A free path under the new folder's backup folder for the file *relative*; never an existing file."""
+    base = new / MERGE_BACKUP / relative
+    candidate, number = base, 1
+    # A second conflict on the same name (a repeated merge) must not overwrite the first backup.
+    while os.path.lexists(candidate):
+        number += 1
+        candidate = base.with_name(f"{base.name}.{number}")
+    return candidate
+
+
+def _rename(root: Path, source: Path, target: Path, tracked: bool) -> None:
+    """Rename *source* to *target*; tracked files go through ``git mv`` so git records a rename.
+
+    Falls back to a plain rename when git cannot do it (no repository, index locked): the data still moves.
+    Raises OSError when the plain rename fails too (file in use).
+    """
+    if tracked:
+        done = _git(root, "mv", "-f", "--", str(source), str(target))
+        if done is not None and done.returncode == 0:
+            return
+    os.rename(source, target)
 
 
 def _files(folder: Path) -> list[str]:
@@ -178,10 +276,12 @@ def _is_ignored(root: Path, folder: str) -> bool | None:
     return done.returncode == 0
 
 
-def _tracked(root: Path) -> bool:
-    """True when git tracks any file in the old folder; False outside git or when git cannot say."""
-    done = _git(root, "ls-files", "--", OLD_PROJECT_FOLDER)
-    return done is not None and done.returncode == 0 and bool(done.stdout.strip())
+def _tracked_files(root: Path) -> set[str]:
+    """Paths (relative to the project, forward slashes) git tracks in the old folder; empty outside git."""
+    done = _git(root, "ls-files", "-z", "--", OLD_PROJECT_FOLDER)
+    if done is None or done.returncode != 0:
+        return set()
+    return {p.decode("utf-8", "replace") for p in done.stdout.split(b"\0") if p}
 
 
 def _was_ignored(root: Path) -> bool | None:
@@ -190,6 +290,35 @@ def _was_ignored(root: Path) -> bool | None:
     Only asked for an old folder with no committed files (those are never moved).
     """
     return _is_ignored(root, OLD_PROJECT_FOLDER)
+
+
+# Lines that ignore only the new folder: the shape this tool writes, and the spellings people use.
+_NARROW_LINES = {f"{lead}{PROJECT_FOLDER}{tail}" for lead in ("", "/", "**/") for tail in ("", "/")}
+
+
+def _drop_narrow_ignore(root: Path) -> None:
+    """Remove the root ``.gitignore`` lines that ignore ``.saropa/translate`` itself, then keep it visible.
+
+    Only run after committed files moved there: a project that ignored the new folder while committing the
+    old one would otherwise lose its history files to the ignore rule on the next new file.
+    """
+    path = root / ".gitignore"
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return
+    lines = text.splitlines()
+    kept = [line for line in lines if line.strip() not in _NARROW_LINES]
+    if len(kept) != len(lines):
+        end = "\r\n" if "\r\n" in text else "\n"
+        try:
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(end.join(kept) + end)
+        except OSError:
+            return
+    # A whole-folder rule above may still hide it: the usual keep line handles that.
+    _set_ignored(root, False)
 
 
 def _set_ignored(root: Path, wanted: bool) -> None:

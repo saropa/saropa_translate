@@ -1,6 +1,7 @@
 """The hub's folder in a project (``.saropa/translate/``) and the move from ``.saropa-translate/``."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -64,16 +65,71 @@ class ProjectFolderTest(unittest.TestCase):
         self.assertEqual(self.read(".saropa/diagnostics/lints.json"), "l")
         self.assertFalse(self.old.exists())
 
-    def test_merge_never_overwrites_and_keeps_what_did_not_move(self) -> None:
-        """A name in both places: the new file wins, the old one is not deleted."""
+    def stamp(self, relative: str, seconds: int) -> None:
+        """Give one file a fixed modified time, so which copy is newer is not a race."""
+        os.utime(self.root / relative, (seconds, seconds))
+
+    def test_merge_keeps_the_newer_file_and_backs_up_the_other(self) -> None:
+        """A name in both places: the newer copy stays, the other is kept inside the new folder, nothing is lost."""
         self.put(".saropa-translate/config.yaml", "old")
+        self.put(".saropa-translate/levels.jsonl", "old-newer")
         self.put(".saropa-translate/provenance/fr.jsonl", "p")
-        self.put(".saropa/translate/config.yaml", "new")
-        self.assertEqual(pf.migrate(self.root), ["config.yaml"])
-        self.assertEqual(self.read(".saropa/translate/config.yaml"), "new")
-        self.assertEqual(self.read(".saropa-translate/config.yaml"), "old")
+        self.put(".saropa/translate/config.yaml", "new-newer")
+        self.put(".saropa/translate/levels.jsonl", "new")
+        self.stamp(".saropa-translate/config.yaml", 1000)
+        self.stamp(".saropa/translate/config.yaml", 2000)
+        self.stamp(".saropa-translate/levels.jsonl", 2000)
+        self.stamp(".saropa/translate/levels.jsonl", 1000)
+        report = pf.migrate_report(self.root)
+        self.assertEqual(report.left_behind, [])
+        self.assertEqual(self.read(".saropa/translate/config.yaml"), "new-newer")
+        self.assertEqual(self.read(".saropa/translate/levels.jsonl"), "old-newer")
+        self.assertEqual(self.read(".saropa/translate/merged-from-old-folder/config.yaml"), "old")
+        self.assertEqual(self.read(".saropa/translate/merged-from-old-folder/levels.jsonl"), "new")
         self.assertEqual(self.read(".saropa/translate/provenance/fr.jsonl"), "p")
-        self.assertFalse((self.old / "provenance").exists())
+        self.assertEqual(sorted(report.backed_up), ["merged-from-old-folder/config.yaml",
+                                                    "merged-from-old-folder/levels.jsonl"])
+        # The old folder is removed only because it ended up empty.
+        self.assertFalse(self.old.exists())
+
+    def test_repeated_move_is_harmless(self) -> None:
+        """A second call after a finished move changes nothing and a second conflict keeps the first backup."""
+        self.put(".saropa-translate/config.yaml", "a")
+        self.put(".saropa/translate/config.yaml", "b")
+        self.stamp(".saropa-translate/config.yaml", 1000)
+        self.stamp(".saropa/translate/config.yaml", 2000)
+        pf.migrate_report(self.root)
+        self.assertEqual(pf.migrate_report(self.root).moved, [])
+        # A later stray old file of the same name does not overwrite the saved one.
+        self.put(".saropa-translate/config.yaml", "c")
+        self.stamp(".saropa-translate/config.yaml", 500)
+        pf.migrate_report(self.root)
+        self.assertEqual(self.read(".saropa/translate/merged-from-old-folder/config.yaml"), "a")
+        self.assertEqual(self.read(".saropa/translate/merged-from-old-folder/config.yaml.2"), "c")
+
+    def test_locked_file_stays_and_is_reported(self) -> None:
+        """A file that cannot be renamed stays in the old folder, the others move, the reason is in_use."""
+        self.put(".saropa-translate/config.yaml", "c")
+        self.put(".saropa-translate/levels.jsonl", "l")
+        self.put(".saropa/translate/other.txt", "o")
+        real = os.rename
+
+        def locked(src, dst, *a, **k):
+            """Refuse only the config file, as a lock would."""
+            if Path(src).name == "config.yaml":
+                raise PermissionError("in use")
+            return real(src, dst, *a, **k)
+
+        with mock.patch("os.rename", side_effect=locked):
+            report = pf.migrate_report(self.root)
+        self.assertEqual(report.left_behind, ["config.yaml"])
+        self.assertEqual(report.reason, "in_use")
+        self.assertEqual(self.read(".saropa-translate/config.yaml"), "c")
+        self.assertEqual(self.read(".saropa/translate/levels.jsonl"), "l")
+        # The next call finishes the job.
+        pf._REPORTS.clear()
+        self.assertEqual(pf.migrate_report(self.root).left_behind, [])
+        self.assertEqual(self.read(".saropa/translate/config.yaml"), "c")
 
     def test_failed_move_keeps_using_the_old_folder(self) -> None:
         """A file in use: nothing is lost and the settings are still found."""
@@ -102,32 +158,53 @@ class ProjectFolderTest(unittest.TestCase):
         self.assertEqual(listed, [".saropa/translate/config.yaml"])
         self.assertIn(b"\r\n!/.saropa/translate/\r\n", (self.root / ".gitignore").read_bytes())
 
-    def test_committed_old_folder_is_never_moved(self) -> None:
-        """Contacts' case: committed old folder, new folder ignored on purpose. Nothing moves, git sees no change."""
+    def test_committed_old_folder_is_moved_with_git(self) -> None:
+        """Contacts' case: committed old folder, new folder ignored. Files move as renames and stay tracked."""
         self.git("init", "-q")
         self.put(".gitignore", "**/.saropa/*\n!/.saropa/translate/\n/.saropa-translate\n/.saropa/translate\n")
         self.put(".saropa-translate/config.yaml", "c")
         self.put(".saropa-translate/provenance/fr.jsonl", "p")
         self.git("add", ".gitignore")
         self.git("add", "-f", ".saropa-translate")
-        before = self.read(".gitignore")
-        self.assertEqual(pf.project_folder(self.root), self.old)
-        self.assertEqual(pf.migrate(self.root), ["config.yaml", "provenance/fr.jsonl"])
-        self.assertEqual(self.read(".saropa-translate/config.yaml"), "c")
-        self.assertFalse(self.new.exists())
-        self.assertEqual(self.read(".gitignore"), before)
-        self.assertEqual(self.git("status", "--porcelain"), "A  .gitignore\nA  .saropa-translate/config.yaml\n"
-                         "A  .saropa-translate/provenance/fr.jsonl\n")
+        # A commit, so git can tell a rename from an add and a delete.
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "x")
+        self.assertEqual(pf.project_folder(self.root), self.new)
+        self.assertFalse(self.old.exists())
+        self.assertEqual(self.read(".saropa/translate/config.yaml"), "c")
+        status = self.git("status", "--porcelain")
+        self.assertIn("R  .saropa-translate/config.yaml -> .saropa/translate/config.yaml", status)
+        self.assertNotIn(" D ", status)
+        # A new history file is not hidden by the ignore rule that used to cover the folder.
+        self.put(".saropa/translate/provenance/de.jsonl", "d")
+        self.assertIn(".saropa/translate/provenance/de.jsonl",
+                      self.git("ls-files", "--others", "--exclude-standard").split())
+        self.assertTrue(pf.last_report(self.root).tracked)
 
-    def test_committed_old_folder_wins_over_a_new_one(self) -> None:
-        """Both folders on disk: the committed one is used and the new one is left alone."""
-        self.git("init", "-q")
-        self.put(".saropa-translate/config.yaml", "old")
-        self.put(".saropa/translate/config.yaml", "new")
-        self.git("add", "-f", ".saropa-translate")
-        self.assertEqual(pf.project_folder(self.root), self.old)
-        self.assertEqual(self.read(".saropa-translate/config.yaml"), "old")
-        self.assertEqual(self.read(".saropa/translate/config.yaml"), "new")
+    def test_moves_are_said_in_notes_with_a_fix(self) -> None:
+        """The health check words a move and a locked file, each with its evidence path and a fix sentence."""
+        from hub.configcheck import notefix  # noqa: PLC0415
+        from hub.health import setupchecks  # noqa: PLC0415
+
+        pf._REPORTS.clear()
+        self.put(".saropa-translate/config.yaml", "c")
+        done = setupchecks.folder_notes(self.root)
+        self.assertEqual([n["rule_id"] for n in done], [setupchecks.RULE_FOLDER_MOVED])
+        self.assertEqual(done[0]["evidence"], ".saropa/translate")
+        pf._REPORTS.clear()
+        self.put(".saropa-translate/config.yaml", "c")
+        with mock.patch.object(pf, "_protected", return_value=True):
+            left = setupchecks.folder_notes(self.root)
+        self.assertEqual(left[0]["rule_id"], setupchecks.RULE_FOLDER_LEFT)
+        self.assertEqual(left[0]["evidence"], ".saropa-translate/config.yaml")
+        for rule in (setupchecks.RULE_FOLDER_MOVED, setupchecks.RULE_FOLDER_LEFT):
+            self.assertNotIn("health.", notefix.fix_for(rule))
+
+    def test_protected_report_names_the_reason(self) -> None:
+        """A read-only project: nothing moves and the report says why."""
+        self.put(".saropa-translate/config.yaml", "c")
+        with mock.patch.object(pf, "_protected", return_value=True):
+            report = pf.migrate_report(self.root)
+        self.assertEqual((report.reason, report.left_behind), ("protected", ["config.yaml"]))
 
     def test_ignored_folder_stays_ignored_by_a_narrow_rule(self) -> None:
         """An ignored old folder gets a rule for ``.saropa/translate`` only."""

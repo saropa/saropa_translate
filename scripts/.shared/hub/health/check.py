@@ -273,6 +273,13 @@ def _settings_session(found: project.Found, name: str) -> tuple[list[dict], list
         # A folder that cannot be walked must not hide the other notes; it is said instead.
         notes.append(_failed_note(t("health.settings.check_failed", rule="setup.checks", error=f"{type(exc).__name__}: {exc}"),
                                   "setup.checks"))
+    try:
+        # The old per-project folder is moved here when a project is opened by the check alone; what the move
+        # did (or could not do) is a note, so it is visible in the card of the project.
+        notes += setupchecks.folder_notes(found.folder)
+    except (OSError, ValueError) as exc:
+        notes.append(_failed_note(t("health.settings.check_failed", rule="setup.project_folder",
+                                    error=f"{type(exc).__name__}: {exc}"), "setup.project_folder"))
     # Only real findings go into the audit file; a crash is not a finding of that rule.
     c5_items = [{"rule_id": f.rule_id, "severity": f.severity, "evidence": f.evidence, "detail": f.detail,
                  "audit_ref": f.audit_ref} for f in items]

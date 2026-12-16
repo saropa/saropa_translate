@@ -37,9 +37,13 @@ RULE_VENDORED = "setup.resource_in_vendored_folder"
 RULE_UNLISTED = "setup.languages_not_listed"
 RULE_NO_FILE = "setup.language_file_missing"
 RULE_LISTS_UNCLEAR = "setup.language_lists_unclear"
+# The project's old ``.saropa-translate`` folder was moved to ``.saropa/translate`` (low: nothing to fix) or could
+# not be moved completely (medium: the card says what to close or change).
+RULE_FOLDER_MOVED = "setup.project_folder_moved"
+RULE_FOLDER_LEFT = "setup.project_folder_left_behind"
 # Every rule id this module can emit (the notefix test checks each has its own fix and title). The first two
 # have a button and issue words of their own (hub.cli.issues._SETUP_WORDED); keep them first.
-RULE_IDS = (RULE_VENDORED, RULE_UNLISTED, RULE_NO_FILE, RULE_LISTS_UNCLEAR)
+RULE_IDS = (RULE_VENDORED, RULE_UNLISTED, RULE_NO_FILE, RULE_LISTS_UNCLEAR, RULE_FOLDER_MOVED, RULE_FOLDER_LEFT)
 
 # A resource in the wrong folder reads the wrong files for the whole project: broken. Languages left out of
 # the list and a language file a run will create are warnings.
@@ -190,6 +194,39 @@ def resources_of(config: object) -> list[dict]:
 def _language_file(item: detect.Detected, file_tag: str) -> str:
     """The project-relative file of one language of a detected set (its pattern with the file tag filled in)."""
     return item.pattern.replace("{file_tag}", file_tag)
+
+
+def folder_notes(folder: Path) -> list[dict]:
+    """The notes about the project's old ``.saropa-translate`` folder: moved just now, or files left behind.
+
+    Calling :func:`hub.project_folder.project_folder` is what moves the folder, so a project opened only by the
+    health check still gets moved and the person is told. Nothing is said when there was nothing to move, and
+    a move seen by an earlier check is not repeated (the report belongs to one process).
+    """
+    # Imported here: the move module loads git and path rules the pure functions above do not need.
+    from hub import project_folder as pf  # noqa: PLC0415
+    from hub.l10n import t  # noqa: PLC0415
+
+    pf.project_folder(folder)
+    report = pf.last_report(folder)
+    if report is None:
+        return []
+    out: list[dict] = []
+    old = f"{pf.OLD_PROJECT_FOLDER}"
+    if report.left_behind:
+        # A protected project is told apart: only the owner can allow changes there.
+        key = "health.setup.folder_protected" if report.reason == "protected" else "health.setup.folder_left"
+        out.append({"rule_id": RULE_FOLDER_LEFT, "severity": "medium",
+                    "evidence": f"{old}/{report.left_behind[0]}",
+                    "detail": t(key, count=len(report.left_behind), old=old, new=pf.PROJECT_FOLDER)})
+    if report.moved or report.backed_up:
+        # Evidence is the backup folder when files were set aside, so the path in the card opens it.
+        evidence = f"{pf.PROJECT_FOLDER}/{pf.MERGE_BACKUP}" if report.backed_up else pf.PROJECT_FOLDER
+        key = "health.setup.folder_moved_git" if report.tracked else "health.setup.folder_moved"
+        out.append({"rule_id": RULE_FOLDER_MOVED, "severity": "low", "evidence": evidence,
+                    "detail": t(key, count=len(report.moved), saved=len(report.backed_up), old=old,
+                                new=pf.PROJECT_FOLDER)})
+    return out
 
 
 def notes(folder: Path, config: object, found: Sequence[detect.Detected]) -> list[dict]:
