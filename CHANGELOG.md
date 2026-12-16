@@ -44,6 +44,11 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 ### Fixed
 
 - The old per-project `.saropa-translate` folder is moved to `.saropa/translate` for every project, including projects that commit it (Contacts): committed files move with `git mv` so git shows a rename, and the new folder is no longer left ignored. When both folders exist the newer file wins and the other copy is saved in `.saropa/translate/merged-from-old-folder`; a file in use stays and is moved by the next check; a read-only project is not touched. Problems says what moved or what is left, with the path and what to do
+- A check result that could not be saved because too many files were open is retried after a short wait, and the message now says so instead of blaming disk space or folder rights; those two causes keep their own text.
+
+### Internal
+
+- The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
 
 ---
 

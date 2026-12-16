@@ -40,8 +40,8 @@ import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, R
 import { helperJobOn } from "./running";
 import { plainLanguageName } from "./screens/tabs/overview";
 import { readProcesses } from "./services/processes";
-import { SETTINGS_ENV, buildCheckout, bundledTool, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo, repoRoot,
-  sessionFile, suggestedRepo, writableRoot } from "./paths";
+import { SETTINGS_ENV, buildCheckout, bundledTool, cacheBase, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo,
+  repoRoot, sessionFile, suggestedRepo, writableRoot } from "./paths";
 import { SetupItem, attentionText, checkCommand, consentText, fixCommand, fixable, needsAttention, parseItems, terminalText } from "./setup";
 import { causeText } from "./causes";
 import { configureErrorReporting, errorLogFile, installGlobalSafetyNet, reportError, safe, safeCommand, safeHandler } from "./errorReport";
@@ -54,7 +54,8 @@ import { BUNDLED_CONTEXT, GET_STARTED_CONTEXT, OncePerSession, Section, WALKTHRO
   openedContext, prereqReason, projectTotals, sections, sidebarState, tabOfPage, SIDEBAR_CLICK, STATUS_CLICK } from "./sidebarModel";
 import { HubCrash, crashFromText, crashSentence } from "./hubCrash";
 import { Action, Backend, HubError, JobRow, StatusDoc, Translate } from "./types";
-import { CheckCache } from "./checks/cache";
+import { CACHE_FOLDER, CheckCache } from "./checks/cache";
+import { describeWriteFailure, migrateCacheFolder, writeWithRetry } from "./checks/cacheIo";
 import { KINDS } from "./checks/kinds";
 import { SettingsData } from "./checks/kinds/settings";
 import { SettingsMarks } from "./settingsMarks";
@@ -351,6 +352,8 @@ class Extension {
     };
     // Fixture mode (screenshots): files feed the screens and nothing runs.
     const fixtures = loadFixtures(process.env, readOrNull, new Date());
+    // The cache used to sit in the data folder on the system drive; move it once before the first check reads it.
+    this.migrateCache();
     this.scheduler = new Scheduler({
       children: this.checkChildren,
       definitions: KINDS,
@@ -359,12 +362,21 @@ class Extension {
         // A cache that cannot be written only costs a re-check next time, so it is a warning with the file named, not a
         // failure thrown into the check that produced the result.
         try {
-          fs.mkdirSync(path.dirname(file), { recursive: true });
-          fs.writeFileSync(file, body, "utf8");
+          // Fix: a burst of checks could use every file handle of the host and the write failed with EMFILE for no reason
+          // the person could act on; it now waits and retries (cacheIo.writeWithRetry). Synchronous writes never overlap
+          // on one file and writeFileSync always closes its handle, so nothing is left open on a failure.
+          writeWithRetry(file, body, {
+            write: (f, b) => {
+              fs.mkdirSync(path.dirname(f), { recursive: true });
+              fs.writeFileSync(f, b, "utf8");
+            },
+            // A blocking wait on a private buffer: the cache interface is synchronous and the wait is at most 0.4 s.
+            sleep: (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); },
+          });
         } catch (err) {
-          reportError("check cache write", err, { what: t("A check result could not be saved."),
-            todo: t("The check runs again next time. Free disk space or fix the folder rights, then check again."),
-            paths: [file], severity: "warning" });
+          // Fix: the text blamed disk space and folder rights for every cause, including too many open files.
+          const text = describeWriteFailure(err, t);
+          reportError("check cache write", err, { what: text.what, todo: text.todo, paths: [file], severity: "warning" });
         }
       },
       // Exclusive create makes the in-flight lock: only one window gets it.
@@ -426,7 +438,7 @@ class Extension {
           reportError("check lock remove", err, { what: t("A check lock file could not be removed."),
             todo: t("Delete the file by hand, then check again."), paths: [file], severity: "warning" });
         }
-      } }, () => this.data(), () => this.projectFolder(), this.buildStamp()),
+      } }, () => this.cacheDir(), () => this.projectFolder(), this.buildStamp()),
       timers: REAL_TIMERS,
       now: () => new Date(),
       // A window in the background does no start-up checks; they wait for its first focus.
@@ -1929,6 +1941,37 @@ class Extension {
   /** The per-machine hub data folder (settings, audits, daemon session). */
   private data(): string {
     return dataRoot(this.config().get<string>("dataPath", ""), process.env, os.homedir());
+  }
+
+  /**
+   * The folder that holds the check cache's `ui-cache` folder (paths.cacheBase): never the system drive's application
+   * data folder unless the person chose it or the tool is the bundled copy.
+   */
+  private cacheDir(): string {
+    return cacheBase(this.config().get<string>("dataPath", ""), process.env, this.repo(), this.context.extensionPath, this.data(),
+      fs.existsSync);
+  }
+
+  /**
+   * Move a cache left in the old place (the data folder) to the new one, once per start. Failure costs only the old
+   * results, so it is a quiet warning that names the folder.
+   */
+  private migrateCache(): void {
+    const from = path.join(this.data(), CACHE_FOLDER);
+    const to = path.join(this.cacheDir(), CACHE_FOLDER);
+    try {
+      migrateCacheFolder(from, to, {
+        exists: fs.existsSync,
+        rename: (a, b) => fs.renameSync(a, b),
+        copy: (a, b) => fs.cpSync(a, b, { recursive: true }),
+        remove: (a) => fs.rmSync(a, { recursive: true, force: true }),
+        mkdir: (a) => fs.mkdirSync(a, { recursive: true }),
+      });
+    } catch (err) {
+      reportError("check cache move", err, { what: t("The saved check results could not be moved to the new folder."),
+        todo: t("They are made again by the next checks. Delete the old folder by hand to remove it."), paths: [from],
+        severity: "warning", quiet: true });
+    }
   }
 
   /** The hub repository, or null when it is unset or wrong (callers then offer the folder picker). */

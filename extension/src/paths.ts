@@ -139,6 +139,28 @@ export function suggestedRepo(workspaceFolders: readonly string[], exists: (file
   return workspaceFolders.find((folder) => isRepo(folder, exists)) || null;
 }
 
+/**
+ * The folder that holds the check result cache (its `ui-cache` folder goes inside it).
+ *
+ * Why not simply the data root: the data root defaults to %LOCALAPPDATA% on the system drive, which this tool must not
+ * write to for a cache that is rewritten after every check. Order: a folder the person chose (the dataPath setting or
+ * the override variable) is respected as the data root; else a checkout keeps it beside its code in `.cache/` (git-ignored,
+ * the same place data_paths.py gives a checkout's MT cache); else, for the copy bundled in the extension (wiped on every
+ * update), the data root. Python twin: data_paths.py writable_root().
+ */
+export function cacheBase(explicit: string, env: Record<string, string | undefined>, repo: string | null,
+                          extensionPath: string, data: string, exists: (file: string) => boolean): string {
+  // A chosen data folder means the person decided where files go.
+  if (explicit.trim() || (env[SETTINGS_ENV] || "").trim()) {
+    return data;
+  }
+  // The bundled tool (or no tool at all) has no stable folder of its own: use the data root.
+  if (!repo || repo === bundledTool(extensionPath, exists)) {
+    return data;
+  }
+  return path.join(repo, ".cache");
+}
+
 /** The daemon's session file (daemon/service.py daemon_folder + SESSION). */
 export function sessionFile(data: string): string {
   return path.join(data, "daemon", "session.json");
