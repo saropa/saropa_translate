@@ -17,7 +17,7 @@ Command (``scripts/translate.py engines ...``)::
                          | --unignore PATH | --undo-use USED PREVIOUS | --clean-copies) [--store PATH] [--permanent] [--dry-run] [--model TAG ...] [--leftovers]
                          [--replace] [--close-pid PID ...] [--force-close-pid PID ...] [--format text|json]
     engines ollama-move  [--to FOLDER] [--dry-run] [--recover] [--format text|json]
-    engines ollama-data  [--clean [--current-logs]] [--dry-run] [--format text|json]
+    engines ollama-data  [--clean [--current-logs] | --move-logs | --through-saropa] [--dry-run] [--format text|json]
     engines ollama-data-move [--to FOLDER | --undo | --recover | --delete-copy FOLDER] [--dry-run] [--format text|json]
     engines model-folder (--set FOLDER | --default | --undo CURRENT PREVIOUS) [--format text|json]
     engines data-root [--migrate] [--format text|json]
@@ -86,7 +86,9 @@ Command (``scripts/translate.py engines ...``)::
 * ``ollama-data`` (Windows) says how big Ollama's logs and update downloads are (read only). ``--clean`` deletes old
   rotated logs, downloaded installers and any current log no program holds, for good; the database, settings, models
   and unrecognized files are never touched. ``--current-logs`` closes Ollama first so the current log goes too, then
-  starts it again (owner go-ahead).
+  starts it again (owner go-ahead). ``--move-logs`` moves Ollama's ``server*.log`` files off the system drive into the
+  tool's logs folder (a file the running Ollama holds is skipped and reported); ``--through-saropa`` closes Ollama,
+  moves them all, and starts Ollama again through the tool so its output goes to the tool's logs (owner go-ahead).
 * ``ollama-data-move`` (Windows) moves Ollama's whole data folder (logs, downloads, app settings) to ``--to FOLDER``
   and leaves a junction at the old path (``hub.engines.data_move``). With no flag it only says where the files are.
   ``--undo`` moves them back, ``--recover`` repairs a run that stopped part way (all three: owner go-ahead).
@@ -297,6 +299,10 @@ def configure(parser) -> None:
             p.add_argument("--clean", action="store_true", help=t("engines.opt.data_clean"))
             p.add_argument("--current-logs", dest="current_logs", action="store_true",
                            help=t("engines.opt.data_current_logs"))
+            # Ollama's server logs out of the system drive: move what is there; or also restart Ollama through the tool.
+            p.add_argument("--move-logs", dest="move_logs", action="store_true", help=t("engines.opt.data_move_logs"))
+            p.add_argument("--through-saropa", dest="through_saropa", action="store_true",
+                           help=t("engines.opt.data_through_saropa"))
             p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.data_dry"))
         if name == "ollama-data-move":
             # One act per run; with none the action only reports where the files are.

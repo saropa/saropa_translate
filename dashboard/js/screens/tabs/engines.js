@@ -1720,6 +1720,16 @@
       children.push(el("p", {}, [path(d.bigLog.path), el("span", { text: " " + ctx.t("engines.data.big_log", { size: d.bigLog.size }) })]),
         row([d.bigLog.button]));
     }
+    // Server logs still on the system drive: the plain sentence and its fix button in this card (style guide 7.11).
+    if (d.serverLogs) {
+      children.push(el("p", { role: "alert", text: ctx.t(d.serverLogs.kind === "held" ? "engines.data.logs_held" : "engines.data.logs_waiting",
+        { size: d.serverLogs.size, count: d.serverLogs.count }) }), row([d.serverLogs.button]));
+    }
+    // Where the server logs are now (information; the path opens the folder).
+    if (d.toolLogs) {
+      children.push(el("p", { class: "kit-muted" }, [el("span", { text: ctx.t("engines.data.logs_now") + " " }), path(d.toolLogs.folder),
+        el("span", { text: " \u00b7 " + d.toolLogs.size })]));
+    }
     d.copies.forEach(function (c) {
       children.push(el("p", {}, [el("span", { text: ctx.t("engines.data.copy") + " " }), path(c.path), el("span", { text: " \u00b7 " + c.size })]),
         row([c.button]));

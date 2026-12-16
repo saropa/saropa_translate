@@ -192,6 +192,15 @@ export interface CliOllamaData {
   unfinished: { op: "move" | "undo"; source: string; target: string } | null;
   /** Old copies a move or undo left behind. */
   copies: { path: string; bytes: number; size: string }[];
+  /**
+   * Where Ollama's server logs are: `waiting_*` still in Ollama's own folder (on the system drive), `held` the ones a
+   * running Ollama has open (it was started by its tray app, not the tool), `tool_*` already in the tool's logs folder.
+   */
+  server_logs?: {
+    folder: string; tool_bytes: number; tool_size: string;
+    waiting_bytes: number; waiting_size: string; waiting_count: number;
+    held: string[]; held_size: string;
+  } | null;
   sizes: {
     exists: boolean; error: string | null;
     total: string; logs: string; downloads: string; cleanable: string; cleanable_bytes: number;

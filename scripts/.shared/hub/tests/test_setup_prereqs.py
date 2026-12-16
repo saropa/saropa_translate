@@ -231,11 +231,12 @@ class RunningTests(PrereqBase):
         self.assertEqual(self.item(load("profile_ok"), "ollama.running").state, OK)
 
     def test_start_tray_app(self):
-        """Down, tray app present: start it detached after the click, go-ahead logged first."""
+        """Down, tray app present but no known executable: start the tray app detached after the click."""
         app_dir = self.root / "Ollama"
         app_dir.mkdir()
         (app_dir / tools.OLLAMA_APP).write_text("", encoding="utf-8")
-        profile = self.installed(str(app_dir))
+        # No known executable: the tray app is the only way. With one, serve wins (test_start_prefers_serve_over_tray_app).
+        profile = self.installed(str(app_dir), None)
         item = self.item(profile, "ollama.running", ollama_up=lambda: False)
         self.assertEqual(item.state, FIXABLE)
         self.assertEqual(item.fix_args["argv"], [str(app_dir / tools.OLLAMA_APP)])
@@ -248,6 +249,15 @@ class RunningTests(PrereqBase):
         self.assertTrue(result.applied)
         self.assertEqual(self.runner.spawned, [[str(app_dir / tools.OLLAMA_APP)]])
         self.assertEqual([r["event"] for r in self.runner.log_at_call], ["go_ahead"])
+
+    def test_start_prefers_serve_over_tray_app(self):
+        """Fix: the tray app writes its own server.log on the system drive; a known executable runs ``serve`` so its
+        output goes to the tool's log file."""
+        app_dir = self.root / "Ollama"
+        app_dir.mkdir()
+        (app_dir / tools.OLLAMA_APP).write_text("", encoding="utf-8")
+        argv = tools.start_command("windows", {"install_dir": str(app_dir), "executable": "C:\\Ollama\\ollama.exe"})
+        self.assertEqual(argv, ["C:\\Ollama\\ollama.exe", "serve"])
 
     def test_start_serve_fallback(self):
         """No tray app: ``ollama serve`` from the probed executable (what the old scripts ran)."""

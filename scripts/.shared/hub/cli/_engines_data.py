@@ -83,12 +83,33 @@ def overview(root: Path, windows: bool) -> dict:
     source = data_source() if windows else None
     target = data_move.link_target(source) if source else None
     folder = state_dir(root)
+    found = sizes(source) if source else None
     return {"windows": windows, "folder": str(source) if source else None,
             "linked_to": str(target) if target else None,
             "target_missing": bool(target) and not target.is_dir(),
             "unfinished": data_move.load_journal(folder),
             "copies": [_copy_row(p) for p in data_move.copies(folder)],
-            "sizes": sizes(source) if source else None}
+            "sizes": found, "server_logs": _server_logs(found) if found else None}
+
+
+def _server_logs(found: dict) -> dict:
+    """Where Ollama's server logs are: still on the system drive (movable or held by a running Ollama) and in the tool's folder.
+
+    ``held``: a server log the running Ollama has open, which means Ollama was not started through the tool (the tray
+    app writes it); the page then offers Start Ollama Through Saropa. Also folds the tool-folder logs into
+    ``found["logs"]`` so the "Ollama program and its logs" size line reads the new location, not just the old one.
+    """
+    rows = [r for r in found["files"] if data_move.SERVER_LOG.fullmatch(r["rel"])]
+    waiting = [r for r in rows if not r["in_use"]]
+    held = [r for r in rows if r["in_use"]]
+    tool_bytes = data_move.tool_server_log_bytes()
+    # Fix: the size line summed only %LOCALAPPDATA%\Ollama, so it read 0 after the logs moved and hid their size.
+    found["logs_bytes"] += tool_bytes
+    found["logs"] = size_text(found["logs_bytes"])
+    return {"folder": str(data_move.server_logs_dest()), "tool_bytes": tool_bytes, "tool_size": size_text(tool_bytes),
+            "waiting_bytes": sum(r["bytes"] for r in waiting), "waiting_size": size_text(sum(r["bytes"] for r in waiting)),
+            "waiting_count": len(waiting), "held": [r["path"] for r in held],
+            "held_size": size_text(sum(r["bytes"] for r in held))}
 
 
 # ---- printing ---------------------------------------------------------------------------------
@@ -267,6 +288,8 @@ def data(args, root: Path, *, windows: bool, which, no_go) -> int:
             raise data_move.Refused("not_windows")
         if source is None or not source.is_dir():
             raise data_move.Refused("no_source", str(source or ""))
+        if args.move_logs or args.through_saropa:
+            return _server_logs_run(args, root, source, which, no_go)
         if not args.clean:
             found = sizes(source)
             said = t("engines.data.sizes", folder=str(source), total=found["total"], logs=found["logs"],
@@ -299,6 +322,53 @@ def data(args, root: Path, *, windows: bool, which, no_go) -> int:
     except data_move.Failed as exc:
         return _failed(args, schema, exc)
     return _cleaned(args, result)
+
+
+def _server_logs_run(args, root: Path, source: Path, which, no_go) -> int:
+    """``--move-logs`` / ``--through-saropa``: move Ollama's server logs into the tool's logs folder."""
+    dest = data_move.server_logs_dest()
+    schema = data_clean.SCHEMA
+    # A move that stopped part way may still be copying these files: repair it first.
+    journal = data_move.load_journal(state_dir(root))
+    if journal:
+        raise data_move.Refused("unfinished", journal["source"])
+    if args.dry_run:
+        found = sizes(source)
+        rows = [r for r in found["files"] if data_move.SERVER_LOG.fullmatch(r["rel"])]
+        size = sum(r["bytes"] for r in rows)
+        return _doc(args, schema, {"state": "preview", "folder": str(source), "dest": str(dest),
+                                   "files": [r["path"] for r in rows],
+                                   "summary": t("engines.data.logs_preview", count=len(rows), size=size_text(size),
+                                                dest=str(dest))}, _common.OK)
+    # Closing and starting Ollama needs the owner's go-ahead; a plain move only copies and deletes log files.
+    if args.through_saropa and not _go_ahead(args, no_go):
+        return _common.USAGE
+    _common.progress(t("engines.progress.data_logs"), step="data_logs")
+    with blobs.changing_folders(root):
+        if args.through_saropa:
+            result = data_move.restart_through_tool(machine(root, which), source, dest)
+        else:
+            result = data_move.move_server_logs(source, dest, data_move.file_locked)
+    eventlog.write("engines.ollama_data.logs_moved", {"moved": len(result["moved"]), "locked": len(result["locked"]),
+                                                      "failed": len(result["failed"])})
+    moved = sum(r["bytes"] for r in result["moved"])
+    said = [t("engines.data.logs_moved", count=len(result["moved"]), size=size_text(moved), dest=str(dest))
+            if result["moved"] else t("engines.data.logs_none")]
+    if result["linked"]:
+        said = [t("engines.data.logs_linked", folder=str(source))]
+    for row in result["locked"]:
+        said.append(t("engines.data.kept_in_use", path=row["path"], size=size_text(row["bytes"])))
+    for row in result["failed"]:
+        said.append(t("engines.data.kept_failed", path=row["path"], error=row["error"]))
+    stopped = result.get("started") is False
+    if stopped:
+        said.append(t("engines.data.not_started"))
+    ok = not stopped and not result["failed"]
+    doc = {"state": "logs_moved" if ok else "failed", "code": None if ok else "not_started" if stopped else "kept",
+           "moved": [r["path"] for r in result["moved"]], "moved_bytes": moved, "dest": str(dest),
+           "kept": [r["path"] for r in [*result["locked"], *result["failed"]]], "linked": result["linked"],
+           "summary": " ".join(said)}
+    return _doc(args, schema, doc, _common.OK if ok else _common.FAILED)
 
 
 def _cleaned(args, result: dict) -> int:

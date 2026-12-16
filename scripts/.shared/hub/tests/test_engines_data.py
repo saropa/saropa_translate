@@ -469,6 +469,100 @@ class LockProbeTests(Base):
         self.assertFalse(dm.file_locked(log))
 
 
+class ServerLogTests(Base):
+    """Ollama's server logs leave the system drive: ``move_server_logs``, the restart, and the size line."""
+
+    def setUp(self) -> None:
+        """The tool's logs folder is a temp folder (never the real one)."""
+        super().setUp()
+        self.logs = self.base / "toollogs"
+        patcher = mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_LOG_DIR": str(self.logs)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.dest = dm.server_logs_dest()
+
+    def test_moves_only_server_logs_and_is_idempotent(self):
+        """server.log and server-N.log go; app, upgrade, db, notes and downloads stay; a second run does nothing."""
+        out = dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        self.assertEqual(sorted(Path(r["path"]).name for r in out["moved"]), ["server-1.log", "server.log"])
+        self.assertEqual(out["locked"] + out["failed"], [])
+        self.assertEqual(self.snapshot(self.dest), {"server.log": 50, "server-1.log": 300})
+        left = {k: v for k, v in FILES.items() if k not in ("server.log", "server-1.log")}
+        self.assertEqual(self.snapshot(self.source), left)
+        again = dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        self.assertEqual(again["moved"], [])
+        self.assertEqual(self.snapshot(self.dest), {"server.log": 50, "server-1.log": 300})
+
+    def test_a_held_log_is_skipped_and_reported(self):
+        """The running Ollama's log stays where it is and is named, with the rest moved."""
+        out = dm.move_server_logs(self.source, self.dest, lambda p: Path(p).name == "server.log")
+        self.assertEqual([Path(r["path"]).name for r in out["locked"]], ["server.log"])
+        self.assertEqual([Path(r["path"]).name for r in out["moved"]], ["server-1.log"])
+        self.assertTrue((self.source / "server.log").is_file())
+
+    def test_a_short_copy_keeps_the_source(self):
+        """A copy that does not match in size never lets the original go."""
+        real = dm.shutil.copystat
+
+        def shorten(src, dst):
+            """Truncate the copy as a full disk would."""
+            real(src, dst)
+            Path(dst).write_bytes(b"")
+
+        with mock.patch.object(dm.shutil, "copystat", shorten):
+            out = dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        self.assertEqual(len(out["failed"]), 2)
+        self.assertEqual(self.snapshot(self.source), FILES)
+        self.assertFalse(any(n.endswith(dm.LOG_PARTIAL) for n in self.snapshot(self.dest)))
+
+    def test_same_name_at_the_destination_keeps_both(self):
+        """A different file already there is never overwritten; an identical earlier copy only frees the source."""
+        self.dest.mkdir(parents=True)
+        (self.dest / "server-1.log").write_bytes(b"y" * 7)
+        out = dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        self.assertEqual(len(out["moved"]), 2)
+        names = self.snapshot(self.dest)
+        self.assertEqual(names["server-1.log"], 7)
+        self.assertEqual(sum(1 for n in names if n.startswith("server-1.") and n != "server-1.log"), 1)
+
+    def test_a_junctioned_folder_is_left_alone(self):
+        """After a whole-folder move the logs already live elsewhere: nothing is copied."""
+        fake = Fake()
+        dm.run_move(fake.machine(), self.plan(fake), self.state, quiet)
+        out = dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        self.assertTrue(out["linked"])
+        self.assertFalse(self.dest.exists())
+
+    def test_restart_quits_moves_then_starts(self):
+        """The held log is free once Ollama quits, so it moves; Ollama is started again."""
+        fake = Fake()
+        out = dm.restart_through_tool(fake.machine(), self.source, self.dest)
+        self.assertEqual(fake.calls[-1], "start")
+        self.assertTrue(out["started"])
+        self.assertEqual(len(out["moved"]), 2)
+
+    def test_restart_refused_while_a_model_is_loaded(self):
+        """A loaded model means work: nothing is quit or moved."""
+        fake = Fake(loaded=["m"])
+        with self.assertRaises(dm.Refused):
+            dm.restart_through_tool(fake.machine(), self.source, self.dest)
+        self.assertEqual(fake.calls, [])
+        self.assertEqual(self.snapshot(self.source), FILES)
+
+    def test_size_line_reads_the_new_location(self):
+        """The logs size counts the moved logs and the ones a start wrote to the tool's folder."""
+        dm.move_server_logs(self.source, self.dest, lambda _p: False)
+        day = self.logs / "2026-01-01"
+        day.mkdir(parents=True)
+        (day / "120000_ollama_serve.log").write_bytes(b"z" * 1000)
+        with mock.patch.object(_engines_data, "data_source", lambda: self.source):
+            seen = _engines_data.overview(self.base / "hub", True)
+        self.assertEqual(seen["server_logs"]["tool_bytes"], 350 + 1000)
+        # Ollama's folder still holds app 20 + app-5 10 + upgrade 5; the moved and written logs are added.
+        self.assertEqual(seen["sizes"]["logs_bytes"], 35 + 1350)
+        self.assertEqual(seen["server_logs"]["held"], [])
+
+
 class CommandTests(Base):
     """The command line, with the folder and the machine replaced."""
 
@@ -502,6 +596,25 @@ class CommandTests(Base):
         self.assertEqual(self.snapshot(self.source), FILES)
         code, doc = self.run_cli("ollama-data", "--clean")
         self.assertEqual((code, doc["state"], doc["freed_bytes"]), (0, "cleaned", 1285))
+
+    def test_move_logs_command(self):
+        """--move-logs --dry-run lists, --move-logs moves with no go-ahead needed and says where."""
+        os.environ.pop("SAROPA_TRANSLATE_OWNER_GO", None)
+        with mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_LOG_DIR": str(self.base / "tl")}):
+            code, doc = self.run_cli("ollama-data", "--move-logs", "--dry-run")
+            self.assertEqual((code, doc["state"], len(doc["files"])), (0, "preview", 2))
+            self.assertEqual(self.snapshot(self.source), FILES)
+            code, doc = self.run_cli("ollama-data", "--move-logs")
+            self.assertEqual((code, doc["state"], doc["moved_bytes"]), (0, "logs_moved", 350))
+            self.assertTrue((self.base / "tl" / dm.SERVER_LOGS_DIR / "server-1.log").is_file())
+
+    def test_through_saropa_needs_the_go_ahead(self):
+        """Closing Ollama needs the owner's go-ahead: without it nothing quits and nothing moves."""
+        os.environ.pop("SAROPA_TRANSLATE_OWNER_GO", None)
+        code, _doc = self.run_cli("ollama-data", "--through-saropa")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.snapshot(self.source), FILES)
 
     def test_move_needs_the_go_ahead(self):
         """Without the owner's go-ahead nothing moves."""

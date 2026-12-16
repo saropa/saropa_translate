@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -52,6 +53,13 @@ _CHUNK = 1 << 20
 # Journal states of a move and of an undo, in the order they are reached.
 STATE_QUIT, STATE_COPYING, STATE_SWAPPING, STATE_SWAPPED = "quit", "copying", "swapping", "swapped"
 OP_MOVE, OP_UNDO = "move", "undo"
+# Ollama's own server logs in its folder: ``server.log`` (current) and ``server-N.log`` (rotated). Whole-name match, so
+# nothing like "server-notes.log" is ever taken for one. app*/upgrade* logs and every other file stay where they are.
+SERVER_LOG = re.compile(r"server(?:-\d+)?\.log", re.IGNORECASE)
+# The folder (inside the tool's logs folder) the moved server logs go to.
+SERVER_LOGS_DIR = "ollama_server_logs"
+# Suffix of a log being copied across drives; a leftover one is an unfinished copy and is replaced next run.
+LOG_PARTIAL = ".moving"
 JOURNAL_NAME = "journal.json"
 RECORD_NAME = "record.json"
 
@@ -713,6 +721,150 @@ def delete_copy(source: Path | None, path_text: str, state_dir: Path) -> dict:
         raise Failed("delete", str(exc)) from exc
     _drop_copy(state_dir, Path(match))
     return {"deleted": match, "freed_bytes": sum(files.values())}
+
+
+# ---- server logs: out of the system drive -------------------------------------------------------------------------
+
+
+def server_logs_dest() -> Path:
+    """Where moved Ollama server logs go: ``ollama_server_logs`` inside the tool's logs folder (never the system drive)."""
+    import log_layout  # noqa: PLC0415 - scripts/.shared; the one rule for the tool's logs folder
+
+    return log_layout.hub_reports() / SERVER_LOGS_DIR
+
+
+def tool_server_log_bytes() -> int:
+    """Bytes of Ollama server logs now in the tool's logs folder: the moved ones and the ones a start wrote there.
+
+    Why: the size line of "Ollama program and its logs" must follow the logs to their new home, or it would read
+    zero after the move and hide the multi-gigabyte files. Read only; an unreadable folder counts as zero.
+    """
+    import log_layout  # noqa: PLC0415
+
+    total = 0
+    reports = log_layout.hub_reports()
+    try:
+        moved = reports / SERVER_LOGS_DIR
+        if moved.is_dir():
+            total += sum(e.stat().st_size for e in os.scandir(moved) if e.is_file(follow_symlinks=False))
+        # A start through the tool writes ``<day>/<stamp>_ollama_serve.log``: one level of day folders, bounded.
+        for day in os.scandir(reports) if reports.is_dir() else []:
+            if day.is_dir(follow_symlinks=False):
+                total += sum(e.stat().st_size for e in os.scandir(day.path)
+                             if e.is_file(follow_symlinks=False) and e.name.endswith("_ollama_serve.log"))
+    except OSError:
+        # A folder that vanished mid-read: report what was counted so far.
+        pass
+    return total
+
+
+def _unique_name(dest: Path, name: str, mtime: int) -> Path:
+    """A free name in *dest* for a log whose own name is taken by a different file (Ollama reuses server-1.log)."""
+    stem, dot, ext = name.rpartition(".")
+    candidate = dest / f"{stem}.{mtime}.{ext}" if dot else dest / f"{name}.{mtime}"
+    n = 1
+    # A counter only when even the time-stamped name is taken: nothing at the destination is ever overwritten.
+    while candidate.exists():
+        n += 1
+        candidate = dest / f"{stem}.{mtime}-{n}.{ext}"
+    return candidate
+
+
+def move_server_logs(source: Path | None, dest: Path, locked: Callable[[Path], bool],
+                     on_bytes: Callable[[int], None] | None = None) -> dict:
+    """Move Ollama's ``server*.log`` files from *source* to *dest*, one file at a time. Never touches anything else.
+
+    Per file: copy to ``<name>.moving`` in *dest* (two handles open at most), compare sizes, rename into place, then
+    delete the source. A file another program holds (the running Ollama's current log) is skipped and reported. A
+    failed or short copy leaves the source whole. Idempotent: a destination holding the same size and time (an earlier
+    finished copy whose delete failed) only lets the source go, and a second run finds nothing left to do.
+
+    Returns ``{"moved": [{path, bytes}], "locked": [...], "failed": [{path, bytes, error}], "linked": bool}``;
+    ``linked`` is True when *source* is a junction (an earlier whole-folder move): the logs already live elsewhere.
+    """
+    out: dict = {"moved": [], "locked": [], "failed": [], "linked": False}
+    if source is None or not os.path.lexists(source):
+        return out
+    # After a whole-folder move the files already sit on the target drive; copying them again would only duplicate.
+    if is_link(source):
+        out["linked"] = True
+        return out
+    try:
+        with os.scandir(source) as entries:
+            names = sorted(e.name for e in entries if SERVER_LOG.fullmatch(e.name) and e.is_file(follow_symlinks=False))
+    except OSError as exc:
+        out["failed"].append({"path": str(source), "bytes": 0, "error": str(exc)})
+        return out
+    for name in names:
+        src = Path(source) / name
+        try:
+            size = src.stat().st_size
+        except OSError:
+            # Vanished between the listing and now (Ollama rotated it): nothing to move.
+            continue
+        row = {"path": str(src), "bytes": size}
+        # Checked before any copy: copying a file Ollama is still writing would verify short and waste the time.
+        if locked(src):
+            out["locked"].append(row)
+            continue
+        try:
+            _move_one_log(src, size, dest, on_bytes or (lambda _n: None))
+        except PermissionError:
+            # Taken by a program between the check and the delete; the verified copy stays and the next run retries.
+            out["locked"].append(row)
+        except OSError as exc:
+            out["failed"].append({**row, "error": str(exc)})
+        else:
+            out["moved"].append(row)
+    return out
+
+
+def _move_one_log(src: Path, size: int, dest: Path, on_bytes: Callable[[int], None]) -> None:
+    """Copy one log into *dest*, verify its size, then delete the source; OSError leaves the source whole."""
+    dest.mkdir(parents=True, exist_ok=True)
+    mtime = int(src.stat().st_mtime)
+    final = dest / src.name
+    if final.exists():
+        # The same size and time: an earlier run copied it and could not delete the source. Only the delete is left.
+        same = final.stat().st_size == size and int(final.stat().st_mtime) == mtime
+        if same:
+            _unlink(src)
+            return
+        final = _unique_name(dest, src.name, mtime)
+    partial = final.with_name(final.name + LOG_PARTIAL)
+    try:
+        with src.open("rb") as r, partial.open("wb") as w:
+            while True:
+                chunk = r.read(_CHUNK)
+                if not chunk:
+                    break
+                w.write(chunk)
+                on_bytes(len(chunk))
+        shutil.copystat(src, partial)
+        # A short copy (disk full, drive removed) must never be taken for the log, or deleting the source loses it.
+        if partial.stat().st_size != size or src.stat().st_size != size:
+            raise OSError("the copy does not match the original in size")
+        os.replace(partial, final)
+    except OSError:
+        # The unfinished copy goes; the source is untouched, so nothing is lost.
+        partial.unlink(missing_ok=True)
+        raise
+    # Only a verified copy lets the source go.
+    _unlink(src)
+
+
+def restart_through_tool(machine: Machine, source: Path | None, dest: Path) -> dict:
+    """Quit the running Ollama, move its server logs, start it again through the tool (its output goes to the tool's logs).
+
+    Why in this order: the current ``server.log`` of a tray-started Ollama is locked until it quits, and the start that
+    follows writes to the tool's logs folder instead of the system drive. Refused while a job runs or a model is loaded.
+    ``started`` False: Ollama did not answer and the caller offers Start Ollama.
+    """
+    busy_refusal(machine)
+    quit_ollama(machine)
+    result = move_server_logs(source, dest, machine.locked)
+    result["started"] = start_ollama(machine)
+    return result
 
 
 # ---- the live machine (LOCAL-VERIFY: only the owner's Windows PC confirms these) ------------------------------------

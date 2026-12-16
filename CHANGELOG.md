@@ -51,6 +51,8 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 - A check result that could not be saved because too many files were open is retried after a short wait, and the message now says so instead of blaming disk space or folder rights; those two causes keep their own text.
 - The tool's data (settings, logs, backups, health snapshots, keys, temporary files, the daily journal and reports) no longer defaults to the system drive: the default is a `saropa-translate-data` folder inside the Ollama model folder, else the checkout's drive, and `%LOCALAPPDATA%` only when neither exists; Setup > Engine > Folders has a Tool data folder row with Change Folder and Use Default Folder
 - Files from an earlier version left in `%LOCALAPPDATA%\saropa-translate` are listed in an Old tool data folder row with a Move Files button that moves them file by file (copy then delete across drives, files in use stay and are retried, nothing is overwritten or deleted unmoved)
+- Ollama's server logs no longer grow on the system drive: Start Ollama now runs `ollama serve` with its output in the tool's logs folder instead of the tray app (which writes its own `server.log` under `%LOCALAPPDATA%\Ollama`), and Ollama has no setting that moves its own log.
+- Setup > Engine > Ollama logs and downloads: Move Server Logs moves Ollama's `server.log` and `server-N.log` files to the tool's logs folder (copy, check the size, delete the original, skip a file Ollama holds and say so, safe to run again); Start Ollama Through Saropa closes a tray-started Ollama, moves every server log and starts it again with its logs in the tool's folder. The "Ollama program and its logs" size now counts the logs in their new place.
 
 ### Internal
 

@@ -26,7 +26,8 @@ export const DATA_OPS = ["dataClean", "dataClearLog", "dataDeleteCopy"];
 const KEY = "engines.ollamaData";
 
 /** What a click does. "move" opens the picker; "retry" checks the same folder again; "moveNow" was confirmed. */
-type Act = "move" | "retry" | "moveNow" | "undo" | "undoNow" | "recover" | "start" | "clean" | "clearLog" | "deleteCopy";
+type Act = "move" | "retry" | "moveNow" | "undo" | "undoNow" | "recover" | "start" | "clean" | "clearLog" | "deleteCopy"
+  | "moveLogs" | "throughSaropa";
 
 /** What a confirmation or one-click token carries back (kept by the host, never sent to the screen). */
 export interface DataPending { kind: "ollamaData"; act: Act; path?: string }
@@ -65,6 +66,14 @@ export interface DataView {
   unfinished: null | { button: DataButton | null };
   /** The folder it was moved to cannot be found; `button` restores the backup when one is kept. */
   missing: null | { target: string; button: DataButton | null };
+  /**
+   * Ollama's server logs on the system drive, with the fix in the same card: `held` (Ollama was started by its tray app,
+   * so its log is still written there) offers Start Ollama Through Saropa; `waiting` (old logs nobody holds) offers
+   * Move Server Logs. Null when none are left on the system drive.
+   */
+  serverLogs: null | { kind: "held" | "waiting"; size: string; count: number; button: DataButton | null };
+  /** The tool's logs folder holding Ollama's server logs now, or null when it holds none. */
+  toolLogs: null | { folder: string; size: string };
   /** Why the folder could not be measured, or null. */
   readError: string | null;
   /** The last click's refusal, failure or result. */
@@ -146,7 +155,7 @@ function fixesFor(ctx: TabContext, m: Memory): DataButton[] {
     return last.path ? [{ label: "engines.data.try_again", op: "dataDeleteCopy", args: { path: last.path } }] : [];
   }
   const again: Act = last.act === "undo" || last.act === "undoNow" ? "undo" : last.act === "recover" ? "recover"
-    : last.act === "start" ? "start" : "retry";
+    : last.act === "start" || last.act === "moveLogs" || last.act === "throughSaropa" ? last.act : "retry";
   return one(click(ctx, again, "engines.data.try_again"));
 }
 
@@ -171,7 +180,17 @@ export function dataView(ctx: TabContext): DataView | null {
   // The act a failure's fix button repeats: its usual button steps aside, so one act never has two buttons.
   const retried = outcome?.fixes.length ? m.last?.act : undefined;
   const movingRetried = retried === "move" || retried === "retry" || retried === "moveNow";
-  const attention = !!unfinished || !!missing || !!readError || (!!outcome && !outcome.ok);
+  // Server logs still on the system drive: a held one (tray-started Ollama) outranks old ones, and each carries its fix.
+  const sl = d.server_logs;
+  const serverLogs = !unfinished && !d.linked_to && sl && sl.held.length
+    ? { kind: "held" as const, size: sl.held_size, count: sl.held.length,
+        button: click(ctx, "throughSaropa", "engines.data.through_saropa") }
+    : !unfinished && !d.linked_to && sl && sl.waiting_count > 0
+      ? { kind: "waiting" as const, size: sl.waiting_size, count: sl.waiting_count,
+          button: click(ctx, "moveLogs", "engines.data.move_logs") }
+      : null;
+  const toolLogs = sl && sl.tool_bytes > 0 ? { folder: sl.folder, size: sl.tool_size } : null;
+  const attention = !!unfinished || !!missing || !!readError || (!!outcome && !outcome.ok) || !!serverLogs;
   return {
     folder: d.folder, exists,
     total: s?.total || "", logs: s?.logs || "", downloads: s?.downloads || "",
@@ -186,7 +205,7 @@ export function dataView(ctx: TabContext): DataView | null {
     move: !unfinished && !movingRetried && !d.linked_to && exists ? click(ctx, "move", "engines.data.move") : null,
     undo: !unfinished && retried !== "undo" && retried !== "undoNow" && d.linked_to && !d.target_missing
       ? click(ctx, "undo", "engines.data.undo") : null,
-    unfinished, missing, readError, outcome,
+    unfinished, missing, readError, outcome, serverLogs, toolLogs,
     level: attention ? "attention" : "ok",
   };
 }
@@ -309,7 +328,7 @@ export async function runDataPending(p: DataPending, ctx: TabContext): Promise<v
     return;
   }
   // Anything that closes Ollama waits for a translation of this window, which the tool cannot see before it loads.
-  const closesOllama = p.act !== "clean" && p.act !== "deleteCopy" && p.act !== "start";
+  const closesOllama = p.act !== "clean" && p.act !== "deleteCopy" && p.act !== "start" && p.act !== "moveLogs";
   if (closesOllama && ctx.modelBusy?.()) {
     say(ctx, ctx.t("A translation is running. Wait for it to finish or stop it, then try again."), "job_running", p.act);
     return;
@@ -369,6 +388,18 @@ export async function runDataPending(p: DataPending, ctx: TabContext): Promise<v
     case "start":
       m.last = { act: "start" };
       await runTool(ctx, p.act, "starting", ctx.t("Starting Ollama"), ["engines", "ollama", "start", "--format", "jsonl"], true);
+      return;
+    case "moveLogs":
+      // Copies and deletes log files only: no Ollama close, so no owner go-ahead. A held log is skipped and named.
+      m.last = { act: "moveLogs" };
+      await runTool(ctx, p.act, "deleting", ctx.t("Moving Ollama's server logs to the tool's logs folder"),
+        ["engines", "ollama-data", "--move-logs", "--format", "json"], false);
+      return;
+    case "throughSaropa":
+      // Closes the tray-started Ollama, moves every server log, starts it again with its output in the tool's logs.
+      m.last = { act: "throughSaropa" };
+      await runTool(ctx, p.act, "starting", ctx.t("Restarting Ollama through Saropa Translate"),
+        ["engines", "ollama-data", "--through-saropa", "--format", "json"], true);
       return;
     case "clean":
       m.last = { act: "clean" };

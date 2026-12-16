@@ -113,20 +113,21 @@ def _upgrade_items(ctx: SetupContext, plat: str, item_id: str, package_id: str, 
 def start_command(plat: str, ollama: dict) -> list[str] | None:
     """The command that starts the Ollama server for this install, or None when unknown.
 
-    Windows: the tray app next to ``ollama.exe``, which runs the server and
-    restarts it; else ``ollama serve`` from the probed executable. macOS:
-    ``open -a Ollama``.
+    Windows: ``ollama serve`` from the probed executable, so its output can be sent to a log file in the tool's
+    logs folder (the tray app ignores that and writes its own ``server.log`` under the system drive, which is the
+    log growth this avoids); the tray app only when no executable is known. macOS: ``open -a Ollama``.
     """
     if plat == "macos":
         return ["open", "-a", "Ollama"]
-    install_dir = ollama.get("install_dir")
-    # The tray app is how Windows users normally run Ollama.
-    if install_dir and (Path(install_dir) / OLLAMA_APP).is_file():
-        return [str(Path(install_dir) / OLLAMA_APP)]
     exe = ollama.get("executable")
-    # Without the tray app, the server itself (what the old scripts ran).
+    # Fix: the tray app used to come first, so a start through the tool still wrote multi-gigabyte logs to the
+    # system drive. The server itself is started whenever its program is known, with its output redirected.
     if exe:
         return [str(exe), "serve"]
+    install_dir = ollama.get("install_dir")
+    # No executable known: the tray app is still a way to start Ollama.
+    if install_dir and (Path(install_dir) / OLLAMA_APP).is_file():
+        return [str(Path(install_dir) / OLLAMA_APP)]
     return None
 
 

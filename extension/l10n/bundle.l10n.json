@@ -632,6 +632,8 @@
   "Move Here": "Move Here",
   "Move Ollama": "Move Ollama",
   "Move Ollama Logs and Downloads": "Move Ollama Logs and Downloads",
+  "Moving Ollama's server logs to the tool's logs folder": "Moving Ollama's server logs to the tool's logs folder",
+  "Restarting Ollama through Saropa Translate": "Restarting Ollama through Saropa Translate",
   "Moving Ollama models": "Moving Ollama models",
   "Moving Ollama's files back": "Moving Ollama's files back",
   "Moving Ollama's logs and downloads": "Moving Ollama's logs and downloads",
