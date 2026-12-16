@@ -25,7 +25,8 @@ from hub import causes, project_config
 from hub.l10n import t
 from hub.repair import engine, retranslate, revert
 from hub.settings import registry
-from hub.write import duplicate_keys
+from hub.translate import runner
+from hub.write import duplicate_keys, json_format
 from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef
 
@@ -164,6 +165,10 @@ def _preview(args, target, project: ProjectRef, select: list[str] | None) -> int
     skipped = causes.skipped_rows(unreadable)
     # The screen's card names each skipped language once, with its fix (causes.ts languages_skipped).
     causes.report_skipped(skipped)
+    # The check of the language files always runs in the Problems process; a preview only reads (fmt False), so it
+    # names the files that fail and writes nothing. Formatting happens on apply.
+    files = json_format.check_and_format(project, args.locale or None, fmt=False)
+    causes.report_files_checked(files.row(), "repair")
     if args.json:
         doc = result.as_dict()
         # retranslate (additive, hardening 2c): the texts the card's Retranslate sends, planned by the run itself, so
@@ -178,9 +183,13 @@ def _preview(args, target, project: ProjectRef, select: list[str] | None) -> int
                 doc["retranslate_error"] = str(exc)
         # unreadable (additive to repair.v1): the languages left out, one row each (causes.skipped_rows).
         # Only when a language was left out, so a readable project's document is exactly as before.
-        _common.print_json({**doc, **({"unreadable": skipped} if skipped else {})})
+        # files (additive): the language files that fail the check, only when one does.
+        _common.print_json({**doc, **({"unreadable": skipped} if skipped else {}),
+                            **({"files": files.row()} if files.invalid else {})})
         return _common.OK
     _say_skipped(skipped, preview=True)
+    for line in json_format.console_lines(files, project.name) if files.invalid else []:
+        _say(line)
     for repair in result.repairs:
         # "text_id", not "key": t() takes the catalog key as its own first argument.
         _say(t("repair.preview.row", locale=repair.row.ref.locale, text_id=repair.row.entry.key,
@@ -220,11 +229,20 @@ def _apply(args, target, project: ProjectRef, select: list[str]) -> int:
     fixed_rows = duplicate_keys.fixed_rows(fixed)
     # One notice per fixed file, so the card shows its result line and Undo.
     causes.report_fixed(fixed_rows)
+    # The check always runs and the formatting follows the project's "format translation files" choice (default on),
+    # after the repairs, so the files read the way the tool writes them. A failure here never undoes the repairs.
+    own = runner.project_settings(_common.hub_root(args), project.name)
+    files = json_format.check_and_format(project, args.locale or None, fmt=json_format.enabled(own),
+                                         backup_root=Path(backup_root))
+    causes.report_files_checked(files.row(), "repair")
     # unreadable (additive to repair-apply.v1): the languages this apply could not read and left alone.
     # duplicates_fixed (additive): the files fixed before repairing, with their backup run. Each only when non-empty,
     # as in the preview.
-    doc = {**doc, **({"unreadable": skipped} if skipped else {}), **({"duplicates_fixed": fixed_rows} if fixed_rows else {})}
+    doc = {**doc, **({"unreadable": skipped} if skipped else {}), **({"duplicates_fixed": fixed_rows} if fixed_rows else {}),
+           **({"files": files.row()} if not files.quiet else {})}
     if not args.json:
+        for line in json_format.console_lines(files, project.name):
+            _say(line)
         _say_fixed(fixed_rows, project.name)
         _say_skipped(skipped)
     return _print_apply(args, doc)

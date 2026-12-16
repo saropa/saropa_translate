@@ -41,6 +41,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-2)
 
+### Added
+
+- After every language run and in Repair, the JSON translation files are checked (valid JSON, readable, no text listed twice; a failing file is named with its line and reason and never rewritten) and, with the new project setting Format translation files after a run (on by default, Setup > Languages), rewritten in one JSON layout (two-space indent, real characters, key order kept, BOM and line endings kept); only files that change are written, with one backup and an Undo on the language's row or the Repair result.
+
 ### Fixed
 
 - The old per-project `.saropa-translate` folder is moved to `.saropa/translate` for every project, including projects that commit it (Contacts): committed files move with `git mv` so git shows a rename, and the new folder is no longer left ignored. When both folders exist the newer file wins and the other copy is saved in `.saropa/translate/merged-from-old-folder`; a file in use stays and is moved by the next check; a read-only project is not touched. Problems says what moved or what is left, with the path and what to do
@@ -50,6 +54,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 
 ### Internal
 
+- `hub/write/json_format.py` is the one check-and-format pass (hooked into `hub/repair/after_run.py` and `hub/cli/repair.py`); the layout lives only in `json_io.dumps`, the setting `format_json` is catalog row C13 with the `files_checked` notice cause, covered by `hub/tests/test_json_format.py`.
 - The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
 - One data-root definition per language (`hub/settings/paths.py` `default_root`, `extension/src/paths.ts` `defaultRoot`) pinned by a shared case table (`extension/test/fixtures/data_root_cases.json`); the key store, backups, profile, model settings, hook script, lock files and the extension's temp files all route through it
 

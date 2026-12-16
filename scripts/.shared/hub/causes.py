@@ -69,6 +69,10 @@ CODES: tuple[str, ...] = (
     # A run cleaned placeholders the English text no longer uses out of the ARB language files, at its start or its
     # end (hub.write.placeholder_cleanup): one notice per pass with the counts and the ONE backup run Undo restores.
     "placeholders_cleaned",
+    # A run or Repair checked the project's JSON language files and rewrote some in the tool's one JSON layout, or found
+    # a file that fails the check (hub.write.json_format): one notice per pass with the counts, the first failing file
+    # and the ONE backup run Undo restores.
+    "files_checked",
     # A run added new languages to the project's own language lists before translating (hub.write.locale_register):
     # one notice per pass with the languages, the files and the ONE backup run Undo restores.
     "locales_registered",
@@ -440,6 +444,27 @@ def report_placeholders_cleaned(row: dict) -> None:
     report("placeholders_cleaned", phase=row["phase"], files=len(files), texts=row["texts"],
            names=", ".join(f["file"] for f in files), locale=files[0]["locale"] if files else None,
            locales=", ".join(f["locale"] for f in files), run=row.get("backup_run"))
+
+
+def report_files_checked(row: dict, phase: str) -> None:
+    """One ``files_checked`` notice for a check-and-format pass (``hub.write.json_format.Report.row``); nothing when quiet.
+
+    Facts: the pass (``phase``: run or repair), how many files were checked, formatted and failed, the formatted files
+    and the language of the first (the row that carries the pass's one Undo), the backup run, and the first failing
+    file with its reason and line so the card can open it. Never the reason a run failed.
+    """
+    # A file with a repeated text has its own cause and fix (duplicate_keys), so it is not worded a second time here.
+    formatted = row["formatted"]
+    invalid = [r for r in row["invalid"] if r.get("kind") != "duplicate"]
+    # A clean pass says nothing: the console line already states the count.
+    if not formatted and not invalid and not row.get("error"):
+        return
+    bad = invalid[0] if invalid else {}
+    report("files_checked", phase=phase, checked=row["checked"], formatted=len(formatted), invalid=len(invalid),
+           names=", ".join(f["file"] for f in formatted), locale=formatted[0]["locale"] if formatted else None,
+           locales=", ".join(dict.fromkeys(f["locale"] for f in formatted)), run=row.get("backup_run"),
+           file=bad.get("file"), detail=bad.get("why"), line=bad.get("line") or None, bad_locale=bad.get("locale"),
+           error=one_line(row["error"]) if row.get("error") else None)
 
 
 def report_locales_registered(row: dict) -> None:

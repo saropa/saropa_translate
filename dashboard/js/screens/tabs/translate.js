@@ -1849,6 +1849,9 @@
         s.app ? appRow(s.app) : null,
         // Nearby texts as examples (C12): a plain switch that saves on its click; it widens nothing, so it never asks.
         s.nearby ? choiceRow(s.nearby, settingSwitch(s.nearby, false), null) : null,
+        // Format translation files after a run (C13): the check always runs, this switch only decides the rewriting. Every
+        // rewritten file keeps a backup with Undo, so the click saves at once and never asks.
+        s.format ? choiceRow(s.format, settingSwitch(s.format, false), null) : null,
         // Owner ruling: the switch's click is the go-ahead, so it flips at once (confirm false). What turning it on
         // allows was the question's sentence; it stays visible in the row. A re-asked question still draws below it.
         s.cloud ? choiceRow(s.cloud, settingSwitch(s.cloud, false), null, el("div", {}, [

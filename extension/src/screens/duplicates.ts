@@ -253,3 +253,35 @@ export function cleanedUndoText(t: TabContext["t"]): { text: string; done: strin
   return { text: t("The files before the change are kept as one backup."),
     done: t("Undone: the files are back as they were, with the placeholders the English text dropped.") };
 }
+
+/** One check-and-format pass of a run or Repair (hub.write.json_format): language files rewritten in the tool's one JSON layout. */
+export interface FormattedPass {
+  /** The first formatted file's language: the row that carries the pass's one Undo. */
+  locale: string;
+  files: number;
+  /** The one backup run Undo restores for every file of the pass; null when the pass kept no Undo record. */
+  run: string | null;
+}
+
+/**
+ * The format passes a run made, from its `files_checked` notices (a manual run's stderr causes). Only notices that
+ * formatted something and name a language are placed: a notice about a failing file only (it has no `locale`) is
+ * worded by causes.ts with its own Open File fix, and a damaged one must not word a pass on the wrong row.
+ */
+export function formattedFromCauses(causes: readonly Cause[] | undefined): FormattedPass[] {
+  return (causes || []).filter((c) => c.code === "files_checked" && typeof c.facts.locale === "string" && c.facts.locale !== "")
+    .map((c) => ({ locale: String(c.facts.locale), files: Number(c.facts.formatted) || 0,
+      run: typeof c.facts.run === "string" && c.facts.run ? c.facts.run : null }));
+}
+
+/** The result line of one format pass (the same words as the notice in causes.ts). */
+export function formattedLine(t: TabContext["t"], pass: FormattedPass): string {
+  return pass.files === 1 ? t("1 translation file was formatted in the tool's one JSON layout.")
+    : t("{count} translation files were formatted in the tool's one JSON layout.", { count: pass.files });
+}
+
+/** The Undo sentences of a format pass: one Undo takes back every file of the pass. */
+export function formattedUndoText(t: TabContext["t"]): { text: string; done: string } {
+  return { text: t("The files before the change are kept as one backup."),
+    done: t("Undone: the files are back in the layout they had before.") };
+}

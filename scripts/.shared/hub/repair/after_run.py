@@ -8,6 +8,9 @@ person's or an approved value never overwritten). Whatever still fails is
 written to the failed-translations report (``hub.failed_report``), a file an
 AI is handed by its path.
 
+Last, the project's JSON language files are checked (always) and, when the project's ``format_json`` setting is on
+(default), formatted (``hub.write.json_format``), so the files a run touched read the same way and diff cleanly.
+
 A failure here never fails the run: the translations are written already.
 The result says what went wrong, and the screens show it.
 """
@@ -20,6 +23,7 @@ from pathlib import Path
 from hub import failed_report as fr
 from hub.audit import utc_stamp
 from hub.memory._jsonl import StoreReadError
+from hub.write import json_format
 from hub.write.backup import BackupError, default_root
 from hub.write.commit import ProjectRef
 
@@ -36,6 +40,7 @@ class CleanUp:
         left: texts that still fail, as the hand-over file lists them (whole project).
         file: the hand-over file (Markdown page) when anything is left, else None.
         error: why a step could not finish (one line), else empty.
+        files: the check and format pass over the language files (``json_format.Report``), None when it did not run.
     """
 
     fixed: int = 0
@@ -43,6 +48,7 @@ class CleanUp:
     left: int = 0
     file: str | None = None
     error: str = ""
+    files: json_format.Report | None = None
 
 
 def safe_ids(rows) -> list[str]:
@@ -77,9 +83,14 @@ def hand_over(project: ProjectRef, hub: Path) -> tuple[int, str | None]:
     return left, saved[0].md if saved else None
 
 
-def clean_up(project: ProjectRef, locales: Iterable[str], hub: Path) -> CleanUp:
-    """Fix by rule, then write the hand-over file; each step runs even when the other failed."""
+def clean_up(project: ProjectRef, locales: Iterable[str], hub: Path, *, fmt: bool = True) -> CleanUp:
+    """Fix by rule, write the hand-over file, then check and format the language files.
+
+    Each step runs even when another failed. *fmt* is the project's ``format_json`` setting: the check always
+    runs, only the rewriting follows the switch.
+    """
     result = CleanUp()
+    locales = list(locales)
     try:
         result.fixed, result.backup = fix_by_rule(project, locales, hub)
     except (engine.ScanError, BackupError, StoreReadError, OSError) as exc:
@@ -87,5 +98,11 @@ def clean_up(project: ProjectRef, locales: Iterable[str], hub: Path) -> CleanUp:
     try:
         result.left, result.file = hand_over(project, hub)
     except (fr.ReportError, fr.StoreError, OSError) as exc:
+        result.error = result.error or (str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+    # Last, so the formatting sees the files as the rule fixes left them; the check runs whatever *fmt* says.
+    try:
+        backup_root = project.backup_root if project.backup_root is not None else default_root()
+        result.files = json_format.check_and_format(project, locales or None, fmt=fmt, backup_root=Path(backup_root))
+    except (OSError, BackupError) as exc:
         result.error = result.error or (str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
     return result

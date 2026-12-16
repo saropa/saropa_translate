@@ -93,6 +93,7 @@ from hub.translate.parking import (
 )
 from hub.project_config import ConfigError
 from hub.repair import after_run
+from hub.write import json_format
 from hub.settings import registry
 from hub.translate import gpu_lock, holding, holding_store, loading, nearby, preview, runner
 from hub.translate.ladder import LadderEngine
@@ -1462,13 +1463,22 @@ def clean_up_after(plan: runner.RunPlan, hub: Path | None = None) -> after_run.C
     run that ended well: the screens word it and show the hand-over file's full path with Copy Path.
     """
     locales = {item.locale for item in plan.items}
-    result = after_run.clean_up(plan.project, locales, hub_settings.paths.hub_root(hub))
+    hub_root = hub_settings.paths.hub_root(hub)
+    # The project's own "format translation files" choice (extension project settings, default on). The check of
+    # the files always runs; only the rewriting follows the switch.
+    own = runner.project_settings(hub_root, plan.project.name)
+    result = after_run.clean_up(plan.project, locales, hub_root, fmt=json_format.enabled(own))
     if result.fixed:
         _say(t("engine.run.cleanup_fixed", count=result.fixed, backup=result.backup or ""))
     _say(t("engine.run.cleanup_left", count=result.left, file=result.file) if result.file
          else t("engine.run.cleanup_none") if not result.error else t("engine.run.cleanup_error", error=result.error))
     if result.file and result.error:
         _say(t("engine.run.cleanup_error", error=result.error))
+    # The check and format pass over the language files: its count line always, a cause only when it has something to say.
+    if result.files is not None:
+        for line in json_format.console_lines(result.files, plan.project.name):
+            _say(line)
+        causes.report_files_checked(result.files.row(), "run")
     causes.report("run_cleanup", fixed=result.fixed, left=result.left, file=result.file, backup=result.backup,
                   detail=causes.one_line(result.error) if result.error else None)
     return result

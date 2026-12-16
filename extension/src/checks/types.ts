@@ -607,6 +607,8 @@ export interface SettingsProject {
     allow_cloud_engines?: boolean;
     /** C12: nearby texts sent as examples; absent means on (the tool's default). */
     nearby_texts?: boolean;
+    /** C13: format the JSON language files after a run and in Repair (the check always runs); absent means on. */
+    format_json?: boolean;
     tm?: { share?: string; locales?: Record<string, string> };
     [key: string]: unknown;
   };

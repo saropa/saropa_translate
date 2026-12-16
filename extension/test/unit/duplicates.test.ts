@@ -12,8 +12,8 @@ import { describe, it } from "node:test";
 
 import { REMOVE_DUPLICATES_OP, causeText, isRemoveDuplicates, removeDuplicatesKey, removeDuplicatesLocale, screenFix } from "../../src/causes";
 import { unreadableLanguages } from "../../src/checks/kinds/flutter";
-import { duplicateKeysArgs, duplicateKeysDoc, duplicatesLine, fixedFromCauses, fixedFromRows, fixedLine } from "../../src/screens/duplicates";
-import { SUCCESS_ONLY_CODES } from "../../src/causes";
+import { duplicateKeysArgs, duplicateKeysDoc, duplicatesLine, fixedFromCauses, fixedFromRows, fixedLine, formattedFromCauses, formattedLine } from "../../src/screens/duplicates";
+import { NOTICE_CODES, SUCCESS_ONLY_CODES } from "../../src/causes";
 import { t } from "./helpers";
 
 /** A project folder with the named file in it, so Open File has something to open. */
@@ -111,5 +111,40 @@ describe("duplicates fixed by a run", () => {
   it("no longer calls a duplicate skipped in its own cause", () => {
     const text = causeText(t, { code: "duplicate_keys", facts: { file: row.file, key: "b" } }, "translate");
     assert.doesNotMatch(`${text.line} ${text.fix}`, /skipped|Not translated/i);
+  });
+});
+
+describe("files_checked: the check and format pass over the language files", () => {
+  it("is a notice of a run that ended well, never the reason a run failed", () => {
+    assert.ok(SUCCESS_ONLY_CODES.has("files_checked"));
+    assert.ok(NOTICE_CODES.has("files_checked"));
+  });
+
+  it("a formatted pass is placed on its first language with its one Undo run", () => {
+    const passes = formattedFromCauses([
+      { code: "files_checked", facts: { formatted: 2, invalid: 0, locale: "de", run: "format-json-1" } },
+      // A notice about a failing file only names no language: it is worded by causes.ts, not placed on a row.
+      { code: "files_checked", facts: { formatted: 0, invalid: 1, file: "a.json" } },
+    ] as never);
+    assert.deepEqual(passes, [{ locale: "de", files: 2, run: "format-json-1" }]);
+    assert.equal(formattedLine(t, passes[0]), "2 translation files were formatted in the tool's one JSON layout.");
+    assert.equal(formattedLine(t, { locale: "de", files: 1, run: null }), "1 translation file was formatted in the tool's one JSON layout.");
+  });
+
+  it("a failing file names itself and its reason, and its fix says what to do and offers Open File", () => {
+    const text = causeText(t, { code: "files_checked", facts: { formatted: 0, invalid: 2, file: "l10n/app_fr.arb", detail: "not valid JSON at line 4", line: 4 } }, "translate");
+    assert.match(text.line, /l10n\/app_fr\.arb fails the check: not valid JSON at line 4/);
+    assert.match(text.line, /2 files fail it in all/);
+    assert.match(text.fix, /Correct that place by hand/);
+    assert.equal(text.action?.label, "Open File");
+  });
+
+  it("a formatted pass says the backup is kept; a pass that could not save names the way out", () => {
+    const done = causeText(t, { code: "files_checked", facts: { formatted: 3, invalid: 0, locale: "de" } }, "translate");
+    assert.equal(done.line, "3 translation files were formatted in the tool's one JSON layout.");
+    assert.match(done.fix, /kept as one backup/);
+    const failed = causeText(t, { code: "files_checked", facts: { formatted: 0, invalid: 0, detail: "x is read only" } }, "translate");
+    assert.match(failed.line, /checked but not formatted/);
+    assert.ok(failed.action);
   });
 });

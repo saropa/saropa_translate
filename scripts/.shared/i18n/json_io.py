@@ -16,10 +16,18 @@ def read_json(path: Path) -> Any:
     return safe_read.read_json(path, "json_io.read_json", encoding="utf-8")
 
 
+# The one formatting convention of every JSON file the tool writes: two-space indent, real characters (no \u
+# escapes), keys in their own order, one final newline. ``hub.write.json_format`` formats translation files with
+# the same ``dumps``, so a file written here and a file formatted there are byte-identical.
+INDENT = 2
+
+
+def dumps(payload: Any) -> str:
+    """*payload* as the tool's canonical JSON text (the convention above), final newline included."""
+    return json.dumps(payload, ensure_ascii=False, indent=INDENT) + "\n"
+
+
 def write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(dumps(payload), encoding="utf-8")
 

@@ -160,7 +160,7 @@ export interface ScreenFix {
 // languages_skipped (owner bug report, contacts): a run that left out a language whose file cannot be read ended well
 // for the others; the notice names the skipped languages and the fix, so the error is never hidden behind "done".
 export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held", "repeated_words_held",
-  "none_included", "none_registered", "languages_skipped", "run_cleanup"]);
+  "none_included", "none_registered", "languages_skipped", "run_cleanup", "files_checked"]);
 
 /**
  * Notices of a run that ended well and did none of its work (`scan` with no project chosen). Why: the exit code
@@ -178,12 +178,15 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // placeholders_cleaned (owner ruling D5): a run removed placeholders the English text no longer uses from the ARB language
 // files, at its start or end; the tab places it on the first cleaned language with the one Undo of the pass
 // (duplicates.ts cleanedFromCauses), and it is never the reason a run failed.
+// files_checked (owner request): a run or Repair checked the JSON language files and formatted some
+// (hub.write.json_format); the tab places the formatted files on the first language with the pass's one Undo
+// (duplicates.ts formattedFromCauses), and it is never the reason a run failed.
 // locales_registered (owner ruling): a run added new languages to the project's own language lists before translating
 // (hub.write.locale_register), with one backup for the pass; it is never the reason a run failed.
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "run_tally", "run_cleanup"]);
+  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "run_tally", "run_cleanup", "files_checked"]);
 
 /**
  * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
@@ -473,6 +476,28 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const texts = typeof f.texts === "number" ? f.texts : 0;
       return made(t("Placeholders the English text no longer uses were removed from {texts} texts in {files} translation files, so the app still builds.", { texts, files }),
         t("The files before the change are kept as one backup."));
+    }
+    case "files_checked": {
+      // A run or Repair checked the project's JSON language files (always) and rewrote some in the tool's one JSON
+      // layout (when the project's Format translation files switch is on). The tab shows the formatted files on a language
+      // with Undo (duplicates.ts formattedLine); worded here too, so a screen that only has the cause says the same
+      // thing. A file that fails the check has a fix: correct that place by hand, so Open File sits beside the sentence.
+      const count = (name: string) => (typeof f[name] === "number" ? f[name] as number : 0);
+      const formatted = count("formatted");
+      const invalid = count("invalid");
+      const done = formatted === 1 ? t("1 translation file was formatted in the tool's one JSON layout.")
+        : formatted ? t("{count} translation files were formatted in the tool's one JSON layout.", { count: formatted }) : "";
+      const both = (rest: string) => (done ? `${done} ${rest}` : rest);
+      if (invalid) {
+        const first = file ? t("{file} fails the check{detail}", { file, detail: raw ? `: ${raw}` : "" }) : t("A translation file fails the check.");
+        const several = invalid > 1 ? ` ${t("{count} files fail it in all.", { count: invalid })}` : "";
+        return made(both(`${first}${several}`), t("Correct that place by hand, then check again on Problems."), openFile());
+      }
+      if (formatted) {
+        return made(done, t("The files before the change are kept as one backup."));
+      }
+      return made(t("The translation files were checked but not formatted: {detail}", { detail: raw || t("the change could not be saved") }),
+        then(t("Make sure the project is allowed to change and its backup folder can be written to.")), projectSettings());
     }
     case "locales_registered": {
       // A run added languages to the project's own language lists (hub.write.locale_register). Nothing to fix here: the

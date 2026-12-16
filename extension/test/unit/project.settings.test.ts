@@ -404,6 +404,29 @@ describe("Setup > Languages project choices (controller)", () => {
     assert.match(lgState(old).runSettings!.nearby!.outcome!.line!, /Press Allow Changes/);
   });
 
+  it("format translation files (C13): on by default, saves at once both ways without a question, off with the reason when not allowed", async () => {
+    const s = lgState(lgRig()).runSettings!;
+    assert.equal(s.format!.label, "Format translation files after a run");
+    assert.deepEqual([s.format!.on, s.format!.off], [true, null]);
+    const r = lgRig();
+    await r.op("runSetting", { id: "C13", on: false });
+    assert.equal(r.asked.length, 0);
+    assert.deepEqual(r.runs[0].args, ["settings", "set", "project:my_app", "settings.format_json", "false"]);
+    // The value already shown saves nothing.
+    await r.op("runSetting", { id: "C13", on: true });
+    assert.equal(r.runs.length, 1);
+    const off = lgRig({ checks: { settings: settings("my_app", { settings: { format_json: false, tm: { share: "exact", locales: {} } } }) } });
+    assert.equal(lgState(off).runSettings!.format!.on, false);
+    await off.op("runSetting", { id: "C13", on: true });
+    assert.deepEqual(off.runs[0].args.slice(3), ["settings.format_json", "true"]);
+    // Not approved: drawn off with the reason, and a click runs nothing but says why in the row (UI guide 7.11).
+    const old = lgRig({ name: "old_site" });
+    assert.equal(lgState(old).runSettings!.format!.off, "not_allowed");
+    await old.op("runSetting", { id: "C13", on: false });
+    assert.equal(old.runs.length, 0);
+    assert.match(lgState(old).runSettings!.format!.outcome!.line!, /Press Allow Changes/);
+  });
+
   it("a refusal by the tool shows its reason and log in the row", async () => {
     const r = lgRig({ outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L" } });
     await r.op("runSetting", { id: "C5", on: true });
@@ -682,7 +705,7 @@ describe("project choices (screens)", () => {
 
   it("Languages draws every row with its (i); clicks send their ops", () => {
     const l = translateShow(lgRig());
-    for (const id of ["D8", "C12", "C5", "C6", "C7"]) {
+    for (const id of ["D8", "C12", "C13", "C5", "C6", "C7"]) {
       assert.ok(row(l.root, id), `row ${id}`);
       assert.ok(row(l.root, id).findAll((e) => e.classList.contains("set-info")).length, `(i) of ${id}`);
     }

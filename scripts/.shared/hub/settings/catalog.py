@@ -432,11 +432,12 @@ def _shared_rows() -> list[Row]:
 
 
 def _project_rows() -> list[Row]:
-    """Rows C1-C12, D1-D14 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
+    """Rows C1-C13, D1-D14 and E1-E3: per-project choices (plan 2.3-2.5), shown where they are used."""
     from hub.keystore import optin  # noqa: PLC0415
     from hub.mcp import access  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
     from hub.translate import nearby  # noqa: PLC0415
+    from hub.write import json_format  # noqa: PLC0415
 
     c, d, e = STORE_PROJECT_TOOL, STORE_PROJECT_FILE, STORE_PROJECTS
     fields_src = "hub.settings.fields.PROJECT"
@@ -471,6 +472,10 @@ def _project_rows() -> list[Row]:
         # Issue 4 of the prompt review: nearby texts as reference, default on. Narrows nothing the tool may do and
         # sends nothing to a new place (the texts go to the same engine), so it needs no confirm.
         Row("C12", c, nearby.SETTING, "project_run", CONTROL_TOGGLE, nearby.DEFAULT, "hub.translate.nearby.DEFAULT"),
+        # Owner request: format the JSON language files after a run and in Repair (the check always runs), default on.
+        # Every file changed keeps a whole-file backup with Undo, so the switch needs no confirm.
+        Row("C13", c, json_format.SETTING, "project_run", CONTROL_TOGGLE, json_format.DEFAULT,
+            "hub.write.json_format.DEFAULT"),
         Row("D1", d, "name", "project_overview", CONTROL_READONLY, None, schema_src, read_only="header"),
         # Null: detected from the project's files.
         Row("D2", d, "locales", "project_overview", "checklist", None, schema_src, joint="project_languages"),

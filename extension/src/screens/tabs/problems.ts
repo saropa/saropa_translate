@@ -69,7 +69,7 @@ import { safe, t } from "../../errorReport";
 import { traced } from "./tabTrap";
 import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
 import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, resolveConflictFile, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
-import { duplicatesUndoText, fixedFromRows, fixedLine, removeDuplicates } from "../duplicates";
+import { duplicatesUndoText, fixedFromRows, fixedLine, formattedLine, formattedUndoText, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
 import { controller as overview, partCtx, repairCards, setTargetLine, shownResult } from "./overview";
 import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, applyMayHaveWritten, askAppUpdate, dismissAppUpdate,
@@ -355,7 +355,7 @@ type Undo =
    * A whole-file run (Fix Plural Texts, Remember Known Problems): restore puts the files back, or refuses when
    * one changed since. `what` picks the sentence; `locales` are the languages the files hold (none for the list).
    */
-  | { kind: "files"; run: string; what: "plurals" | "known" | "unused" | "duplicates" | "conflict"; locales: string[] | "all";
+  | { kind: "files"; run: string; what: "plurals" | "known" | "unused" | "duplicates" | "conflict" | "formatted"; locales: string[] | "all";
     /**
      * Remove Unused Texts writes one whole-file run per English file: every run, oldest first (absent for one,
      * `run`). Undo restores them newest first, and what it did not reach stays the Undo.
@@ -2068,6 +2068,16 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<FixSummary> {
     setResult(ctx, "ok", fixedLine(ctx.t, f, "next"), f.run ? { kind: "files", run: f.run, what: "duplicates", locales: [f.locale] } : null,
       "", outcome.log);
   }
+  // Owner request: Repair also checks the language files and, with Format translation files on, rewrites them in the
+  // tool's one JSON layout; the pass gets its own result line with its one Undo (whole-file run). A file that fails the
+  // check is worded by the files_checked cause with its fix (Open File), so only a formatted pass is placed here.
+  const pass = (outcome.json as { files?: { formatted?: { locale?: unknown }[]; backup_run?: unknown } } | null)?.files;
+  if (pass?.formatted?.length) {
+    const locales = [...new Set(pass.formatted.map((f) => String(f.locale ?? "")).filter(Boolean))];
+    const run = typeof pass.backup_run === "string" && pass.backup_run ? pass.backup_run : null;
+    setResult(ctx, "ok", formattedLine(ctx.t, { locale: locales[0] ?? "", files: pass.formatted.length, run }),
+      run ? { kind: "files", run, what: "formatted", locales } : null, "", outcome.log);
+  }
   // What the run did, for Fix This Language (it counts the texts written and tells a stop from a failure); the button
   // callers ignore it.
   return { written, refused: Object.keys(refused).length, answered: !!result, canceled: outcome.reason === "cancel" };
@@ -2350,6 +2360,8 @@ async function undoFiles(ctx: TabContext, entry: UndoEntry, undo: Extract<Undo, 
     ? ctx.t("Undone: the plural texts are back as they were.")
     : undo.what === "duplicates"
       ? duplicatesUndoText(ctx.t).done
+    : undo.what === "formatted"
+      ? formattedUndoText(ctx.t).done
     : undo.what === "conflict"
       ? resolveUndoText(ctx.t).done
     : undo.what === "unused"

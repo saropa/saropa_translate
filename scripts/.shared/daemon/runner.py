@@ -59,7 +59,8 @@ CAUSE_PREFIX = "saropa-cause:"
 # A model the run could not load, with why (the extension's progressLine.ts REFUSAL_PREFIX).
 REFUSAL_PREFIX = "saropa-refusal:"
 # Cause codes that report counts or notes, never why a run ended: the job's own cause is the last other one.
-NOTE_CAUSES = frozenset({"run_tally", "duplicates_fixed", "placeholders_cleaned", "locales_registered"})
+NOTE_CAUSES = frozenset({"run_tally", "duplicates_fixed", "placeholders_cleaned", "locales_registered",
+                         "files_checked"})
 # Most cause, refusal and plain lines kept in a job's result (it is journaled once, at the end; plan 5.2).
 MAX_CAUSES = 100
 MAX_REFUSALS = 20

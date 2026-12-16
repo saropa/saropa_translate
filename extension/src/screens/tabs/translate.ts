@@ -48,7 +48,7 @@ import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KE
   causeCard, causeText, fileToken, isRemoveDuplicates, isResolveConflict, outcomeCard, removeDuplicatesLocale, resolveConflictLocale,
   screenFix } from "../../causes";
 import { resolveConflict, resolveUndoText } from "../conflicts";
-import { CleanedPass, FixedFile, RegisteredPass, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, registeredFromCauses, registeredFromRows, registeredLine, registeredUndoText, removeDuplicates } from "../duplicates";
+import { CleanedPass, FixedFile, FormattedPass, RegisteredPass, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, formattedFromCauses, formattedLine, formattedUndoText, registeredFromCauses, registeredFromRows, registeredLine, registeredUndoText, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { TabContext, TabController, TabGate } from "../tab";
@@ -1732,6 +1732,22 @@ export function placeCleaned(ctx: TabContext, passes: CleanedPass[], project: st
 }
 
 /**
+ * Put each format pass of a run (language files rewritten in the tool's one JSON layout, hub.write.json_format) on the
+ * row of its first formatted language: the result line and the pass's one Undo. Same placement as placeCleaned. A
+ * pass with no Undo record shows the line only. Exported for the tests.
+ */
+export function placeFormatted(ctx: TabContext, passes: FormattedPass[], project: string): void {
+  for (const pass of passes) {
+    const target = "lang:" + pass.locale;
+    setTargetLine(ctx, target, { level: "ok", line: formattedLine(ctx.t, pass) });
+    // Offered after the line, since setting a line clears the target's older Undo; no record, no Undo.
+    if (pass.run) {
+      offerUndo(ctx, target, { run: pass.run, project, recheck: ["flutter", "project"], locales: [pass.locale], ...formattedUndoText(ctx.t) });
+    }
+  }
+}
+
+/**
  * Put each registration pass of a run (languages added to the project's own language lists before translating) on the
  * row of its first added language: the result line and the pass's one Undo, which restores every list file the pass
  * wrote (the same restore as the printed `restore --run` command). Same placement as placeCleaned. A pass with no Undo
@@ -2475,6 +2491,10 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // Languages the run added to the project's own language lists: said on the first added language's row with Undo
   // (the button runs the same restore the printed command did). Nothing registered, no line.
   placeRegistered(ctx, registeredFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+    || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
+  // Owner request: the language files were checked after the run and, with Format translation files on, rewritten in the
+  // tool's one JSON layout; said on the first formatted language's row with the pass's one Undo. Nothing formatted, no line.
+  placeFormatted(ctx, formattedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
     || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
