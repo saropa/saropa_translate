@@ -1,6 +1,6 @@
 /*
  * Setup > Settings > Backups: the clean-up of old backups (owner ruling: the newest 5 backups of each project
- * stay, the number is a setting, and older ones are removed after each backup).
+ * and each backup type stay, the number is a setting, and older ones are removed after each backup).
  *
  * The number itself is catalog row B63, drawn by the generic pick list in settings.ts. This part adds the
  * button that runs the same pass by hand (`backups --apply --json`), which is also the only way to clear the
@@ -117,7 +117,7 @@ export async function cleanBackups(ctx: TabContext): Promise<void> {
     const logRef = out.log ? ctx.ref(out.log) : null;
     if (out.ok && doc && doc.schema === "backups.v1") {
       ctx.memory[MEMORY] = { phase: "saved", level: "ok", logRef: null, lines: detailLines(ctx, doc),
-        line: ctx.t("Kept {kept} backups, removed {removed}, freed {freed}.", { kept: doc.kept ?? 0, removed: doc.removed ?? 0,
+        line: ctx.t("Kept {kept} backups of all types, removed {removed}, freed {freed}.", { kept: doc.kept ?? 0, removed: doc.removed ?? 0,
           freed: sizeWords(doc.freed_bytes ?? 0) }) } satisfies Cleanup;
     } else {
       // The tool's own last message is the reason; a run that never started says so in the summary.

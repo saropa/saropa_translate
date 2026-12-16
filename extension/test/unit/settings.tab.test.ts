@@ -3013,7 +3013,7 @@ describe("settings screen: backups card", () => {
     await r.op("cleanBackups");
     const after = screen(r.state());
     const text = after.root.textContent;
-    assert.ok(text.includes("Kept 5 backups, removed 2, freed 3.0 MB."), "the verdict stays on screen");
+    assert.ok(text.includes("Kept 5 backups of all types, removed 2, freed 3.0 MB."), "the verdict stays on screen");
     assert.ok(text.includes("Left in place: D:\\x\\locked.txt (in use)"), "a locked file is named with what to do");
   });
 });

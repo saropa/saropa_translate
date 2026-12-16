@@ -58,7 +58,7 @@ describe("settings: backups to keep", () => {
     await r.op("cleanBackups");
     assert.deepEqual(r.runs[0].args, ["backups", "--apply", "--json"]);
     const c = r.row().cleanup;
-    assert.equal(c.outcome.line, "Kept 5 backups, removed 3, freed 1.3 GB.");
+    assert.equal(c.outcome.line, "Kept 5 backups of all types, removed 3, freed 1.3 GB.");
     assert.equal(c.outcome.level, "ok");
     // The folder and the locked file are named with their paths (the screen turns them into links) and what to do.
     assert.ok(c.lines.some((l: string) => l.includes("D:\\data\\backups\\proj") && l.includes("removed 3")));

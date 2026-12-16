@@ -231,13 +231,13 @@
   "write.resolve_conflict.no_undo": "The file is changed and backed up, but Undo cannot be offered: {error}",
   "write.resolve_conflict.apply_hint": "Nothing was written. Add --apply to make this change, with a backup.",
   "write.resolve_conflict.next_step": "Next: finish or abort the git merge, then stage the file.",
-  "write.backups.help": "Keep the newest backups of each project and remove the older ones; preview first, then --apply",
-  "write.backups.opt.keep": "How many backups of each project stay (default: the saved setting, 5 unless changed)",
+  "write.backups.help": "Keep the newest backups of each project and backup type (every kind of backup the tool makes) and remove the older ones; preview first, then --apply",
+  "write.backups.opt.keep": "How many backups of each project and each backup type stay (default: the saved setting, 5 unless changed)",
   "write.backups.opt.keep_run": "A backup an Undo still points to, as PROJECT/RUN_ID; it stays whatever its age (repeatable)",
   "write.backups.opt.apply": "Remove the older backups (without it nothing is removed)",
   "write.backups.opt.json": "Print one backups.v1 document instead of text lines",
   "write.backups.error.keep_run": "A --keep-run value must be PROJECT/RUN_ID with letters, digits, '.', '-' or '_': {error}",
-  "write.backups.done": "Kept {kept} backups, removed {removed}, freed {freed}.",
-  "write.backups.preview": "Would keep {kept} backups and remove {removed}. Nothing was removed.",
+  "write.backups.done": "Kept {kept} backups of all types, removed {removed}, freed {freed}.",
+  "write.backups.preview": "Would keep {kept} backups of all types and remove {removed}. Nothing was removed.",
   "write.backups.skipped": "Left in place: {path} ({reason}). It may be open in another program; close it and clean up again."
 }

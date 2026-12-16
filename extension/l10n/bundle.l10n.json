@@ -567,7 +567,7 @@
   "Kept as this project's languages. Save to the project to keep it.": "Kept as this project's languages. Save to the project to keep it.",
   "Kept as translated: {count}.": "Kept as translated: {count}.",
   "Kept as translated: {count}. Not kept: {refused}, each with its reason below.": "Kept as translated: {count}. Not kept: {refused}, each with its reason below.",
-  "Kept {kept} backups, removed {removed}, freed {freed}.": "Kept {kept} backups, removed {removed}, freed {freed}.",
+  "Kept {kept} backups of all types, removed {removed}, freed {freed}.": "Kept {kept} backups of all types, removed {removed}, freed {freed}.",
   "Language": "Language",
   "Language code": "Language code",
   "Languages": "Languages",

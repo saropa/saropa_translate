@@ -99,6 +99,32 @@ class PruneTests(unittest.TestCase):
         self.assertTrue((project / "stray.txt").is_file())
         self.assertTrue((project / "run-20260101T000001Z-aaaaaaaa").is_dir())
 
+    def test_each_backup_type_keeps_its_own_newest(self) -> None:
+        """Owner ruling: the limit is per project AND per type; levels and always-remove runs are covered."""
+        # Seven settings saves, four levels runs (named from an action id, no time) and four always-remove runs.
+        for n in range(7):
+            _make(self.root, "proj", _name(n), n)
+        for n in range(4):
+            _make(self.root, "proj", f"levels-clear-{n:012x}", n)
+            _make(self.root, "proj", f"always-remove-{n:012x}", n)
+        # A newer run of another type must not push the only recent settings save out.
+        result = retention.prune_project(self.root, "proj", 2)
+        self.assertEqual(result.types["projconf-save"], {"kept": 2, "removed": 5})
+        self.assertEqual(result.types["levels"], {"kept": 2, "removed": 2})
+        self.assertEqual(result.types["always-remove"], {"kept": 2, "removed": 2})
+        left = sorted(p.name for p in (self.root / "proj").iterdir())
+        self.assertEqual(left, sorted([_name(6), _name(5), "levels-clear-000000000003", "levels-clear-000000000002",
+                                       "always-remove-000000000003", "always-remove-000000000002"]))
+
+    def test_backup_type_reads_only_the_tools_names(self) -> None:
+        """Names the tool makes give a type; anything else gives None and is never removed."""
+        self.assertEqual(retention.backup_type(_name(1)), "projconf-save")
+        self.assertEqual(retention.backup_type("issue-fix-20260101T000000Z-0000000a"), "issue-fix")
+        self.assertEqual(retention.backup_type("levels-reject-0123456789ab"), "levels")
+        self.assertEqual(retention.backup_type("always-remove-0123456789ab"), "always-remove")
+        for other in ("levels-clear-xyz", "my-notes", "levels-0123456789ab", "always-remove-0123"):
+            self.assertIsNone(retention.backup_type(other))
+
     def test_locked_file_is_skipped_and_named(self) -> None:
         """A file that cannot be removed stays; the backup is reported with the path and its manifest remains."""
         for n in range(3):

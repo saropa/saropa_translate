@@ -1,4 +1,4 @@
-"""``backups``: keep the newest backups of each project and remove the older ones (owner ruling: default 5, minimum 1).
+"""``backups``: keep the newest backups of each project and backup type (all kinds the tool makes) and remove the older ones (owner ruling: default 5, minimum 1).
 
 Command (``scripts/translate.py backups ...``)::
 
@@ -10,6 +10,7 @@ command is the manual button (Setup > Settings > Folders) and the way to clear t
 before the limit existed. ``--keep`` defaults to the saved setting (``shared.backups.keep``, default 5).
 ``--keep-run`` names a backup an Undo on screen still points to: it stays whatever its age.
 
+The limit applies per project and per backup type (``projconf-save``, ``levels``, ``always-remove``, ...).
 Only whole backup folders with the tool's own run name are removed (never anything else in the backup folder);
 the newest backup of a project always stays; a file that cannot be removed stays and is named in the answer.
 ``--json`` prints one ``backups.v1`` document (docs/contracts/backups.v1.md). Exit: 0 done (a file left in place is named in the
