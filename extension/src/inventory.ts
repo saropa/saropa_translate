@@ -452,6 +452,12 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.ollama_data_move", "engines"),
   // Folders and disk row: Change, Use Default and Undo run `engines model-folder` (screens/tabs/enginesFolders.ts).
   control("engines.model_folder", "engines"),
+  // Tool data folder row on Setup > Engine > Folders: its button runs `engines data-root --migrate` (enginesFolders.ts).
+  // Without this row the CLI subcommand would have no UI element, which the inventory test forbids.
+  control("engines.data_root", "engines"),
+  // Clean Logs on the same Folders rows: a dry run sizes the files, then `engines clean-logs` removes them. The
+  // `engines ollama-data --move-logs` and `--through-saropa` flags share the engines.ollama_data row above.
+  control("engines.clean_logs", "engines"),
   // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
   control("engines.nllb_folder", "engines", { dev: true }),
   // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.

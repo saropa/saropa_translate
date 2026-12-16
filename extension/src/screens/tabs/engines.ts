@@ -1639,6 +1639,10 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "engines.ollama_data_move", label: "Move Ollama Logs and Downloads", gate: "write" },
   // Folders and disk row (enginesFolders.ts): Change, Use Default and Undo set or clear the OLLAMA_MODELS variable.
   { fn: "engines.model_folder", label: "Change Model Folder", gate: "write" },
+  // Tool data folder row (enginesFolders.ts): Move Data runs `engines data-root --migrate`; Clean Logs runs
+  // `engines clean-logs` after a dry run. Declared here so each CLI function has a control (owner rule R34).
+  { fn: "engines.data_root", label: "Move Tool Data", gate: "write" },
+  { fn: "engines.clean_logs", label: "Clean Logs", gate: "delete" },
   // The llama.cpp status card (enginesLlamacpp.ts): install or update fetches from the network behind a confirmation.
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
   { fn: "llamacpp.folder", label: "Choose llama.cpp and Model Folder", gate: "write" },

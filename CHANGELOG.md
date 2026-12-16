@@ -58,6 +58,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 
 ### Internal
 
+- The function inventory has rows for `engines data-root` and `engines clean-logs` (Setup > Engine > Folders); `ollama-data --move-logs` and `--through-saropa` already fall under the `engines.ollama_data` row.
 - `hub/write/json_format.py` is the one check-and-format pass (hooked into `hub/repair/after_run.py` and `hub/cli/repair.py`); the layout lives only in `json_io.dumps`, the setting `format_json` is catalog row C13 with the `files_checked` notice cause, covered by `hub/tests/test_json_format.py`.
 - `hub.engines.log_clean` names the log folders in one function (`log_folders`), so redirecting Ollama's logs into the tool's logs folder changes one place; its walk closes each directory handle before the next opens (no open-file-limit failures), and `hub/tests/test_log_clean.py` covers it on temp folders.
 - The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
