@@ -1146,7 +1146,7 @@ const rowOf = (state: Any, id: string): Any => state.settings.catalog.flatMap((g
 describe("settings catalog groups", () => {
   it("shows the catalog's groups in its order, developer groups only with the developer option", () => {
     const everyone = rig().state().settings.catalog.map((g: Any) => g.id);
-    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "ollama", "assistants", "screens", "problems_panel", "updates", "broken_texts", "this_pc"]);
+    assert.deepEqual(everyone, ["languages", "schedule", "limits", "notifications", "folders", "backups", "ollama", "assistants", "screens", "problems_panel", "updates", "broken_texts", "this_pc"]);
     const dev = rig({ dev: true }).state().settings.catalog.map((g: Any) => g.id);
     // W11 leftover: the read-only checked-projects group is a developer view, listed first among the developer groups.
     assert.deepEqual(dev.slice(everyone.length), ["checked_projects", "engine_tuning", "helper", "tool_location", "engine_address",
@@ -2997,5 +2997,23 @@ describe("settings: density limit", () => {
       assert.ok(value.split(/\s+/).length <= 20, key);
       assert.doesNotMatch(value, /\b(I|we|our|my)\b/i, key);
     }
+  });
+});
+
+describe("settings screen: backups card", () => {
+  it("draws the button, runs the clean-up on a click, and shows the verdict and the file left in place", async () => {
+    const doc = { schema: "backups.v1", kept: 5, removed: 2, freed_bytes: 3_000_000, skipped: [{ run: "r", path: "D:\\x\\locked.txt", reason: "in use" }],
+      projects: [] };
+    const r = rig({ outcome: { json: doc } });
+    const before = screen(r.state());
+    assert.equal(before.buttons("Clean Up Old Backups").length, 1, "the button sits in the Backups row");
+    // The click goes to the extension as the op the controller handles.
+    before.press(before.buttons("Clean Up Old Backups")[0]);
+    assert.ok(before.posted.some((m: Any) => JSON.stringify(m).includes("cleanBackups")), "the click is sent, never silent");
+    await r.op("cleanBackups");
+    const after = screen(r.state());
+    const text = after.root.textContent;
+    assert.ok(text.includes("Kept 5 backups, removed 2, freed 3.0 MB."), "the verdict stays on screen");
+    assert.ok(text.includes("Left in place: D:\\x\\locked.txt (in use)"), "a locked file is named with what to do");
   });
 });

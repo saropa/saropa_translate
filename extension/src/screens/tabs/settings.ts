@@ -35,6 +35,7 @@ import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
+import { BACKUPS_ROW, CleanupView, cleanBackups, cleanupView } from "./settingsBackups";
 
 /**
  * Languages offered for "all projects" besides those already chosen. A synced literal of
@@ -90,6 +91,8 @@ const controls: ControlSpec[] = [
   // The same command from Folders: Add Folder… and Remove save the protected folder list at once (O-S5).
   { fn: "settings.set", label: "Add Folder…", gate: "write" },
   { fn: "settings.set", label: "Remove", gate: "write" },
+  // The backups row's Clean Up Old Backups button: the pass that also runs after each backup, started by hand.
+  { fn: "backups", label: "Clean Up Old Backups", gate: "write" },
   // UI plan 9.7: the busy preset list (Pause sooner, Recommended, Pause later) saves one word at once.
   { fn: "settings.pause_preset", label: "Pause when the PC is busy", gate: "write" },
   { fn: "settings.history", label: "Change History", gate: "auto" },
@@ -659,6 +662,8 @@ export interface RowView {
    * action: one button with its inline confirm (Resume Automatic Actions).
    */
   kind: "toggle" | "pick" | "value" | "bespoke" | "path" | "flags" | "action" | "protected" | "ollama";
+  /** pick (B63, backups to keep): the Clean Up Old Backups button and the last clean-up's result. */
+  cleanup?: CleanupView;
   /**
    * ollama (B61): the model folder chosen for Ollama ("" when none) and the one command that applies it
    * (only when a folder is chosen); the screen shows both and sends no path.
@@ -1167,7 +1172,7 @@ function rowView(ctx: TabContext, data: SettingsData, rows: readonly CatalogRow[
   const pick = !row.joint || first === row ? pickOf(ctx, data, row) : null;
   if (pick) {
     // The outcome of the last save stands in the row (saving spinner, Saved, or the tool's real error).
-    return { ...base, kind: "pick", ...pick, outcome };
+    return { ...base, kind: "pick", ...pick, outcome, ...(row.id === BACKUPS_ROW ? { cleanup: cleanupView(ctx) } : {}) };
   }
   // VS Code's values come from the host; a tool-side row shows the value the tool reported in use.
   const known = vscode ? vscodeValue(ctx, row.path) : effectiveOf(data, row);
@@ -2606,6 +2611,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return chooseOllama(ctx, data);
   } else if (op === "clearOllama" && data) {
     return clearOllama(ctx, data);
+  } else if (op === "cleanBackups") {
+    // Clean Up Old Backups (B63's row): the same pass that runs after each backup, started by hand.
+    return cleanBackups(ctx);
   } else if (op === "projectPick" && data) {
     // The open project's assistant rows save at once (or ask first).
     return projectPick(ctx, data, a.id, a.index);
@@ -2892,6 +2900,8 @@ export const controller: TabController = {
       case "chooseOllama":
       case "clearOllama":
         return "row:" + OLLAMA_ROW;
+      case "cleanBackups":
+        return "row:" + BACKUPS_ROW;
       case "edit":
       case "folder":
       case "flag":

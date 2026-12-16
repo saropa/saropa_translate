@@ -163,6 +163,13 @@
         "about": "Choose where models, working files and translation memory are kept. Automatic picks a folder on this PC that has enough space."
       },
       {
+        "id": "backups",
+        "place": "settings",
+        "developer": false,
+        "label": "Backups",
+        "about": "Every change to a project first saves a backup that Undo can restore. Choose how many of the newest backups stay for each project."
+      },
+      {
         "id": "ollama",
         "place": "settings",
         "developer": false,
@@ -2061,6 +2068,31 @@
         "read_only_reason": null
       },
       {
+        "id": "B63",
+        "store": "shared",
+        "path": "backups.keep",
+        "group": "backups",
+        "control": "pick",
+        "choices": [
+          1,
+          3,
+          5,
+          10,
+          20,
+          50
+        ],
+        "joint": null,
+        "developer": false,
+        "default": 5,
+        "read_only": false,
+        "confirm": null,
+        "set_scope": "shared",
+        "set_path": "shared.backups.keep",
+        "label": "Backups to keep per project",
+        "about": "Each change to a project saves a backup that Undo can restore. The newest ones stay and older ones are removed. The newest backup always stays.",
+        "read_only_reason": null
+      },
+      {
         "id": "C1",
         "store": "project_tool",
         "path": "locales",
@@ -3464,6 +3496,10 @@
     },
     "B62": {
       "value": false,
+      "source": "default"
+    },
+    "B63": {
+      "value": 5,
       "source": "default"
     }
   },

@@ -211,6 +211,8 @@ GROUPS: tuple[Group, ...] = (
     Group("limits", PLACE_SETTINGS),
     Group("notifications", PLACE_SETTINGS),
     Group("folders", PLACE_SETTINGS),
+    # Owner ruling: how many backups per project stay (B63); its own group because Folders is full (7 controls).
+    Group("backups", PLACE_SETTINGS),
     Group("ollama", PLACE_SETTINGS),
     Group("assistants", PLACE_SETTINGS),
     Group("screens", PLACE_SETTINGS),
@@ -282,7 +284,7 @@ def _vscode_rows() -> list[Row]:
 
 
 def _shared_rows() -> list[Row]:
-    """Rows B1-B62: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
+    """Rows B1-B63: the tool's shared settings (plan 2.2), defaults from the code that applies them."""
     # Imported here, as fields.py does: only building the catalog loads these modules.
     from daemon import admission  # noqa: PLC0415
     from daemon import scheduler  # noqa: PLC0415
@@ -292,6 +294,7 @@ def _shared_rows() -> list[Row]:
     from hub.mcp import access  # noqa: PLC0415
     from hub.memory import removals  # noqa: PLC0415
     from hub.memory import tm_settings  # noqa: PLC0415
+    from hub.write import backup_retention  # noqa: PLC0415
 
     import data_paths  # noqa: PLC0415  (scripts/.shared on sys.path; names the protected folders setting)
 
@@ -427,6 +430,10 @@ def _shared_rows() -> list[Row]:
         # the tool change project files without a click, so turning it on confirms first.
         Row("B62", s, removals.SETTING, "broken_texts", CONTROL_TOGGLE, removals.DEFAULT,
             "hub.memory.removals.DEFAULT", confirm="always_remove_broken"),
+        # Owner ruling: how many backups of each project stay; older ones are removed after each new backup.
+        Row("B63", s, f"{backup_retention.SETTING_SECTION}.{backup_retention.SETTING_KEY}", "backups", "pick",
+            backup_retention.DEFAULT_KEEP, "hub.write.backup_retention.DEFAULT_KEEP",
+            choices=backup_retention.KEEP_CHOICES),
     ]
     return rows
 

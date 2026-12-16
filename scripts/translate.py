@@ -313,6 +313,11 @@ COMMANDS: tuple[Command, ...] = (
             "--apply writes language files, with a backup, into an approved project; no model", "writes"),
     # Owner bug report (contacts): a language file that lists one text twice cannot be read, and the run skips that
     # language. This fixes the file: one copy kept where the copies agree, all removed (translated again) where not.
+    # Owner ruling: keep the newest backups of each project (default 5) and remove older ones; the same pass also runs
+    # by itself after each backup. This is the manual pass: without --apply it only lists what would go.
+    Command("backups", "hub", "backups",
+            "Keep the newest backups of each project and remove older ones; without --apply nothing is removed",
+            "--apply removes whole older backup folders the tool made, never the newest; no model", "writes"),
     Command("duplicate_keys", "hub", "duplicate_keys",
             "Remove duplicate texts from one language file; without --apply nothing is written",
             "--apply writes one language file, with a backup, into an approved project; never the English file; no model",

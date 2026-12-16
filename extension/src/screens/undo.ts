@@ -136,6 +136,23 @@ function held(ctx: TabContext): Record<string, Held> {
  */
 export function offerUndo(ctx: TabContext, card: string, offer: UndoOffer): void {
   held(ctx)[card] = { offer, result: null };
+  // The backup clean-up must not remove a backup an Undo on screen still points to (every tab's offers, not only
+  // the tab that asks), so the runs are noted here for the session.
+  for (const run of offer.parts ?? [offer.run]) {
+    standing.add(`${offer.project}/${run}`);
+  }
+}
+
+/** Every "project/run" an Undo was offered for in this session; these backups are never cleaned up. */
+const standing = new Set<string>();
+
+/**
+ * The backups an Undo may still point to, as "project/run" (the tool's `backups --keep-run`). A name that is not a
+ * safe folder name (a redo run, a project argument that is a path) is left out: the tool would refuse the whole
+ * command for it, and such a name is not a backup folder anyway.
+ */
+export function standingBackupRuns(): string[] {
+  return [...standing].filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name));
 }
 
 /** The backup run a card's standing Undo offer restores, or null when the card offers no Undo now. */

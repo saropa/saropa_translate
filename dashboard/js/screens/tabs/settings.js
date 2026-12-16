@@ -51,7 +51,7 @@
   const BUCKET_OF = { languages: "translating", schedule: "translating", limits: "translating", automatic: "translating",
     engines: "translating", ollama: "translating", engine_tuning: "translating", engine_address: "translating",
     old_nllb: "translating", notifications: "notices", screens: "notices", problems_panel: "notices", updates: "notices", reset_prompts: "notices",
-    folders: "files", tool_location: "files", helper: "files", checked_projects: "files", assistants: "assistants",
+    folders: "files", backups: "files", tool_location: "files", helper: "files", checked_projects: "files", assistants: "assistants",
     this_pc: "pc", pc: "pc", setup: "pc", history: "pc", dev: "dev",
     // The placeholder (no catalog) stands alone, so it gets no heading.
     catalog: null };
@@ -66,7 +66,7 @@
   const UNITS = { A4: "seconds", A6: "minutes", A7: "per_hour", B10: "hours", B11: "texts", B12: "hours", B13: "tries",
     B17: "hours", B19: "seconds", B20: "bytes", B21: "percent", B22: "seconds", B23: "bytes", B24: "bytes", B25: "bytes",
     B26: "percent", B27: "seconds", B28: "hours", B33: "percent", B34: "per_hour", B36: "days", B47: "characters",
-    B48: "seconds", B55: "seconds", C9: "texts", C10: "hours" };
+    B48: "seconds", B55: "seconds", B63: "backups", C9: "texts", C10: "hours" };
   // What an empty value means for a row, by id; other rows read "Not set" (or "Automatic" for a folder).
   // B1: no saved message language follows VS Code's display language (settings UI plan 4.6 item 2).
   // Fix: B33 is not listed: its "Never" is 0 (drawn by valueWords), and an empty B33 is the default step.
@@ -447,6 +447,28 @@
       // Fix: the hint speaks of "this folder", so it shows only once a folder is chosen.
       o.folder ? el("p", { class: "set-note", text: t("settings.ollama.hint") }) : null,
       o.folder ? copyLine(o.command) : null];
+  }
+
+  /**
+   * The backups row (B63): Clean Up Old Backups, then the last clean-up's result. The verdict stays on screen (a green
+   * save note would fade away), the lines under it name each cleaned folder and each file left in place; the host turns
+   * every path in them into a link (style guide 7.15).
+   */
+  function cleanupControl(row) {
+    const c = row.cleanup;
+    const o = c.outcome;
+    const busy = Boolean(o && o.phase === "saving");
+    let verdict = null;
+    if (o && o.level === "ok") {
+      verdict = el("p", { class: "set-note", role: "status" }, [kit.icon("pass"), el("span", { text: o.line || "" })]);
+    } else if (o) {
+      verdict = kit.saveNote(o, { saving: t("settings.cleaning"), openLog: t("kit.run.open_log"),
+        onOpenLog: function (ref) { context.openRef(ref); } });
+    }
+    return [el("div", { class: "set-row" }, kit.button({ label: c.button, kind: "secondary", icon: "trash", disabled: busy,
+        onClick: function () { context.op("cleanBackups", {}); } })),
+      verdict,
+      c.lines.map(function (line) { return el("p", { class: "set-note", text: line }); })];
   }
 
   /** A shown-only value, with why it is not changed here and, for VS Code values, a way to change them. */
@@ -1201,6 +1223,8 @@
       control = pickControl(row, status);
       // Every list saves at once, so its outcome stands in the row like a switch's.
       kit.append(status, toggleOutcome(row));
+      // The backups row also carries the manual clean-up and its result.
+      if (row.cleanup) { below = cleanupControl(row); }
     } else if (row.kind === "protected") {
       below = protectedControl(row);
       kit.append(status, toggleOutcome(row));

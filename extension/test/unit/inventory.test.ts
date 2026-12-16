@@ -301,7 +301,9 @@ describe("flags a screen passes (inventory flags)", () => {
     // repair: Problems' Revert to English passes --revert-script (wrong-script translations back to English).
     repair: "repair",
     // handover: Problems' Brief for AI Tool passes --group, --locale, --part, --from-brief and --brief (problemsHandover.ts).
-    handover: "handover" };
+    handover: "handover",
+    // backups: Setup > Settings > Backups' Clean Up Old Backups passes --apply and one --keep-run per Undo still on screen.
+    backups: "backups" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);
 
   it("pins the flags of run, redo and restore the audit found unreached", () => {

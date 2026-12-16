@@ -36,10 +36,10 @@ NOW = datetime.datetime(2026, 12, 1, 10, 0, 0, tzinfo=datetime.timezone.utc)
 PACKAGE = _hub_env.REPO / "extension" / "package.json"
 # Rows per store, plan section 1: A 22, B 59, C 11, D 12, E 3, F 1, G 28, H 1 (137 in all).
 # B60 (protected folders) was added by plan step 9 (ruling O-S5); B61 is the Ollama model folder; C12 the nearby
-# texts switch (issue 4 of the prompt review). B62 is "Always remove broken translations" (C12 points 1-2).
+# texts switch (issue 4 of the prompt review). B62 is "Always remove broken translations" (C12 points 1-2); B63 is how many backups per project stay.
 # C13 formats the JSON language files after a run and in Repair (owner request).
 # D13 and D14 are the product description and audience every translation request carries.
-EXPECTED = {"A": 25, "B": 62, "C": 13, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
+EXPECTED = {"A": 25, "B": 63, "C": 13, "D": 14, "E": 3, "F": 1, "G": 28, "H": 1}
 # Style guide 3.3 words banned on everyone's screens. "key" is left out: it names the service access
 # codes the Engines screen already calls keys. Developer-only rows are allowed these words (guide 3.3).
 BANNED = ("audit", "scan", "doctor", "hub", "registry", "register", "registered", "locale", "catalog",
@@ -71,7 +71,7 @@ class CatalogShapeTests(unittest.TestCase):
         cls.text = _english()
 
     def test_row_count_per_store_matches_plan(self):
-        """147 rows with ids A1-A25, B1-B62, C1-C13 ... H1, none twice, none missing."""
+        """148 rows with ids A1-A25, B1-B63, C1-C13 ... H1, none twice, none missing."""
         ids = [r.id for r in self.rows]
         self.assertEqual(len(ids), len(set(ids)), "a row id is listed twice")
         expected = {f"{letter}{n}" for letter, count in EXPECTED.items() for n in range(1, count + 1)}
@@ -261,7 +261,7 @@ class EffectiveTests(unittest.TestCase):
     def test_effective_covers_only_tool_shared_rows(self):
         """Exactly the B rows; VS Code, project, environment and extension rows are read elsewhere."""
         effective = settings.view(self.root)["effective"]
-        self.assertEqual(set(effective), {f"B{n}" for n in range(1, 63)})
+        self.assertEqual(set(effective), {f"B{n}" for n in range(1, 64)})
 
     def test_ollama_model_folder_row(self):
         """B61 is the Ollama model folder: a shared folder row in its own Ollama group that stores the path only and
@@ -297,7 +297,7 @@ class EffectiveTests(unittest.TestCase):
         data = json.loads(out.getvalue())
         self.assertIn("effective", data)
         rows = {r["id"]: r for r in data["catalog"]["rows"]}
-        self.assertEqual(len(rows), 147)
+        self.assertEqual(len(rows), 148)
         self.assertEqual(rows["B10"]["label"], "Graphics card hours per night")
         self.assertTrue(rows["B10"]["about"].startswith("The most hours"))
         # Developer status is inherited from the group, and read-only rows carry their reason text.

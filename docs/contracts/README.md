@@ -32,6 +32,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [project-check.v1.md](project-check.v1.md) | `health <folder> --json` | W2-13 |
 | [repair.v1.md](repair.v1.md) | `repair <project> --preview --json` | W2-12 |
 | [repair-apply.v1.md](repair-apply.v1.md) | `repair <project> --apply --select FILE --json` | W2-12 |
+| [backups.v1.md](backups.v1.md) | `backups [--apply] --json` | Setup > Settings > Backups |
 | [duplicate-keys.v1.md](duplicate-keys.v1.md) | `duplicate_keys <project> --file PATH [--apply] --json` | Translate and Problems screens |
 | [resolve-conflict.v1.md](resolve-conflict.v1.md) | `resolve_conflict <project> --file PATH [--apply] --json` | Problems screen |
 | [plural-forms.v1.md](plural-forms.v1.md) | `plural_forms <project> --preview\|--apply --json` | Problems screen |

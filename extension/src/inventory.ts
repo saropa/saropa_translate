@@ -132,6 +132,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("plural_forms.apply", "problems"),
   // Remove Duplicate Texts: a skipped language's row on Translate, and the Repairs needed card on Problems.
   control("duplicate_keys", "translate", { also: ["problems"] }),
+  // Clean Up Old Backups, on the Backups card of Setup > Settings; the same pass runs by itself after each backup.
+  control("backups", "settings", { flags: [{ flag: "--apply", by: "screens/tabs/settingsBackups.ts" },
+    { flag: "--keep-run", by: "screens/tabs/settingsBackups.ts" }] }),
   // Resolve Conflict: a language file left with git conflict markers, in its own card on Problems (preview in the card) and on a skipped language's row on Translate.
   control("resolve_conflict", "problems", { also: ["translate"] }),
   // Texts a stopped run left unsaved: the status reads itself; each fix is a button on the Translate home's card.

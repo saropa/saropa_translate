@@ -36,6 +36,7 @@ from hub.memory import removals as _removals
 from hub.project_config import schema as _config_schema
 from hub.translate import nearby as _nearby
 from hub.write import json_format as _json_format
+from hub.write import backup_retention as _retention
 
 LOCALE_TAG = _config_schema.LOCALE_TAG
 # Weekday names as plan 9.3 writes them.
@@ -240,6 +241,18 @@ def _protected_folders(value: object, where: str) -> list[str]:
     return problems
 
 
+def _backups(value: object, where: str) -> list[str]:
+    """The backup retention section: ``{"keep": N}`` with N a whole number from 1 (owner ruling: default 5, minimum 1)."""
+    if not isinstance(value, dict):
+        return [f"{where}: must be an object"]
+    problems = [f"{where}.{key}: unknown key" for key in value if key != _retention.SETTING_KEY]
+    keep = value.get(_retention.SETTING_KEY, _retention.DEFAULT_KEEP)
+    # bool is an int in Python; true must not pass as 1. Below the minimum would let a pass remove every backup.
+    if isinstance(keep, bool) or not isinstance(keep, int) or not _retention.MIN_KEEP <= keep <= _retention.MAX_KEEP:
+        problems.append(f"{where}.keep: must be a whole number from {_retention.MIN_KEEP} to {_retention.MAX_KEEP}")
+    return problems
+
+
 def _flag(value: object, where: str) -> list[str]:
     """A real boolean; the strings "true" and "false" are refused (WS20 opt-in reads ``is True``)."""
     if not isinstance(value, bool):
@@ -313,6 +326,9 @@ SHARED: dict[str, tuple[object, Validator]] = {
     # Contract C12 points 1-2 (owner ruling 2026-12-13): remove a value failing a hard check as soon as a
     # check finds it; default off, so only the owner's click removes. Name and default live in hub.memory.removals.
     _removals.SETTING: (_removals.DEFAULT, _flag),
+    # Owner ruling: keep the newest N backups per project (default 5, minimum 1); older ones are removed after
+    # each backup. Name, default and limits live in hub.write.backup_retention.
+    _retention.SETTING_SECTION: ({_retention.SETTING_KEY: _retention.DEFAULT_KEEP}, _backups),
 }
 # Top-level fields of the shared settings file outside ``shared``.
 TOP: dict[str, tuple[object, Validator]] = {"ui_locale": (None, _ui_locale)}

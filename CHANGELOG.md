@@ -45,6 +45,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 
 - After every language run and in Repair, the JSON translation files are checked (valid JSON, readable, no text listed twice; a failing file is named with its line and reason and never rewritten) and, with the new project setting Format translation files after a run (on by default, Setup > Languages), rewritten in one JSON layout (two-space indent, real characters, key order kept, BOM and line endings kept); only files that change are written, with one backup and an Undo on the language's row or the Repair result.
 - Setup > Engine > Folders shows the size of the tool's logs folder and of Ollama's server logs folder (log files only) with the free space of each drive, and a Clean Logs button deletes every `*.log` file (rotated `server-N.log` included) in both except the newest of each folder; it asks inline first, naming the files and the space freed, skips files a program is using and says so with their paths, and reports the space freed and the new size afterward. Command line: `translate.py engines clean-logs [--dry-run]`.
+- Backups: after each backup is made, the newest 5 backups of each project stay and older ones are removed, so backup folders no longer grow without limit; the old backups that already piled up are removed the first time a project is backed up. How many stay is set in Setup > Settings > Backups (default 5, minimum 1), and Clean Up Old Backups on the same card runs the pass by hand and shows kept, removed and freed size with clickable folders. The newest backup and any backup an Undo on screen still points to always stay, a file another program holds open is left in place and named, and only whole backup folders the tool made are ever removed.
 
 ### Fixed
 
@@ -61,6 +62,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 - `hub.engines.log_clean` names the log folders in one function (`log_folders`), so redirecting Ollama's logs into the tool's logs folder changes one place; its walk closes each directory handle before the next opens (no open-file-limit failures), and `hub/tests/test_log_clean.py` covers it on temp folders.
 - The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
 - One data-root definition per language (`hub/settings/paths.py` `default_root`, `extension/src/paths.ts` `defaultRoot`) pinned by a shared case table (`extension/test/fixtures/data_root_cases.json`); the key store, backups, profile, model settings, hook script, lock files and the extension's temp files all route through it
+- New `backups` command (`hub/cli/backups.py`, `hub/write/backup_retention.py`, `backups.v1`) and catalog row B63 (`shared.backups.keep`) with its own Backups group; the retention pass runs from `RunBackup` on the tool's own backup folder only, and the extension passes every Undo's backup run as `--keep-run`.
 
 ---
 

@@ -98,6 +98,8 @@ class RunBackup:
     run_id: str
     saved: set[str] = field(default_factory=set)
     absent: set[str] = field(default_factory=set)
+    # True once the retention pass for this run's backup has been triggered (it runs once per run, not per file).
+    _announced: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate names up front, so a bad id fails before any file is touched."""
@@ -166,3 +168,10 @@ class RunBackup:
         tmp = self.folder / (MANIFEST + ".tmp")
         tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.folder / MANIFEST)
+        # Retention (owner ruling: keep the newest backups per project): the first manifest means the backup
+        # folder now exists and is a real backup, so older ones are cleared once per run, never mid-copy.
+        if not self._announced:
+            self._announced = True
+            # Imported here: backup_retention imports this module (default_root, MANIFEST).
+            from . import backup_retention  # noqa: PLC0415
+            backup_retention.after_backup(self.root, self.project, self.run_id)
