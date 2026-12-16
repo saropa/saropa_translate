@@ -318,6 +318,12 @@ COMMANDS: tuple[Command, ...] = (
     Command("backups", "hub", "backups",
             "Keep the newest backups of each project and remove older ones; without --apply nothing is removed",
             "--apply removes whole older backup folders the tool made, never the newest; no model", "writes"),
+    # Owner request: the check and format pass of the language files, started by hand from Setup > Languages (Format
+    # Files). Formats even when the automatic setting is off; the same gates, backup and Undo as the post-run pass.
+    Command("format_json", "hub", "format_json",
+            "Check and format the JSON language files now; --check-only writes nothing",
+            "writes the project's language files, with a backup, into an approved project; never the English file; no model",
+            "writes"),
     Command("duplicate_keys", "hub", "duplicate_keys",
             "Remove duplicate texts from one language file; without --apply nothing is written",
             "--apply writes one language file, with a backup, into an approved project; never the English file; no model",

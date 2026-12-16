@@ -39,6 +39,7 @@ import { LEGACY_APPROVAL_KEY, LegacyConfirm, LegacyView, applyLegacy, approveFor
   relist } from "./legacyImport";
 import { isUndoData, undoKey } from "../undo";
 import { LocaleModelsView, applyLocaleChoice, localeModelsView } from "./engines";
+import { FORMAT_CARD, FormatFilesView, formatFiles, formatFilesView } from "./formatFiles";
 import { BrandWordsView, addWord, brandWordsView, closeLine, decideSuggestion, recheck, removeWord, switchWord, undoChange } from "./brandWords";
 
 /** The tab id, used for its own anchors and by tests. */
@@ -178,6 +179,8 @@ export interface LanguagesState {
    * suggested words to accept or refuse (brandWords.ts); null with no open project.
    */
   brands: BrandWordsView | null;
+  /** Format Files in the translation files part: the button, the last pass's result and its Undo line; null with no open project. */
+  formatFiles: FormatFilesView | null;
 }
 
 /** The language lists card: the check's sentence, its competing files, and the last pick's line. */
@@ -260,6 +263,8 @@ export const CONTROLS: ControlSpec[] = [
   { fn: "brands.switch_off", label: "Switch Off", gate: "write" },
   { fn: "brands.switch_on", label: "Switch On", gate: "write" },
   { fn: "brands.forget", label: "Undo", gate: "write" },
+  // Format Files (translation files part): the check and format pass by hand, with a backup and Undo in the same part.
+  { fn: "format_json", label: "Format Files", gate: "write" },
 ];
 
 /** Where the last no-row result is drawn: by the language list, or in the translation files part. */
@@ -481,6 +486,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     pageTexts: pageTextsOf(config), dnt: dntOf(ctx, config),
     legacy: legacyView(ctx),
     brands: brandWordsView(ctx),
+    formatFiles: formatFilesView(ctx),
     // The project's own language lists (what the tool does with them, and the pick between competing files).
     lists: listsOf(ctx),
     // W11: the model each language may use, from the engine check; null until it has been read.
@@ -574,6 +580,8 @@ export const controller: TabController = {
       case "manifestFolder":
       case "manifestTemplate":
       case "manifestReset":
+      case "formatFiles":
+        // The translation files part holds the button, its run bar, its result and the Undo line.
         return "files";
       case "addDnt":
       case "removeDnt":
@@ -619,6 +627,10 @@ export const controller: TabController = {
         // The Undo of a per-language model change sits in the model card, where the change ran.
         if (args === undoKey("table")) {
           return "models";
+        }
+        // The Undo of a Format Files pass sits in the translation files part, where the pass ran.
+        if (args === undoKey(FORMAT_CARD)) {
+          return "files";
         }
         // `args` is the one-click key; the approval switch's key starts with "approval".
         // The old project import's Allow Changes and Undo buttons open their run bar in their own fold.
@@ -703,6 +715,10 @@ export const controller: TabController = {
         resetManifestPlace(ctx);
         ctx.memory.placeNote = ctx.t("The tool finds the folder and the English file itself again.");
         ctx.refresh();
+        return;
+      case "formatFiles":
+        // The check and format pass over the project's JSON language files, on this click, with Undo in the part.
+        await formatFiles(ctx);
         return;
       case "useModel":
       case "defaultModel":

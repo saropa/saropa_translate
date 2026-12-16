@@ -464,6 +464,42 @@
   }
 
   /**
+   * Format Files (translation files part): the check and format pass of the JSON language files by hand. One button (a
+   * plain verb), then in the same part the verdict (what was checked, how many formatted), the next action in words, each
+   * failing file with its reason and Open File, Allow Changes when the pass could only check, and the Undo line. Progress
+   * is the run bar's (kit.runSlot "files"). The words come with the state, so nothing repeats here.
+   */
+  function formatPart(state, ctx) {
+    const f = state.formatFiles;
+    // No translation file found: there is nothing to check or format, and the Choose English File button is the one fix.
+    if (!f || state.view === "no_files") { return null; }
+    // Changes not allowed (or a read-only project): the pass cannot write, and the Allow Changes switch in the same fold is the
+    // fix, so no button is drawn that could only check. The result of an earlier click stays visible with its own button.
+    if (!f.result && (state.approval === "needed" || state.approval === "read_only")) { return null; }
+    const r = f.result;
+    const sw = state.approvalSwitch;
+    const mark = r && r.level !== "neutral" ? kit.status({ level: r.level, compact: true }).node : null;
+    return el("div", { class: "lang-format" }, [
+      el("div", { class: "kit-actions" }, kit.withWhy(kit.button({ label: f.button, kind: "secondary", icon: "check",
+        disabled: Boolean(state.busy || f.running),
+        onClick: function () { ctx.op("formatFiles"); } }), state.busy)),
+      r && !f.running ? el("div", { class: "lang-format-result", role: "status" }, [
+        el("p", { class: "lang-note" }, [mark, el("span", { text: r.line }), logButton(r.logRef, ctx)]),
+        r.next ? el("p", { class: "kit-muted", text: r.next }) : null,
+        r.needsAllow ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.approval.button"), kind: "secondary",
+          onClick: function () { if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); } } })) : null,
+        r.invalid.length ? el("ul", { class: "lang-list" }, r.invalid.map(function (bad) {
+          return el("li", {}, [el("span", { text: bad.why }), kit.button({ label: t("languages.format.open_file"), kind: "link", icon: "go-to-file",
+            busyOnClick: false, onClick: function () { ctx.openRef(bad.ref); } })]);
+        })) : null,
+        r.more ? el("p", { class: "kit-muted", text: t("languages.format.more", { count: kit.number(r.more) }) }) : null,
+        r.notes.map(function (n) { return el("p", { class: "kit-muted", text: n }); })
+      ]) : null,
+      f.undo ? kit.undoLine(f.undo, ctx) : null
+    ]);
+  }
+
+  /**
    * The Translation files section: Choose File, the found candidates, the files left out of the settings and (Flutter)
    * the text list's place. Returns the node with the level of the worst warning inside it (the fold around it shows
    * that level while closed) and whether a result inside must open the fold. What the section is for is its (i)
@@ -494,13 +530,15 @@
         state.placeNote ? el("p", { role: "status", text: state.placeNote }) : null
       ]) : null,
       state.resultAt === "files" ? p.resultLine(state.result, "general", ctx) : null,
+      formatPart(state, ctx),
       kit.runSlot("files")
     ]);
     return {
       node: node,
       // No file found, a left-out file (red) and two English file sets are warnings; each has its button inside.
       level: none ? "attention" : unlisted ? "problem" : source ? "attention" : null,
-      reveal: Boolean(state.placeNote || (state.resultAt === "files" && state.result))
+      // A Format Files result (or its Undo) must not sit in a closed fold.
+      reveal: Boolean(state.placeNote || (state.resultAt === "files" && state.result) || (state.formatFiles && (state.formatFiles.result || state.formatFiles.undo)))
     };
   }
 

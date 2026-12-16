@@ -1,4 +1,11 @@
 {
+  "write.format_json.help": "Check and format the JSON language files now, outside a run: files that fail the check are named and left alone, the others are rewritten in the tool's one JSON layout with a backup that restore --run undoes",
+  "write.format_json.opt.project": "registered project name or project folder",
+  "write.format_json.opt.locale": "only this language (repeatable); default every language",
+  "write.format_json.opt.check_only": "check only; nothing is written",
+  "write.format_json.opt.json": "print the result as JSON (format-json.v1)",
+  "write.format_json.opt.backup_root": "folder for the backup instead of the default",
+  "write.format_json.error.config": "The project or its translation settings cannot be read: {error}",
   "write.duplicate_keys.help": "Remove duplicate texts from one language file: one copy is kept when the copies agree, all are removed (and translated again) when they differ; --apply writes, with a backup",
   "write.duplicate_keys.opt.project": "registered project name or project folder",
   "write.duplicate_keys.opt.file": "the language file, relative to the project folder (never the English file)",

@@ -23,3 +23,15 @@ Every language run and every Repair apply now checks the project's JSON language
 ## UI warnings on touched screens
 
 - Translate and Problems `files_checked` notice: each failing file carries Open File; the formatted line carries Undo. No warning without a fix.
+
+## Format Files (on-demand pass)
+
+- Command `format_json <project> [--locale TAG] [--check-only] --json` (`hub/cli/format_json.py`, contract `docs/contracts/format-json.v1.md`, row in `translate.py`, README). Same `json_format.check_and_format` pass; formats even with `format_json` off; check always runs; same gates (English file, unlisted files, read-only project, approval via `write_refusal`); one backup, Undo is `restore --run`. Exit 0 also when files fail the check (they are in the document); 1 only for a refused or failed write.
+- Screen: Format Files button in Setup > Languages > Translation files (`extension/src/screens/tabs/formatFiles.ts`, `dashboard/js/screens/tabs/languages.js` `formatPart`). Run bar shows progress; the part then shows the verdict (checked, formatted, failing), the next action, each failing file with its reason, line and Open File, Allow Changes when the pass could only check, and the Undo line. No modal, no banner. Not drawn when no translation file is found or changes are not allowed (the density budget of 12 controls in those states; the fix for each is already in the fold: Choose English File, the Allow Changes switch).
+- Inventory row `format_json` (languages); control declared in `languages.ts`.
+- Warnings on the touched part and their fixes: failing file -> Open File and a sentence to correct it by hand; changes not allowed after a click -> Allow Changes in the part; read-only project -> neutral sentence; failed run -> reason, Open Log, "press Format Files to try again".
+
+## Tests (Format Files)
+
+- `test_json_format` (30), `languages.format.test.js` (7), `inventory` (21), `languages.tab` (41), `languages.density` (20), `languages.legacy` (18), `languages.brands` (24): pass. `scripts/build.py check` passes.
+- The extension's `node_modules` was emptied while removing the temporary inventory worktree (a junction pointing at it was followed by `git worktree remove`). Not reinstalled (no install without approval): the extension was type-checked and compiled with the TypeScript of another checkout through a temporary tsconfig in `D:\tmp\tsc_fmt`, and `l10n/bundle.l10n.json` got the 18 new strings by hand in the generator's format (sorted keys). Run `npm ci` in `D:\src\saropa_translate\extension` to restore it, then `node tools/l10n.js --check`.

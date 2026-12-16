@@ -30,6 +30,7 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
 from hub import causes  # noqa: E402
+from hub.cli import format_json as format_cli  # noqa: E402
 from hub.cli import repair as repair_cli  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.repair import after_run  # noqa: E402
@@ -293,6 +294,74 @@ class HooksTests(unittest.TestCase):
         code, out, err = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), self.project.name, "--preview", "--json"])
         self.assertEqual(code, 0, err)
         self.assertEqual(self.de.read_bytes(), GERMAN_FOUR.encode("utf-8"))
+
+
+class FormatNowTests(unittest.TestCase):
+    """``format_json`` (Setup > Languages, Format Files): the same pass by hand, with the same gates."""
+
+    @classmethod
+    def setUpClass(cls):
+        """English messages regardless of the machine's locale."""
+        configure(locale="en")
+
+    def setUp(self):
+        """An approved, registered project with an unformatted German file and a French file."""
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.tmp = Path(self._tmp.name)
+        made = wp.make_project(self.tmp, ENGLISH, {"de": dict(GERMAN), "fr": {"a": "Ouvrir", "b": "Enregistrer"}})
+        self.project = replace(made, backup_root=self.tmp / "backups")
+        self.de = Path(self.project.root) / "l10n" / "bundle.l10n.de.json"
+        self.de.write_bytes(GERMAN_FOUR.encode("utf-8"))
+        self.hub = self.tmp / "hub"
+        self.hub.mkdir()
+        register.add(self.hub, self.project.root, self.project.name)
+        register.set_approval(self.hub, self.project.name, True)
+
+    def _run(self, *extra):
+        """Run the command against the temp hub and project; returns (exit code, parsed document, stderr)."""
+        code, out, err = wp.run_cli(format_cli, ["--settings-dir", str(self.hub), self.project.name, "--json",
+                                                 "--backup-root", str(self.project.backup_root), *extra])
+        return code, json.loads(out) if out.strip() else None, err
+
+    def test_formats_and_offers_undo_run(self):
+        """An unformatted file is rewritten and the document names the backup run Undo restores."""
+        code, doc, err = self._run()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(doc["schema"], "format-json.v1")
+        self.assertEqual([f["locale"] for f in doc["formatted"]], ["de"])
+        self.assertTrue(doc["backup_run"])
+        self.assertEqual(self.de.read_bytes(), json_io.dumps(GERMAN).encode("utf-8"))
+
+    def test_check_only_writes_nothing(self):
+        """--check-only checks and leaves the file and the backup folder alone."""
+        code, doc, _err = self._run("--check-only")
+        self.assertEqual((code, doc["formatted"], doc["checked"]), (0, [], 2))
+        self.assertEqual(self.de.read_bytes(), GERMAN_FOUR.encode("utf-8"))
+
+    def test_not_allowed_project_is_checked_not_written(self):
+        """A project whose changes were not allowed is checked; the refusal is the answer and nothing is written."""
+        register.set_approval(self.hub, self.project.name, False)
+        code, doc, _err = self._run()
+        self.assertEqual(code, 1)
+        self.assertTrue(doc["refused"])
+        self.assertEqual(doc["checked"], 2)
+        self.assertEqual(self.de.read_bytes(), GERMAN_FOUR.encode("utf-8"))
+
+    def test_failing_file_is_named_and_exit_is_zero(self):
+        """A file that fails the check is listed with its reason, never rewritten; the other languages are not asked."""
+        fr = Path(self.project.root) / "l10n" / "bundle.l10n.fr.json"
+        fr.write_text("{", encoding="utf-8")
+        code, doc, _err = self._run("--locale", "fr")
+        self.assertEqual(code, 0)
+        self.assertEqual([b["file"].endswith("fr.json") for b in doc["invalid"]], [True])
+        self.assertEqual(fr.read_text(encoding="utf-8"), "{")
+
+    def test_second_pass_has_nothing_to_format(self):
+        """After a format, a second click formats nothing and keeps no empty backup."""
+        self._run()
+        code, doc, _err = self._run()
+        self.assertEqual((code, doc["formatted"], doc["backup_run"]), (0, [], None))
 
 
 class CauseTests(unittest.TestCase):

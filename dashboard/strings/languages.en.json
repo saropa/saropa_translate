@@ -57,6 +57,8 @@
   "languages.changes.read_only": "Not allowed: Saropa Translate never changes this project.",
   "languages.changes.backup": "Every change keeps a backup.",
   "languages.files.title": "Translation files",
+  "languages.format.open_file": "Open File",
+  "languages.format.more": "{count} more files fail the check and are not listed.",
   "languages.files.about": "Where the tool reads and writes this project's translation files.",
   "languages.files.none": "No translation file was found. Choose the English file to start.",
   "languages.files.pick": "Choose English File…",

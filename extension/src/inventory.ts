@@ -132,6 +132,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("plural_forms.apply", "problems"),
   // Remove Duplicate Texts: a skipped language's row on Translate, and the Repairs needed card on Problems.
   control("duplicate_keys", "translate", { also: ["problems"] }),
+  // Format Files: the check and format pass of the JSON language files by hand, in the translation files part of Setup > Languages (also with the setting off; Undo in the part).
+  control("format_json", "languages"),
   // Clean Up Old Backups, on the Backups card of Setup > Settings; the same pass runs by itself after each backup.
   control("backups", "settings", { flags: [{ flag: "--apply", by: "screens/tabs/settingsBackups.ts" },
     { flag: "--keep-run", by: "screens/tabs/settingsBackups.ts" }] }),
