@@ -28,12 +28,12 @@ import json
 import os
 import re
 import socket
-import tempfile
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 from hub.engines.blobs import _process_stamp
 
 # The name every GPU job of the Saropa tools shares unless the environment names another.
@@ -75,7 +75,7 @@ def lock_name(environ: dict | None = None) -> str:
 def lock_path(name: str | None = None) -> Path:
     """The record's file for *name* (the current name when omitted)."""
     base = os.environ.get(DIR_ENV, "").strip()
-    folder = Path(base) if base else Path(tempfile.gettempdir()) / FOLDER
+    folder = Path(base) if base else data_paths.temp_dir() / FOLDER
     return folder / f"{name or lock_name()}.lock"
 
 

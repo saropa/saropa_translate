@@ -93,19 +93,23 @@ export class SuiteHost {
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(private readonly deps: SuiteHostDeps) {
-    const storage = deps.context.globalStorageUri.fsPath;
+    // The journal lives under the data root (never VS Code's globalStorage, which sits on the system drive). The
+    // folder is read on each call because the data folder setting can change while the window is open.
+    const storage = (): string => path.join(deps.data(), "suite");
+    // The old place, read once so a journal written by an earlier version is not lost.
+    const oldStorage = deps.context.globalStorageUri.fsPath;
     this.journal = new DayJournal({
-      read: () => readOrNull(path.join(storage, JOURNAL_FILE)),
+      read: () => readOrNull(path.join(storage(), JOURNAL_FILE)) ?? readOrNull(path.join(oldStorage, JOURNAL_FILE)),
       write: (body) => {
         try {
-          fs.mkdirSync(storage, { recursive: true });
-          fs.writeFileSync(path.join(storage, JOURNAL_FILE), body, "utf8");
+          fs.mkdirSync(storage(), { recursive: true });
+          fs.writeFileSync(path.join(storage(), JOURNAL_FILE), body, "utf8");
         } catch (err) {
           // DayJournal swallows a failed write (the journal stays in memory), so the failure is reported here, with the
           // file named, then rethrown for DayJournal's own handling. A warning in the log only: the day journal is a convenience.
           reportError("day journal write", err, { what: deps.t("The daily activity journal could not be saved."),
             todo: deps.t("Free disk space or fix the folder rights; past days are lost after a restart until it saves."),
-            paths: [path.join(storage, JOURNAL_FILE)], severity: "warning", quiet: true });
+            paths: [path.join(storage(), JOURNAL_FILE)], severity: "warning", quiet: true });
           throw err;
         }
       },

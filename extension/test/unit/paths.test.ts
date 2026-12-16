@@ -7,8 +7,10 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import {
-  buildCheckout, bundledTool, exportDataRoot, isRepo, REPO_MARKER, repoRoot, SETTINGS_ENV, writableRoot,
+  buildCheckout, bundledTool, dataRoot, defaultRoot, exportDataRoot, isRepo, REPO_MARKER, repoRoot, RootProbe, SETTINGS_ENV,
+  tempFolder, writableRoot,
 } from "../../src/paths";
+import * as fs from "fs";
 
 /** A fake file check in which exactly the given folders are tool folders. */
 function withTools(...folders: string[]): (file: string) => boolean {
@@ -96,5 +98,48 @@ describe("writable data", () => {
     assert.equal(buildCheckout("", installed, [checkout], withCheckout()), checkout);
     assert.equal(buildCheckout(checkout, installed, [], withCheckout()), checkout);
     assert.equal(buildCheckout(bundled, installed, [bundled], withCheckout()), null);
+  });
+});
+
+/** One row of the case table shared with hub/tests/test_data_root.py (the Python twin of defaultRoot). */
+interface RootCase {
+  name: string;
+  env: Record<string, string>;
+  saved?: string;
+  checkout: string | null;
+  mounted: string[];
+  expect: string;
+}
+
+describe("default data root agrees with hub/settings/paths.py default_root", () => {
+  // The same file the Python test reads: a row both sides get wrong fails both suites.
+  const table = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "test", "fixtures", "data_root_cases.json"), "utf8")) as
+    { cases: RootCase[] };
+
+  it("has the shared rows", () => {
+    assert.ok(table.cases.length >= 10);
+  });
+
+  for (const row of table.cases) {
+    it(row.name, () => {
+      const probe: RootProbe = { windows: true, checkout: row.checkout, savedOllamaModels: () => row.saved ?? null,
+        driveExists: (drive) => row.mounted.includes(drive) };
+      // The case table spells Windows paths; compare with one separator so the host OS does not matter.
+      assert.equal(defaultRoot(row.env, "H", probe).replace(/\//g, "\\"), row.expect);
+    });
+  }
+});
+
+describe("data root choice order", () => {
+  const probe: RootProbe = { windows: true, checkout: "D:\\src\\tool", savedOllamaModels: () => null, driveExists: () => true };
+
+  it("the user's folder and the override variable win over the derived default", () => {
+    assert.equal(dataRoot("X:\\mine", { OLLAMA_MODELS: "F:\\Ollama" }, "H", probe), "X:\\mine");
+    assert.equal(dataRoot("", { OLLAMA_MODELS: "F:\\Ollama", [SETTINGS_ENV]: "Y:\\env" }, "H", probe), "Y:\\env");
+    assert.equal(dataRoot("", { OLLAMA_MODELS: "F:\\Ollama" }, "H", probe), "F:\\Ollama\\saropa-translate-data");
+  });
+
+  it("short-lived files go in the tmp folder of the root", () => {
+    assert.equal(tempFolder("F:\\r"), path.join("F:\\r", "tmp"));
   });
 });

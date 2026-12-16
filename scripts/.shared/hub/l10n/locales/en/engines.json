@@ -14,6 +14,8 @@
   "engines.model_folder.changed": "The saved model folder was changed after this. Nothing was undone; the current value stays.",
   "engines.opt.model_folder_set": "Folder to save as the user's OLLAMA_MODELS",
   "engines.opt.model_folder_default": "Remove the user's OLLAMA_MODELS so Ollama uses its own default folder",
+  "engines.opt.data_root_migrate": "Move the files of the old per-user data folder to the data root (locked files stay; run again to retry)",
+  "engines.data_root.text": "Moved {moved} files. {files} files remain in {old}. Data root: {new}",
   "engines.opt.model_folder_undo": "Put the earlier value back (CURRENT is the value being undone, PREVIOUS the one to restore; empty means unset)",
   "engines.nllb_folder.help": "Store the folder of the old NLLB model (the path only; nothing is run or downloaded)",
   "engines.opt.path": "Folder that holds the NLLB model (or its models--... folder)",

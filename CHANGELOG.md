@@ -45,10 +45,13 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 
 - The old per-project `.saropa-translate` folder is moved to `.saropa/translate` for every project, including projects that commit it (Contacts): committed files move with `git mv` so git shows a rename, and the new folder is no longer left ignored. When both folders exist the newer file wins and the other copy is saved in `.saropa/translate/merged-from-old-folder`; a file in use stays and is moved by the next check; a read-only project is not touched. Problems says what moved or what is left, with the path and what to do
 - A check result that could not be saved because too many files were open is retried after a short wait, and the message now says so instead of blaming disk space or folder rights; those two causes keep their own text.
+- The tool's data (settings, logs, backups, health snapshots, keys, temporary files, the daily journal and reports) no longer defaults to the system drive: the default is a `saropa-translate-data` folder inside the Ollama model folder, else the checkout's drive, and `%LOCALAPPDATA%` only when neither exists; Setup > Engine > Folders has a Tool data folder row with Change Folder and Use Default Folder
+- Files from an earlier version left in `%LOCALAPPDATA%\saropa-translate` are listed in an Old tool data folder row with a Move Files button that moves them file by file (copy then delete across drives, files in use stay and are retried, nothing is overwritten or deleted unmoved)
 
 ### Internal
 
 - The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
+- One data-root definition per language (`hub/settings/paths.py` `default_root`, `extension/src/paths.ts` `defaultRoot`) pinned by a shared case table (`extension/test/fixtures/data_root_cases.json`); the key store, backups, profile, model settings, hook script, lock files and the extension's temp files all route through it
 
 ---
 

@@ -20,7 +20,9 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-# Folder names under %LOCALAPPDATA% (plan 11: per-machine state).
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
+
+# Folder names under the data root (plan 11: per-machine state).
 APP_FOLDER = "saropa-translate"
 BACKUP_FOLDER = "backups"
 # Records which files did not exist before the run, so restore removes them
@@ -36,13 +38,9 @@ class BackupError(OSError):
 
 
 def default_root() -> Path:
-    """``%LOCALAPPDATA%\\saropa-translate\\backups``; refuses when the variable is unset."""
-    base = os.environ.get("LOCALAPPDATA")
-    # No guess at a home-folder fallback: a backup in an unexpected place is
-    # a backup nobody finds. Callers outside Windows pass a root.
-    if not base:
-        raise BackupError("LOCALAPPDATA is not set; pass an explicit backup root")
-    return Path(base) / APP_FOLDER / BACKUP_FOLDER
+    """``<data root>\\backups``: under the one data root (a non-system drive when one exists)."""
+    # The root is derived in one place; backups never get a folder of their own on the system drive.
+    return data_paths.hub_root() / BACKUP_FOLDER
 
 
 def case_collision(parent: Path, name: str) -> bool:

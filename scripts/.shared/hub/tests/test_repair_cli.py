@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -339,17 +340,17 @@ class ApplyTests(_Case):
         self.assertIsNone(doc["backup"])
         self.assertEqual(wp.locale_values(self.project, "de")["a"], GERMAN["a"])
 
-    def test_no_backup_root_writes_nothing(self):
-        """Without LOCALAPPDATA and without --backup-root, nothing is written (exit 2)."""
+    def test_default_backup_root_is_the_data_root(self):
+        """Without --backup-root the backup goes under the data root (the override variable, a temp folder here)."""
         self.approve()
         ids = self.ids()
-        before = tree(self.project.root)
-        env = {k: v for k, v in os.environ.items() if k != "LOCALAPPDATA"}
-        with mock.patch.dict(os.environ, env, clear=True):
-            code, out, _ = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), self.project.name, "--apply",
-                                                   "--json", "--select", self.select(ids.values())])
-        self.assertEqual((code, out), (2, ""))
-        self.assertEqual(tree(self.project.root), before)
+        data = Path(tempfile.mkdtemp(prefix="saropa_data_root_"))
+        self.addCleanup(shutil.rmtree, data, True)
+        with mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_SETTINGS_DIR": str(data)}):
+            code, _out, _ = wp.run_cli(repair_cli, ["--settings-dir", str(self.hub), self.project.name, "--apply",
+                                                    "--json", "--select", self.select(ids.values())])
+        self.assertEqual(code, 0)
+        self.assertTrue((data / "backups").is_dir())
 
 
 if __name__ == "__main__":

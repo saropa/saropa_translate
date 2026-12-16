@@ -107,10 +107,12 @@ describe("strings (UI rules)", () => {
 
 describe("paths follow hub/settings/paths.py", () => {
   it("explicit, then the override variable, then LOCALAPPDATA, then home", () => {
-    assert.equal(dataRoot(" X ", { SAROPA_TRANSLATE_SETTINGS_DIR: "E", LOCALAPPDATA: "L" }, "H"), "X");
-    assert.equal(dataRoot("", { SAROPA_TRANSLATE_SETTINGS_DIR: "E", LOCALAPPDATA: "L" }, "H"), "E");
-    assert.equal(dataRoot("", { LOCALAPPDATA: "L" }, "H"), path.join("L", "saropa-translate"));
-    assert.equal(dataRoot("", {}, "H"), path.join("H", ".saropa-translate"));
+    // A probe with no usable drive (not Windows), so only the old defaults apply; the derived order is in paths.test.ts.
+    const probe = { windows: false, checkout: null, savedOllamaModels: () => null, driveExists: () => false };
+    assert.equal(dataRoot(" X ", { SAROPA_TRANSLATE_SETTINGS_DIR: "E", LOCALAPPDATA: "L" }, "H", probe), "X");
+    assert.equal(dataRoot("", { SAROPA_TRANSLATE_SETTINGS_DIR: "E", LOCALAPPDATA: "L" }, "H", probe), "E");
+    assert.equal(dataRoot("", { LOCALAPPDATA: "L" }, "H", probe), path.win32.join("L", "saropa-translate"));
+    assert.equal(dataRoot("", {}, "H", probe), path.join("H", ".saropa-translate"));
     assert.equal(sessionFile("D"), path.join("D", "daemon", "session.json"));
   });
 

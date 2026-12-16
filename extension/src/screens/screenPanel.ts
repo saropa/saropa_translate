@@ -109,6 +109,8 @@ export interface ScreenHostDeps {
    * in tests and older hosts: the picker then resolves null and the tab says nothing was chosen.
    */
   pickFile?(request: PickFileRequest): Promise<string | null>;
+  /** Save the `dataPath` setting (extension.ts), for TabContext.setDataFolder; absent in tests and older hosts. */
+  setDataFolder?(folder: string | null): Promise<boolean>;
   /**
    * Show a folder in the system file manager (extension.ts: revealFileInOS), for TabContext.revealFolder. Absent in
    * tests and older hosts: TabContext.revealFolder is then left out and no Open Folder button is drawn.
@@ -1506,6 +1508,8 @@ export class ScreenHost {
       focus: () => this.focuses.get(tab) || null,
       // No picker in the host (tests, older hosts): nothing is chosen, so nothing changes.
       pickFile: (request) => (this.deps.pickFile ? this.deps.pickFile(request) : Promise.resolve(null)),
+      // No host setting (tests, older hosts): the row says the folder cannot be changed here.
+      setDataFolder: this.deps.setDataFolder ? (folder) => this.deps.setDataFolder!(folder) : undefined,
       // Only offered when the host can open folders, so a tab never draws an Open Folder button that does nothing.
       revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
       // Setup > Projects' Open: the controller hands only a folder the tool listed.

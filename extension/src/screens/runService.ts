@@ -32,7 +32,7 @@
  */
 import { ChildProcess, spawn as nodeSpawn, SpawnOptions } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
+import { tempDir } from "../rootProbe";
 import * as path from "path";
 
 import { CauseText, NOTHING_DONE_CODES, NOTICE_CODES, SUCCESS_ONLY_CODES, TALLY_CODE, causeText, cleanDetail, ended, pickCause } from "../causes";
@@ -492,7 +492,7 @@ export interface RunServiceDeps {
   kept?: KeptStore;
   /** The open project's folder, so a paused run is offered only in the project it belongs to. */
   project?(): string | null;
-  /** The folder for the pause request files (os.tmpdir() by default). */
+  /** The folder for the pause request files (tempDir() by default). */
   pauseDir?(): string;
   /**
    * True while the background helper translates the open project (UX redesign W6). A model run started here would
@@ -1552,7 +1552,7 @@ export class RunService {
         removeFiles(this.paused.get(own)?.paused?.files);
         this.dropPaused(own);
       }
-      pauseFile = path.join(this.deps.pauseDir?.() ?? os.tmpdir(), `saropa-translate-pause-${id}-${started.getTime()}.flag`);
+      pauseFile = path.join(this.deps.pauseDir?.() ?? tempDir(), `saropa-translate-pause-${id}-${started.getTime()}.flag`);
       // A file left from an earlier run with the same name would pause this one at once.
       try {
         fs.rmSync(pauseFile, { force: true });

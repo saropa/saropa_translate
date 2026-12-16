@@ -77,7 +77,7 @@ import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, ap
 import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
-import * as os from "os";
+import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
 
@@ -213,7 +213,7 @@ export const FINE_REASONS: Readonly<Record<string, string>> = {
  */
 export const problemsFiles = {
   writeTemp(text: string): string {
-    const file = path.join(os.tmpdir(), `saropa-repair-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+    const file = path.join(tempDir(), `saropa-repair-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
     // A full or unwritable temp folder is named in the log with the file; the caller's click shows the failure in its card.
     traced("problems write repair selection", t("The repair selection could not be saved."), [file], () => fs.writeFileSync(file, text, "utf8"));
     return file;
@@ -227,7 +227,7 @@ export const problemsFiles = {
   },
   /** A free temp file name for the uncut list (the tool writes it). */
   tempName(): string {
-    return path.join(os.tmpdir(), `saropa-problems-all-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+    return path.join(tempDir(), `saropa-problems-all-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
   },
   /** The text of a file the tool wrote, or null when it cannot be read. */
   readText(file: string): string | null {

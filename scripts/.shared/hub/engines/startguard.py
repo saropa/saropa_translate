@@ -14,11 +14,11 @@ Not covered: Ollama started outside this tool (its own app, a console).
 from __future__ import annotations
 
 import contextlib
-import tempfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 # The lock of model-folder changes already holds the per-system locking calls; one copy of them.
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 from hub.engines.blobs import _try_lock, _unlock
 
 LOCK_NAME = "saropa_translate_ollama_start.lock"
@@ -46,7 +46,10 @@ def wait_until(answers: Callable[[], bool], sleep: Callable[[float], None],
 
 def lock_path() -> Path:
     """The lock file, shared by every copy of the tool this user runs."""
-    return Path(tempfile.gettempdir()) / LOCK_NAME
+    folder = data_paths.temp_dir()
+    # The lock lives under the data root's tmp folder (never the system temp folder); opening it needs the folder.
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / LOCK_NAME
 
 
 @contextlib.contextmanager

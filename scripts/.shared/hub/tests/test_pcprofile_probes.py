@@ -311,8 +311,9 @@ class CommonTests(unittest.TestCase):
     def test_profile_paths_outside_repo_and_atomic_save(self):
         """Per-platform locations; save then load round trip."""
         home = Path("/h")
-        self.assertEqual(loader.default_profile_path("windows", {"LOCALAPPDATA": "L:\\A"}, home),
-                         Path("L:\\A") / "saropa-translate" / "profile.json")
+        # The profile sits in the data root (the override variable here), not in a folder of its own.
+        self.assertEqual(loader.default_profile_path("windows", {"SAROPA_TRANSLATE_SETTINGS_DIR": "L:\\A"}, home),
+                         Path("L:\\A") / "profile.json")
         self.assertEqual(loader.default_profile_path("macos", {}, home),
                          home / "Library" / "Application Support" / "saropa-translate"
                          / "profile.json")

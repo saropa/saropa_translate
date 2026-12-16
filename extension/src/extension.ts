@@ -38,6 +38,7 @@ import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
   jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows, turnOffRunNotice } from "./notifier";
 import { helperJobOn } from "./running";
+import { realProbe, setTempRoot } from "./rootProbe";
 import { plainLanguageName } from "./screens/tabs/overview";
 import { readProcesses } from "./services/processes";
 import { SETTINGS_ENV, buildCheckout, bundledTool, cacheBase, dashboardFolder, dataRoot, exportDataRoot, hubCatalog, isRepo,
@@ -623,6 +624,18 @@ class Extension {
         });
         // Cancel gives undefined; the tab then says nothing was chosen.
         return picked?.[0]?.fsPath ?? null;
+      },
+      // The Folders row's Change Folder / Use Default Folder for the tool's data folder: the machine-scoped `dataPath`
+      // setting, saved at once. The setting-change handler then refreshes everything that reads the data folder.
+      setDataFolder: async (folder) => {
+        try {
+          await this.config().update("dataPath", folder ?? "", vscode.ConfigurationTarget.Global);
+          return true;
+        } catch (err) {
+          // A settings file that cannot be written (read only, damaged) is said on the row by the caller.
+          this.channel.warn(`dataPath could not be saved: ${String((err as Error)?.message || err)}`);
+          return false;
+        }
       },
       // Open Folder on an Ollama model folder row: VS Code's own command shows the folder in File Explorer. Only a
       // folder the tab's scan listed reaches here (enginesBlobs checks it). A refusal resolves false, so the row says
@@ -1706,7 +1719,8 @@ class Extension {
       this.openScreen("translate");
       return;
     }
-    const out = path.join(this.context.globalStorageUri.fsPath, "report");
+    // Under the data root, not VS Code's globalStorage: nothing the tool writes may live on the system drive.
+    const out = path.join(this.data(), "report");
     try {
       fs.mkdirSync(out, { recursive: true });
     } catch (err) {
@@ -1940,7 +1954,12 @@ class Extension {
 
   /** The per-machine hub data folder (settings, audits, daemon session). */
   private data(): string {
-    return dataRoot(this.config().get<string>("dataPath", ""), process.env, os.homedir());
+    // One derivation (paths.ts dataRoot); the real drive and registry reads are in rootProbe.ts. The checkout is the
+    // folder the tool runs from, as in the Python twin (paths.py default_root).
+    const root = dataRoot(this.config().get<string>("dataPath", ""), process.env, os.homedir(), realProbe(this.repo()));
+    // Short-lived files follow the data root, so none lands in the system temp folder.
+    setTempRoot(root);
+    return root;
   }
 
   /**

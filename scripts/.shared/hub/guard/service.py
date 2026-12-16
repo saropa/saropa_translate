@@ -196,12 +196,8 @@ def _baked_root(data_root: Path, found: repo.Repo) -> str | None:
     # A committed script must hold no path of this PC.
     if not found.hook_is_private:
         return None
-    env = {k: v for k, v in os.environ.items() if k != paths.SETTINGS_ENV}
-    default = env.get("LOCALAPPDATA", "").strip()
-    usual = Path(default) / paths.APP_FOLDER if default else Path.home() / f".{paths.APP_FOLDER}"
-    # The usual folder is computed by the script itself.
-    if Path(data_root).resolve() == usual.resolve():
-        return None
+    # Always written for a private hook: the default is now derived from drives and the Ollama folder, which a
+    # shell script cannot recompute reliably, and a private file holds no secret. The environment still wins.
     return str(Path(data_root).resolve())
 
 

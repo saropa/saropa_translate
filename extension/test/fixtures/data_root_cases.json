@@ -1,0 +1,141 @@
+{
+  "about": "Cases for the default data root. paths.py default_root() and paths.ts defaultRoot() must both give `expect`; hub/tests/test_data_root.py and test/unit/paths.test.ts read this file. `mounted` are the drives that exist now, `saved` the registry value of OLLAMA_MODELS.",
+  "cases": [
+    {
+      "name": "model folder subfolder wins",
+      "env": {
+        "OLLAMA_MODELS": "F:\\Ollama"
+      },
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:",
+        "F:"
+      ],
+      "expect": "F:\\Ollama\\saropa-translate-data"
+    },
+    {
+      "name": "trailing separator and slashes are normalized",
+      "env": {
+        "OLLAMA_MODELS": "f:/Ollama/"
+      },
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:",
+        "F:"
+      ],
+      "expect": "f:\\Ollama\\saropa-translate-data"
+    },
+    {
+      "name": "saved registry value used when the process has none",
+      "env": {},
+      "saved": "E:\\llm",
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:",
+        "E:"
+      ],
+      "expect": "E:\\llm\\saropa-translate-data"
+    },
+    {
+      "name": "process value beats the saved value",
+      "env": {
+        "OLLAMA_MODELS": "F:\\a"
+      },
+      "saved": "E:\\b",
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:",
+        "E:",
+        "F:"
+      ],
+      "expect": "F:\\a\\saropa-translate-data"
+    },
+    {
+      "name": "model folder on the system drive falls to the checkout drive",
+      "env": {
+        "OLLAMA_MODELS": "C:\\Users\\x\\.ollama"
+      },
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "D:\\saropa-translate"
+    },
+    {
+      "name": "unmounted model drive falls to the checkout drive",
+      "env": {
+        "OLLAMA_MODELS": "G:\\Ollama"
+      },
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "D:\\saropa-translate"
+    },
+    {
+      "name": "no model folder: checkout drive",
+      "env": {},
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "D:\\saropa-translate"
+    },
+    {
+      "name": "UNC model folder has no drive",
+      "env": {
+        "OLLAMA_MODELS": "\\\\nas\\models"
+      },
+      "checkout": "D:\\src\\tool",
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "D:\\saropa-translate"
+    },
+    {
+      "name": "checkout on the system drive and no model folder: the old per-user folder",
+      "env": {
+        "LOCALAPPDATA": "C:\\Users\\x\\AppData\\Local"
+      },
+      "checkout": "C:\\Users\\x\\.vscode\\extensions\\tool",
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "C:\\Users\\x\\AppData\\Local\\saropa-translate"
+    },
+    {
+      "name": "no checkout and no model folder: the old per-user folder",
+      "env": {
+        "LOCALAPPDATA": "C:\\Users\\x\\AppData\\Local"
+      },
+      "checkout": null,
+      "mounted": [
+        "C:",
+        "D:"
+      ],
+      "expect": "C:\\Users\\x\\AppData\\Local\\saropa-translate"
+    },
+    {
+      "name": "system drive named by SystemDrive",
+      "env": {
+        "SystemDrive": "D:",
+        "OLLAMA_MODELS": "D:\\Ollama",
+        "LOCALAPPDATA": "D:\\Users\\x\\AppData\\Local"
+      },
+      "checkout": "D:\\tool",
+      "mounted": [
+        "D:"
+      ],
+      "expect": "D:\\Users\\x\\AppData\\Local\\saropa-translate"
+    }
+  ]
+}

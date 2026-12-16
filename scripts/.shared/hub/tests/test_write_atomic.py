@@ -179,14 +179,10 @@ class BackupTests(unittest.TestCase):
             with self.subTest(copy=bad), self.assertRaises(BackupError):
                 run.path_for(bad)
 
-    def test_default_root_needs_localappdata(self):
-        """No guessed folder when LOCALAPPDATA is unset (the cloud and Linux)."""
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("LOCALAPPDATA", None)
-            with self.assertRaises(BackupError):
-                backup.default_root()
-        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root)}):
-            self.assertEqual(backup.default_root(), self.root / "saropa-translate" / "backups")
+    def test_default_root_is_under_the_data_root(self):
+        """Backups live in the one data root (the override variable here), never in a folder of their own."""
+        with mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_SETTINGS_DIR": str(self.root)}):
+            self.assertEqual(backup.default_root(), self.root / "backups")
 
 
 if __name__ == "__main__":

@@ -105,6 +105,8 @@ export interface CliStatus {
   };
   /** Every hub folder with its size and its drive's free space (Folders and disk rows); absent from an older tool. */
   folders?: CliFolder[];
+  /** The tool's data folder and what the old per-user folder (system drive) still holds; absent from an older tool. */
+  data_root?: CliDataRoot;
   model_list: { date: string | null; age_days: number | null; warn_after_days: number; stale: boolean };
   default: {
     tag: string; source: string; note: string | null;
@@ -319,6 +321,19 @@ export interface CliLlama {
   program?: CliLlamaProgram;
   /** The program and model folders with size and free space (`llamacpp_program`, `llamacpp_models`); absent from an older tool. */
   folders?: CliFolder[];
+}
+
+/** `engines status` data_root: where the tool's data is, its default, and what the old per-user folder still holds. */
+export interface CliDataRoot {
+  /** The folder in use now. */
+  new: string;
+  /** The folder used when nobody chose one. */
+  default: string;
+  /** The old per-user folder that still holds files, or null when there is none to move. */
+  old: string | null;
+  files: number;
+  bytes: number;
+  bytes_text: string | null;
 }
 
 /** One folder the hub uses, read by `hub.engines.folders`: a null size means missing or too large to total quickly. */

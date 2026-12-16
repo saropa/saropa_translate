@@ -35,7 +35,11 @@ def is_bundled() -> bool:
     return (SHARED / BUNDLE_MARKER).is_file()
 
 
-def _hub_root() -> Path:
+# The cached module behind _hub_paths().
+_hub_paths_module = None
+
+
+def _hub_root(environ: dict | None = None) -> Path:
     """``hub_root()`` of hub/settings/paths.py, loaded by file path.
 
     Importing it as ``hub.settings.paths`` would run the package's ``__init__``
@@ -43,15 +47,29 @@ def _hub_root() -> Path:
     while ``target_paths`` is still asking this module for its cache folder.
     The file itself needs only the standard library.
     """
-    spec = importlib.util.spec_from_file_location("_data_paths_hub", SHARED / "hub" / "settings" / "paths.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.hub_root()
+    return _hub_paths().hub_root(environ=environ)
 
 
-def hub_root() -> Path:
+def _hub_paths():
+    """The loaded ``hub/settings/paths.py`` module (loaded once: its functions read the environment on each call)."""
+    global _hub_paths_module  # noqa: PLW0603 - one cached module object
+    # Loading by file path costs a disk read and an exec; the module holds no per-call state, so one copy is enough.
+    if _hub_paths_module is None:
+        spec = importlib.util.spec_from_file_location("_data_paths_hub", SHARED / "hub" / "settings" / "paths.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _hub_paths_module = module
+    return _hub_paths_module
+
+
+def temp_dir() -> Path:
+    """Folder for short-lived files (locks, flags): ``<hub root>/tmp``, so none lands on the system drive; not created here."""
+    return _hub_paths().temp_folder()
+
+
+def hub_root(environ: dict | None = None) -> Path:
     """The per-machine hub folder (public name of ``_hub_root``), for readers that must not import the hub package."""
-    return _hub_root()
+    return _hub_root(environ)
 
 
 # Settings UI ruling O-S5: the shared setting (``settings/shared.json`` ``shared.<name>``) that lists more

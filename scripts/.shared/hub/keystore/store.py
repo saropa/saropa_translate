@@ -38,6 +38,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Iterable, Literal
 
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 from hub.l10n import t
 
 from . import redaction as _redact
@@ -73,16 +74,17 @@ class KeyStoreError(Exception):
 
 
 def default_path() -> Path:
-    """``%LOCALAPPDATA%\\saropa-translate\\keys.dpapi`` (proposal P5). LOCAL-VERIFY.
+    """``<data root>\\keys.dpapi`` (proposal P5). LOCAL-VERIFY.
 
     Only Windows has a default: other platforms have no protector (open
-    item 1), and tests always pass an explicit path.
+    item 1), and tests always pass an explicit path. The file is bound to the
+    Windows user, not the drive, so it can live on any drive.
     """
-    base = os.environ.get("LOCALAPPDATA")
-    # Without the variable (non-Windows, or a stripped service environment) there is no safe default.
-    if sys.platform != "win32" or not base:
+    # Other platforms have no protector, so there is no default file.
+    if sys.platform != "win32":
         raise KeyStoreError(t("keys.error.no_default_path"))
-    return Path(base) / APP_FOLDER / FILE_NAME
+    # The one definition of the data root (not a copy of the rule here).
+    return data_paths.hub_root() / FILE_NAME
 
 
 def check_engine_id(engine_id: str) -> str:

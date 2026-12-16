@@ -32,7 +32,7 @@ import { ollamaBlocked } from "../ollamaStart";
 import { CauseCard, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as crypto from "crypto";
 import * as fs from "fs";
-import * as os from "os";
+import { tempDir } from "../../rootProbe";
 import * as path from "path";
 
 import { SettingsData } from "../../checks/kinds/settings";
@@ -246,7 +246,7 @@ export const reviewHooks = {
   },
   /** A file for the CLI to read (a selection or the corrections); removed after the run. */
   writeTemp: (name: string, body: string): string => {
-    const file = path.join(os.tmpdir(), `saropa_review_${crypto.randomBytes(6).toString("hex")}_${name}`);
+    const file = path.join(tempDir(), `saropa_review_${crypto.randomBytes(6).toString("hex")}_${name}`);
     traced("review write temp file", t("A temporary file for the review could not be written."), [file], () => fs.writeFileSync(file, body, "utf8"));
     return file;
   },

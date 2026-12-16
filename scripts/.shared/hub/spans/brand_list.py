@@ -173,12 +173,12 @@ def shipped(scope: str) -> tuple[str, ...]:
 _file_cache: dict[str, tuple[tuple[int, int], object]] = {}
 # Hub root per (settings env, local app data): data_paths loads its path module from disk on every call, which is
 # too slow for the parser's hot path; the answer only changes when the environment does.
-_root_cache: dict[tuple[str, str], Path] = {}
+_root_cache: dict[tuple[str, str, str], Path] = {}
 
 
 def hub_root() -> Path:
     """The per-machine hub folder (same resolution as ``hub.settings.paths.hub_root``)."""
-    key = (os.environ.get("SAROPA_TRANSLATE_SETTINGS_DIR", ""), os.environ.get("LOCALAPPDATA", ""))
+    key = (os.environ.get("SAROPA_TRANSLATE_SETTINGS_DIR", ""), os.environ.get("OLLAMA_MODELS", ""), os.environ.get("LOCALAPPDATA", ""))
     root = _root_cache.get(key)
     if root is None:
         root = _root_cache[key] = data_paths.hub_root()

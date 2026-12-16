@@ -109,13 +109,12 @@ class DefaultTests(_Hub):
         self.assertEqual(paths.export_repo, ts.HUB_REPO.parent / "saropa_translate_data")
         self.assertEqual(paths.export_source, ts.SOURCE_NEXT_TO_HUB)
 
-    def test_hub_folder_default_is_localappdata(self):
-        """The hub folder is %LOCALAPPDATA%\\saropa-translate, so the default is tm.sqlite there."""
+    def test_hub_folder_default_is_the_data_root(self):
+        """The default database is tm.sqlite in the hub folder (the override variable here)."""
         from hub.settings import paths  # noqa: PLC0415
         from unittest import mock  # noqa: PLC0415
-        with mock.patch.dict("os.environ", {"LOCALAPPDATA": str(self.data), paths.SETTINGS_ENV: ""}):
-            self.assertEqual(ts.resolve(paths.hub_root(), {}).database,
-                             self.data / "saropa-translate" / "tm.sqlite")
+        with mock.patch.dict("os.environ", {paths.SETTINGS_ENV: str(self.data)}):
+            self.assertEqual(ts.resolve(paths.hub_root(), {}).database, self.data / "tm.sqlite")
 
     def test_describe_reads_only(self):
         """describe reports a new location on a fresh machine and writes nothing."""

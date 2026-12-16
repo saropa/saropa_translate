@@ -6,8 +6,8 @@ Keeping them out of tracked files means a choice never lands in a commit and
 tests can point the whole store at a temp folder.
 
 Resolution order for the folder: an explicit path (``--settings-dir``), then
-``SAROPA_TRANSLATE_SETTINGS_DIR``, then ``%LOCALAPPDATA%\\saropa-translate``,
-then ``~/.saropa-translate``. Everything this module writes goes into the
+``SAROPA_TRANSLATE_SETTINGS_DIR``, then the derived default of
+``hub.settings.paths.default_root`` (a non-system drive when one exists). Everything this module writes goes into the
 ``models`` subfolder of that location.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ import re
 import tempfile
 import uuid
 from pathlib import Path
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SETTINGS_ENV = "SAROPA_TRANSLATE_SETTINGS_DIR"
@@ -38,11 +39,8 @@ def settings_dir(explicit: str | os.PathLike | None = None) -> Path:
     # The environment override is how tests and other tools redirect storage.
     if env:
         return Path(env) / "models"
-    local = os.environ.get("LOCALAPPDATA", "").strip()
-    # Windows per-user application data, as plan section 11 specifies.
-    if local:
-        return Path(local) / "saropa-translate" / "models"
-    return Path.home() / ".saropa-translate" / "models"
+    # One definition of the default root (a non-system drive when one exists): data_paths loads it without the hub package.
+    return data_paths.hub_root() / "models"
 
 
 def _read_json(path: Path, default: dict) -> dict:

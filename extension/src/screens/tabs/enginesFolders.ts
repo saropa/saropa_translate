@@ -10,6 +10,9 @@
  *     Ollama reads the variable at its next start; the row's outcome line says so.
  *   - llama.cpp program and model folders: the existing Choose Folder / Use Default Folder / Move llama.cpp ops, sent
  *     with this card's id so their result is said on the row and not in the larger-model card (enginesLlamacpp.ts).
+ *   - Tool data folder: Change Folder / Use Default Folder set or clear the `dataPath` setting. The default is a folder
+ *     inside the Ollama model folder (never the system drive). When the old per-user folder on the system drive still
+ *     holds files, its own row says so with the one button that moves them (`engines data-root --migrate`).
  *   - Hub logs and cache folders: shown with size and free space (Open is the path link itself).
  *
  * A row's warning (low space on the model drive) carries its fix, Change Folder, in the same row. No vscode import:
@@ -17,14 +20,14 @@
  */
 import * as os from "os";
 import * as path from "path";
-import { CliFolder, EnginesData } from "../../checks/kinds/engines";
+import { CliDataRoot, CliFolder, EnginesData } from "../../checks/kinds/engines";
 import { TabContext } from "../tab";
 import { LLAMA_FOLDERS_CARD, LlamaButton, LlamaView, llamaBusy, llamaFolderOutcome, llamaStatus } from "./enginesLlamacpp";
 
 /** The card these rows live in (its run results and confirmations render here). */
 export const FOLDERS_ANCHOR = "folderRows";
 /** The ops this part handles. */
-export const FOLDER_OPS = ["folderChange", "folderDefault", "folderUndo"];
+export const FOLDER_OPS = ["folderChange", "folderDefault", "folderUndo", "dataFolderChange", "dataFolderDefault", "dataMove"];
 const KEY = "engines.folderRows";
 
 /** A button of a row: an op, the string key of its label, and the op's arguments. */
@@ -76,6 +79,8 @@ interface Memory {
   outcome: FolderOutcome | null;
   /** The value Undo takes back and the one it restores (null: unset). */
   undo: { current: string | null; previous: string | null } | null;
+  /** The last result of a data-folder step (Change, Use Default, Move); shown on the data rows. */
+  data: FolderOutcome | null;
 }
 
 function mem(ctx: TabContext): Memory {
@@ -83,7 +88,7 @@ function mem(ctx: TabContext): Memory {
   if (held) {
     return held;
   }
-  const fresh: Memory = { busy: false, outcome: null, undo: null };
+  const fresh: Memory = { busy: false, outcome: null, undo: null, data: null };
   ctx.memory[KEY] = fresh;
   return fresh;
 }
@@ -183,6 +188,29 @@ export function foldersView(ctx: TabContext, llama: LlamaView | null): FoldersVi
     }
   }
 
+  // The tool's data folder: Change Folder, and Use Default Folder while it is not the default.
+  const root = cli.data_root;
+  const data = read("hub_data");
+  if (data) {
+    const row = baseRow("hub_data", "engines.folderrow.hub_data", "engines.folderrow.missing_hub_data", data, root?.new ?? null);
+    row.buttons.push({ op: "dataFolderChange", label: "engines.folder.change" });
+    if (root && !sameFolder(root.new, root.default)) {
+      row.buttons.push({ op: "dataFolderDefault", label: "engines.folderrow.use_default" });
+    }
+    row.outcome = m.data;
+    row.busy = m.busy;
+    rows.push(row);
+  }
+  // Files still in the old per-user folder on the system drive: one plain sentence and the button that moves them.
+  if (root?.old && root.files > 0) {
+    const old = baseRow("hub_data_old", "engines.folderrow.hub_data_old", "engines.folderrow.missing_hub_data", undefined, root.old);
+    old.size = root.bytes_text;
+    old.note = { key: "engines.folderrow.hub_data_old_note", params: { count: String(root.files), folder: root.new } };
+    old.buttons.push({ op: "dataMove", label: "engines.folderrow.hub_data_move" });
+    old.outcome = m.data;
+    old.busy = m.busy;
+    rows.push(old);
+  }
   // The hub's own folders: facts only (the path link opens them).
   const logs = read("hub_logs");
   if (logs) {
@@ -276,10 +304,103 @@ async function change(ctx: TabContext, current: string | null): Promise<void> {
       : ctx.t("{folder} was already Ollama's model folder. Nothing changed.", { folder: chosen })));
 }
 
+/** What `engines data-root --migrate` printed (`engines-data-root.v1`), only the fields read here. */
+interface DataRootDoc { moved?: unknown; files?: unknown; left?: unknown; old?: unknown; new?: unknown }
+
+/** Move the old per-user folder's files to the data folder, and say the result on the data rows (paths clickable). */
+async function moveOldData(ctx: TabContext, root: CliDataRoot): Promise<void> {
+  const m = mem(ctx);
+  m.busy = true;
+  m.data = null;
+  ctx.refresh();
+  let outcome: Awaited<ReturnType<TabContext["run"]>>;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Moving the tool's data folder"), script: "translate",
+      args: ["engines", "data-root", "--migrate", "--format", "json"], log: "onFailure", resultInTab: true });
+  } catch (err) {
+    m.busy = false;
+    m.data = { text: ctx.t("The files were not moved: the step could not run ({reason}). Press Move Files again; if it keeps failing, restart the window.",
+      { reason: err instanceof Error ? err.message : String(err) }), ok: false, logRef: null };
+    ctx.refresh();
+    return;
+  }
+  m.busy = false;
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as DataRootDoc;
+  const left = Array.isArray(doc.left) ? doc.left.length : 0;
+  const moved = typeof doc.moved === "number" ? doc.moved : 0;
+  let text: string;
+  if (!outcome.ok) {
+    text = ctx.t("The files were not moved: the step stopped before finishing. Nothing was deleted. Press Move Files again.");
+  } else if (left > 0) {
+    // Locked files stay in the old folder (another program has them open); the same button moves them next time.
+    text = ctx.t("{moved} files moved to {folder}. {left} files are in use and stayed in {old}. Close the programs that use them, then press Move Files again.",
+      { moved: String(moved), left: String(left), folder: root.new, old: root.old ?? "" });
+  } else {
+    text = ctx.t("{moved} files moved to {folder}. Nothing is left in {old}.", { moved: String(moved), folder: root.new, old: root.old ?? "" });
+  }
+  m.data = { text, ok: outcome.ok && left === 0, logRef: !outcome.ok && outcome.log ? ctx.ref(outcome.log) : null };
+  ctx.requestCheck("engines", "Tool data folder");
+  ctx.refresh();
+}
+
+/** Save the data folder setting (a folder, or null for the default) and say what changed. */
+async function setData(ctx: TabContext, folder: string | null, done: string): Promise<void> {
+  const m = mem(ctx);
+  if (!ctx.setDataFolder) {
+    m.data = { text: ctx.t("The data folder cannot be changed here. Open Saropa Translate in VS Code and use Change Folder."), ok: false, logRef: null };
+    ctx.refresh();
+    return;
+  }
+  m.busy = true;
+  ctx.refresh();
+  const ok = await ctx.setDataFolder(folder);
+  m.busy = false;
+  m.data = ok ? { text: done, ok: true, logRef: null }
+    : { text: ctx.t("The data folder was not changed: VS Code could not save the setting. Fix the settings file rights, then press Change Folder again."), ok: false, logRef: null };
+  // Everything that reads the data folder runs again once the setting is saved.
+  ctx.requestCheck("engines", "Tool data folder");
+  ctx.refresh();
+}
+
+/** The data-folder ops: Change Folder (picker on this click), Use Default Folder, Move Files. */
+async function handleDataOp(op: string, ctx: TabContext): Promise<void> {
+  const m = mem(ctx);
+  const root = ctx.check<EnginesData>("engines")?.data?.cli?.data_root;
+  // One thing at a time, and nothing without the status that names the folders.
+  if (m.busy || !root) {
+    ctx.refresh();
+    return;
+  }
+  if (op === "dataMove") {
+    await moveOldData(ctx, root);
+  } else if (op === "dataFolderDefault") {
+    await setData(ctx, null, ctx.t("The data folder is back to its default, {folder}. Files already in the old folder stay there until moved.", { folder: root.default }));
+  } else {
+    const chosen = ctx.pickFile
+      ? await ctx.pickFile({ title: ctx.t("Choose the folder for the tool's data"), action: ctx.t("Use This Folder"), folders: true, folder: root.new })
+      : null;
+    if (!chosen) {
+      // Cancelled (or no picker here): the click still ends in a visible line.
+      m.data = { text: ctx.t("No folder chosen. Nothing changed."), ok: true, logRef: null };
+      ctx.refresh();
+    } else if (!ABSOLUTE_PATH.test(chosen)) {
+      m.data = { text: ctx.t("The data folder was not changed: {folder} is not a full path. Press Change Folder and choose the folder again.", { folder: chosen }), ok: false, logRef: null };
+      ctx.refresh();
+    } else {
+      await setData(ctx, chosen, ctx.t("The data folder is now {folder}. Files already in the old folder stay there until moved.", { folder: chosen }));
+    }
+  }
+}
+
 /** Handle one of this part's ops; false when *op* is not one of them. */
 export async function handleFolderOp(op: string, _args: unknown, ctx: TabContext): Promise<boolean> {
   if (!FOLDER_OPS.includes(op)) {
     return false;
+  }
+  // The data-folder ops work on every system (a setting, not the Windows variable), so they come before that gate.
+  if (op === "dataFolderChange" || op === "dataFolderDefault" || op === "dataMove") {
+    await handleDataOp(op, ctx);
+    return true;
   }
   const m = mem(ctx);
   const cli = ctx.check<EnginesData>("engines")?.data?.cli;

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 APP_FOLDER = "saropa-translate"
@@ -20,8 +21,8 @@ def default_profile_path(platform_name: str, env: dict, home: Path) -> Path:
     """Return the per-user profile path for *platform_name* (``windows``, ``macos``, other)."""
     # Windows keeps per-machine app data under LOCALAPPDATA (not roamed).
     if platform_name == "windows":
-        base = env.get("LOCALAPPDATA") or str(home / "AppData" / "Local")
-        return Path(base) / APP_FOLDER / PROFILE_FILE
+        # The data root (a non-system drive when one exists), derived from this environment in one place.
+        return data_paths.hub_root(environ=env) / PROFILE_FILE
     # macOS convention for app data.
     if platform_name == "macos":
         return home / "Library" / "Application Support" / APP_FOLDER / PROFILE_FILE

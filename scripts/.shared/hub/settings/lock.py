@@ -16,12 +16,12 @@ import contextlib
 import functools
 import hashlib
 import os
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import data_paths  # noqa: E402 - scripts/.shared: the single data-root definition
 from daemon import locks
 from hub.l10n import t
 
@@ -47,7 +47,7 @@ def _acquire(name: str, timeout: float) -> Callable[[], None] | None:
         mutex = locks._Win32Mutex("Local\\" + name)  # noqa: SLF001 - the one mutex wrapper of the tool
         # An abandoned mutex is ours now; the dead writer's file is still whole (atomic writes).
         return None if mutex.wait(int(timeout * 1000)) == "timeout" else mutex.release
-    flock = locks._Flock(Path(tempfile.gettempdir()) / name)  # noqa: SLF001 - as above
+    flock = locks._Flock(data_paths.temp_dir() / name)  # noqa: SLF001 - as above
     deadline = time.monotonic() + timeout
     while not flock.create_exclusive():
         if time.monotonic() >= deadline:

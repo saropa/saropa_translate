@@ -22,7 +22,7 @@
  * No vscode import at load time: the clipboard is reached through `handoverHooks`, which the tests replace.
  */
 import * as fs from "fs";
-import * as os from "os";
+import { tempDir } from "../../rootProbe";
 import * as path from "path";
 
 import { HandoverData, LastCheck, PlanBrief, SavedBrief } from "../../checks/kinds/handover";
@@ -53,7 +53,7 @@ export const handoverHooks = {
   readText: (file: string): string => traced("problems brief read file", plainT("The brief could not be read."), [file], () => fs.readFileSync(file, "utf8")),
   /** A temp selection file for Queue for Next Run (removed after the run). */
   writeTemp: (body: string): string => {
-    const file = path.join(os.tmpdir(), `saropa-brief-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
+    const file = path.join(tempDir(), `saropa-brief-select-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}.json`);
     traced("problems brief write selection", plainT("The selection could not be saved."), [file], () => fs.writeFileSync(file, body, "utf8"));
     return file;
   },

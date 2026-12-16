@@ -50,7 +50,7 @@ import { t } from "../../errorReport";
 import { traced } from "./tabTrap";
 import { CauseCard, Fix, ScreenFix, causeCard, screenFix } from "../../causes";
 import * as fs from "fs";
-import * as os from "os";
+import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
 
@@ -337,7 +337,7 @@ export interface OverviewIo {
 /** The real temp writer: a file under <temp>/saropa-translate, never inside the project. */
 export const defaultIo: OverviewIo = {
   writeTemp(name, text) {
-    const dir = path.join(os.tmpdir(), "saropa-translate");
+    const dir = path.join(tempDir(), "saropa-translate");
     const file = path.join(dir, name);
     // A failure names the temp folder and file in the log; the click's card shows the plain line (audit G4).
     traced("overview write temp file", t("A temporary file could not be written."), [dir, file], () => {

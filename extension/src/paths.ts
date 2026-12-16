@@ -16,11 +16,73 @@ export const REPO_MARKER = path.join("scripts", "translate.py");
 /** The folder inside an installed extension that holds the bundled tool (cmd_package.py TOOL). */
 export const BUNDLED_TOOL = "tool";
 
+/** The model-folder variable Ollama reads (hub/settings/paths.py OLLAMA_MODELS_ENV). */
+export const OLLAMA_MODELS_ENV = "OLLAMA_MODELS";
+/** Folder for short-lived files under the data root (paths.py TEMP_FOLDER). */
+export const TEMP_FOLDER = "tmp";
+/** The drive that holds Windows when the environment does not say (paths.py SYSTEM_DRIVE_DEFAULT). */
+const SYSTEM_DRIVE_DEFAULT = "C:";
+
 /**
- * The per-machine data root, in the order paths.py hub_root() uses: an explicit setting, the
- * override variable, %LOCALAPPDATA%\saropa-translate, then ~/.saropa-translate.
+ * What the root derivation reads from the machine, injected so the unit tests need no real drive. The production
+ * values come from rootProbe.ts. Python twin: the keyword arguments of paths.py default_root().
  */
-export function dataRoot(explicit: string, env: Record<string, string | undefined>, home: string): string {
+export interface RootProbe {
+  /** True on Windows, the only system with drive letters; elsewhere the old defaults stand. */
+  windows: boolean;
+  /** The checkout (or bundled copy) this tool runs from, or null when there is none. */
+  checkout: string | null;
+  /** OLLAMA_MODELS as saved for the user (the process value is read from `env` first), or null. */
+  savedOllamaModels: () => string | null;
+  /** True when the drive ("F:") is mounted now. */
+  driveExists: (drive: string) => boolean;
+}
+
+/** "F:" for a path on a lettered drive, else null (a UNC share or a relative path has none). Twin of paths.py _drive_of. */
+function driveOf(text: string): string | null {
+  const m = /^([A-Za-z]:)/.exec(text.trim());
+  return m ? m[1].toUpperCase() : null;
+}
+
+/** Subfolder of the Ollama model folder that holds the data root by default (paths.py DATA_SUBFOLDER). */
+export const DATA_SUBFOLDER = "saropa-translate-data";
+
+/**
+ * The data root when nobody chose one, in the order of paths.py default_root(): `saropa-translate-data` inside the
+ * Ollama model folder, then `<drive>\saropa-translate` on the checkout's drive, then the old %LOCALAPPDATA% folder
+ * (no usable drive, or not Windows). A model folder or checkout on the system drive, an unmounted drive or a network
+ * share is skipped. Nothing the tool writes may live on the system drive while a better place exists.
+ */
+export function defaultRoot(env: Record<string, string | undefined>, home: string, probe: RootProbe): string {
+  const system = ((env.SystemDrive || "").trim() || SYSTEM_DRIVE_DEFAULT).toUpperCase();
+  // A letter that is not the system drive and is mounted now (an unplugged drive must not be written to).
+  const usable = (drive: string | null): drive is string => !!drive && drive !== system && probe.driveExists(drive);
+  if (probe.windows) {
+    // The process value is what Ollama was started with; the saved value is what it reads next.
+    const models = (env[OLLAMA_MODELS_ENV] || "").trim() || probe.savedOllamaModels() || "";
+    // A subfolder of the model folder keeps the data beside the big files the owner already put on that drive.
+    if (usable(driveOf(models))) {
+      return path.win32.join(models.replace(/[\\/]+$/, ""), DATA_SUBFOLDER);
+    }
+    const drive = driveOf(probe.checkout || "");
+    // The checkout's drive: the code and its data stay together.
+    if (usable(drive)) {
+      return `${drive}\\${APP_FOLDER}`;
+    }
+  }
+  const local = (env.LOCALAPPDATA || "").trim();
+  // Last resort: the per-user application data folder.
+  if (local) {
+    return path.win32.join(local, APP_FOLDER);
+  }
+  return path.join(home, "." + APP_FOLDER);
+}
+
+/**
+ * The per-machine data root, in the order paths.py hub_root() uses: an explicit setting, the override variable, then
+ * defaultRoot() (a non-system drive when one exists).
+ */
+export function dataRoot(explicit: string, env: Record<string, string | undefined>, home: string, probe: RootProbe): string {
   // A path set by the owner wins over every default, as --settings-dir does on the CLI.
   if (explicit.trim()) {
     return explicit.trim();
@@ -30,12 +92,12 @@ export function dataRoot(explicit: string, env: Record<string, string | undefine
   if (override) {
     return override;
   }
-  const local = (env.LOCALAPPDATA || "").trim();
-  // Windows per-user application data (hub plan 11); the only target platform.
-  if (local) {
-    return path.join(local, APP_FOLDER);
-  }
-  return path.join(home, "." + APP_FOLDER);
+  return defaultRoot(env, home, probe);
+}
+
+/** The folder for short-lived files (pause flags, hand-off files) under the data root, so none lands on the system drive. */
+export function tempFolder(data: string): string {
+  return path.join(data, TEMP_FOLDER);
 }
 
 /** True for a saropa_translate checkout: it has both files the extension uses from it. */

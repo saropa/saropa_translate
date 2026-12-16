@@ -20,7 +20,11 @@ Command (``scripts/translate.py engines ...``)::
     engines ollama-data  [--clean [--current-logs]] [--dry-run] [--format text|json]
     engines ollama-data-move [--to FOLDER | --undo | --recover | --delete-copy FOLDER] [--dry-run] [--format text|json]
     engines model-folder (--set FOLDER | --default | --undo CURRENT PREVIOUS) [--format text|json]
+    engines data-root [--migrate] [--format text|json]
 
+* ``data-root`` reads what the old per-user data folder (the system drive's application data) still holds; with
+  ``--migrate`` it moves that to the data root file by file (``hub.settings.root_migration``). Locked files stay and
+  are retried by the next run; nothing unmoved is deleted.
 * ``status`` (read only, offline): Ollama up or down and its version, the
   card, free disk, the default model and its state (current, old, not
   installed, too big, unknown), each listed model, rollback and removal
@@ -117,6 +121,7 @@ from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead, NoGoAhead, agent_variables
 from hub.l10n import t
+from hub.settings import paths as hub_paths, root_migration
 from hub.models import model_local, model_pick, model_registry, model_settings
 
 from . import _common, _engines_checks, _engines_data
@@ -126,7 +131,7 @@ NAME = "engines"
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "check-model", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder")
+           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder", "data-root")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -308,6 +313,9 @@ def configure(parser) -> None:
             act.add_argument("--set", dest="set_folder", default=None, metavar="FOLDER", help=t("engines.opt.model_folder_set"))
             act.add_argument("--default", dest="use_default", action="store_true", help=t("engines.opt.model_folder_default"))
             act.add_argument("--undo", nargs=2, default=None, metavar=("CURRENT", "PREVIOUS"), help=t("engines.opt.model_folder_undo"))
+        if name == "data-root":
+            # Without --migrate the action only reads what is still in the old folder.
+            p.add_argument("--migrate", action="store_true", help=t("engines.opt.data_root_migrate"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -420,7 +428,9 @@ def _folder_entries(root: Path, store: Path) -> list[tuple[str, Path]]:
     """The hub's own folders for the Folders and disk rows: the model folder, the logs and the translation cache."""
     import data_paths  # noqa: PLC0415 - the tool's folder rules (one source)
 
-    return [("ollama_models", store), ("hub_logs", Path(root) / "logs"), ("hub_cache", data_paths.cache_dir())]
+    # The data root itself is the first hub row: the folder the person can move (Change Folder, Use Default Folder).
+    return [("ollama_models", store), ("hub_data", Path(root)), ("hub_logs", Path(root) / "logs"),
+            ("hub_cache", data_paths.cache_dir())]
 
 
 def gather_status(args, root: Path) -> dict:
@@ -466,6 +476,8 @@ def gather_status(args, root: Path) -> dict:
     status["ollama_data"] = _engines_data.overview(root, _platform() == commands.WINDOWS)
     # Every folder the hub uses with its size and the free space of its drive (Folders and disk rows; read only).
     status["folders"] = _folders.read(_folder_entries(root, store), resources)
+    # What the old per-user data folder still holds (read only), so the Folders rows can offer the one-time move.
+    status["data_root"] = _data_root_state(root)
     # The Start at sign-in card: what this user's sign-in entries hold now (read only).
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     # The install checks' kept results (Setup > Engine > Model checks); read only, one small file.
@@ -2038,11 +2050,40 @@ def _model_folder(args, root: Path) -> int:
     return _common.OK if result["ok"] else _common.USAGE
 
 
+def _data_root_state(root: Path) -> dict:
+    """What is left in the old per-user data folder and where it goes (read only; ``old`` is None when there is none)."""
+    old = root_migration.legacy_root()
+    # What the root would be if nobody chose one: the Folders row offers Use Default Folder only when it differs.
+    base = {"new": str(root), "default": str(hub_paths.default_root())}
+    # No old folder on this system, or the root still is the old folder (chosen by the user): nothing to move.
+    if old is None or not old.is_dir() or root_migration._same(old, Path(root)):  # noqa: SLF001 - one comparison rule
+        return {"old": None, "files": 0, "bytes": 0, "bytes_text": None, **base}
+    found = root_migration.scan(old, Path(root))
+    return {"old": str(old), **found, "bytes_text": _folders.size_text(found["bytes"]), **base}
+
+
+def _data_root(args, root: Path) -> int:
+    """``data-root``: report the old per-user data folder, or with ``--migrate`` move it to the data root."""
+    state = _data_root_state(root)
+    out = {"schema": "engines-data-root.v1", **state, "moved": 0, "moved_bytes": 0, "left": []}
+    # A migration moves files, so it needs the owner's explicit click (the flag) and an old folder with content.
+    if args.migrate and state["old"] and state["files"]:
+        done = root_migration.migrate(Path(state["old"]), Path(root))
+        out.update(moved=done["moved"], moved_bytes=done["bytes"], left=done["left"], **{k: v for k, v in
+                   root_migration.scan(Path(state["old"]), Path(root)).items()})
+        eventlog.write("engines.data_root", {"moved": done["moved"], "left": len(done["left"])})
+    if args.format == "json":
+        _common.print_json(out)
+    else:
+        _say(t("engines.data_root.text", moved=out["moved"], files=out["files"], old=out["old"] or "", new=out["new"]))
+    return _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "check-model": _check_model, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
             "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move,
-            "model-folder": _model_folder}
+            "model-folder": _model_folder, "data-root": _data_root}
 
 
 def run(args) -> int:
