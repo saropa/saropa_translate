@@ -85,6 +85,20 @@ class InspectTests(unittest.TestCase):
         self.assertEqual(repeated.kind, json_format.DUPLICATE)
         self.assertIsNone(repeated.canonical)
 
+    def test_nested_repeats_are_not_repeated_texts(self):
+        """A key repeated inside a value fails plainly (no duplicate kind, so its notice shows); the same key in two objects passes."""
+        nested = json_format.inspect(b'{"a": "x", "@a": {"description": "d", "description": "e"}}')
+        self.assertIn("repeats a key inside a value: description", nested.problem)
+        self.assertEqual(nested.kind, "")
+        self.assertIsNone(nested.canonical)
+        # Top-level repeat wins the label when both kinds are present: that is the fixable one.
+        both = json_format.inspect(b'{"a": "1", "a": "2", "@a": {"d": 1, "d": 2}}')
+        self.assertEqual(both.kind, json_format.DUPLICATE)
+        self.assertNotIn("description", both.problem)
+        # The same key once in each of two objects is not a repeat at all.
+        apart = json_format.inspect(b'{"x": {"d": 1}, "y": {"d": 2}}')
+        self.assertEqual(apart.problem, "")
+
     def test_unsaveable_and_non_json_values_fail_instead_of_raising(self):
         """A lone surrogate escape and NaN are reported as problems; inspect never raises and gives no bytes."""
         lone = json_format.inspect(b'{"a": "\\ud800"}')
@@ -204,6 +218,16 @@ class ProjectPassTests(unittest.TestCase):
         self.assertEqual(report.formatted, [])
         self.assertTrue(any("changed while" in n for n in report.notes))
         self.assertEqual(self.de.read_bytes(), GERMAN_FOUR.encode("utf-8"))
+
+    def test_console_names_a_repeated_text_file_once(self):
+        """Run and Repair leave a repeated-text file to its own cause (counted, not named); Format all names it."""
+        self.fr.write_text('{"a": "1", "a": "2"}', encoding="utf-8")
+        report = json_format.check_and_format(self.project, ["fr"])
+        quiet = json_format.console_lines(report, "p")
+        self.assertEqual(len(quiet), 1)
+        self.assertIn("1 cannot be used", quiet[0])
+        named = json_format.console_lines(report, "p", name_duplicates=True)
+        self.assertEqual(sum("bundle.l10n.fr.json" in line for line in named), 1)
 
     def test_console_lines_always_state_the_check(self):
         """A clean pass still prints its count; a bad file and the Undo command are named."""

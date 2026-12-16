@@ -96,15 +96,19 @@ def inspect(data: bytes) -> Verdict:
     # A BOM is set aside and written back unchanged, as every other write of the tool does.
     if text.startswith(BOM):
         bom, text = BOM, text[1:]
-    repeated: list[str] = []
+    # One list of repeated keys per object, in the order the parser finishes the objects: an inner object always
+    # finishes before the one holding it, so the LAST entry is the top-level object (see below).
+    per_object: list[list[str]] = []
 
     def pairs(items: list[tuple[str, object]]) -> dict:
-        """Collect repeated keys: plain ``json.loads`` keeps the last copy without a word, and formatting would lose the rest."""
+        """Collect repeated keys per object: plain ``json.loads`` keeps the last copy without a word, and formatting would lose the rest."""
         seen: set[str] = set()
+        repeated_here: list[str] = []
         for key, _value in items:
-            if key in seen and key not in repeated:
-                repeated.append(key)
+            if key in seen and key not in repeated_here:
+                repeated_here.append(key)
             seen.add(key)
+        per_object.append(repeated_here)
         return dict(items)
 
     def reject_constant(name: str):
@@ -121,10 +125,20 @@ def inspect(data: bytes) -> Verdict:
     # A catalog is one object of texts; a list or a bare value is not a translation file.
     if not isinstance(root, dict):
         return Verdict(problem="the file is not a JSON object")
+    # The root object is the last one the hook saw. Only its repeated keys are texts listed twice: that is the
+    # case Remove Duplicate Texts fixes. Same semantics as hub.write.duplicate_keys (it only edits top-level members).
+    repeated = per_object[-1] if per_object else []
+    nested = [key for keys in per_object[:-1] for key in keys]
     if repeated:
         # Left to Remove Duplicate Texts (hub.write.duplicate_keys): which copy is right is not decided here.
         shown = ", ".join(repeated[:3]) + (f" and {len(repeated) - 3} more" if len(repeated) > 3 else "")
         return Verdict(problem=f"lists a text more than once: {shown}", kind=DUPLICATE)
+    if nested:
+        # A key repeated inside a value (for example "@key" metadata with two "description" entries) is not a text
+        # listed twice and has no automatic fix (the adapters refuse such a file, and Remove Duplicate Texts does
+        # too), so it is a plain failing file with its own words; kind stays empty so its notice is shown.
+        shown = ", ".join(dict.fromkeys(nested[:3])) + (f" and {len(nested) - 3} more" if len(nested) > 3 else "")
+        return Verdict(problem=f"repeats a key inside a value: {shown}")
     formatted = _json_io().dumps(root)
     # The file's own line endings stay: only CRLF is converted back, as plain LF is the convention's own.
     if "\r\n" in text:
@@ -277,14 +291,22 @@ def _write(project: ProjectRef, todo: list[tuple[adapter_base.ResourceRef, bytes
         report.notes.append(str(exc))
 
 
-def console_lines(report: Report, project: str) -> list[str]:
-    """The pass in plain console lines: the check count always, then each failing file, the formatted files and Undo."""
+def console_lines(report: Report, project: str, *, name_duplicates: bool = False) -> list[str]:
+    """The pass in plain console lines: the check count always, then each failing file, the formatted files and Undo.
+
+    *name_duplicates*: False (run and Repair) leaves a file that lists a text twice out of the per-file lines, since
+    its own cause (``duplicate_keys`` / skipped language) already names it and printing it here said it twice; it
+    stays in the count. True (Format all now) names it, as nothing else does there.
+    """
     lines: list[str] = []
     if report.invalid:
         lines.append(t("write.json_format.checked_bad", count=report.checked, bad=len(report.invalid)))
     else:
         lines.append(t("write.json_format.checked", count=report.checked))
     for bad in report.invalid:
+        # Said once: a repeated-text file is named by its own cause unless this pass is the only one speaking.
+        if bad.get("kind") == DUPLICATE and not name_duplicates:
+            continue
         where = t("write.json_format.where", line=bad["line"]) if bad.get("line") else ""
         lines.append(t("write.json_format.bad_file", file=bad["file"], where=where, why=bad["why"]))
     if report.formatted:

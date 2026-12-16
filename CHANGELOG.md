@@ -55,6 +55,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 - Files from an earlier version left in `%LOCALAPPDATA%\saropa-translate` are listed in an Old tool data folder row with a Move Files button that moves them file by file (copy then delete across drives, files in use stay and are retried, nothing is overwritten or deleted unmoved)
 - Ollama's server logs no longer grow on the system drive: Start Ollama now runs `ollama serve` with its output in the tool's logs folder instead of the tray app (which writes its own `server.log` under `%LOCALAPPDATA%\Ollama`), and Ollama has no setting that moves its own log.
 - Setup > Engine > Ollama logs and downloads: Move Server Logs moves Ollama's `server.log` and `server-N.log` files to the tool's logs folder (copy, check the size, delete the original, skip a file Ollama holds and say so, safe to run again); Start Ollama Through Saropa closes a tray-started Ollama, moves every server log and starts it again with its logs in the tool's folder. The "Ollama program and its logs" size now counts the logs in their new place.
+- The translation file check no longer words a key repeated inside a value (for example two `description` entries in `@key` metadata) as a text listed twice, which Remove Duplicate Texts cannot fix: it is a failing file named with its key, and the console names a file that lists a text twice once, not once by the check and once by its own notice.
 
 ### Internal
 
