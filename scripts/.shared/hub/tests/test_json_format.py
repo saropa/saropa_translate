@@ -85,6 +85,15 @@ class InspectTests(unittest.TestCase):
         self.assertEqual(repeated.kind, json_format.DUPLICATE)
         self.assertIsNone(repeated.canonical)
 
+    def test_unsaveable_and_non_json_values_fail_instead_of_raising(self):
+        """A lone surrogate escape and NaN are reported as problems; inspect never raises and gives no bytes."""
+        lone = json_format.inspect(b'{"a": "\\ud800"}')
+        self.assertIn("lone surrogate", lone.problem)
+        self.assertIsNone(lone.canonical)
+        nan = json_format.inspect(b'{"a": NaN}')
+        self.assertIn("not valid JSON", nan.problem)
+        self.assertIsNone(nan.canonical)
+
     def test_setting_default_and_off(self):
         """On unless the project's setting is the boolean false; the field validates as a switch."""
         self.assertTrue(json_format.enabled(None))

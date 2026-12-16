@@ -107,8 +107,12 @@ def inspect(data: bytes) -> Verdict:
             seen.add(key)
         return dict(items)
 
+    def reject_constant(name: str):
+        """Refuse NaN and Infinity: they are not JSON, and NaN never equals itself so the same-data check would misfire."""
+        raise ValueError(f"{name} is not valid JSON")
+
     try:
-        root = json.loads(text, object_pairs_hook=pairs)
+        root = json.loads(text, object_pairs_hook=pairs, parse_constant=reject_constant)
     except ValueError as exc:
         # JSONDecodeError carries the place; any other ValueError (a too deep file) has none.
         line = getattr(exc, "lineno", 0)
@@ -128,7 +132,13 @@ def inspect(data: bytes) -> Verdict:
     # Safety net: the formatted text must read as the same data, or the file is not touched.
     if json.loads(formatted) != root:
         return Verdict(problem="formatting would change what the file says, so it was left as it is")
-    return Verdict(canonical=(bom + formatted).encode("utf-8"))
+    try:
+        encoded = (bom + formatted).encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate escape (backslash-u d800) parses but cannot be written as UTF-8; it is reported
+        # as a failing file instead of crashing the whole after-run pass.
+        return Verdict(problem="contains a broken character escape (a lone surrogate) that cannot be saved as UTF-8")
+    return Verdict(canonical=encoded)
 
 
 def _norm(path: str) -> str:
