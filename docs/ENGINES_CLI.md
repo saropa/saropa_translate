@@ -340,6 +340,16 @@ Deleting never follows a junction. Exit 2 for a refusal or a missing go-ahead, 1
 Unverified (not observed on a machine): a live move, undo and cleanup against a real Ollama; what Ollama's uninstaller
 does to the junction's target (it deletes `%LOCALAPPDATA%\Ollama`).
 
+## `clean-logs` (schema `engines-clean-logs.v1`)
+
+Deletes every `*.log` file (rotated `server-N.log` included) in the tool's `logs` folder and in Ollama's server log folder
+(`hub.engines.log_clean.log_folders` names both; the Ollama folder drops out once its logs are inside the tool's folder),
+keeping the newest `*.log` of each folder. Other files and the folders themselves are never touched; a file a program holds
+open is skipped and listed. `--dry-run` changes nothing and says what would go. JSON: `state` (`preview|cleaned|failed`),
+`freed`, `removable`, `summary`, and `folders[]` with `id`, `path`, `keep`, `remove[]`, `in_use[]`, `deleted[]`,
+`failed[]`, `total_bytes`, `size_after_bytes`. `status` carries `log_folders[]` (`id`, `path`, `size_text` of log files,
+`files`, `free_text`, `drive`). The Folders rows of Setup > Engine are the UI of this action.
+
 ## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 
 ```jsonc

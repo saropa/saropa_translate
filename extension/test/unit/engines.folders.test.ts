@@ -11,7 +11,7 @@ import * as path from "path";
 
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
-import { FOLDERS_ANCHOR, FOLDER_OPS, foldersView, handleFolderOp } from "../../src/screens/tabs/enginesFolders";
+import { FOLDERS_ANCHOR, FOLDER_OPS, foldersView, handleFolderOp, runFolderPending } from "../../src/screens/tabs/enginesFolders";
 import { handleLlamaOp, llamaView } from "../../src/screens/tabs/enginesLlamacpp";
 import { t } from "./helpers";
 
@@ -49,6 +49,77 @@ function harness(answer: (args: string[]) => Partial<RunOutcome>, opts: { window
 
 const set = (over: Record<string, unknown> = {}) => ({ json: { schema: "engines-model-folder.v1", ok: true, code: null, folder: NEW,
   previous: STORE, changed: true, ...over } });
+
+/** The harness with the log folders the tool reports (log-file sizes) and a recorded confirmation. */
+function logHarness(answer: (args: string[]) => Partial<RunOutcome>, files = 3) {
+  const logs = [folder("hub_logs", "D:\\hub\\logs", { size_text: "4.2 GB", files, drive: "D:" }),
+    folder("ollama_logs", "C:\\Ollama", { size_text: "1.0 GB", files: 2, drive: "C:" })];
+  const h = harness(answer, { folders: [folder("ollama_models", STORE)] });
+  const asked: { text: string; action: string; data: unknown }[] = [];
+  const base = h.ctx.check;
+  (h.ctx as unknown as { check: unknown }).check = (kind: string) => {
+    const c = (base as (k: string) => unknown)(kind) as { data: { cli: Record<string, unknown> } } | null;
+    if (c) { c.data.cli.log_folders = logs; }
+    return c;
+  };
+  (h.ctx as unknown as { askConfirm: unknown }).askConfirm = (r: { text: string; action: string; data: unknown }) => { asked.push(r); return "c"; };
+  return { ...h, asked };
+}
+
+describe("folder rows: Clean Logs on the log rows", () => {
+  it("shows both log folders with their size and one Clean Logs button on the first", () => {
+    const rows = foldersView(logHarness(() => ({})).ctx, null).rows.filter((r) => r.id.endsWith("_logs"));
+    assert.deepEqual(rows.map((r) => r.id), ["hub_logs", "ollama_logs"]);
+    assert.equal(rows[0].size, "4.2 GB");
+    assert.deepEqual(rows[0].buttons.map((b) => b.op), ["logsClean"]);
+    assert.equal(rows[1].buttons.length, 0);
+  });
+
+  it("offers nothing to clean while every folder holds only its newest log", () => {
+    const h = logHarness(() => ({}), 1);
+    const c = (h.ctx.check as (k: string) => unknown)("engines") as unknown as { data: { cli: { log_folders: { files: number }[] } } };
+    c.data.cli.log_folders.forEach((f) => { f.files = 1; });
+    assert.equal(foldersView(h.ctx, null).rows.find((r) => r.id === "hub_logs")!.buttons.length, 0);
+  });
+
+  it("asks inline first (a read-only run), naming the files and the room, and deletes nothing yet", async () => {
+    const h = logHarness((args) => ({ json: { removable: "4.0 GB", removable_count: 5,
+      folders: [{ path: "D:\\hub\\logs", remove: [1, 2, 3] }, { path: "C:\\Ollama", remove: [1, 2] }] }, ok: args.includes("--dry-run") }));
+    await handleFolderOp("logsClean", null, h.ctx);
+    assert.deepEqual(h.runs.map((r) => r.args.includes("--dry-run")), [true]);
+    assert.equal(h.asked.length, 1);
+    assert.match(h.asked[0].text, /5 old log files.*D:\\hub\\logs, C:\\Ollama.*4\.0 GB/);
+    assert.match(h.asked[0].text, /cannot be restored/);
+  });
+
+  it("says plainly when there is nothing to delete", async () => {
+    const h = logHarness(() => ({ json: { removable: "0 B", removable_count: 0, folders: [] } }));
+    await handleFolderOp("logsClean", null, h.ctx);
+    assert.equal(h.asked.length, 0);
+    assert.match(foldersView(h.ctx, null).rows.find((r) => r.id === "hub_logs")!.outcome!.text, /No old log files/);
+  });
+
+  it("after the confirm, says what was freed, the new size and the file a program kept", async () => {
+    const h = logHarness(() => ({ json: { freed: "4.0 GB", folders: [
+      { size_after_bytes: 200_000_000, in_use: [{ path: "C:\\Ollama\\server.log", bytes: 5 }] },
+      { size_after_bytes: 100_000_000 }] } }));
+    await runFolderPending({ kind: "folderLogs" }, h.ctx);
+    const out = foldersView(h.ctx, null).rows.find((r) => r.id === "hub_logs")!.outcome!;
+    assert.match(out.text, /Freed 4\.0 GB.*300\.0 MB/);
+    assert.match(out.text, /C:\\Ollama\\server\.log was kept because a program is using it/);
+    assert.equal(out.ok, false);
+    assert.ok(!h.runs[0].args.includes("--dry-run"));
+  });
+
+  it("a run that cannot start releases the card and says what to do", async () => {
+    const h = logHarness(() => ({}));
+    (h.ctx as unknown as { run: unknown }).run = async () => { throw new Error("boom"); };
+    await handleFolderOp("logsClean", null, h.ctx);
+    const row = foldersView(h.ctx, null).rows.find((r) => r.id === "hub_logs")!;
+    assert.equal(row.busy, false);
+    assert.match(row.outcome!.text, /boom/);
+  });
+});
 
 describe("folder rows: path, size, free space and the buttons on the row", () => {
   it("lists every hub folder with its full path, size and drive's free space", () => {

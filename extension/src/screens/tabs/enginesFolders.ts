@@ -13,7 +13,9 @@
  *   - Tool data folder: Change Folder / Use Default Folder set or clear the `dataPath` setting. The default is a folder
  *     inside the Ollama model folder (never the system drive). When the old per-user folder on the system drive still
  *     holds files, its own row says so with the one button that moves them (`engines data-root --migrate`).
- *   - Hub logs and cache folders: shown with size and free space (Open is the path link itself).
+ *   - Log folders (the tool's and Ollama's): size of their log files and free space, with Clean Logs on the first one.
+ *     Clean Logs deletes for good, so it asks inline first (what goes, how much it frees) and then says what it freed.
+ *   - Hub cache folder: shown with size and free space (Open is the path link itself).
  *
  * A row's warning (low space on the model drive) carries its fix, Change Folder, in the same row. No vscode import:
  * tested without VS Code.
@@ -27,7 +29,7 @@ import { LLAMA_FOLDERS_CARD, LlamaButton, LlamaView, llamaBusy, llamaFolderOutco
 /** The card these rows live in (its run results and confirmations render here). */
 export const FOLDERS_ANCHOR = "folderRows";
 /** The ops this part handles. */
-export const FOLDER_OPS = ["folderChange", "folderDefault", "folderUndo", "dataFolderChange", "dataFolderDefault", "dataMove"];
+export const FOLDER_OPS = ["folderChange", "folderDefault", "folderUndo", "dataFolderChange", "dataFolderDefault", "dataMove", "logsClean"];
 const KEY = "engines.folderRows";
 
 /** A button of a row: an op, the string key of its label, and the op's arguments. */
@@ -81,6 +83,23 @@ interface Memory {
   undo: { current: string | null; previous: string | null } | null;
   /** The last result of a data-folder step (Change, Use Default, Move); shown on the data rows. */
   data: FolderOutcome | null;
+  /** The last result of Clean Logs; shown on the row that carries the button. */
+  logs: FolderOutcome | null;
+}
+
+/** What Clean Logs asks and the confirmation carries back (kept by the host, never sent to the screen). */
+export interface FolderPending { kind: "folderLogs" }
+
+/** True for this part's pending data. */
+export function isFolderPending(p: unknown): p is FolderPending {
+  return !!p && typeof p === "object" && (p as { kind?: unknown }).kind === "folderLogs";
+}
+
+/** What `engines clean-logs` printed (`engines-clean-logs.v1`), only the fields read here. */
+interface CleanLogsDoc {
+  freed?: unknown; removable?: unknown; removable_count?: unknown; freed_bytes?: unknown;
+  folders?: { path?: unknown; remove?: unknown[]; in_use?: { path?: unknown; bytes?: unknown }[]; failed?: { path?: unknown; error?: unknown }[];
+    total_bytes?: unknown; size_after_bytes?: unknown; deleted?: unknown[]; too_many?: unknown }[];
 }
 
 function mem(ctx: TabContext): Memory {
@@ -88,7 +107,7 @@ function mem(ctx: TabContext): Memory {
   if (held) {
     return held;
   }
-  const fresh: Memory = { busy: false, outcome: null, undo: null, data: null };
+  const fresh: Memory = { busy: false, outcome: null, undo: null, data: null, logs: null };
   ctx.memory[KEY] = fresh;
   return fresh;
 }
@@ -211,11 +230,20 @@ export function foldersView(ctx: TabContext, llama: LlamaView | null): FoldersVi
     old.busy = m.busy;
     rows.push(old);
   }
-  // The hub's own folders: facts only (the path link opens them).
-  const logs = read("hub_logs");
-  if (logs) {
-    rows.push(baseRow("hub_logs", "engines.folderrow.hub_logs", "engines.folderrow.missing_hub_logs", logs, null));
-  }
+  // The log folders: the tool's and (until its logs are redirected into the tool's folder) Ollama's. The size is that of
+  // the log files only. An older tool sends no `log_folders`; its plain hub_logs reading is used then, without the button.
+  const logReads = cli.log_folders?.length ? cli.log_folders : (read("hub_logs") ? [read("hub_logs") as CliFolder] : []);
+  logReads.forEach((l, i) => {
+    const row = baseRow(l.id, `engines.folderrow.${l.id}`, `engines.folderrow.missing_${l.id}`, l, null);
+    // One Clean Logs for both folders, on the first row; it is offered only when some folder holds a log besides its
+    // newest one (the newest is kept, so a single file has nothing to clean).
+    if (i === 0 && cli.log_folders?.some((f) => (f.files ?? 0) > 1)) {
+      row.buttons.push({ op: "logsClean", label: "engines.folderrow.clean_logs" });
+      row.outcome = m.logs;
+      row.busy = m.busy;
+    }
+    rows.push(row);
+  });
   const cache = read("hub_cache");
   if (cache) {
     rows.push(baseRow("hub_cache", "engines.folderrow.hub_cache", "engines.folderrow.missing_hub_cache", cache, null));
@@ -392,6 +420,108 @@ async function handleDataOp(op: string, ctx: TabContext): Promise<void> {
   }
 }
 
+/** One plain sentence per log file a program holds or a delete refused: the file stays, the path is clickable. */
+function keptSentences(ctx: TabContext, doc: CleanLogsDoc): string[] {
+  const out: string[] = [];
+  for (const f of doc.folders ?? []) {
+    for (const r of f.in_use ?? []) {
+      out.push(ctx.t("{path} was kept because a program is using it. Close that program, then press Clean Logs again.", { path: String(r.path ?? "") }));
+    }
+    for (const r of f.failed ?? []) {
+      out.push(ctx.t("{path} could not be deleted ({error}). Close the program using it, then press Clean Logs again.",
+        { path: String(r.path ?? ""), error: String(r.error ?? "") }));
+    }
+    if (f.too_many) {
+      out.push(ctx.t("Nothing was deleted in {path}: it holds too many files to tell which log is newest. Delete the old logs by hand.", { path: String(f.path ?? "") }));
+    }
+  }
+  return out;
+}
+
+/** The total log size left after a clean, in words (sum of the folders' sizes after the run). */
+function sizeAfter(doc: CleanLogsDoc): string {
+  const bytes = (doc.folders ?? []).reduce((sum, f) => sum + (typeof f.size_after_bytes === "number" ? f.size_after_bytes : 0), 0);
+  // Same rounding words as the tool's folder rows (hub.engines.folders.size_text).
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} KB`;
+}
+
+/**
+ * Clean Logs, step one: a read-only run names what would go. Deleting is irreversible, so the answer is asked inline in
+ * this card (never a modal): the files, the room they free, and that the newest log of each folder stays.
+ */
+async function askCleanLogs(ctx: TabContext): Promise<void> {
+  const m = mem(ctx);
+  m.busy = true;
+  m.logs = null;
+  ctx.refresh();
+  let outcome: Awaited<ReturnType<TabContext["run"]>>;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Checking which log files can be deleted"), script: "translate", auto: true,
+      args: ["engines", "clean-logs", "--dry-run", "--format", "json"], log: "onFailure", resultInTab: true });
+  } catch (err) {
+    // Busy is always released: a rejected run must not leave the card dead.
+    m.busy = false;
+    m.logs = { text: ctx.t("Log files were not checked: the step could not run ({reason}). Press Clean Logs again; if it keeps failing, restart the window.",
+      { reason: err instanceof Error ? err.message : String(err) }), ok: false, logRef: null };
+    ctx.refresh();
+    return;
+  }
+  m.busy = false;
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as CleanLogsDoc;
+  const count = typeof doc.removable_count === "number" ? doc.removable_count : 0;
+  if (!outcome.ok) {
+    m.logs = { text: ctx.t("Log files were not checked: the step stopped before finishing. Nothing was deleted. Press Clean Logs again."),
+      ok: false, logRef: outcome.log ? ctx.ref(outcome.log) : null };
+  } else if (count === 0) {
+    // Nothing to delete is still a visible answer, with the files a program holds named.
+    m.logs = { text: [ctx.t("No old log files to delete. The newest log of each folder stays."), ...keptSentences(ctx, doc)].join(" "), ok: true, logRef: null };
+  } else {
+    const folders = (doc.folders ?? []).filter((f) => (f.remove?.length ?? 0) > 0).map((f) => String(f.path ?? ""));
+    ctx.askConfirm({ anchor: FOLDERS_ANCHOR, action: ctx.t("Delete {size}", { size: String(doc.removable ?? "") }),
+      text: ctx.t("Delete {count} old log files from {folders}, freeing {size}? The newest log of each folder stays. Deleted files cannot be restored.",
+        { count: String(count), folders: folders.join(", "), size: String(doc.removable ?? "") }),
+      data: { kind: "folderLogs" } satisfies FolderPending });
+  }
+  ctx.refresh();
+}
+
+/** Clean Logs, step two (the confirmed click): delete, then say what was freed, what the folders hold now and what stayed. */
+export async function runFolderPending(_p: FolderPending, ctx: TabContext): Promise<void> {
+  const m = mem(ctx);
+  if (m.busy) {
+    ctx.refresh();
+    return;
+  }
+  m.busy = true;
+  m.logs = null;
+  ctx.refresh();
+  let outcome: Awaited<ReturnType<TabContext["run"]>>;
+  try {
+    outcome = await ctx.run({ label: ctx.t("Deleting old log files"), script: "translate",
+      args: ["engines", "clean-logs", "--format", "json"], log: "onFailure", resultInTab: true });
+  } catch (err) {
+    m.busy = false;
+    m.logs = { text: ctx.t("Log files were not deleted: the step could not run ({reason}). Press Clean Logs again; if it keeps failing, restart the window.",
+      { reason: err instanceof Error ? err.message : String(err) }), ok: false, logRef: null };
+    ctx.refresh();
+    return;
+  }
+  m.busy = false;
+  const doc = (outcome.json && typeof outcome.json === "object" ? outcome.json : {}) as CleanLogsDoc;
+  const kept = keptSentences(ctx, doc);
+  if (!outcome.json) {
+    m.logs = { text: ctx.t("Log files were not deleted: the step stopped before finishing. Press Clean Logs again."), ok: false,
+      logRef: outcome.log ? ctx.ref(outcome.log) : null };
+  } else {
+    m.logs = { text: [ctx.t("Freed {freed}. The log folders now hold {size} of logs.", { freed: String(doc.freed ?? ""), size: sizeAfter(doc) }), ...kept].join(" "),
+      // A kept file is a partial result: shown as a problem so it is not missed, with its fix in the sentence.
+      ok: outcome.ok && kept.length === 0, logRef: !outcome.ok && outcome.log ? ctx.ref(outcome.log) : null };
+  }
+  // The sizes on every log row changed.
+  ctx.requestCheck("engines", "Log folders");
+  ctx.refresh();
+}
+
 /** Handle one of this part's ops; false when *op* is not one of them. */
 export async function handleFolderOp(op: string, _args: unknown, ctx: TabContext): Promise<boolean> {
   if (!FOLDER_OPS.includes(op)) {
@@ -403,6 +533,15 @@ export async function handleFolderOp(op: string, _args: unknown, ctx: TabContext
     return true;
   }
   const m = mem(ctx);
+  // Clean Logs works on every system (log files are plain files), so it comes before the Windows-only gate.
+  if (op === "logsClean") {
+    if (m.busy) {
+      ctx.refresh();
+    } else {
+      await askCleanLogs(ctx);
+    }
+    return true;
+  }
   const cli = ctx.check<EnginesData>("engines")?.data?.cli;
   // One thing at a time, and only on Windows (the only place the variable can be saved): a stale click redraws.
   if (m.busy || !cli || cli.program_move?.windows !== true) {

@@ -44,6 +44,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 ### Added
 
 - After every language run and in Repair, the JSON translation files are checked (valid JSON, readable, no text listed twice; a failing file is named with its line and reason and never rewritten) and, with the new project setting Format translation files after a run (on by default, Setup > Languages), rewritten in one JSON layout (two-space indent, real characters, key order kept, BOM and line endings kept); only files that change are written, with one backup and an Undo on the language's row or the Repair result.
+- Setup > Engine > Folders shows the size of the tool's logs folder and of Ollama's server logs folder (log files only) with the free space of each drive, and a Clean Logs button deletes every `*.log` file (rotated `server-N.log` included) in both except the newest of each folder; it asks inline first, naming the files and the space freed, skips files a program is using and says so with their paths, and reports the space freed and the new size afterward. Command line: `translate.py engines clean-logs [--dry-run]`.
 
 ### Fixed
 
@@ -57,6 +58,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 ### Internal
 
 - `hub/write/json_format.py` is the one check-and-format pass (hooked into `hub/repair/after_run.py` and `hub/cli/repair.py`); the layout lives only in `json_io.dumps`, the setting `format_json` is catalog row C13 with the `files_checked` notice cause, covered by `hub/tests/test_json_format.py`.
+- `hub.engines.log_clean` names the log folders in one function (`log_folders`), so redirecting Ollama's logs into the tool's logs folder changes one place; its walk closes each directory handle before the next opens (no open-file-limit failures), and `hub/tests/test_log_clean.py` covers it on temp folders.
 - The check cache (`ui-cache`) no longer defaults to `%LOCALAPPDATA%\saropa-translate`: a checkout keeps it in its git-ignored `.cache/`, a chosen data folder is respected, and an existing cache is moved once from the old folder (the old folder is removed).
 - One data-root definition per language (`hub/settings/paths.py` `default_root`, `extension/src/paths.ts` `defaultRoot`) pinned by a shared case table (`extension/test/fixtures/data_root_cases.json`); the key store, backups, profile, model settings, hook script, lock files and the extension's temp files all route through it
 

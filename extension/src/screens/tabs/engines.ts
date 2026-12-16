@@ -40,7 +40,7 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { onFailureRelease } from "./tabTrap";
 import { BlobsView, blobsView, handleBlobsOp, releaseBlobsBusy, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { releaseDataBusy, DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
-import { releaseFoldersBusy, FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp } from "./enginesFolders";
+import { releaseFoldersBusy, FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp, isFolderPending, runFolderPending } from "./enginesFolders";
 import { releaseProgramBusy, PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
@@ -2147,6 +2147,11 @@ export const controller: TabController = {
     // The logs-and-downloads card's one-click buttons and confirmations (enginesData.ts).
     if (isDataPending(pending)) {
       await runDataPending(pending, ctx);
+      return;
+    }
+    // The folder rows' Clean Logs confirmation (enginesFolders.ts).
+    if (isFolderPending(pending)) {
+      await runFolderPending(pending, ctx);
       return;
     }
     // The program-folder card's Move Ollama and Finish Recovery confirmations (enginesProgram.ts).

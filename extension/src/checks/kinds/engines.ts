@@ -107,6 +107,8 @@ export interface CliStatus {
   folders?: CliFolder[];
   /** The tool's data folder and what the old per-user folder (system drive) still holds; absent from an older tool. */
   data_root?: CliDataRoot;
+  /** The log folders (the tool's and Ollama's) with the size of their log files only; absent from an older tool. */
+  log_folders?: CliFolder[];
   model_list: { date: string | null; age_days: number | null; warn_after_days: number; stale: boolean };
   default: {
     tag: string; source: string; note: string | null;
@@ -351,6 +353,8 @@ export interface CliFolder {
   size_bytes: number | null; size_text: string | null;
   free_bytes: number | null; free_text: string | null;
   drive: string | null;
+  /** Log folders only: how many `*.log` files it holds (null when too many to count). */
+  files?: number | null;
 }
 
 /** The `program` object of `llamacpp status` (docs/ENGINES_CLI.md). */

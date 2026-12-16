@@ -118,6 +118,7 @@ from pathlib import Path
 from hub import causes
 from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, signin, startguard, trash, upgrade
 from hub.engines import folders as _folders
+from hub.engines import data_move, log_clean
 from hub.engines import model_env
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
@@ -133,7 +134,7 @@ NAME = "engines"
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "check-model", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder", "data-root")
+           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder", "data-root", "clean-logs")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -322,6 +323,9 @@ def configure(parser) -> None:
         if name == "data-root":
             # Without --migrate the action only reads what is still in the old folder.
             p.add_argument("--migrate", action="store_true", help=t("engines.opt.data_root_migrate"))
+        if name == "clean-logs":
+            # Without --dry-run the action deletes; the page runs --dry-run first to name what would go.
+            p.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engines.opt.clean_logs_dry"))
         if name == "old-strings":
             p.add_argument("--project", action="append", default=[], metavar="NAME", help=t("engines.opt.project"))
             p.add_argument("--old-model", dest="old_model", action="append", default=[], metavar="GLOB",
@@ -439,6 +443,12 @@ def _folder_entries(root: Path, store: Path) -> list[tuple[str, Path]]:
             ("hub_cache", data_paths.cache_dir())]
 
 
+def _log_specs(root: Path) -> list[dict]:
+    """The log folders the Folders rows and ``clean-logs`` use: one place, so a moved Ollama log folder changes one line."""
+    ollama = _engines_data.data_source() if _platform() == commands.WINDOWS else None
+    return log_clean.log_folders(root, ollama)
+
+
 def gather_status(args, root: Path) -> dict:
     """Everything ``status`` reads, then ``upgrade.build_status``; also logs the check."""
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
@@ -484,6 +494,8 @@ def gather_status(args, root: Path) -> dict:
     status["folders"] = _folders.read(_folder_entries(root, store), resources)
     # What the old per-user data folder still holds (read only), so the Folders rows can offer the one-time move.
     status["data_root"] = _data_root_state(root)
+    # The log folders' sizes (log files only) and free space, for the Folders rows' Clean Logs button (read only).
+    status["log_folders"] = log_clean.read(_log_specs(root), resources)
     # The Start at sign-in card: what this user's sign-in entries hold now (read only).
     status["signin"] = signin.read_state(_signin_entries(_platform()), _signin_launch(root))
     # The install checks' kept results (Setup > Engine > Model checks); read only, one small file.
@@ -2085,11 +2097,43 @@ def _data_root(args, root: Path) -> int:
     return _common.OK
 
 
+def _clean_logs(args, root: Path) -> int:
+    """``clean-logs``: delete every ``*.log`` of the tool's and Ollama's log folders except the newest of each folder."""
+    result = log_clean.clean(_log_specs(root), data_move.file_locked, dry_run=args.dry_run)
+    size = _engines_data.size_text
+    kept_busy = [r for f in result["folders"] for r in (*f["in_use"], *f["failed"])]
+    if args.dry_run:
+        said = t("engines.clean_logs.preview", count=result["removable_count"], size=size(result["removable_bytes"]))
+    elif result["freed_bytes"] or any(f["deleted"] for f in result["folders"]):
+        said = t("engines.clean_logs.cleaned", size=size(result["freed_bytes"]))
+    else:
+        said = t("engines.clean_logs.nothing")
+    lines = [said]
+    for row in kept_busy:
+        lines.append(t("engines.clean_logs.kept_in_use", path=row["path"], size=size(row["bytes"])))
+    for f in result["folders"]:
+        if f["too_many"]:
+            lines.append(t("engines.clean_logs.too_many", path=f["path"]))
+    if not args.dry_run:
+        eventlog.write("engines.clean_logs", {"freed_bytes": result["freed_bytes"],
+                                              "count": sum(len(f["deleted"]) for f in result["folders"])})
+    failed = any(f["failed"] for f in result["folders"])
+    doc = {"schema": log_clean.SCHEMA, "state": "preview" if args.dry_run else "failed" if failed else "cleaned",
+           "freed": size(result["freed_bytes"]), "removable": size(result["removable_bytes"]),
+           "summary": " ".join(lines), **result}
+    if args.format == "json":
+        _common.print_json(doc)
+    else:
+        for line in lines:
+            _say(line)
+    return _common.FAILED if failed else _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "check-model": _check_model, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
             "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move,
-            "model-folder": _model_folder, "data-root": _data_root}
+            "model-folder": _model_folder, "data-root": _data_root, "clean-logs": _clean_logs}
 
 
 def run(args) -> int:
