@@ -37,6 +37,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.10.2] - Unreleased
+
+A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-2)
+
+### Fixed
+
+- The old per-project `.saropa-translate` folder is moved to `.saropa/translate` for every project, including projects that commit it (Contacts): committed files move with `git mv` so git shows a rename, and the new folder is no longer left ignored. When both folders exist the newer file wins and the other copy is saved in `.saropa/translate/merged-from-old-folder`; a file in use stays and is moved by the next check; a read-only project is not touched. Problems says what moved or what is left, with the path and what to do
+
+---
+
 ## [0.10.1] - 2026-12-15
 
 Fewer false alarms from the garble checker on repeated words and on short acronyms. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-1)
