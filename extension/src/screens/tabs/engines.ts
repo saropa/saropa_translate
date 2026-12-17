@@ -514,7 +514,8 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   // "..." menu alone does not count: it hides the act. Rows without a warning get none.
   let fix: ViewAction | null = null;
   let fixText: string | null = null;
-  // The neutral suggested row is not a warning, so it draws no fix; the upgrade card above it is the action.
+  // The neutral suggested row is not a warning. It draws no fix while the upgrade card above it is drawn (the
+  // card is the action); when the card is absent the suggested branch below gives the row its own button.
   if (r.is_default && cli.default.state === "too_big") {
     // Neutral, but the model in use still cannot run: the row keeps the plain sentence saying where to look.
     // No button on the row can pick another model.
