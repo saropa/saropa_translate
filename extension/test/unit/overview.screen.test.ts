@@ -563,6 +563,10 @@ describe("overview screen", () => {
     assert.equal(byClass(card, "ov-badge").length, 0);
     assert.ok(card.textContent.includes("In use"));
     assert.ok(!card.textContent.includes("likely"));
+    // The row in use states why: the settings name it.
+    const named = parts.sourceChoice({ config: { candidates: [{ file: "a.arb", likely: true, reason: "settings" }, { file: "b.arb", likely: false }] } },
+      { op: () => undefined }) as FakeElement;
+    assert.ok(named.textContent.includes("the project settings name this file"));
   });
 
   it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {

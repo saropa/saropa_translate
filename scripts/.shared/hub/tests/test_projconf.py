@@ -250,6 +250,9 @@ class ShowTests(_Case):
         self.assertEqual([c["likely"] for c in doc["detected"]["candidates"]
                           if c["file"] == "lib/l10n/app_en.arb"], [True])
         self.assertEqual(sum(c["likely"] for c in doc["detected"]["candidates"]), 1)
+        # The settings name app_en.arb, so that is why it is marked in use; the other file carries no reason.
+        self.assertEqual({c["file"]: c["reason"] for c in doc["detected"]["candidates"]}.get("lib/l10n/app_en.arb"), "settings")
+        self.assertEqual([c["reason"] for c in doc["detected"]["candidates"] if not c["likely"]], [""])
 
     def test_vendored_english_file_is_not_a_candidate(self):
         """An English file inside a dependency/example folder is not a second set; the warning needs two real sets."""
