@@ -684,14 +684,22 @@ def _candidates(data: Mapping, found: list[detect.Detected]) -> list[dict]:
     # The manifest is a companion of the code's texts, never an alternative to them: choosing it
     # as "the English file" would drop the bundle, so it is not offered.
     found = [d for d in found if not detect.widened(d)]
-    # One set (or none) leaves nothing to choose.
+    # Fix: English files inside dependency, example, build or test-data folders (for example
+    # dependency_overrides/arb_translate/example_l10n/app_en.arb) were offered as a second English set, so a
+    # project with one real set got a "Two sets of English files" warning. The folder list lives in
+    # project_config.vendored (also used by the setup check), so it is not repeated here.
+    found = [d for d in found if vendored.vendored_part(d.source) is None]
+    # One set (or none) leaves nothing to choose; after the filter above a lone real set ends the warning.
     if len(found) < 2:
         return []
     used = set(_sources(data))
     # Prefer a file the settings already use, then the one with the most languages;
     # max keeps the first of equals, which is walk order.
     best = max(found, key=lambda d: (d.source in used, len(d.locales)))
-    return [{"file": d.source, "likely": d is best} for d in found]
+    # ``reason`` says why the marked file is in use, so the card can state it plainly instead of guessing:
+    # "settings" when the project's settings already name it, else "languages" (it holds the most languages).
+    return [{"file": d.source, "likely": d is best,
+             "reason": ("settings" if d.source in used else "languages") if d is best else ""} for d in found]
 
 
 def unlisted(data: Mapping, found: list[detect.Detected]) -> list[detect.Detected]:

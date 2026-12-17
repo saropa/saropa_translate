@@ -637,7 +637,7 @@ export interface ProjectConfig {
    */
   error: (Refusal & { copy_path?: string } & SettingsProblem) | null;
   saved: { exists: boolean; file: string | null; in_hub: boolean };
-  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean }[];
+  detected: { locales: string[]; resources: DetectedResource[]; candidates: { file: string; likely: boolean; reason?: string }[];
     /**
      * VS Code manifest files on disk that the settings leave out (their missing language files are
      * then never reported or created); `next` is the tool's sentence on how to add one. Optional: a

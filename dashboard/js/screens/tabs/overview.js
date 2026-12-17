@@ -941,7 +941,7 @@
     ]), readOnly ? "neutral" : "attention");
   }
 
-  /** Two English file sets found: a pick list of the candidates with the likely one in use. */
+  /** Two English file sets found: a list of the candidates; the one in use says why, the other has Use This File. */
   function sourceChoice(state, ctx) {
     const candidates = (state.config && state.config.candidates) || [];
     if (candidates.length < 2) { return null; }
@@ -951,9 +951,11 @@
       el("ul", { class: "ov-source-list" }, candidates.map(function (c) {
         return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: c.file }),
           // Fix: "In use" was a pill (style guide 5.4 allows none); it is muted text now.
-          c.likely ? el("span", { class: "kit-muted", text: t("overview.source.in_use") }) : null,
-          // Both rows carry the button (plan section 6): on the row in use it saves that choice in the settings.
-          kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
+          // The row in use says why it is in use (no guessing) and carries no button: it is already the source.
+          c.likely ? el("span", { class: "kit-muted", text: t(c.reason === "settings" ? "overview.source.in_use_settings"
+            : c.reason === "languages" ? "overview.source.in_use_languages" : "overview.source.in_use") }) : null,
+          // Only the other file offers the button: it is the fix that makes that file the source.
+          c.likely ? null : kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
       }))
     ]), "attention");
   }

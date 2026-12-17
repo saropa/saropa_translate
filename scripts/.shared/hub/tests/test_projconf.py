@@ -251,6 +251,13 @@ class ShowTests(_Case):
                           if c["file"] == "lib/l10n/app_en.arb"], [True])
         self.assertEqual(sum(c["likely"] for c in doc["detected"]["candidates"]), 1)
 
+    def test_vendored_english_file_is_not_a_candidate(self):
+        """An English file inside a dependency/example folder is not a second set; the warning needs two real sets."""
+        _write(self.project / "dependency_overrides/arb_translate/example_l10n/app_en.arb", {"a": "A"})
+        _write(self.project / "dependency_overrides/arb_translate/example_l10n/app_fr.arb", {"a": "A"})
+        doc = self.show()
+        self.assertEqual(doc["detected"]["candidates"], [])
+
     def test_empty_folder(self):
         """Nothing found: every list is empty, exit 0."""
         empty = Path(self._tmp.name) / "empty"

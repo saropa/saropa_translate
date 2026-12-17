@@ -252,7 +252,7 @@ export interface OverviewState {
   /** The project's language settings, for the add picker, the file choice and the save bar. */
   config: {
     available: { locale: string; name: string }[];
-    candidates: { file: string; likely: boolean }[];
+    candidates: { file: string; likely: boolean; reason?: string }[];
     /** Manifest files the settings leave out; each row offers Add to Settings. */
     unlisted: string[];
     source: string | null;

@@ -548,7 +548,7 @@ describe("overview screen", () => {
     assert.equal(texts(one(row(), "ov-row-counts")).filter((x) => x === "Check 2 Warnings").length, 1);
   });
 
-  it("has Save to Project on the no-files screen, and Use This File on both English file sets", () => {
+  it("has Save to Project on the no-files screen, and Use This File only on the English file not in use", () => {
     const l = load();
     const unsaved = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
       save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } });
@@ -559,9 +559,10 @@ describe("overview screen", () => {
     const parts = l.win.SaropaOverviewParts as Record<string, any>;
     const card = parts.sourceChoice({ config: { candidates: [{ file: "a.arb", likely: true }, { file: "b.arb", likely: false }] } },
       { op: () => undefined }) as FakeElement;
-    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Use This File").length, 2);
+    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Use This File").length, 1);
     assert.equal(byClass(card, "ov-badge").length, 0);
     assert.ok(card.textContent.includes("In use"));
+    assert.ok(!card.textContent.includes("likely"));
   });
 
   it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {
