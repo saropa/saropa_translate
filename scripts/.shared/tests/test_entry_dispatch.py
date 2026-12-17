@@ -137,6 +137,10 @@ class TranslateTableTests(unittest.TestCase):
                 # Brand and do-not-translate words: suggest, accept, reject (plan Phase 7, Decision 8).
                 # Missing here, test_commands_present_once failed against the COMMANDS row in translate.py.
                 "brands",
+                # Keep the newest backups of each project; missing here, the exact-set check failed.
+                "backups",
+                # Hand-started check and format of the JSON language files (Setup > Languages > Format Files).
+                "format_json",
                 }
 
     def test_commands_present_once(self):
