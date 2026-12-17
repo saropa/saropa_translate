@@ -31,7 +31,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from hub.l10n import t
-from hub.models import model_pick, model_registry
+from hub.models import model_choice, model_pick, model_registry
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 SCHEMA = "engines-status.v1"
@@ -92,27 +92,9 @@ def gb_text(n: int | None) -> str | None:
     return None if n is None else f"{n / GB:.1f} GB"
 
 
-def family_generations(models: list[dict]) -> dict[str, set[str]]:
-    """For each family, every family it replaces directly or through others (the older lines)."""
-    direct: dict[str, set[str]] = {}
-    for model in models:
-        fam = model.get("family")
-        # Models without a family (local-only entries) take no part in upgrades.
-        if fam:
-            direct.setdefault(fam, set()).update(model.get("replaces") or [])
-    older: dict[str, set[str]] = {}
-    for fam in direct:
-        seen: set[str] = set()
-        todo = list(direct[fam])
-        # Walk the replaces chain; the seen set stops a loop a hand edit could add.
-        while todo:
-            nxt = todo.pop()
-            if nxt in seen or nxt == fam:
-                continue
-            seen.add(nxt)
-            todo.extend(direct.get(nxt, ()))
-        older[fam] = seen
-    return older
+# One definition of "older lines" lives in the models package (the ranking needs it too); re-exported
+# here because the Engines commands and tests read it as ``upgrade.family_generations``.
+family_generations = model_choice.family_generations
 
 
 def relation(models: list[dict], default_family: str | None, family: str | None) -> str:
@@ -128,11 +110,6 @@ def relation(models: list[dict], default_family: str | None, family: str | None)
     if family in older.get(default_family, set()):
         return REL_OLDER
     return REL_OTHER
-
-
-def _generation(models: list[dict], family: str | None) -> int:
-    """How many older lines a family has; the newest family has the most."""
-    return len(family_generations(models).get(family or "", set()))
 
 
 def installed_index(local: LocalOllama, disk: Iterable[dict] | None) -> dict[str, dict] | None:
@@ -231,12 +208,25 @@ def _row(models: list[dict], model: dict, version: dict, default_tag: str, defau
     }
 
 
-def _best_replacement(models: list[dict], rows: list[dict]) -> dict | None:
-    """The newer model to offer: newest family, then installed, then the largest that fits."""
-    fitting = [r for r in rows if r["relation"] == REL_NEWER and r["fits"]]
+def _best_replacement(models: list[dict], rows: list[dict], meta: dict, card: Card,
+                      default_tag: str) -> dict | None:
+    """The newer model to offer: newest family, then installed, then the largest that fits.
+
+    Fix (D7): a newer model the automatic pick ranks BELOW the default was still offered (qwen3.5:9b over
+    qwen3:14b on a 12 GB card, where the pick keeps 14b because 9b has no better measurement against
+    it). A model the shared ranking (``model_choice.rank``, the pick's own rule) holds is offered only
+    when it outranks the default; models the ranking cannot hold (no cache stamp, such as qwen3.6)
+    keep the old rule, so the two can no longer disagree.
+    """
+    ranking = model_choice.rank(models, meta, card.total_gb)
+    rankable = {c.tag.lower() for c in model_choice.candidates(models)}
+    fitting = [r for r in rows if r["relation"] == REL_NEWER and r["fits"]
+               # Unrankable rows pass; rankable rows must beat the default in the shared ranking.
+               and (r["tag"].lower() not in rankable or model_choice.outranks(ranking, r["tag"], default_tag))]
     if not fitting:
         return None
-    return max(fitting, key=lambda r: (_generation(models, r["family"]), bool(r["installed"]), r["vram_need_gb"] or 0))
+    return max(fitting, key=lambda r: (model_choice.generation(models, r["family"]), bool(r["installed"]),
+                                       r["vram_need_gb"] or 0))
 
 
 def default_state(row: dict, replacement: dict | None) -> str:
@@ -356,7 +346,7 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
         default_row = _row(models, {"id": model_registry.LOCAL_PREFIX + default.tag, "name": default.tag},
                            def_version or {"tag": default.tag}, default.tag, default_family, installed, card, free_disk)
         rows.insert(0, default_row)
-    replacement = _best_replacement(models, rows)
+    replacement = _best_replacement(models, rows, meta, card, default.tag)
     state = default_state(default_row, replacement)
     prev_tag = (previous or {}).get("version")
     prev_installed = None if installed is None or not prev_tag else prev_tag.lower() in installed

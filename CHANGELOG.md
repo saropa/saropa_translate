@@ -37,7 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.11.1] - Unreleased
+## [0.12.0] - Unreleased
+
+The Setup check now uses the same automatic model pick as the Engines screen, explains why it was chosen, and lets you save it as the default in one click. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-12-0)
 
 ### Added
 
@@ -54,6 +56,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - `engines go-back --expect TAG` now trims whitespace around the tag, compares digest tags (`name@sha256:...`) exactly, and refuses an empty tag or a tag when no default is stored; behavior without `--expect` is unchanged.
 - Setup check and Setup > Models: Undo after Make Default (`engines go-back`) no longer overwrites a default chosen elsewhere in between; it refuses in the same card, saying the default changed after this Make Default and to pick the model again on Setup > Models
 - Setup > Languages: Add Top 10 / Top 20 Languages says "Added 1: German. Save to the project to keep it." (and the singular Undo line) when one language is added, and matches offered language tags regardless of case or underscore
+- The automatic model pick now follows the model list and its measured quality instead of a fixed list, so cards with 5.5 GB up to under 11 GB (an 8 GB card included) get qwen3.5:9b (65% good, 5.6% wrong in test Q1, against qwen3:8b at 45% and 16.2%); 11 GB and more keep qwen3:14b, no card keeps qwen3:8b. Strings translated under the old pick are cached under its stamp, so the next run re-translates them with the new model. Nothing was run.
 
 ### Internal
 
@@ -62,6 +65,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup fixes: each fix kind is handled in one place (`fixes.FIX_HANDLERS` for the kinds `setup fix` applies, `fixes.SCREEN_RUN_KINDS` for `make_default`, which the Setup screen runs as `engines make-default`), and a test fails when a kind is unhandled or handled twice
 
 ---
+- One ranking (`hub/models/model_choice.py`) now serves the automatic pick and the Engines upgrade check, so the page never offers a model the pick would not choose; the registry's `default_ladder` list is gone.
 
 ## [0.11.0] - 2026-12-16
 

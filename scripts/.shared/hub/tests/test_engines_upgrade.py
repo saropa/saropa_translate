@@ -38,7 +38,7 @@ from hub.engines import ollama as ollama_module  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.engines.ollama import OllamaClient, OllamaError, OllamaUnavailable  # noqa: E402
 from hub.l10n import configure  # noqa: E402
-from hub.models import model_pick, model_registry, model_settings  # noqa: E402
+from hub.models import model_choice, model_pick, model_registry, model_settings  # noqa: E402
 from hub.pc_profile.live import MIB, FakeResources  # noqa: E402
 from hub.redo import oldcache  # noqa: E402
 from hub.settings import register  # noqa: E402
@@ -113,15 +113,16 @@ class RegistryTests(unittest.TestCase):
         """List date, watch list, ladder and the unproven digest check."""
         self.assertEqual(META["list_date"], "2026-11-29")
         self.assertIn("qwen4:8b", META["watch"])
-        self.assertEqual(META["default_ladder"], ["qwen3:14b", "qwen3:8b", "qwen3:4b"])
+        # D7: the hand-kept ladder is gone; the choice is derived from the registry (model_choice).
+        self.assertNotIn("default_ladder", META)
         self.assertFalse(META["digest_check"]["proven"])
 
     def test_qwen4_is_listed_and_watched_but_never_picked(self):
         """The released Qwen4 tag is watched and listed; no automatic choice or offer reaches it on an 8 GB card."""
         tag = "qwen4:35b-a3b"
         self.assertIn(tag, META["watch"])
-        # Never a default: outside the ladder, the no-card default and the old pipeline's stamped versions.
-        self.assertNotIn(tag, META["default_ladder"])
+        # Never a default: not a runnable candidate (no stamp), not the no-card default.
+        self.assertNotIn(tag, [c.tag for c in model_choice.candidates(MODELS)])
         self.assertNotEqual(META["no_gpu_default"], tag)
         self.assertNotIn(tag, [k.tag for k in model_pick.known_models(MODELS)])
         # Too big for the owner's card: shown, never offered for trial or download.
@@ -185,19 +186,21 @@ class RegistryTests(unittest.TestCase):
 class PickTests(unittest.TestCase):
     """B2: one choice for the old pipeline and the Engines page."""
 
-    def test_eight_gb_card_without_a_choice_keeps_todays_default(self):
-        """Until D7, an 8 GB card gets qwen3:8b even though qwen3.5:9b fits."""
-        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=8.0).tag, "qwen3:8b")
+    def test_eight_gb_card_without_a_choice_gets_the_measured_best(self):
+        """D7: an 8 GB card gets qwen3.5:9b (Q1: 65% good, 5.6% wrong against qwen3:8b 45% and 16.2%)."""
+        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=8.0).tag, "qwen3.5:9b")
 
     def test_selection_wins(self):
         """A stored choice is used as is."""
         chosen = model_pick.pick(MODELS, META, vram_gb=8.0, selection={"model": "qwen3.5", "version": "qwen3.5:9b"})
         self.assertEqual((chosen.tag, chosen.source, chosen.stamp), ("qwen3.5:9b", "selection", "qwen3_5_9b_local"))
 
-    def test_broken_ladder_is_refused(self):
-        """A ladder tag without a need is a registry defect, not a silent skip."""
+    def test_registry_without_a_runnable_model_is_refused(self):
+        """No version with a tag, a stamp and a need is a registry defect, not a silent guess."""
         with self.assertRaises(ValueError):
-            model_pick.ladder(MODELS, {"default_ladder": ["qwen2.5:7b"]})
+            model_pick.pick([], {}, vram_gb=None)
+        with self.assertRaises(ValueError):
+            model_pick.pick([], {}, vram_gb=8.0)
 
 
 class StatusTests(unittest.TestCase):
@@ -249,6 +252,23 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(s["default"]["state"], upgrade.CURRENT)
         self.assertTrue(s["rollback"]["available"])
         self.assertEqual([(r["tag"], r["ends_rollback"]) for r in s["removable"]], [("qwen3:8b", True)])
+
+    def test_no_upgrade_offered_that_the_pick_would_not_choose(self):
+        """D7: qwen3.5:9b is not offered over qwen3:14b on a 12 GB card (the pick keeps 14b), but is over qwen3:8b."""
+        s = status(default_tag="qwen3:14b", card_gb=12.0, installed=("qwen3:14b", "qwen3.5:9b"))
+        self.assertIsNone(s["default"]["replacement"])
+        self.assertEqual(s["default"]["state"], upgrade.CURRENT)
+        s = status(default_tag="qwen3:8b", card_gb=12.0, installed=("qwen3:8b", "qwen3.5:9b"))
+        self.assertEqual(s["default"]["replacement"]["tag"], "qwen3.5:9b")
+        self.assertEqual(s["default"]["state"], upgrade.OLD)
+
+    def test_the_automatic_pick_is_current_on_every_card(self):
+        """The pick and the upgrade check use one ranking: the automatic default is never reported old."""
+        for card in (4.0, 6.0, 8.0, 12.0, 16.0):
+            tag = model_pick.pick(MODELS, META, vram_gb=card).tag
+            with self.subTest(card=card, tag=tag):
+                s = status(default_tag=tag, card_gb=card, installed=(tag,))
+                self.assertNotEqual(s["default"]["state"], upgrade.OLD)
 
     def test_not_installed(self):
         """A default that is not on this PC cannot run: that state comes first."""
@@ -609,12 +629,12 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
 
     def test_status_json(self):
-        """The page's on-open call: JSON with the default, its state and the replacement."""
+        """The page's on-open call: JSON with the default and its state (D7: the 8 GB card's pick is current, not old)."""
         code, out, err = self.cli("status", "--format", "json")
         self.assertEqual(code, 0, err)
         data = json.loads(out)
         self.assertEqual((data["default"]["tag"], data["default"]["source"], data["default"]["state"]),
-                         ("qwen3:8b", "card", "old"))
+                         ("qwen3.5:9b", "card", "current"))
         self.assertEqual(data["card"]["total_gb"], 8.0)
         self.assertEqual(data["ollama"], {"state": "running", "version": "0.40.16", "reason": None})
         log = eventlog.read(eventlog.log_path(datetime.now().astimezone()))
@@ -628,30 +648,32 @@ class CliTests(unittest.TestCase):
 
     def test_make_default_then_go_back(self):
         """Make default stores the choice and remembers the card-size one; Go back restores it."""
-        code, out, err = self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        # The automatic pick on this 8 GB card is qwen3.5:9b (D7), so the older model is the change.
+        code, out, err = self.cli("make-default", "qwen3:8b", "--format", "json")
         self.assertEqual(code, 0, err)
         made = json.loads(out)
-        self.assertEqual(made["selection"]["version"], "qwen3.5:9b")
-        self.assertEqual(made["previous"], {"model": None, "version": "qwen3:8b", "auto": True})
+        self.assertEqual(made["selection"]["version"], "qwen3:8b")
+        self.assertEqual(made["previous"], {"model": None, "version": "qwen3.5:9b", "auto": True})
         data = json.loads(self.cli("status", "--format", "json")[1])
-        self.assertEqual((data["default"]["tag"], data["default"]["state"]), ("qwen3.5:9b", "current"))
+        # The chosen older model is old again: the automatic pick outranks it and fits.
+        self.assertEqual((data["default"]["tag"], data["default"]["state"]), ("qwen3:8b", "old"))
+        self.assertEqual(data["default"]["replacement"]["tag"], "qwen3.5:9b")
         self.assertTrue(data["rollback"]["available"])
-        self.assertEqual(data["removable"][0]["tag"], "qwen3:8b")
         code, out, _ = self.cli("go-back", "--format", "json")
         self.assertEqual(code, 0)
         self.assertTrue(json.loads(out)["restored_auto"])
         self.assertIsNone(model_settings.load_selection(self.hub / "models"))
-        # The way forward is kept: a second Go back returns to the newer model.
+        # The way forward is kept: a second Go back returns to the chosen model.
         self.cli("go-back")
-        self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3.5:9b")
+        self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3:8b")
 
     def test_go_back_expect_refuses_a_changed_default(self):
         """Undo names the tag its Make Default stored; a different stored default refuses, and nothing is written."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
         # Another window chose a third model after this click.
         self.cli("make-default", "qwen3:14b", "--format", "json")
         before = (self.hub / "models" / "selection.json").read_bytes()
-        code, _, err = self.cli("go-back", "--expect", "qwen3.5:9b")
+        code, _, err = self.cli("go-back", "--expect", "qwen3:8b")
         self.assertEqual(code, 2)
         # What failed, why, and what to do, in the same message.
         self.assertIn("Not undone", err)
@@ -662,28 +684,28 @@ class CliTests(unittest.TestCase):
 
     def test_go_back_expect_matching_default_undoes(self):
         """The stored default is still the one the click set (any letter case): Undo works as before."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
-        code, out, err = self.cli("go-back", "--expect", "QWEN3.5:9B", "--format", "json")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
+        code, out, err = self.cli("go-back", "--expect", "QWEN3:8B", "--format", "json")
         self.assertEqual(code, 0, err)
         self.assertTrue(json.loads(out)["restored_auto"])
         self.assertIsNone(model_settings.load_selection(self.hub / "models"))
 
     def test_go_back_expect_trims_whitespace(self):
         """Leading and trailing whitespace on the expected tag does not cause a false refusal."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
-        code, _, err = self.cli("go-back", "--expect", "  qwen3.5:9b \t")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
+        code, _, err = self.cli("go-back", "--expect", "  qwen3:8b \t")
         self.assertEqual(code, 0, err)
         self.assertIsNone(model_settings.load_selection(self.hub / "models"))
 
     def test_go_back_expect_mixed_case_matches_registry_tag(self):
         """Case is ignored for registry tags: a mixed-case expectation still undoes."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
-        code, _, _ = self.cli("go-back", "--expect", "Qwen3.5:9B")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
+        code, _, _ = self.cli("go-back", "--expect", "Qwen3:8B")
         self.assertEqual(code, 0)
 
     def test_go_back_expect_empty_refuses_and_writes_nothing(self):
         """An empty or blank expectation names nothing: refused, file untouched."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
         before = (self.hub / "models" / "selection.json").read_bytes()
         for blank in ("", "   "):
             with self.subTest(blank=blank):
@@ -694,12 +716,12 @@ class CliTests(unittest.TestCase):
 
     def test_go_back_expect_with_no_stored_default_refuses(self):
         """Expecting a tag when no default is stored (selection cleared) is a changed default: refused."""
-        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        self.cli("make-default", "qwen3:8b", "--format", "json")
         # Undo once: the stored choice is now cleared, the newer one is remembered as previous.
         self.cli("go-back")
         self.assertIsNone(model_settings.load_selection(self.hub / "models"))
         before = (self.hub / "models" / "selection.json").read_bytes()
-        code, _, err = self.cli("go-back", "--expect", "qwen3.5:9b")
+        code, _, err = self.cli("go-back", "--expect", "qwen3:8b")
         self.assertEqual(code, 2)
         self.assertIn("Not undone", err)
         self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)

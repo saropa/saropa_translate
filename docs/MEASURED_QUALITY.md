@@ -30,6 +30,24 @@ Per language, n = 40 per cell, good / awkward / wrong %:
 | ja | 65 / 25 / 10 | 45 / 42.5 / 12.5 | 42.5 / 35 / 22.5 |
 | zh | 77.5 / 17.5 / 5 | 75 / 20 / 5 | 67.5 / 25 / 7.5 |
 
+### Use of Q1: the automatic model pick (decision D7, 2026-12-17)
+
+The automatic model pick and the Engines upgrade check rank the registry by these figures
+(`scripts/.shared/hub/models/model_choice.py`; the registry has no hand-kept ladder). Q1 is the
+reference test because it covers the most models (3 of the 5 runnable ones). Per card, with the
+need figures in the registry (`model_registry.json`):
+
+- 5.5 GB up to under 11 GB: qwen3.5:9b (65.0% good, 5.6% wrong; need 5.5 GB measured). An 8 GB card gets it.
+- 3.0 GB up to under 5.5 GB: qwen3.5:4b (51.2% good, 14.4% wrong; need 3.0 GB is an estimate).
+- 11 GB and more: qwen3:14b stays. Q1 did not measure it, so no figure beats it, and a model that
+  needs less memory than a larger unmeasured one is not presumed better.
+- qwen3:4b has no figure; it is bounded above by the measured qwen3:8b (a smaller member of the same
+  line is not presumed better), so qwen3.5:4b outranks it.
+- No card read: the registry's `no_gpu_default` (qwen3:8b), unchanged; nothing was measured on CPU.
+- A new Q1-style measurement in `model_quality.json` changes the pick with no code change. The
+  translation cache stamp follows the model, so the first run after this change re-translates strings
+  cached under the old pick's stamp.
+
 ## Test Q0: wrong-only check, 2026-11-19
 
 Different rubric (wrong or not wrong only); **do not merge with Q1.**

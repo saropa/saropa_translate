@@ -42,7 +42,7 @@ def automatic_pick(base: Path) -> dict | None:
     """The automatic pick and why: ``{"tag", "source", "card_gb", "need_gb"}``, or None when nothing can be picked.
 
     Why: with no selection.json the tool still runs a model (``model_pick.pick``: pin, else the
-    largest ladder size that fits the card). The setup check reported "no model chosen" while
+    best-ranked size that fits the card). The setup check reported "no model chosen" while
     that model was in use, and then could not say why that model. Read only: reads the registry and
     the card (nvidia-smi) once and writes nothing, never selection.json. ``source`` is the
     ``model_pick`` source word (``card``, ``no_gpu``, ``pin``); ``card_gb`` is None when no card was

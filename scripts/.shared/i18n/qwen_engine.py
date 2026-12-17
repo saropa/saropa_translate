@@ -2,7 +2,7 @@
 """Qwen 3 offline machine-translation engine for the extension i18n pipeline.
 
 Calls the local Ollama daemon's native /api/chat endpoint (localhost:11434)
-with a GPU-selected model from the Qwen 3 ladder (14B / 8B / 4B). Returns
+with the registry-ranked Qwen model for this GPU (hub.models.model_choice). Returns
 translated strings or None per item so the caller can fall back to Google.
 
 Ported from the saropa.com website pipeline (``scripts/modules/i18n/i18n_qwen.py``).
@@ -100,15 +100,14 @@ _LLM_TAG_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
-# Model ladder — GPU-aware selection
+# Model choice — GPU-aware selection (registry ranking)
 # ---------------------------------------------------------------------------
-# Fix (plans/history/2026.12/2026.12.13/engine_upgrade.md B2): the ladder and the pinnable qwen3.5 tags were
-# fixed lists here, apart from the hub's model table, so the two model choices
-# could disagree and neither noticed a newer model. They now come from the
-# model registry (hub/models/model_registry.json: ``default_ladder`` and each
-# version's ``stamp``, size and ``vram_need_gb``) through hub.models.model_pick,
-# the one source of truth the hub's Engines status reads too. The ladder still
-# holds only qwen3 (14b, 8b, 4b): the default stays there until decision D7.
+# Fix (plans/history/2026.12/2026.12.13/engine_upgrade.md B2, D7): the ladder and the pinnable qwen3.5
+# tags were fixed lists here, apart from the hub's model table, so the two model choices could disagree
+# and neither noticed a newer model. The automatic choice is now derived from the model registry
+# (hub/models/model_registry.json: each version's ``stamp``, size and ``vram_need_gb``, plus the
+# measured quality records) by hub.models.model_choice through hub.models.model_pick, the one source of
+# truth the hub's Engines status reads too. No ladder literal is kept anywhere.
 _SHARED_DIR = Path(__file__).resolve().parent.parent
 # scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
 if str(_SHARED_DIR) not in sys.path:
@@ -124,20 +123,11 @@ import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the fil
 
 _REGISTRY_MODELS, _REGISTRY_META = model_pick.load()
 
-# Rows are (tag, cache stamp, pull size, VRAM need in GB), the shape this
-# module always used. The ladder is the automatic choice by card size.
-_QWEN_MODEL_LADDER: list[tuple[str, str, str, float]] = [
-    row.as_tuple() for row in model_pick.ladder(_REGISTRY_MODELS, _REGISTRY_META)]
-
-# Every tag with a stamp and size (the ladder plus qwen3.5:9b and 4b), for
-# SAROPA_QWEN_MODEL pins and stored selections.
+# Every tag with a stamp and size, as (tag, cache stamp, pull size, VRAM need in GB) rows, for
+# SAROPA_QWEN_MODEL pins and stored selections. The automatic choice is not a list kept here: it is
+# ``model_pick.pick`` ranking these registry rows for the card.
 _QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = [
     row.as_tuple() for row in model_pick.known_models(_REGISTRY_MODELS)]
-
-# Known tags outside the ladder: selectable only by a pin or a stored choice,
-# never picked by card size (D7 waits on early test E1).
-_QWEN35_PINNABLE: list[tuple[str, str, str, float]] = [
-    row for row in _QWEN_KNOWN_MODELS if row[0] not in {r[0] for r in _QWEN_MODEL_LADDER}]
 
 # Locales the hub offers (hub.locale_tags.TARGET_LOCALES, the one list) — Qwen handles all of them.
 # Fix: this was a hand-kept 24-tag copy that lacked pt-BR, zh-TW and 19 more, so qwen_lang_code
@@ -255,7 +245,7 @@ def _select_qwen_model() -> tuple[str, str, str, str]:
     """Pick (tag, stamp, pull_size, note) for this machine.
 
     Order (hub.models.model_pick): the SAROPA_QWEN_MODEL pin, then the stored
-    model table choice, then the registry ladder by card size. The card is
+    model table choice, then the registry ranking by card size (model_choice.rank). The card is
     probed only when neither a pin nor a stored choice decides, so a choice
     never spawns nvidia-smi.
     """

@@ -38,7 +38,6 @@ def load_registry(path: Path | None = None) -> list[dict]:
 META_DEFAULTS: dict = {
     "list_date": None,
     "watch": [],
-    "default_ladder": [],
     "no_gpu_default": None,
     "trial_locales": [],
     "digest_check": {"proven": False, "note": None},
@@ -46,7 +45,7 @@ META_DEFAULTS: dict = {
 
 
 def load_meta(path: Path | None = None) -> dict:
-    """Return the registry's top-level upgrade fields (list date, watch list, ladder, digest proof).
+    """Return the registry's top-level upgrade fields (list date, watch list, no-card default, digest proof).
 
     Why separate from ``load_registry``: that returns the model list only, and
     every existing caller relies on that shape. Missing fields take

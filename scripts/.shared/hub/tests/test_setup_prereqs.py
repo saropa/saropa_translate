@@ -323,7 +323,7 @@ class C15BridgeTests(unittest.TestCase):
             return {"tag": tag, "stamp": tag.replace(":", "_"), "size": "5 GB", "vram_need_gb": {"value": need}}
         models = [{"id": "fake", "engine": "ollama", "versions": [row("fake-big:14b", 10), row("fake-mid:8b", 6),
                                                                    row("fake-small:4b", 3)]}]
-        meta = {"default_ladder": ["fake-big:14b", "fake-mid:8b", "fake-small:4b"], "no_gpu_default": "fake-small:4b"}
+        meta = {"no_gpu_default": "fake-small:4b"}
         with mock.patch.object(model_pick, "load", return_value=(models, meta)), \
                 mock.patch.object(collect, "default_context", return_value=None), \
                 mock.patch.object(live, "SystemResources", return_value=None), \
@@ -372,7 +372,7 @@ class C15BridgeTests(unittest.TestCase):
             return {"tag": tag, "stamp": tag.replace(":", "_"), "size": "5 GB", "vram_need_gb": {"value": need}}
         models = [{"id": "fake", "engine": "ollama", "versions": [row("fake-big:14b", 10), row("fake-mid:8b", 6),
                                                                    row("fake-small:4b", 3)]}]
-        meta = {"default_ladder": ["fake-big:14b", "fake-mid:8b", "fake-small:4b"], "no_gpu_default": "fake-small:4b"}
+        meta = {"no_gpu_default": "fake-small:4b"}
         with mock.patch.dict(os.environ, env, clear=False), \
                 mock.patch.object(model_pick, "load", return_value=(models, meta)), \
                 mock.patch.object(collect, "default_context", return_value=None), \
@@ -404,7 +404,7 @@ class C15BridgeTests(unittest.TestCase):
         from hub.models import model_pick
         models = [{"id": "fake", "engine": "ollama", "versions": [
             {"tag": "fake-a:1b", "stamp": "fa", "size": "1 GB", "vram_need_gb": {"value": 1}}]}]
-        meta = {"default_ladder": ["fake-a:1b"], "no_gpu_default": "fake-a:1b"}
+        meta = {"no_gpu_default": "fake-a:1b"}
         with mock.patch.dict(os.environ, {model_pick.PIN_ENV: "fake-pinned:1b"}):
             self.assertEqual(model_pick.default_pick(models, meta, vram_gb=4.0).tag, "fake-pinned:1b")
             self.assertEqual(model_pick.default_pick(models, meta, vram_gb=4.0, use_pin=False).tag, "fake-a:1b")

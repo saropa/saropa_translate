@@ -15,7 +15,7 @@ every unverified fact in one list. A taken decision shows it in the Status colum
 | D4 | NLLB: no new runs; existing Hebrew strings stay; new Hebrew waits for the benchmark; newer models are tested on Hebrew | new Hebrew strings | decided |
 | D5 | Hand- or LLM-written translations: "owner-approved only" | manual and review paths | open |
 | D6 | Hub auto-commit of translations | none | decided: off; the hub writes files, the owner or project commits; if switched on later, own paths only |
-| D7 | Default model | Phases 5-6, ETAs | waits on E1 |
+| D7 | Default model | Phases 5-6, ETAs | decided for the automatic pick (2026-12-17): derived from the registry and the measured quality figures (`docs/MEASURED_QUALITY.md`, Q1), qwen3.5:9b on 8 GB cards; Index-Translate-9B and the E1 comparison are still open |
 | D8 | Placeholder representation default (raw, tag, sentinel) | prompt adapters | waits on E1 |
 | D9 | Ollama settings: local connections only, context 4096, max loaded models 1, parallel from benchmark, one consistent `OLLAMA_MODELS` | safe runs | open; owner's action; **nothing changed** |
 | D10 | NVIDIA CUDA memory fallback: "Prefer no fallback" (NVIDIA App) or "Prefer No Sysmem Fallback" (Control Panel) | honest VRAM fit | set in NVIDIA App on the owner's PC; the driver stores 1 |

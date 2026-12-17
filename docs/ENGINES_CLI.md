@@ -41,11 +41,11 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "disk": {"store": "C:\\Users\\...\\.ollama\\models", "store_source": "server", "free_bytes": 41000000000, "free_text": "41.0 GB", "low": false},
   "model_list": {"date": "2026-11-29", "age_days": 0, "warn_after_days": 60, "stale": false},
   "default": {
-    "tag": "qwen3:8b",
+    "tag": "qwen3.5:9b",
     "source": "pin|selection|card|no_gpu",       // SAROPA_QWEN_MODEL, model table, card size, no card read
-    "note": "GPU 8.0 GB VRAM → qwen3:8b (needs ~6.7 GB)",
+    "note": "GPU 8.0 GB VRAM → qwen3.5:9b (needs ~5.5 GB; measured 65% good, 5.6% wrong)",
     "state": "current|old|not_installed|too_big|unknown",
-    "family": "qwen3",
+    "family": "qwen3.5",
     "row": { /* model row, below */ },
     "replacement": { /* model row */ } | null,  // set when state is "old"
     "quality": { /* model_quality.quality_summary */ } | null,
@@ -74,7 +74,7 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
               "card": "NVIDIA ...",                                 // read only; [] unless Ollama is running
               "apps": [{"name": "Firefox", "bytes": 609222656}],    // closable apps to close, largest first
               "apps_enough": true}],                                // both absent when unreadable; false: not enough
-  "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3:8b - OLD. ...", "..."]
+  "lines": ["Ollama 0.40.16 running.", "Graphics card: 8 GB.", "Default model: qwen3.5:9b - current. ...", "..."]
 }
 ```
 
