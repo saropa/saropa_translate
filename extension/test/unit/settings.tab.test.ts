@@ -1001,6 +1001,73 @@ describe("settings screen", () => {
     assert.deepEqual(drawn.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "engines" });
   });
 
+  /** The neutral note the tool sends when the model comes from the automatic pick. */
+  const automaticNote = { item_id: "models.automatic", state: "ok", neutral: true, detail: "setup.models.automatic",
+    params: { tag: "qwen3.5:9b" }, preview: [], instructions: [], needs_admin: false, download_bytes: null, fix_kind: "make_default" };
+
+  it("the automatic pick is neutral info with Make Default, which stores it with one click and offers Undo", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) } });
+    const s = r.state();
+    // Neutral: in the notes, never open (no warning, no count).
+    assert.equal(s.pc.setup.open.length, 0);
+    assert.equal(s.pc.setup.notes.length, 1);
+    assert.equal(s.pc.setup.notes[0].makeDefault, true);
+    const drawn = screen(s);
+    assert.ok(drawn.root.textContent.includes("Using automatic pick: qwen3.5:9b"), drawn.root.textContent);
+    assert.equal(drawn.buttons("Make Default").length, 1);
+    drawn.buttons("Make Default")[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "op", tab: "settings", op: "makeDefault", args: { id: "models.automatic" } });
+    // The click runs at once: no confirmation question, and the command only saves the choice.
+    await r.op("makeDefault", { id: "models.automatic" });
+    assert.equal(r.asked.length, 0);
+    assert.deepEqual(r.runs.map((x) => x.args), [["engines", "make-default", "qwen3.5:9b", "--format", "json"]]);
+    assert.equal(r.runs[0].ownerGo, undefined);
+    const done = r.state();
+    assert.equal(done.fixResult.level, "ok");
+    assert.equal(done.fixResult.undo, true);
+    assert.deepEqual(r.requested, ["pc", "engines"]);
+    // A second click while Undo is offered saves nothing again (it would overwrite the Undo target).
+    assert.equal(screen(done).buttons("Make Default").length, 0);
+    await r.op("makeDefault", { id: "models.automatic" });
+    assert.equal(r.runs.length, 1);
+    // Once the check no longer lists the note, the outcome and its Undo stand above the list.
+    const after = screen({ ...done, pc: { ...done.pc, setup: { open: [], fine: [], notes: [] } } });
+    assert.ok(after.root.textContent.includes(done.fixResult.line));
+    assert.equal(after.buttons("Undo").length, 1);
+    // Undo restores the replaced choice (the automatic pick again) with go-back.
+    await r.op("undoDefault", { id: "models.automatic" });
+    assert.deepEqual(r.runs.at(-1)!.args, ["engines", "go-back", "--format", "json"]);
+    assert.equal(r.state().fixResult.undo, undefined);
+    assert.equal(r.state().fixResult.level, "ok");
+  });
+
+  it("a failed Make Default says why, with the log, in the note's own card", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) },
+      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "The model table could not be written." } });
+    await r.op("makeDefault", { id: "models.automatic" });
+    const s = r.state();
+    // The failure survives although the note is not an open item.
+    assert.equal(s.fixResult.level, "problem");
+    assert.ok(s.fixResult.line.includes("The model table could not be written."), s.fixResult.line);
+    assert.ok(s.fixResult.line.includes("Open the log, then try again."), s.fixResult.line);
+    const drawn = screen(s);
+    const card = drawn.root.findAll((e) => e.classList.contains("set-note") && e.textContent.includes(s.fixResult.line));
+    assert.equal(card.length, 1);
+    // The button stays, so the person can try again from the same card.
+    assert.equal(card[0].findAll((e) => e.tagName === "button" && e.textContent === "Make Default").length, 1);
+    card[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log")[0].click();
+    assert.deepEqual(drawn.posted.at(-1), { type: "openRef", ref: "ref1" });
+    assert.deepEqual(drawn.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
+  });
+
+  it("Make Default on a note that is gone says so and reads the list again", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } });
+    await r.op("makeDefault", { id: "models.automatic" });
+    assert.equal(r.runs.length, 0);
+    assert.equal(r.state().fixResult.level, "attention");
+    assert.deepEqual(r.requested, ["pc"]);
+  });
+
   it("draws every screenshot fixture", () => {
     const base = path.join(SCREENS, "settings-states");
     for (const name of fs.readdirSync(base)) {

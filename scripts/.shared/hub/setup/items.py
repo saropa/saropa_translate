@@ -42,6 +42,10 @@ START_OLLAMA = "start_ollama"
 RESTART_OLLAMA = "restart_ollama"
 # Point the old Ollama app's settings.json (modelLocation) at the store in use, after a backup copy.
 UPDATE_LEGACY_SETTINGS = "update_legacy_settings"
+# The neutral "using the automatic pick" note offers Make Default. The Setup screen runs the existing
+# ``engines make-default`` (stores the choice and keeps the replaced one for Go Back); ``setup fix`` never
+# applies it, so it is not a member of FIX_KINDS. It downloads and starts nothing.
+MAKE_DEFAULT = "make_default"
 FIX_KINDS = (CREATE_FOLDER, WRITE_SETTING, SET_USER_ENV, DOWNLOAD_MODEL, RUN_INSTALLER,
              START_OLLAMA, RESTART_OLLAMA, UPDATE_LEGACY_SETTINGS)
 

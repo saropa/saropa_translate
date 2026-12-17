@@ -632,6 +632,9 @@
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       result.recheck ? kit.button({ label: t("settings.setup.recheck"), kind: "secondary", busyOnClick: false, icon: "refresh",
         onClick: function () { context.op("recheckFolder", { id: result.id }); } }) : null,
+      // A saved default is reversible: Undo restores the choice it replaced (gray, the tab keeps one blue button).
+      result.undo ? kit.button({ label: t("settings.setup.undo"), kind: "secondary", icon: "discard",
+        onClick: function () { context.op("undoDefault", { id: result.id }); } }) : null,
       result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
       kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })
@@ -902,14 +905,24 @@
         ]), item.level === "attention" || item.level === "problem");
       });
       // What could not be checked: muted text with no status icon, and no count anywhere (rule 7.11).
+      // The "using the automatic pick" note carries its one-click Make Default, and its outcome (with Undo, or the
+      // failure with what to do) stands in the same card, with the run while it works.
       const notes = (s.notes || []).map(function (i) {
-        return tag(el("div", { class: "set-note" }, [el("p", { class: "kit-muted", text: sentence(i) })].concat(factLines(i))), false);
+        if (i.makeDefault) { slots[i.id] = slotBox("fix:" + i.id); }
+        const own = fix.result && fix.result.id === i.id ? fixLine(fix.result) : null;
+        return tag(el("div", { class: "set-note" }, [el("p", { class: "kit-muted", text: sentence(i) })].concat(factLines(i), [
+          // No second Make Default while the saved one still offers Undo: the note goes at the next check.
+          i.makeDefault && !(fix.result && fix.result.id === i.id && fix.result.undo) ? el("div", { class: "set-row" }, [
+            fix.fixing === i.id ? runningLine(null, true)
+              : kit.button({ label: t("settings.setup.make_default"), kind: "secondary", icon: "check", disabled: Boolean(fix.fixing),
+                onClick: function () { context.op("makeDefault", { id: i.id }); } })]) : null,
+          own, i.makeDefault ? slots[i.id] : null])), false);
       });
       // The items that are fine are exactly what the "Needs attention" view leaves out.
       const fine = s.fine.length ? tag(more("settings.setup.fine", t("settings.setup.fine_title"), s.fine.length,
         s.fine.map(function (i) { return el("li", { text: sentence(i) }); }), kit.tp("settings.setup.fine", s.fine.length)), false) : null;
       // A fixed item leaves the open list, so its outcome then stands above the list.
-      const listed = function (id) { return s.open.some(function (i) { return i.id === id; }); };
+      const listed = function (id) { return s.open.concat(s.notes || []).some(function (i) { return i.id === id; }); };
       const gone = fix.result && !listed(fix.result.id) ? fixLine(fix.result) : null;
       // A recheck can drop the row while its fix still runs; the progress and Stop must not go with it.
       const orphan = fix.fixing && !fix.folderRun && !listed(fix.fixing) ? runningLine() : null;

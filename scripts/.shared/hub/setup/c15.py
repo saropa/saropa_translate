@@ -11,7 +11,8 @@ Mapping, one place:
 
 * ``paths.root``: the hub root (``hub.settings.hub_root``).
 * ``paths.cache``: ``shared.storage.cache`` when set.
-* ``model.tag``: the stored model selection's version tag (``hub.models``).
+* ``model.tag``: the stored model selection's version tag (``hub.models``), or the automatic
+  pick's tag with ``model.automatic`` True when nothing is stored.
 * ``engines_needing_keys``: the selected model when the registry says it
   needs a key.
 * ``storage_recommendation``: the ``recommendation`` of a WS18 storage
@@ -19,10 +20,12 @@ Mapping, one place:
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
 from hub.settings import APPLIED, UNCHANGED, apply_change, hub_root, view
+from hub.models import model_pick
 from hub.settings import models_bridge
 
 # The setup keys a fix may write, and the C15 path each maps to.
@@ -43,18 +46,17 @@ def automatic_pick_tag(base: Path) -> str | None:
     that model was in use. Read only: reads the registry and the card (nvidia-smi) and writes
     nothing, never selection.json. Returns None when no model can be picked (registry unreadable).
     """
-    import os  # noqa: PLC0415
-
     from hub.engines import upgrade  # noqa: PLC0415
-    from hub.models import model_pick  # noqa: PLC0415
     from hub.pc_profile import collect  # noqa: PLC0415
     from hub.pc_profile.live import SystemResources  # noqa: PLC0415
 
     try:
         models, meta = model_pick.load(None)
         card = upgrade.read_card(SystemResources(collect.default_context()))
-        pin = os.environ.get(model_pick.PIN_ENV, "").strip() or None
-        return model_pick.pick(models, meta, vram_gb=card.total_gb, pin=pin).tag or None
+        # The same function the Engines screen calls (pin from the environment, then selection, then the
+        # card), so the two screens cannot name different models. An unreadable card gives total_gb None:
+        # pick answers with the registry's no-GPU default, or the pin when one is set.
+        return model_pick.default_pick(models, meta, vram_gb=card.total_gb).tag or None
     except Exception:  # noqa: BLE001 - an unreadable registry or card must leave the old none_selected answer
         return None
 
@@ -72,13 +74,20 @@ def settings_from_hub(root: Path | None = None, storage_report: dict | None = No
     # Fix: no stored selection used to mean "no model" although the tool runs its automatic pick.
     # Use the same pick as the Engines screen so the check reaches the installed/missing branches;
     # only when nothing can be picked does the check keep asking the user to choose.
+    automatic = False
     if not selection.get("version"):
         auto = automatic_pick_tag(base)
         if auto:
             selection = {**selection, "version": auto}
+            # A shell pin (SAROPA_QWEN_MODEL) outranks any stored default, so Make Default could not change the
+            # model in use: the tag is checked, but no "automatic pick" note or button is offered for it.
+            automatic = not os.environ.get(model_pick.PIN_ENV, "").strip()
     # The selection stores the model id and its version tag (what Ollama pulls).
     if selection.get("version"):
         out["model"] = {"tag": selection["version"]}
+        # The tag came from the automatic pick, not a stored choice: the check says so and offers Make Default.
+        if automatic:
+            out["model"]["automatic"] = True
         # Only a selected cloud engine needs its key checked.
         if selection.get("model") in models_bridge.keyed_engines():
             out["engines_needing_keys"] = [selection["model"]]

@@ -216,6 +216,22 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(item.state, INSTRUCTIONS)
         self.assertEqual(item.detail, "setup.models.none_selected")
 
+    def test_automatic_pick_note(self):
+        """A model from the automatic pick adds one neutral info item that offers Make Default."""
+        settings = dict(self.settings, model={"tag": "fake-new:9b", "automatic": True})
+        item = find_item(check_all(load("profile_ok"), settings, ctx()), "models.automatic")
+        self.assertEqual((item.state, item.neutral, item.fix_kind, item.detail),
+                         (OK, True, "make_default", "setup.models.automatic"))
+        self.assertEqual(item.params, {"tag": "fake-new:9b"})
+        self.assertTrue(item.as_dict()["neutral"])
+
+    def test_stored_model_has_no_automatic_note(self):
+        """A stored or absent selection adds no automatic-pick note."""
+        items = check_all(load("profile_ok"), self.settings, ctx())
+        self.assertIsNone(find_item(items, "models.automatic"))
+        items = check_all(load("profile_ok"), {"paths": {"root": str(self.root)}}, ctx())
+        self.assertIsNone(find_item(items, "models.automatic"))
+
     def test_python_old(self):
         """Python older than 3.11 is instructions."""
         profile = load("profile_ok")

@@ -300,9 +300,13 @@ class C15BridgeTests(unittest.TestCase):
 
     def test_automatic_pick_without_selection_file(self):
         """No selection.json: the tool's automatic pick is the model tag, and nothing is written."""
-        with mock.patch.object(c15, "automatic_pick_tag", return_value="fake-auto:9b"):
+        from hub.models import model_pick
+        env = {k: v for k, v in os.environ.items() if k != model_pick.PIN_ENV}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(c15, "automatic_pick_tag", return_value="fake-auto:9b"):
             got = c15.settings_from_hub(self.root)
-        self.assertEqual(got["model"], {"tag": "fake-auto:9b"})
+        # The flag lets the setup check say "using automatic pick" and offer Make Default.
+        self.assertEqual(got["model"], {"tag": "fake-auto:9b", "automatic": True})
         self.assertFalse((self.root / "models" / "selection.json").exists())
 
     def test_stored_selection_beats_automatic_pick(self):
@@ -312,6 +316,65 @@ class C15BridgeTests(unittest.TestCase):
         with mock.patch.object(c15, "automatic_pick_tag", side_effect=AssertionError("not consulted")):
             got = c15.settings_from_hub(self.root)
         self.assertEqual(got["model"], {"tag": "fake-chosen:8b"})
+
+    def test_pinned_pick_offers_no_make_default(self):
+        """A shell pin outranks a stored default, so the pinned tag is checked but flagged as no automatic pick."""
+        from hub.models import model_pick
+        with mock.patch.dict(os.environ, {model_pick.PIN_ENV: "fake-pinned:1b"}), \
+                mock.patch.object(c15, "automatic_pick_tag", return_value="fake-pinned:1b"):
+            got = c15.settings_from_hub(self.root)
+        self.assertEqual(got["model"], {"tag": "fake-pinned:1b"})
+
+    def _pick_with(self, card_gb, env):
+        """``automatic_pick_tag`` with a fake registry, a fake card reading and *env* as the shell variables.
+
+        Why mocks: the real function reads the registry file and the graphics card (nvidia-smi); the test
+        feeds both, so no card, model or network is touched.
+        """
+        from hub.engines import upgrade
+        from hub.models import model_pick
+        from hub.pc_profile import collect, live
+
+        def row(tag, need):
+            return {"tag": tag, "stamp": tag.replace(":", "_"), "size": "5 GB", "vram_need_gb": {"value": need}}
+        models = [{"id": "fake", "engine": "ollama", "versions": [row("fake-big:14b", 10), row("fake-mid:8b", 6),
+                                                                   row("fake-small:4b", 3)]}]
+        meta = {"default_ladder": ["fake-big:14b", "fake-mid:8b", "fake-small:4b"], "no_gpu_default": "fake-small:4b"}
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch.object(model_pick, "load", return_value=(models, meta)), \
+                mock.patch.object(collect, "default_context", return_value=None), \
+                mock.patch.object(live, "SystemResources", return_value=None), \
+                mock.patch.object(upgrade, "read_card", return_value=upgrade.Card(card_gb)):
+            # A pin left in the real shell must not leak into the no-pin cases.
+            if model_pick.PIN_ENV not in env:
+                os.environ.pop(model_pick.PIN_ENV, None)
+            return c15.automatic_pick_tag(self.root), model_pick.default_pick(models, meta, vram_gb=card_gb).tag
+
+    def test_automatic_pick_card_by_size(self):
+        """A readable card picks the largest ladder size that fits; the Engines screen's function agrees."""
+        setup_tag, engines_tag = self._pick_with(8.0, {})
+        self.assertEqual((setup_tag, engines_tag), ("fake-mid:8b", "fake-mid:8b"))
+
+    def test_automatic_pick_card_unreadable(self):
+        """No card can be read: the registry's no-GPU default, the same on Setup and on the Engines screen."""
+        setup_tag, engines_tag = self._pick_with(None, {})
+        self.assertEqual((setup_tag, engines_tag), ("fake-small:4b", "fake-small:4b"))
+
+    def test_automatic_pick_pin_with_card_unreadable(self):
+        """The shell pin still wins when the card cannot be read, on both screens."""
+        from hub.models import model_pick
+        setup_tag, engines_tag = self._pick_with(None, {model_pick.PIN_ENV: "fake-pinned:1b"})
+        self.assertEqual((setup_tag, engines_tag), ("fake-pinned:1b", "fake-pinned:1b"))
+
+    def test_default_pick_pin_switch(self):
+        """``use_pin=False`` (Make Default's "what was used before", old-strings) ignores the shell pin."""
+        from hub.models import model_pick
+        models = [{"id": "fake", "engine": "ollama", "versions": [
+            {"tag": "fake-a:1b", "stamp": "fa", "size": "1 GB", "vram_need_gb": {"value": 1}}]}]
+        meta = {"default_ladder": ["fake-a:1b"], "no_gpu_default": "fake-a:1b"}
+        with mock.patch.dict(os.environ, {model_pick.PIN_ENV: "fake-pinned:1b"}):
+            self.assertEqual(model_pick.default_pick(models, meta, vram_gb=4.0).tag, "fake-pinned:1b")
+            self.assertEqual(model_pick.default_pick(models, meta, vram_gb=4.0, use_pin=False).tag, "fake-a:1b")
 
     def test_write_cache_then_read(self):
         """The cache fix writes shared.storage.cache, with a history record, and reads back."""

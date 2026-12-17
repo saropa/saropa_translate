@@ -433,8 +433,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.trial", "benchmark"),
   // Also the forward step of Compare Models' results, "Use This Model".
   // W3: the Translate tab's blocked steps offer Use {model} and Use {model} Instead in place.
-  control("engines.make_default", "benchmark", { also: ["translate"] }),
-  control("engines.go_back", "benchmark"),
+  control("engines.make_default", "benchmark", { also: ["translate", "settings"] }),
+  // Also Setup's Undo of Make Default on the "using the automatic pick" note.
+  control("engines.go_back", "benchmark", { also: ["settings"] }),
   control("engines.remove", "benchmark"),
   // Scan for unused Ollama files and stores; delete, move, ignore and use-this-folder follow from its result.
   control("engines.blobs", "engines"),

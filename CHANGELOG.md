@@ -39,6 +39,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.11.1] - Unreleased
 
+### Added
+
+- Setup check: when the model comes from the automatic pick, the check shows "Using automatic pick: {model}" with a Make Default button that stores it in one click (nothing is downloaded or started), and Undo puts the automatic pick back; a pinned model (`SAROPA_QWEN_MODEL`) shows no button
+
 ### Fixed
 
 - Setup > Languages: files inside dependency, example, build or test-data folders (such as `dependency_overrides/.../example_l10n/app_en.arb`) are no longer offered as a second set of English files, so the "Two sets of English files" warning appears only for two real sets; when it does, it says why the file is in use, drops the guessing wording, and offers Use This File only on the file not in use
@@ -48,6 +52,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Internal
 
 - Setup > Models: one function (`suggestedAction`) now decides the action of a suggested model, and both the upgrade card and the suggested row use it, so they cannot disagree; no visible change
+- One function (`model_pick.default_pick`) now names the tool's model for the Setup check and every Engines screen action, so the two cannot disagree; the card-unreadable and pinned cases are tested
 
 ---
 

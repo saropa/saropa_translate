@@ -46,6 +46,7 @@ from .items import (
     DOWNLOAD_MODEL,
     FIXABLE,
     INSTRUCTIONS,
+    MAKE_DEFAULT,
     OK,
     SET_USER_ENV,
     UNKNOWN,
@@ -237,6 +238,12 @@ def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[Setup
     else:
         out.append(_download_item(ctx, profile, f"models.missing:{tag}", "setup.models.missing",
                                   tag, active))
+    # The model comes from the tool's automatic pick (nothing stored): say so, with the one-click Make Default
+    # that stores it. Neutral info, not a warning: the tool works as it is; the button only pins the choice.
+    # A store-probe failure does not hide it (the pick does not depend on the store).
+    if tag and (settings.get("model") or {}).get("automatic"):
+        out.append(SetupItem("models.automatic", OK, "setup.models.automatic", {"tag": tag}, neutral=True,
+                             fix_kind=MAKE_DEFAULT))
     for s in stores:
         # Only the active store matters: Ollama loads from there.
         if not s.get("active"):

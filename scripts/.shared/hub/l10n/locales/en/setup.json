@@ -26,6 +26,7 @@
   "setup.nvidia_smi.missing": "nvidia-smi is not on PATH, so free VRAM cannot be read before a load.",
   "setup.nvidia_smi.unknown": "Whether nvidia-smi is available could not be checked.",
   "setup.models.none_selected": "No translation model is selected.",
+  "setup.models.automatic": "Using automatic pick: {tag}",
   "setup.models.installed": "The selected model {tag} is installed.",
   "setup.models.missing": "The selected model {tag} is not installed ({size}).",
   "setup.models.blob_missing": "Model {tag} has a manifest but its weight file is missing ({size}).",

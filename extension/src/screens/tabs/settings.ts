@@ -75,6 +75,9 @@ const STORE_CONFLICT_ID = "ollama.store_conflict";
  * (hub/setup/items.py UPDATE_LEGACY_SETTINGS). Its button names that act, not "Set Model Folder" (no variable is written).
  */
 const LEGACY_SETTINGS_FIX = "update_legacy_settings";
+/** The neutral setup note "using the automatic pick" (hub/setup/checks.py) and the fix kind of its Make Default button. */
+const AUTOMATIC_MODEL_ID = "models.automatic";
+const MAKE_DEFAULT_FIX = "make_default";
 /** Where the "create all" confirmation sits (not a setup item id, which never holds a space). */
 const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
@@ -101,6 +104,9 @@ const controls: ControlSpec[] = [
   { fn: "pc_profile.live", label: "This PC", gate: "auto" },
   { fn: "setup.check", label: "Setup Check", gate: "auto" },
   { fn: "setup.fix", label: "Fix", gate: "write" },
+  // The "using the automatic pick" note's button and its Undo: the Engine tab's make-default and go-back.
+  { fn: "engines.make_default", label: "Make Default", gate: "write" },
+  { fn: "engines.go_back", label: "Undo", gate: "write" },
   // The same command as Fix, once per missing folder.
   { fn: "setup.fix", label: "Create All Missing Folders", gate: "write" },
   // Re-check of an unconfirmed restart (recheckFolder): a read of Ollama's log, so the gate is read.
@@ -227,6 +233,11 @@ interface FixLine {
   recheck?: { folder: string | null; since: string | null };
   /** The setup check this line was written against; a newer one makes it out of date. */
   until?: string | null;
+  /**
+   * Set on the line of a saved default (Make Default): the line then carries Undo, which restores the choice the
+   * save replaced (`engines go-back`). A reversible action runs on its click and offers Undo, never a confirmation.
+   */
+  undo?: true;
 }
 
 /** What a confirm click does. */
@@ -1850,6 +1861,8 @@ function setupRow(item: SetupItemData, ctx: TabContext) {
     // falls back to prose steps: no Copy is better than a Copy on a sentence.
     steps: item.detail === CHOOSE_MODEL_DETAIL ? []
       : item.steps || (item.instructions || []).map((text) => ({ text, copy: null })),
+    // The neutral "using the automatic pick" note: its one-click Make Default stores that model as the default.
+    makeDefault: item.state === "ok" && item.fix_kind === MAKE_DEFAULT_FIX && tag !== null,
     // An administrator-only change is never run from here: instructions with Copy instead.
     fixable: item.state === "fixable" && !item.needs_admin,
     // The button's own name when the item's fix is not the generic one (null keeps the generic label).
@@ -2124,7 +2137,8 @@ function currentLine(ctx: TabContext, result: FixLine | null | undefined): FixLi
   }
   // "Not fixed" for a step that is no longer open (done by hand since) is no longer true.
   const known = !!shown(ctx.check<PcData>("pc"))?.setup;
-  if (result.level === "problem" && result.id !== ALL_FOLDERS && known && !openItems(ctx).some((i) => i.item_id === result.id)) {
+  // The Make Default note is not an open item (it is neutral info), so its failure line must not be dropped for that.
+  if (result.level === "problem" && result.id !== ALL_FOLDERS && result.id !== AUTOMATIC_MODEL_ID && known && !openItems(ctx).some((i) => i.item_id === result.id)) {
     return null;
   }
   return result;
@@ -2265,6 +2279,96 @@ async function applyFix(ctx: TabContext, id: string): Promise<void> {
     memory.fixing = null;
   }
   ctx.requestCheck("pc", "fix applied");
+}
+
+/**
+ * Make Default on the "using the automatic pick" note: stores that model as the default (`engines make-default`,
+ * which keeps the replaced choice for Undo). One click, no confirmation: it is reversible, and it downloads and
+ * starts nothing. The outcome, with Undo, stands in the note's own card.
+ */
+async function makeDefault(ctx: TabContext, id: string): Promise<void> {
+  const memory = memoryOf(ctx);
+  // One fix at a time: a second run would take over the first one's progress.
+  if (memory.fixing) {
+    noteBusyFix(ctx, id);
+    return;
+  }
+  // Fix (review): a second click before the next check re-ran make-default, which then recorded the model just
+  // chosen as the one to go back to, so Undo could no longer restore the automatic pick. The line that carries
+  // Undo means the default is already saved: the click only redraws.
+  if (memory.fixResult?.id === id && memory.fixResult.undo) {
+    ctx.refresh();
+    return;
+  }
+  const item = (setupItems(ctx) || []).find((i) => i.item_id === id && i.fix_kind === MAKE_DEFAULT_FIX && i.state === "ok");
+  const tag = typeof item?.params?.tag === "string" ? item.params.tag : null;
+  // The note may be gone since the list was drawn (a default was stored elsewhere): say so, read the list again.
+  if (!item || !tag) {
+    noteStaleFix(ctx, id);
+    return;
+  }
+  const version = versionOf(ctx, tag) || tag;
+  memory.fixing = id;
+  memory.fixResult = null;
+  ctx.refresh();
+  try {
+    const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version }), script: "translate",
+      args: ["engines", "make-default", tag, "--format", "json"], repeat: "never", log: "always", resultInTab: true });
+    if (outcome.ok) {
+      memory.fixResult = { id, level: "ok", logRef: null, undo: true,
+        line: ctx.t("Default is now {version}. Undo puts the automatic pick back.", { version }) };
+    } else {
+      const reason = outcome.message || outcome.summary;
+      // What failed, why, and what to do: the log opens from the same line.
+      memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
+        line: ctx.t("The default was not changed. {reason} Open the log, then try again.", { reason }) };
+    }
+  } catch (err) {
+    ctx.log?.(`make default ${tag} threw: ${String((err as Error)?.message || err)}`);
+    memory.fixResult = { id, level: "problem", logRef: null,
+      line: ctx.t("The default was not changed. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) };
+  } finally {
+    // Cleared even when the run throws, so the note never spins forever.
+    memory.fixing = null;
+  }
+  // The stored choice ends the automatic pick, so the note goes at the next check.
+  ctx.requestCheck("pc", "default changed");
+  ctx.requestCheck("engines", "default changed");
+}
+
+/**
+ * Undo of Make Default: `engines go-back` restores the choice the save replaced (the automatic pick again), so the
+ * note returns at the next check. A refusal stays in the same line with its reason.
+ */
+async function undoMakeDefault(ctx: TabContext, id: string): Promise<void> {
+  const memory = memoryOf(ctx);
+  // One fix at a time, and only the line that carries the Undo.
+  if (memory.fixing || memory.fixResult?.id !== id || !memory.fixResult.undo) {
+    ctx.refresh();
+    return;
+  }
+  memory.fixing = id;
+  memory.fixResult = null;
+  ctx.refresh();
+  try {
+    const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
+      args: ["engines", "go-back", "--format", "json"], repeat: "never", log: "always", resultInTab: true });
+    if (outcome.ok) {
+      memory.fixResult = { id, level: "ok", logRef: null, line: ctx.t("Undone: the automatic pick is used again.") };
+    } else {
+      const reason = outcome.message || outcome.summary;
+      memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
+        line: ctx.t("Not undone. {reason} Open the log, then try again.", { reason }) };
+    }
+  } catch (err) {
+    ctx.log?.(`undo make default threw: ${String((err as Error)?.message || err)}`);
+    memory.fixResult = { id, level: "problem", logRef: null,
+      line: ctx.t("Not undone. {reason} Try again.", { reason: thrownReason(ctx.t, err) }) };
+  } finally {
+    memory.fixing = null;
+  }
+  ctx.requestCheck("pc", "default undone");
+  ctx.requestCheck("engines", "default undone");
 }
 
 /**
@@ -2682,6 +2786,11 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     if (typeof a.id === "string") {
       noteStaleFix(ctx, a.id);
     }
+  } else if (op === "makeDefault" && typeof a.id === "string") {
+    // Reversible, so the click is the go-ahead (owner ruling: undo, not confirm).
+    return makeDefault(ctx, a.id);
+  } else if (op === "undoDefault" && typeof a.id === "string") {
+    return undoMakeDefault(ctx, a.id);
   } else if (op === "stopFolders") {
     // The current run is stopped by the screen's stop message; this keeps the next one from starting.
     memory.stopFolders = true;
@@ -2882,6 +2991,9 @@ export const controller: TabController = {
     const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
     switch (op) {
       case "fix":
+      case "makeDefault":
+      case "undoDefault":
+        // The note's buttons run in the note's own card (its slot), like a fix in its row.
         return typeof a.id === "string" ? "fix:" + a.id : null;
       case "fixFolders":
         return "fix:" + ALL_FOLDERS;
