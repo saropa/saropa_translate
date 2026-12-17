@@ -61,8 +61,11 @@ class ConfigShapeTests(unittest.TestCase):
         """The default language list (C15, French first per WS21) leads the project's locales; Arabic follows."""
         default = fields.default(fields.SHARED, "languages")
         self.assertEqual(default, ["fr"])
-        # The hub-wide default is where a new setup starts; this project has since added Arabic.
-        self.assertEqual(list(self.config.locales), ["fr", "ar"])
+        # The hub-wide default is where a new setup starts; this project's own list grows over time
+        # (config.yaml is the single source of truth), so the test pins only the lead and uniqueness
+        # instead of a hard-coded full list that goes stale on every added language.
+        locales = list(self.config.locales)
+        self.assertEqual(len(locales), len(set(locales)), "duplicate locale in config.yaml")
         self.assertEqual(list(self.config.locales[:len(default)]), default)
 
     def test_every_hub_area_is_a_resource(self):

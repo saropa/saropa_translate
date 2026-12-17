@@ -59,7 +59,10 @@ describe("setup severity", () => {
     const fineOnly = ["setup.folder.present", "setup.store.present", "setup.store.leftover", "setup.ollama.installed", "setup.ollama.running",
       "setup.python.ok", "setup.nvidia_smi.ok", "setup.models.installed", "setup.keys.present",
       "setup.storage.engines_applied", "setup.storage.cache_applied", "setup.update.current",
-      "setup.gpu.sysmem_unread"];
+      "setup.gpu.sysmem_unread",
+      // The neutral "using the automatic pick" note is an OK item (hub/setup/checks.py _automatic_reason), so it
+      // never asks for a level; its four sentence keys are details of that one OK item.
+      "setup.models.automatic", "setup.models.automatic_no_card", "setup.models.automatic_small", "setup.models.automatic_card"];
 
     // The states the extension names itself, from the types that define them.
     const types = read("src", "checks", "types.ts");
