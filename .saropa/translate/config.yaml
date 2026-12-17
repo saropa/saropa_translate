@@ -3,7 +3,14 @@
   "name": "saropa_translate",
   "locales": [
     "fr",
-    "ar"
+    "ar",
+    "zh-CN",
+    "bn",
+    "el",
+    "bg",
+    "nl",
+    "de",
+    "hi"
   ],
   "resources": [
     {
@@ -1255,6 +1262,9 @@
         "sources": [
           "extension/package.json"
         ]
+      },
+      "file_tags": {
+        "zh-CN": "zh-cn"
       }
     },
     {
@@ -1273,6 +1283,9 @@
           "this.deps.t",
           "o.t"
         ]
+      },
+      "file_tags": {
+        "zh-CN": "zh-cn"
       }
     }
   ],
@@ -1284,5 +1297,10 @@
   "context": {
     "description": "Check, translate and review the translation files of your app or VS Code extension, with a model that runs on your own computer.",
     "audience": "Flutter software developers"
+  },
+  "varieties": {
+    "fr": {
+      "adapt": true
+    }
   }
 }
