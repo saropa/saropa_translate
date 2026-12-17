@@ -964,7 +964,7 @@
   "The translation daemon is not running; reports are read only.": "لم يتم تشغيلdaemon الترجمة؛ التقارير للقراءة فقط.",
   "The translation must be one short line.": "ترجمة السطر القصير",
   "The translation setup could not be checked.": "لم يمكن التحقق من إعداد الترجمة.",
-  "The translation setup is ready.": "تم إعداد إعداد الترجمة.",
+  "The translation setup is ready.": "إعداد الترجمة جاهز.",
   "The whole backup": "النسخ الاحتياطي الكامل",
   "The write was refused.": "تم رفض الكتابة.",
   "The write was refused. Edit the text or mark it as fine instead.": "تم رفض الكتابة. عدّل النص أو صنّفه على أنه سليم بدلاً من ذلك.",

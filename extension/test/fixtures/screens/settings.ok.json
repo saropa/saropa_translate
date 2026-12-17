@@ -2089,7 +2089,7 @@
         "set_scope": "shared",
         "set_path": "shared.backups.keep",
         "label": "Backups to keep per project and type",
-        "about": "Each change to a project saves a backup that Undo can restore. This covers every kind of backup the tool makes (settings saves, level changes, automatic removals, fixes and so on): for each project and each kind, the newest ones stay and older ones are removed. The newest backup of each kind always stays.",
+        "about": "Each change to a project saves a backup that Undo can restore. This covers every kind of backup the tool makes, such as settings saves, level changes, automatic removals and fixes. For each project and each kind, the newest ones stay. Older ones are removed. The newest backup of each kind always stays.",
         "read_only_reason": null
       },
       {

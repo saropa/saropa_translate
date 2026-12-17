@@ -1,3 +1,5 @@
 {
-  "semantic_check": {"progress": "Comparer le sens"}
+  "semantic_check": {
+    "progress": "Comparer le sens"
+  }
 }
