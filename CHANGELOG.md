@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.11.0] - Unreleased
+## [0.11.0] - 2026-12-16
 
 A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-11-0)
 
@@ -63,6 +63,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 
 - Setup > Engine > Folders shows the result of a data-folder step once, on the row that was clicked (Move Files on the Old tool data folder row, Change Folder and Use Default Folder on the Tool data folder row), where it used to appear on both rows.
 - A check-cache move that fails part way (disk full, drive removed) now deletes the half-built new folder, so the next start can move the cache; the old folder is never deleted by a failed move.
+- Setup > Engine: the Export Settings card now sits inside the closed Folders and disk section instead of showing a second button on the default screen, and the Open File link in the Format Files results uses the navigation arrow like other links that only open something.
 
 ### Internal
 
