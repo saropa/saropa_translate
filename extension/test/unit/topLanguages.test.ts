@@ -39,6 +39,12 @@ describe("top languages list", () => {
     assert.equal(c.add.length, 9);
   });
 
+  it("matches offered tags regardless of case and underscore", () => {
+    // Fix: an offered "ZH" used to miss the bare tag "zh", so Chinese was silently skipped.
+    const c = topLanguagesChoice(10, [], [{ locale: "ZH", name: "Chinese" }, { locale: "hi", name: "Hindi" }]);
+    assert.deepEqual(c.add, ["zh", "hi"]);
+  });
+
   it("has nothing to add when the whole list is included, and names what is included", () => {
     const c = topLanguagesChoice(10, TOP_LANGUAGES.slice(0, 10), ALL);
     assert.deepEqual(c.add, []);

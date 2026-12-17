@@ -495,8 +495,8 @@ export function languagesState(ctx: TabContext): LanguagesState {
     // W11: the model each language may use, from the engine check; null until it has been read.
     localeModels: localeModelsView(ctx),
     // Both lists read from the tool's settings view, in size order; null while the settings are unread.
-    topLanguages: [topChoiceOf(ctx, 10), topChoiceOf(ctx, 20)].every((c) => c !== null)
-      ? [topChoiceOf(ctx, 10), topChoiceOf(ctx, 20)] as TopLanguagesChoice[] : null,
+    // Each list is worked out once per build (it re-reads the project config), not twice.
+    topLanguages: ((tops) => tops.every((c) => c !== null) ? tops as TopLanguagesChoice[] : null)([topChoiceOf(ctx, 10), topChoiceOf(ctx, 20)]),
   };
 }
 

@@ -1406,8 +1406,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         "add-locale": ctx.t("{language} was added. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         // Add Top 10 / Top 20: one change for the whole list, so the line names the count and every language added.
-        "add-locales": ctx.t("Added {count}: {languages}. Save to the project to keep them.",
-          { count: resourceCount(value), languages: value.split("\n").filter(Boolean).map((l) => nameOf(ctx, l)).join(", ") }),
+        // Fix: one language read "Added 1: German. Save ... keep them." (plural). Two direct t() calls, as add-resources does.
+        "add-locales": (() => {
+          const languages = value.split("\n").filter(Boolean).map((l) => nameOf(ctx, l)).join(", ");
+          return resourceCount(value) === 1
+            ? ctx.t("Added {count}: {languages}. Save to the project to keep it.", { count: 1, languages })
+            : ctx.t("Added {count}: {languages}. Save to the project to keep them.", { count: resourceCount(value), languages });
+        })(),
         "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
         // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
@@ -1430,7 +1435,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           // Fix: add-locales fell into the Remove Language wording ("is back in the project's languages"), which is the
           // opposite of what Undo does for an add: it takes the added languages out again.
           done: resources ? ctx.t("Undone: the files are left out of the settings again.")
-            : op === "add-locales" ? ctx.t("Undone: the added languages are removed again.")
+            : op === "add-locales" ? (resourceCount(value) === 1 ? ctx.t("Undone: the added language is removed again.")
+              : ctx.t("Undone: the added languages are removed again."))
             : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
         ctx.refresh();
       }

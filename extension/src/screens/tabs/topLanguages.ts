@@ -49,7 +49,9 @@ export function topLanguagesChoice(count: TopCount, projectLocales: readonly str
   for (const tag of projectLocales) {
     if (!have.has(primary(tag))) { have.set(primary(tag), tag); }
   }
-  const offered = new Set(available.map((a) => a.locale));
+  // Fix: offered tags are folded (case, "_" to "-") like the project side, so a differently spelled
+  // offered tag no longer makes a listed language silently skipped.
+  const offered = new Set(available.map((a) => a.locale.replace(/_/g, "-").toLowerCase()));
   const add: string[] = [];
   const included: { locale: string; name: string }[] = [];
   for (const tag of TOP_LANGUAGES.slice(0, count)) {
