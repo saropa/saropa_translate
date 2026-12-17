@@ -66,6 +66,58 @@ function logHarness(answer: (args: string[]) => Partial<RunOutcome>, files = 3) 
   return { ...h, asked };
 }
 
+/** The harness with the tool's data folder row and (when `files` > 0) the old per-user folder that still holds files. */
+function dataHarness(answer: (args: string[]) => Partial<RunOutcome>, files: number) {
+  const h = harness(answer, { folders: [folder("ollama_models", STORE), folder("hub_data", "G:\\Models\\saropa-translate-data", { drive: "G:" })] });
+  const base = h.ctx.check;
+  const root = { new: "G:\\Models\\saropa-translate-data", default: "F:\\Ollama\\saropa-translate-data",
+    old: "C:\\Users\\u\\AppData\\Local\\saropa-translate", files, bytes_text: "1.0 GB" };
+  (h.ctx as unknown as { check: unknown }).check = (kind: string) => {
+    const c = (base as (k: string) => unknown)(kind) as { data: { cli: Record<string, unknown> } } | null;
+    if (c) { c.data.cli.data_root = root; }
+    return c;
+  };
+  (h.ctx as unknown as { setDataFolder: unknown }).setDataFolder = async () => true;
+  return h;
+}
+
+describe("folder rows: the data step's result shows once, on the clicked row", () => {
+  const rowsOf = (h: ReturnType<typeof dataHarness>) => foldersView(h.ctx, null).rows;
+  const shown = (h: ReturnType<typeof dataHarness>) => rowsOf(h).filter((r) => r.id.startsWith("hub_data") && r.outcome).map((r) => r.id);
+
+  it("Move Files shows its result on the old-folder row only", async () => {
+    const h = dataHarness(() => ({ json: { moved: 3, left: [] } }), 3);
+    await handleFolderOp("dataMove", null, h.ctx);
+    assert.deepEqual(shown(h), ["hub_data_old"]);
+    assert.match(rowsOf(h).find((r) => r.id === "hub_data_old")!.outcome!.text, /3 files moved/);
+  });
+
+  it("Change Folder and Use Default Folder show their result on the data folder row only", async () => {
+    const h = dataHarness(() => ({}), 3);
+    await handleFolderOp("dataFolderChange", null, h.ctx);
+    assert.deepEqual(shown(h), ["hub_data"]);
+    await handleFolderOp("dataFolderDefault", null, h.ctx);
+    assert.deepEqual(shown(h), ["hub_data"]);
+  });
+
+  it("a click on the data row after a Move moves the result back to the data row", async () => {
+    const h = dataHarness(() => ({ json: { moved: 3, left: [] } }), 3);
+    await handleFolderOp("dataMove", null, h.ctx);
+    await handleFolderOp("dataFolderDefault", null, h.ctx);
+    assert.deepEqual(shown(h), ["hub_data"]);
+  });
+
+  it("falls back to the data folder row once the old-folder row is gone after a full move", async () => {
+    const h = dataHarness(() => ({ json: { moved: 3, left: [] } }), 3);
+    await handleFolderOp("dataMove", null, h.ctx);
+    // The next status reads no files left in the old folder: that row disappears and the answer must not.
+    const gone = dataHarness(() => ({}), 0);
+    gone.ctx.memory = h.ctx.memory;
+    assert.deepEqual(rowsOf(gone).filter((r) => r.id === "hub_data_old"), []);
+    assert.deepEqual(shown(gone), ["hub_data"]);
+  });
+});
+
 describe("folder rows: Clean Logs on the log rows", () => {
   it("shows both log folders with their size and one Clean Logs button on the first", () => {
     const rows = foldersView(logHarness(() => ({})).ctx, null).rows.filter((r) => r.id.endsWith("_logs"));

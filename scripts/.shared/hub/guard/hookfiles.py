@@ -170,10 +170,11 @@ _HEAD = r"""#!/bin/sh
 @BAKE@data="${SAROPA_TRANSLATE_SETTINGS_DIR:-}"
 # A hook that is not committed has the data folder written in above. A committed hook cannot hold a path of this
 # PC, so it tries the places the tool puts its data, in the tool's own order (hub/settings/paths.py default_root):
-# the drive of the Ollama model folder, then the old per-user folder (data not yet moved), then the home folder.
+# the saropa-translate-data folder INSIDE the Ollama model folder (not the drive root: default_root puts it there),
+# then the old per-user folder (data not yet moved), then the home folder.
 if [ -z "$data" ]; then
-  models_drive=$(printf '%s' "${OLLAMA_MODELS:-}" | sed -n 's|^\([A-Za-z]:\)[\\/].*|\1|p')
-  for candidate in "${models_drive:+$models_drive/saropa-translate}" "${LOCALAPPDATA:+$LOCALAPPDATA/saropa-translate}" "$HOME/.saropa-translate"; do
+  models_data=$(printf '%s' "${OLLAMA_MODELS:-}" | sed -n 's|^\([A-Za-z]:[\\/].*[^\\/]\)[\\/]*$|\1/saropa-translate-data|p')
+  for candidate in "$models_data" "${LOCALAPPDATA:+$LOCALAPPDATA/saropa-translate}" "$HOME/.saropa-translate"; do
     # The first folder that holds the tool record is the data folder.
     if [ -n "$candidate" ] && [ -f "$candidate/tool.json" ]; then
       data="$candidate"

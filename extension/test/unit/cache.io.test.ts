@@ -95,6 +95,39 @@ describe("migrateCacheFolder", () => {
     assert.ok(!f.folders.has(from));
   });
 
+  it("removes only the half-built new folder when the copy fails, keeps the source, and a retry can proceed", () => {
+    const folders = new Set<string>([from]);
+    const removed: string[] = [];
+    let failCopy = true;
+    const ops: MoveOps = {
+      exists: (f) => folders.has(f),
+      rename: () => { throw sysErr("EXDEV"); },
+      // A failing copy leaves the destination behind, as cpSync does when it stops half way.
+      copy: (_a, b) => { folders.add(b); if (failCopy) { throw sysErr("ENOSPC"); } },
+      remove: (a) => { removed.push(a); folders.delete(a); },
+      mkdir: () => undefined,
+    };
+    assert.throws(() => migrateCacheFolder(from, to, ops), /ENOSPC/);
+    assert.deepEqual(removed, [to], "only the destination is removed");
+    assert.ok(folders.has(from), "the source is never deleted");
+    assert.ok(!folders.has(to), "the half-built folder is gone");
+    // The next start is not blocked by a leftover destination.
+    failCopy = false;
+    assert.equal(migrateCacheFolder(from, to, ops), true);
+    assert.ok(folders.has(to) && !folders.has(from));
+  });
+
+  it("reports the copy error even when cleaning the half-built folder also fails", () => {
+    const ops: MoveOps = {
+      exists: (f) => f === from,
+      rename: () => { throw sysErr("EXDEV"); },
+      copy: () => { throw sysErr("EIO"); },
+      remove: () => { throw sysErr("EBUSY"); },
+      mkdir: () => undefined,
+    };
+    assert.throws(() => migrateCacheFolder(from, to, ops), /EIO/);
+  });
+
   it("does nothing when there is no old folder, or the new one is already in use", () => {
     assert.equal(migrateCacheFolder(from, to, fake([], false).ops), false);
     const used = fake([from, to], false);

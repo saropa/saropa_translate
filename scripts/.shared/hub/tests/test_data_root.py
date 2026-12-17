@@ -122,6 +122,42 @@ class Migration(unittest.TestCase):
         self.assertEqual(len(list(self.new.rglob("*.moving"))), 0)
         self.assertEqual((self.old / "keys.dpapi").read_bytes(), b"secret-blob")
 
+    def test_copy_that_fails_half_way_removes_only_its_own_partial(self):
+        """A copy that wrote some bytes then failed removes its own *.moving, keeps the source and any unrelated file."""
+        (self.new / "health" / "a").mkdir(parents=True)
+        unrelated = self.new / "health" / "a" / "notes.txt"
+        unrelated.write_bytes(b"mine")
+
+        def half_then_fail(read, write, _block=None):
+            # Some bytes reach the partial file before the failure, as with a drive removed mid-copy.
+            write.write(b"half")
+            raise OSError("drive removed")
+
+        with mock.patch.object(root_migration, "_same_drive", return_value=False), \
+                mock.patch("shutil.copyfileobj", side_effect=half_then_fail):
+            done = root_migration.migrate(self.old, self.new)
+        self.assertEqual(done["moved"], 0)
+        self.assertEqual(list(self.new.rglob("*.moving")), [])
+        self.assertEqual(unrelated.read_bytes(), b"mine")
+        self.assertEqual((self.old / "health" / "a" / "files.json").read_bytes(), b"x" * 5000)
+        # A retry once the fault is gone moves everything.
+        with mock.patch.object(root_migration, "_same_drive", return_value=False):
+            again = root_migration.migrate(self.old, self.new)
+        self.assertEqual((again["moved"], again["left"]), (3, []))
+
+    def test_short_copy_is_discarded_and_source_kept(self):
+        """A copy that ends shorter than the original (no exception) is removed, never renamed into place."""
+        def short(read, write, _block=None):
+            write.write(b"s")
+
+        with mock.patch.object(root_migration, "_same_drive", return_value=False), \
+                mock.patch("shutil.copyfileobj", side_effect=short):
+            done = root_migration.migrate(self.old, self.new)
+        self.assertEqual(done["moved"], 0)
+        self.assertEqual(list(self.new.rglob("*.moving")), [])
+        self.assertFalse((self.new / "keys.dpapi").exists())
+        self.assertEqual((self.old / "keys.dpapi").read_bytes(), b"secret-blob")
+
     def test_never_overwrites_a_different_file(self):
         (self.new).mkdir()
         (self.new / "keys.dpapi").write_bytes(b"newer")

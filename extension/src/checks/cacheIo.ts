@@ -117,7 +117,22 @@ export function migrateCacheFolder(from: string, to: string, ops: MoveOps): bool
     ops.rename(from, to);
   } catch {
     // Another drive (EXDEV) or a locked folder: copy, then delete the old one only after the copy finished.
-    ops.copy(from, to);
+    try {
+      ops.copy(from, to);
+    } catch (err) {
+      // Fix: a copy that stopped half way (disk full, drive removed, locked file) left a half-built `to`. Because `to`
+      // now exists, the guard above would refuse every later start and the old cache would never move. `to` did not
+      // exist when this call began, so everything in it was created by this copy and is safe to delete. The source is
+      // never touched here. A failed cleanup is ignored: the original error is the one worth reporting.
+      try {
+        ops.remove(to);
+      } catch {
+        // Nothing more can be done; the person is told to delete the folders by hand.
+      }
+      throw err;
+    }
+    // Only a finished copy reaches here; if this delete fails, the complete copy stays (it is whole, not half-built)
+    // and the error is reported with the old folder's path.
     ops.remove(from);
   }
   return true;

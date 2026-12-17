@@ -24,10 +24,10 @@
  */
 import { ChildProcess, SpawnOptions, spawn as nodeSpawn } from "child_process";
 import * as fs from "fs";
-import * as os from "os";
 import * as path from "path";
 
 import { safeHandler } from "./errorReport";
+import { tempDir } from "./rootProbe";
 
 /** The spawn function shape (child_process.spawn, or a test double). */
 export type TreeSpawn = (file: string, args: string[], options: SpawnOptions) => ChildProcess;
@@ -225,11 +225,13 @@ export interface TreeDeps {
   tempScript?: { write: (text: string) => string | null; remove: (file: string) => void };
 }
 
-/** Real temp script handling: a private folder under os.tmpdir() holding one .js file; both are removed afterwards. */
+/** Real temp script handling: a private folder under the temp folder (tempDir) holding one .js file; both are removed afterwards. */
 const realTempScript = {
   write(text: string): string | null {
     try {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-ptree-"));
+      // tempDir() is under the data root once known (never the system drive); it falls back to os.tmpdir() only
+      // before the root is set, so the throwaway script no longer lands on C: after start-up.
+      const dir = fs.mkdtempSync(path.join(tempDir(), "saropa-ptree-"));
       const file = path.join(dir, "table.js");
       fs.writeFileSync(file, text, "utf8");
       return file;

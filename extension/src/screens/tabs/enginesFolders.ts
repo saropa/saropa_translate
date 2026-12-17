@@ -83,6 +83,8 @@ interface Memory {
   undo: { current: string | null; previous: string | null } | null;
   /** The last result of a data-folder step (Change, Use Default, Move); shown on the data rows. */
   data: FolderOutcome | null;
+  /** The row the data step was clicked on ("old" for Move Files, else "new"), so its result shows once, there. */
+  dataRow: "new" | "old";
   /** The last result of Clean Logs; shown on the row that carries the button. */
   logs: FolderOutcome | null;
 }
@@ -107,7 +109,7 @@ function mem(ctx: TabContext): Memory {
   if (held) {
     return held;
   }
-  const fresh: Memory = { busy: false, outcome: null, undo: null, data: null, logs: null };
+  const fresh: Memory = { busy: false, outcome: null, undo: null, data: null, dataRow: "new", logs: null };
   ctx.memory[KEY] = fresh;
   return fresh;
 }
@@ -210,23 +212,29 @@ export function foldersView(ctx: TabContext, llama: LlamaView | null): FoldersVi
   // The tool's data folder: Change Folder, and Use Default Folder while it is not the default.
   const root = cli.data_root;
   const data = read("hub_data");
+  // The old-folder row exists only while files remain in it; after a complete move it is gone.
+  const oldShown = !!(root?.old && root.files > 0);
+  // Fix: the data step's result used to be set on BOTH data rows, so the same sentence showed twice. It now shows once,
+  // on the row that was clicked. When that row (the old folder after a full move) is no longer listed, the result
+  // falls back to the data folder row, so the answer to the click is never lost.
+  const onOld = m.dataRow === "old" && oldShown;
   if (data) {
     const row = baseRow("hub_data", "engines.folderrow.hub_data", "engines.folderrow.missing_hub_data", data, root?.new ?? null);
     row.buttons.push({ op: "dataFolderChange", label: "engines.folder.change" });
     if (root && !sameFolder(root.new, root.default)) {
       row.buttons.push({ op: "dataFolderDefault", label: "engines.folderrow.use_default" });
     }
-    row.outcome = m.data;
+    row.outcome = onOld ? null : m.data;
     row.busy = m.busy;
     rows.push(row);
   }
   // Files still in the old per-user folder on the system drive: one plain sentence and the button that moves them.
-  if (root?.old && root.files > 0) {
+  if (root?.old && oldShown) {
     const old = baseRow("hub_data_old", "engines.folderrow.hub_data_old", "engines.folderrow.missing_hub_data", undefined, root.old);
     old.size = root.bytes_text;
     old.note = { key: "engines.folderrow.hub_data_old_note", params: { count: String(root.files), folder: root.new } };
     old.buttons.push({ op: "dataMove", label: "engines.folderrow.hub_data_move" });
-    old.outcome = m.data;
+    old.outcome = onOld ? m.data : null;
     old.busy = m.busy;
     rows.push(old);
   }
@@ -340,6 +348,8 @@ async function moveOldData(ctx: TabContext, root: CliDataRoot): Promise<void> {
   const m = mem(ctx);
   m.busy = true;
   m.data = null;
+  // Move Files lives on the old-folder row, so the result is shown there.
+  m.dataRow = "old";
   ctx.refresh();
   let outcome: Awaited<ReturnType<TabContext["run"]>>;
   try {
@@ -399,6 +409,8 @@ async function handleDataOp(op: string, ctx: TabContext): Promise<void> {
     ctx.refresh();
     return;
   }
+  // Change Folder and Use Default Folder live on the data folder row; only Move Files (set in moveOldData) uses the old row.
+  m.dataRow = op === "dataMove" ? "old" : "new";
   if (op === "dataMove") {
     await moveOldData(ctx, root);
   } else if (op === "dataFolderDefault") {

@@ -521,6 +521,30 @@ class TextTests(unittest.TestCase):
             self.assertTrue(hookfiles.has_block(added))
             self.assertEqual(hookfiles.without_block(added)[0], original)
 
+    def test_data_folder_search_order(self):
+        """A committed hook (no baked data folder) searches OLLAMA_MODELS\\saropa-translate-data first, then the old
+        per-user folder, then the home folder: the order of paths.default_root. A reorder would pick a stale record."""
+        script = hookfiles.check_script(["."], None)
+        # The first place is derived from OLLAMA_MODELS and ends in the data folder's name.
+        models_line = next(line for line in script.splitlines() if line.lstrip().startswith("models_data="))
+        self.assertIn("OLLAMA_MODELS", models_line)
+        self.assertIn("/saropa-translate-data", models_line)
+        loop = next(line for line in script.splitlines() if line.lstrip().startswith("for candidate in"))
+        first, second, third = (loop.index(marker) for marker in
+                                ('"$models_data"', "$LOCALAPPDATA/saropa-translate", "$HOME/.saropa-translate"))
+        self.assertLess(first, second)
+        self.assertLess(second, third)
+        # The candidates are only tried while no data folder came from the environment, and the first record found wins.
+        self.assertLess(script.index('if [ -z "$data" ]'), script.index("for candidate in"))
+        self.assertLess(script.index("for candidate in"), script.index("break"))
+        self.assertIn('[ -f "$candidate/tool.json" ]', script)
+
+    def test_baked_data_folder_is_set_before_the_search(self):
+        """A baked folder (hook that is never committed) is assigned before the search, so the search is skipped."""
+        script = hookfiles.check_script(["."], "D:\\Ollama\\saropa-translate-data")
+        self.assertLess(script.index("SAROPA_TRANSLATE_SETTINGS_DIR:=D:/Ollama/saropa-translate-data"),
+                        script.index('data="${SAROPA_TRANSLATE_SETTINGS_DIR:-}"'))
+
     def test_project_lines_round_trip(self):
         """Folder names with spaces and quotes survive the shell quoting."""
         for rel in (".", "a b", "it's", "x/y"):
