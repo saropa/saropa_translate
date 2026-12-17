@@ -77,6 +77,45 @@ describe("languages controller", () => {
     assert.equal(rec.runs.length, 1, "nothing runs for a language the tool does not offer");
   });
 
+  it("Add Top 10 adds the missing languages of the list in one add-locales change, skipping those the project has", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    // The fixture project has de, es, fr, it, ja, ko, pt-BR and zh: of the top 10 only these remain.
+    const state = languagesState(ctx);
+    assert.deepEqual(state.topLanguages![0].add, ["hi", "ar", "bn", "ru", "ur", "id"]);
+    await controller.handle("addTopLanguages", { count: 10 }, ctx);
+    assert.equal(rec.runs.length, 1);
+    const args = rec.runs[0].args;
+    assert.ok(args.includes("add-locales"), args.join(" "));
+    assert.equal(args[args.indexOf("--value") + 1], "hi\nar\nbn\nru\nur\nid");
+    assert.equal(controller.anchor!("addTopLanguages", { count: 10 }, ctx), "list");
+  });
+
+  it("Add Top 20 skips the languages already there and a forged count does nothing", async () => {
+    const { ctx, rec } = fakeCtx(results());
+    await controller.handle("addTopLanguages", { count: 7 }, ctx);
+    assert.equal(rec.runs.length, 0, "only 10 and 20 are lists");
+    await controller.handle("addTopLanguages", { count: 20 }, ctx);
+    const value = rec.runs[0].args[rec.runs[0].args.indexOf("--value") + 1].split("\n");
+    for (const have of ["de", "es", "fr", "it", "ja", "ko", "pt", "zh"]) { assert.ok(!value.includes(have), have); }
+    assert.equal(new Set(value).size, value.length, "no tag twice");
+  });
+
+  it("disables a button with nothing left to add and names the included languages in its tooltip", () => {
+    const base = results();
+    const conf = fixture<ProjectConfig>("project-config.ok.json");
+    const all10 = ["zh", "hi", "es", "fr", "ar", "bn", "pt", "ru", "ur", "id"];
+    const full = { ...conf, save_preview: null, config: { ...conf.config, locales: all10 } } as ProjectConfig;
+    const state = languagesState(fakeCtx({ ...base, projconf: passed("projconf", full) }).ctx);
+    assert.deepEqual(state.topLanguages![0].add, []);
+    const s = screen({ ...state, confirm: null });
+    const button = s.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Add Top 10 Languages"))[0];
+    assert.ok(button.disabled, "disabled");
+    assert.ok((button.getAttribute("title") || "").startsWith("Already included: "), button.getAttribute("title") || "");
+    assert.ok((button.getAttribute("title") || "").includes("(zh)"));
+    const top20 = s.root.findAll((e) => e.tagName === "button" && e.textContent.includes("Add Top 20 Languages"))[0];
+    assert.ok(!top20.disabled, "the top 20 still has languages to add");
+  });
+
   // Plan 6b and 9.8: removing changes only the tool's copy, which is backed up, so it runs on its click with Undo.
   it("removes on its click, in the row's own place, with no question first", async () => {
     const memory: Record<string, unknown> = {};

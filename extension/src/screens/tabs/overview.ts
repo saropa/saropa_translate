@@ -69,6 +69,7 @@ import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import { TabId } from "../protocol";
 import { OverviewSettingsView, handleOverviewSetting, overviewSettingsView } from "./projectSettings";
+import { TopCount, TopLanguagesChoice, topLanguagesChoice } from "./topLanguages";
 
 // ---- view model (the screen's js/screens/tabs/overview.js draws exactly this) ----------------------
 
@@ -984,6 +985,20 @@ function nameOf(ctx: TabContext, locale: string): string {
   return check?.languages.find((l) => l.locale === locale)?.name || config?.names[locale] || locale;
 }
 
+/**
+ * What an Add Top 10 / Top 20 Languages button would do now, read from the tool's own settings view (never from what a
+ * screen sent): the project's listed languages decide the dedupe, `available` decides what can be added. Null until
+ * the settings were read.
+ */
+export function topChoiceOf(ctx: TabContext, count: TopCount): TopLanguagesChoice | null {
+  const config = dataOf(ctx.check<ProjectConfig>("projconf"));
+  if (!config) {
+    return null;
+  }
+  return topLanguagesChoice(count, config.config.locales, config.available, new Map(Object.entries(config.names || {})
+    .map(([tag, name]) => [tag.replace(/_/g, "-").toLowerCase(), name] as const)));
+}
+
 /** A list of names for a sentence ("German, French and Spanish" is left to the reader: commas only). */
 function nameList(ctx: TabContext, locales: string[]): string {
   return locales.map((l) => nameOf(ctx, l)).join(", ");
@@ -1390,6 +1405,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       const words: Record<string, string> = {
         "add-locale": ctx.t("{language} was added. Save to the project to keep it.", { language: nameOf(ctx, value) }),
         "remove-locale": ctx.t("{language} was removed. Save to the project to keep it.", { language: nameOf(ctx, value) }),
+        // Add Top 10 / Top 20: one change for the whole list, so the line names the count and every language added.
+        "add-locales": ctx.t("Added {count}: {languages}. Save to the project to keep them.",
+          { count: resourceCount(value), languages: value.split("\n").filter(Boolean).map((l) => nameOf(ctx, l)).join(", ") }),
         "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
         // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
@@ -1409,7 +1427,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           toolCopyOnly: true,
           text: resources ? ctx.t("The settings before this change are kept as a backup.")
             : ctx.t("The language list before this change is kept as a backup."),
+          // Fix: add-locales fell into the Remove Language wording ("is back in the project's languages"), which is the
+          // opposite of what Undo does for an add: it takes the added languages out again.
           done: resources ? ctx.t("Undone: the files are left out of the settings again.")
+            : op === "add-locales" ? ctx.t("Undone: the added languages are removed again.")
             : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
         ctx.refresh();
       }
@@ -2046,6 +2067,23 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             return;
           }
           await change(ctx, "general", "add-locale", locale);
+          return;
+        }
+        case "addTopLanguages": {
+          const asked = (args as { count?: unknown } | null)?.count;
+          const choice = asked === 10 || asked === 20 ? topChoiceOf(ctx, asked) : null;
+          // Recomputed from the tool's settings at the click, so a stale or forged button adds nothing it should not
+          // and a language is never added twice.
+          if (!choice) {
+            ctx.refresh();
+            return;
+          }
+          if (!choice.add.length) {
+            // Never a silent click: say why nothing changed (the button is normally disabled in this state).
+            setResult(ctx, "general", { level: "neutral", line: ctx.t("Every language of this list is already in the project.") });
+            return;
+          }
+          await change(ctx, "general", "add-locales", choice.add.join("\n"));
           return;
         }
         case "useSource": {

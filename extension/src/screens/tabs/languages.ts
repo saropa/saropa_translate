@@ -28,7 +28,8 @@ import { TAB_IDS } from "../protocol";
 import { StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
-import { OverviewState, controller as overview, overviewState, translatedShare } from "./overview";
+import { OverviewState, controller as overview, overviewState, topChoiceOf, translatedShare } from "./overview";
+import { TopLanguagesChoice } from "./topLanguages";
 import { ManifestPlace, foundManifestPlace, manifestPlace, pickManifestPlace, resetManifestPlace } from "./manifestPlace";
 import { ProjectSettingPending, TranslateSettingsView, confirmTranslateSetting, forgetSettingConfirm, handleTranslateSetting,
   translateSettingsView } from "./projectSettings";
@@ -98,6 +99,8 @@ export interface LanguagesState {
   view: OverviewState["view"];
   /** W11: the downloaded models one language may use, and the Undo line of the newest change; null until the engine check was read. */
   localeModels: LocaleModelsView | null;
+  /** The Add Top 10 / Top 20 buttons: what each would add and what it finds already included; null until the settings were read. */
+  topLanguages: TopLanguagesChoice[] | null;
   checkedAt: string | null;
   prereq: OverviewState["prereq"];
   error: OverviewState["error"];
@@ -491,6 +494,9 @@ export function languagesState(ctx: TabContext): LanguagesState {
     lists: listsOf(ctx),
     // W11: the model each language may use, from the engine check; null until it has been read.
     localeModels: localeModelsView(ctx),
+    // Both lists read from the tool's settings view, in size order; null while the settings are unread.
+    topLanguages: [topChoiceOf(ctx, 10), topChoiceOf(ctx, 20)].every((c) => c !== null)
+      ? [topChoiceOf(ctx, 10), topChoiceOf(ctx, 20)] as TopLanguagesChoice[] : null,
   };
 }
 
@@ -563,6 +569,7 @@ export const controller: TabController = {
       case "addToList":
         return typeof a.locale === "string" ? "lang:" + a.locale : null;
       case "addLanguage":
+      case "addTopLanguages":
       case "keepDefaults":
         return "list";
       case "addResource":
@@ -651,6 +658,11 @@ export const controller: TabController = {
         // Overview's add (the result target "general"), drawn by the language list.
         ctx.memory.resultAt = "list";
         await overview.handle("addLanguage", args, ctx);
+        return;
+      case "addTopLanguages":
+        // Add Top 10 / Top 20: the same result target and Save to Project flow as the single Add button.
+        ctx.memory.resultAt = "list";
+        await overview.handle("addTopLanguages", args, ctx);
         return;
       case "removeLanguage":
         // Overview's row menu item: removes from the tool's copy on this click, with Undo on the row (plan 9.8).

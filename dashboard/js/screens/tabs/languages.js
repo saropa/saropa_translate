@@ -254,6 +254,31 @@
     ]);
   }
 
+  /**
+   * The Add Top 10 / Top 20 Languages buttons. The host decides what each adds (state.topLanguages: `add` is what a
+   * click would add, `included` is what the project already has), so the page never keeps its own copy of the lists.
+   * With nothing left to add the button is disabled and its tooltip names the languages already included: that is
+   * neutral information (nothing is wrong, nothing to fix), so it carries no warning marker. Null before the settings
+   * were read, when Add a Language is missing too.
+   */
+  function topButtons(state, ctx) {
+    if (!state.topLanguages || !state.config) { return null; }
+    return el("div", { class: "kit-actions lang-top" }, state.topLanguages.map(function (choice) {
+      const nothing = choice.add.length === 0;
+      // The tooltip of a disabled button says why: the languages of the list the project already has, by name and code.
+      const why = nothing
+        ? (choice.included.length
+          ? t("languages.top.included", { languages: choice.included.map(function (i) { return i.name + " (" + i.locale + ")"; }).join(", ") })
+          : t("languages.top.none"))
+        : null;
+      const button = kit.button({ label: t("languages.top.button", { count: choice.count }), icon: "add", kind: "secondary",
+        disabled: nothing || Boolean(state.busy), title: why,
+        onClick: function () { ctx.op("addTopLanguages", { count: choice.count }); } });
+      // A disabled button may not show its own tooltip in every webview, so the wrapper carries the same words.
+      return el("span", { class: "lang-top-item", title: why }, button);
+    }));
+  }
+
   /** The Languages part: the rows, Add a Language, and the Save to Project bar. */
   function languagesPart(state, ctx) {
     const p = parts();
@@ -269,6 +294,7 @@
         : el("p", { text: empty }),
       defaultsLine(state, ctx),
       add,
+      topButtons(state, ctx),
       state.resultAt === "list" ? p.resultLine(state.result, "general", ctx) : null,
       kit.runSlot("list"),
       p.saveBar(state, ctx)
