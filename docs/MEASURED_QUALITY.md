@@ -32,21 +32,17 @@ Per language, n = 40 per cell, good / awkward / wrong %:
 
 ### Use of Q1: the automatic model pick (decision D7, 2026-12-17)
 
-The automatic model pick and the Engines upgrade check rank the registry by these figures
-(`scripts/.shared/hub/models/model_choice.py`; the registry has no hand-kept ladder). Q1 is the
-reference test because it covers the most models (3 of the 5 runnable ones). Per card, with the
-need figures in the registry (`model_registry.json`):
+The automatic pick no longer ranks by measured quality (owner ruling: the default is just a default). One rule
+(`scripts/.shared/hub/models/model_choice.py`): for the card's memory, take the newest model line that has a
+version that fits, and in it the largest version that fits. Q1 below is the reason qwen3.5 is the newer
+line to prefer, not an input to the pick:
 
-- 5.5 GB up to under 11 GB: qwen3.5:9b (65.0% good, 5.6% wrong; need 5.5 GB measured). An 8 GB card gets it.
+- 5.5 GB or more: qwen3.5:9b (65.0% good, 5.6% wrong in Q1; need 5.5 GB measured). An 8 GB card gets it.
 - 3.0 GB up to under 5.5 GB: qwen3.5:4b (51.2% good, 14.4% wrong; need 3.0 GB is an estimate).
-- 11 GB and more: qwen3:14b stays. Q1 did not measure it, so no figure beats it, and a model that
-  needs less memory than a larger unmeasured one is not presumed better.
-- qwen3:4b has no figure; it is bounded above by the measured qwen3:8b (a smaller member of the same
-  line is not presumed better), so qwen3.5:4b outranks it.
-- No card read: the registry's `no_gpu_default` (qwen3:8b), unchanged; nothing was measured on CPU.
-- A new Q1-style measurement in `model_quality.json` changes the pick with no code change. The
-  translation cache stamp follows the model, so the first run after this change re-translates strings
-  cached under the old pick's stamp.
+- No card read, or none present: the same rule with the need of the registry's `no_gpu_default`
+  (qwen3.5:9b) as the card size.
+- A new quality measurement does not change the pick. The translation cache stamp follows the model, so
+  the first run after this change re-translates strings cached under the old pick's stamp.
 
 ## Test Q0: wrong-only check, 2026-11-19
 

@@ -139,8 +139,8 @@ class RegistryTests(unittest.TestCase):
         rep = s["default"]["replacement"]
         self.assertEqual((rep["tag"], rep["offer"], rep["download_text"], rep["disk_ok"]),
                          ("qwen4:35b-a3b", "download", "37.0 GB", True))
-        # With nobody choosing, the automatic choice on that card is still the ladder's top, not the new model.
-        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=48.0).tag, "qwen3:14b")
+        # With nobody choosing, the automatic choice on that card is still the rule's pick (qwen3.5:9b), not the new model.
+        self.assertEqual(model_pick.pick(MODELS, META, vram_gb=48.0).tag, "qwen3.5:9b")
 
     def test_qwen4_records_its_license_read_and_required_ollama(self):
         """The license counts as verified with its hash; the required Ollama is a plain note, written once."""
@@ -186,8 +186,8 @@ class RegistryTests(unittest.TestCase):
 class PickTests(unittest.TestCase):
     """B2: one choice for the old pipeline and the Engines page."""
 
-    def test_eight_gb_card_without_a_choice_gets_the_measured_best(self):
-        """D7: an 8 GB card gets qwen3.5:9b (Q1: 65% good, 5.6% wrong against qwen3:8b 45% and 16.2%)."""
+    def test_eight_gb_card_without_a_choice_gets_the_latest_generation(self):
+        """D7: an 8 GB card gets qwen3.5:9b (latest generation, largest version that fits)."""
         self.assertEqual(model_pick.pick(MODELS, META, vram_gb=8.0).tag, "qwen3.5:9b")
 
     def test_selection_wins(self):
@@ -253,14 +253,16 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(s["rollback"]["available"])
         self.assertEqual([(r["tag"], r["ends_rollback"]) for r in s["removable"]], [("qwen3:8b", True)])
 
-    def test_no_upgrade_offered_that_the_pick_would_not_choose(self):
-        """D7: qwen3.5:9b is not offered over qwen3:14b on a 12 GB card (the pick keeps 14b), but is over qwen3:8b."""
-        s = status(default_tag="qwen3:14b", card_gb=12.0, installed=("qwen3:14b", "qwen3.5:9b"))
+    def test_offer_is_the_pick_and_nothing_else(self):
+        """D7: the offer is the automatic pick for the card: qwen3.5:9b over qwen3:14b or qwen3:8b, never over itself."""
+        for default in ("qwen3:14b", "qwen3:8b"):
+            with self.subTest(default=default):
+                s = status(default_tag=default, card_gb=12.0, installed=(default, "qwen3.5:9b"))
+                self.assertEqual(s["default"]["replacement"]["tag"], "qwen3.5:9b")
+                self.assertEqual(s["default"]["state"], upgrade.OLD)
+        s = status(default_tag="qwen3.5:9b", card_gb=12.0, installed=("qwen3.5:9b",))
         self.assertIsNone(s["default"]["replacement"])
         self.assertEqual(s["default"]["state"], upgrade.CURRENT)
-        s = status(default_tag="qwen3:8b", card_gb=12.0, installed=("qwen3:8b", "qwen3.5:9b"))
-        self.assertEqual(s["default"]["replacement"]["tag"], "qwen3.5:9b")
-        self.assertEqual(s["default"]["state"], upgrade.OLD)
 
     def test_the_automatic_pick_is_current_on_every_card(self):
         """The pick and the upgrade check use one ranking: the automatic default is never reported old."""

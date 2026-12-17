@@ -57,3 +57,7 @@ test_model_choice 22 (new), test_qwen_model_ladder 14, test_engines_upgrade 78, 
 ### Warnings on touched screens
 
 No screen touched. Engines page behavior change: the default is no longer shown as old when the pick already is the best-ranked model; every existing warning keeps its fix.
+
+### Superseded (owner ruling, 2026-12-17)
+
+The owner ruled the measured-quality ranking over-engineered: the default model is just a default. The automatic pick is now one rule in `model_choice.best`, shared by `model_pick.pick` and the upgrade offer: the newest family generation with a version that fits the card, and its largest version that fits. The quality ranking, bounded siblings, reference-test choice and unmeasured-model rule were deleted with their tests, and `model_pick.load` no longer carries quality records. `no_gpu_default` is qwen3.5:9b, the one registry literal; its need is the card size the rule is applied with when no card is read or the card reports 0 GB. Pin and stored-selection precedence are unchanged. The tables above describe the replaced behavior. Picks by card size now: no card 9b (was qwen3:8b), 0 GB 9b (was 4b), 4 GB 4b, 6 GB 9b, 8 GB 9b, 12 GB 9b (was qwen3:14b), 16 GB 9b (was 14b), 24 GB 9b (was 14b).

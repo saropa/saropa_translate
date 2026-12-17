@@ -2,7 +2,7 @@
 """Qwen 3 offline machine-translation engine for the extension i18n pipeline.
 
 Calls the local Ollama daemon's native /api/chat endpoint (localhost:11434)
-with the registry-ranked Qwen model for this GPU (hub.models.model_choice). Returns
+with the registry-chosen Qwen model for this GPU (hub.models.model_choice). Returns
 translated strings or None per item so the caller can fall back to Google.
 
 Ported from the saropa.com website pipeline (``scripts/modules/i18n/i18n_qwen.py``).
@@ -100,13 +100,12 @@ _LLM_TAG_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
-# Model choice — GPU-aware selection (registry ranking)
+# Model choice — GPU-aware selection (registry rule)
 # ---------------------------------------------------------------------------
 # Fix (plans/history/2026.12/2026.12.13/engine_upgrade.md B2, D7): the ladder and the pinnable qwen3.5
 # tags were fixed lists here, apart from the hub's model table, so the two model choices could disagree
 # and neither noticed a newer model. The automatic choice is now derived from the model registry
-# (hub/models/model_registry.json: each version's ``stamp``, size and ``vram_need_gb``, plus the
-# measured quality records) by hub.models.model_choice through hub.models.model_pick, the one source of
+# (hub/models/model_registry.json: each version's ``stamp``, size and ``vram_need_gb``) by hub.models.model_choice through hub.models.model_pick, the one source of
 # truth the hub's Engines status reads too. No ladder literal is kept anywhere.
 _SHARED_DIR = Path(__file__).resolve().parent.parent
 # scripts/.shared on sys.path so ``hub`` imports; guarded so repeats do not stack.
@@ -125,7 +124,7 @@ _REGISTRY_MODELS, _REGISTRY_META = model_pick.load()
 
 # Every tag with a stamp and size, as (tag, cache stamp, pull size, VRAM need in GB) rows, for
 # SAROPA_QWEN_MODEL pins and stored selections. The automatic choice is not a list kept here: it is
-# ``model_pick.pick`` ranking these registry rows for the card.
+# ``model_pick.pick`` applying the one rule to these registry rows for the card.
 _QWEN_KNOWN_MODELS: list[tuple[str, str, str, float]] = [
     row.as_tuple() for row in model_pick.known_models(_REGISTRY_MODELS)]
 
@@ -245,7 +244,7 @@ def _select_qwen_model() -> tuple[str, str, str, str]:
     """Pick (tag, stamp, pull_size, note) for this machine.
 
     Order (hub.models.model_pick): the SAROPA_QWEN_MODEL pin, then the stored
-    model table choice, then the registry ranking by card size (model_choice.rank). The card is
+    model table choice, then the registry rule by card size (model_choice.best). The card is
     probed only when neither a pin nor a stored choice decides, so a choice
     never spawns nvidia-smi.
     """

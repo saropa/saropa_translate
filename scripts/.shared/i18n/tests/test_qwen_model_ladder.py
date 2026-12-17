@@ -68,17 +68,17 @@ class TestQwen35Pinnable(unittest.TestCase):
 
 
 class TestRegistryDerivedPick(unittest.TestCase):
-    """D7: the automatic pick is derived from the registry and the measured quality, with no ladder literal."""
+    """D7: the automatic pick is derived from the registry, with no ladder literal."""
 
     def test_no_ladder_literal_is_kept(self) -> None:
         # The module no longer holds a ladder; the pick ranks the registry rows.
         self.assertFalse(hasattr(qe, "_QWEN_MODEL_LADDER"))
         self.assertNotIn("default_ladder", qe._REGISTRY_META)
 
-    def test_vram_tiers_pick_by_measured_quality(self) -> None:
-        # One VRAM value per tier. 8 GB gets qwen3.5:9b (Q1: 65% good, 5.6% wrong against qwen3:8b 45%, 16.2%).
-        # 11 GB and more keep qwen3:14b: no Q1 figure beats it. Below 3 GB nothing fits: the smallest.
-        for vram, expected in ((24.0, "qwen3:14b"), (12.0, "qwen3:14b"), (8.0, "qwen3.5:9b"),
+    def test_vram_tiers_pick_latest_generation_largest_fit(self) -> None:
+        # One VRAM value per tier: the newest line with a fit (qwen3.5), its largest version that fits.
+        # Below 3 GB nothing fits: the smallest.
+        for vram, expected in ((24.0, "qwen3.5:9b"), (12.0, "qwen3.5:9b"), (8.0, "qwen3.5:9b"),
                                (6.0, "qwen3.5:9b"), (4.0, "qwen3.5:4b"), (2.0, "qwen3.5:4b")):
             with self.subTest(vram=vram):
                 (tag, *_rest), probe = _select(vram)
@@ -87,13 +87,12 @@ class TestRegistryDerivedPick(unittest.TestCase):
 
     def test_no_gpu_keeps_the_registry_default(self) -> None:
         (tag, *_rest), _ = _select(None)
-        self.assertEqual(tag, "qwen3:8b")
+        self.assertEqual(tag, "qwen3.5:9b")
 
     def test_new_pick_carries_the_new_cache_stamp(self) -> None:
         # The stamp follows the model, so cached strings from qwen3_8b_local are not reused by the new pick.
-        (tag, stamp, size, note), _ = _select(8.0)
+        (tag, stamp, size, _note), _ = _select(8.0)
         self.assertEqual((tag, stamp, size), ("qwen3.5:9b", "qwen3_5_9b_local", "~6.6 GB"))
-        self.assertIn("measured 65% good, 5.6% wrong", note)
 
 
 class TestOneSourceOfTruth(unittest.TestCase):

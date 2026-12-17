@@ -11,13 +11,12 @@ Order of the choice, first match wins:
 2. the stored model table choice (``translate.py models choose`` or the
    Engines page's Make default, ``model_settings.save_selection``), when it
    names an Ollama model;
-3. the best-ranked registry model that fits the card's memory
-   (``model_choice.rank``: measured quality first, today's larger-model rule where nothing is
-   measured); the smallest when none fits;
-4. ``no_gpu_default`` when no card can be read.
+3. the registry's latest family generation with a version that fits the card's memory, and in it the
+   largest version that fits (``model_choice.best``); the smallest model when none fits;
+4. no card read (or none present): the same rule with the assumed size of ``no_gpu_default``.
 
 Step 3 is derived from the registry (decision D7: no hand-kept ladder), and the Engines upgrade
-check ranks with the same function, so the two cannot disagree. Picking a model never
+check uses the same function, so the two cannot disagree. Picking a model never
 downloads, starts or contacts anything: this module only reads JSON files.
 """
 from __future__ import annotations
@@ -30,19 +29,11 @@ from pathlib import Path
 # Imported both ways: as ``hub.models.model_pick`` (hub code, qwen_engine) and
 # flat next to ``models_cli`` (which puts this folder on sys.path).
 try:
-    from hub.models import model_choice, model_quality, model_registry, model_settings
+    from hub.models import model_choice, model_registry, model_settings
 except ImportError:  # pragma: no cover - flat import path
     import model_choice  # type: ignore[no-redef]
-    import model_quality  # type: ignore[no-redef]
     import model_registry  # type: ignore[no-redef]
     import model_settings  # type: ignore[no-redef]
-
-# The error trace; scripts/.shared is on sys.path wherever this module runs, but a missing import must
-# not turn a damaged quality file into an import-time crash, so it is optional.
-try:
-    from hub import crash
-except ImportError:  # pragma: no cover - no hub package on the path
-    crash = None  # type: ignore[assignment]
 
 PIN_ENV = "SAROPA_QWEN_MODEL"
 # Where the choice came from; the status page and the old pipeline's note use these words.
@@ -132,22 +123,8 @@ def known_models(models: list[dict]) -> list[KnownModel]:
 
 
 def load(registry_path: Path | None = None) -> tuple[list[dict], dict]:
-    """``(models, meta)`` from the registry file (the tracked one unless a path is given).
-
-    The measured quality records ride in ``meta`` under ``model_choice.MEASURED_KEY`` so ``pick`` and
-    the upgrade check rank with the same evidence while both stay pure. A damaged quality store does
-    not stop a run: it is logged and nothing counts as measured (the ranking then keeps today's
-    larger-model rule).
-    """
-    meta = model_registry.load_meta(registry_path)
-    try:
-        meta[model_choice.MEASURED_KEY] = model_quality.load_store()
-    except (OSError, ValueError) as exc:
-        # Logged with context, never silent; a translation run must not die on a stats file.
-        if crash is not None:
-            crash.note("model_pick.load quality store unreadable", exc)
-        meta[model_choice.MEASURED_KEY] = []
-    return model_registry.load_registry(registry_path), meta
+    """``(models, meta)`` from the registry file (the tracked one unless a path is given)."""
+    return model_registry.load_registry(registry_path), model_registry.load_meta(registry_path)
 
 
 def stored_selection(settings_dir: str | Path | None = None) -> dict | None:
@@ -213,34 +190,29 @@ def pick(models: list[dict], meta: dict, *, vram_gb: float | None, selection: di
         stamp = row.stamp if row else derived_stamp(chosen)
         size = row.pull_size if row else (_pull_size(version) if version else "?")
         return Pick(chosen, stamp, size, f"model table selection ({chosen})", SOURCE_SELECTION, need)
-    # 4. No card read: the registry's fixed default (qwen3:8b today); without one, the second largest model.
-    if vram_gb is None:
-        tag = meta.get("no_gpu_default")
-        row = known.get(tag) if tag else None
-        if row is None:
-            mid = model_choice.middle(models)
-            row = known.get(mid.tag) if mid else None
-        # No runnable model in the registry at all is a registry defect: raise rather than guess.
-        if row is None:
-            raise ValueError("registry lists no runnable model (a version with a tag, a stamp and vram_need_gb)")
-        return Pick(row.tag, row.stamp, row.pull_size, "no NVIDIA GPU detected — using the registry's no-GPU default",
-                    SOURCE_NO_GPU, row.need_gb)
-    # 3. The best-ranked model that fits the card (one ranking, shared with the upgrade check).
-    ranked = model_choice.rank(models, meta, vram_gb)
-    if ranked:
-        best = ranked[0]
+    # 4. No card read (or none present): the same rule as step 3, with the assumed size of the registry's
+    # no-GPU default. One literal (the tag) in the registry; its need is the assumed size, so the answer is
+    # that model unless a newer family has a version needing no more (then the rule picks that one).
+    source = SOURCE_CARD
+    if vram_gb is None or vram_gb <= 0:
+        assumed = known.get(str(meta.get("no_gpu_default") or ""))
+        # A registry without a usable no-GPU default is a registry defect: raise rather than guess.
+        if assumed is None or assumed.need_gb is None:
+            raise ValueError("registry no_gpu_default names no runnable model with a known need")
+        vram_gb, source = assumed.need_gb, SOURCE_NO_GPU
+        note = "no NVIDIA GPU detected — using the registry's assumed no-GPU card size"
+    else:
+        note = None
+    # 3. The newest generation that fits, its largest version (one rule, shared with the upgrade check).
+    best = model_choice.best(models, vram_gb)
+    if best is not None:
         row = known[best.tag]
-        # The note says why: the measured figures when this pick rests on them.
-        evidence = ""
-        if best.figure and not best.bounded:
-            evidence = f"; measured {best.figure.good:.0%} good, {best.figure.wrong:.1%} wrong"
         return Pick(row.tag, row.stamp, row.pull_size,
-                    f"GPU {vram_gb:.1f} GB VRAM → {row.tag} (needs ~{row.need_gb:.1f} GB{evidence})", SOURCE_CARD,
-                    row.need_gb)
+                    note or f"GPU {vram_gb:.1f} GB VRAM → {row.tag} (needs ~{row.need_gb:.1f} GB)", source, row.need_gb)
     # None fits: the smallest, with the reason said.
     least = model_choice.smallest(models)
     if least is None:
         raise ValueError("registry lists no runnable model (a version with a tag, a stamp and vram_need_gb)")
     row = known[least.tag]
     return Pick(row.tag, row.stamp, row.pull_size,
-                f"GPU {vram_gb:.1f} GB VRAM below smallest requirement — using {row.tag}", SOURCE_CARD, row.need_gb)
+                f"GPU {vram_gb:.1f} GB VRAM below smallest requirement — using {row.tag}", source, row.need_gb)

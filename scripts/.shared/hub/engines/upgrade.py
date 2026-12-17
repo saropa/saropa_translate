@@ -208,21 +208,20 @@ def _row(models: list[dict], model: dict, version: dict, default_tag: str, defau
     }
 
 
-def _best_replacement(models: list[dict], rows: list[dict], meta: dict, card: Card,
-                      default_tag: str) -> dict | None:
+def _best_replacement(models: list[dict], rows: list[dict], card: Card, default_tag: str) -> dict | None:
     """The newer model to offer: newest family, then installed, then the largest that fits.
 
-    Fix (D7): a newer model the automatic pick ranks BELOW the default was still offered (qwen3.5:9b over
-    qwen3:14b on a 12 GB card, where the pick keeps 14b because 9b has no better measurement against
-    it). A model the shared ranking (``model_choice.rank``, the pick's own rule) holds is offered only
-    when it outranks the default; models the ranking cannot hold (no cache stamp, such as qwen3.6)
-    keep the old rule, so the two can no longer disagree.
+    A model the automatic pick can choose (``model_choice.candidates``) is offered only when it IS the
+    pick for this card (``model_choice.best``, the pick's own rule) and is not the default already, so
+    the offer and the pick cannot disagree. Models the rule cannot hold (no cache stamp, such as
+    qwen3.6) keep the old rule.
     """
-    ranking = model_choice.rank(models, meta, card.total_gb)
+    top = model_choice.best(models, card.total_gb)
     rankable = {c.tag.lower() for c in model_choice.candidates(models)}
     fitting = [r for r in rows if r["relation"] == REL_NEWER and r["fits"]
-               # Unrankable rows pass; rankable rows must beat the default in the shared ranking.
-               and (r["tag"].lower() not in rankable or model_choice.outranks(ranking, r["tag"], default_tag))]
+               # Unrankable rows pass; rankable rows must be the pick itself.
+               and (r["tag"].lower() not in rankable
+                    or (top is not None and r["tag"].lower() == top.tag.lower() != default_tag.lower()))]
     if not fitting:
         return None
     return max(fitting, key=lambda r: (model_choice.generation(models, r["family"]), bool(r["installed"]),
@@ -346,7 +345,7 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
         default_row = _row(models, {"id": model_registry.LOCAL_PREFIX + default.tag, "name": default.tag},
                            def_version or {"tag": default.tag}, default.tag, default_family, installed, card, free_disk)
         rows.insert(0, default_row)
-    replacement = _best_replacement(models, rows, meta, card, default.tag)
+    replacement = _best_replacement(models, rows, card, default.tag)
     state = default_state(default_row, replacement)
     prev_tag = (previous or {}).get("version")
     prev_installed = None if installed is None or not prev_tag else prev_tag.lower() in installed
