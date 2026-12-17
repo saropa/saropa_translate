@@ -193,6 +193,8 @@ function reportExit(context: string, file: string, args: readonly string[], resu
 /** Everything one activation holds. */
 class Extension {
   private readonly bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+  /** The click target last given to the bar (as JSON), so an unchanged target is not re-assigned (see paintStatusItem). */
+  private barCommandKey = "";
   /**
    * Fix (owner: "No output window, no log"): diagnostic lines went to the developer console only, which nobody sees.
    * They now go to the "Saropa Translate" log channel of the Output panel and to this session's dated log file in the
@@ -1273,13 +1275,23 @@ class Extension {
     // Activity plan section 3: a run under way or paused (any kind) and a check at work open Activity, the one list
     // of what runs and waits, with its controls; every other click that opens a screen opens the Translate home (W9:
     // it took over Overview's language table).
-    this.bar.command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
+    const command: string | vscode.Command = item.click === "statusMenu" ? "saropaTranslate.statusMenu"
       : item.click === "locateTool" ? "saropaTranslate.chooseRepoFolder"
         : item.click === "running" || (item.click === "paused" && paused) || item.click === "run"
           ? { command: "saropaTranslate.openScreen", title: t("Activity"), arguments: ["activity", undefined, STATUS_CLICK] }
           // A failed check's click opens the tab that shows it, with its failure card.
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab, undefined, STATUS_CLICK] }
           : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate", undefined, STATUS_CLICK] };
+    // Bug fix (click gave "Actual command not found, wanted to execute saropaTranslate.openScreen ..."): a command
+    // object with arguments is cached by the extension host under a one-time "__vsc..." id, and assigning a new object
+    // drops the previous id at once while the window still shows it until the update round-trips. This method repaints
+    // every second while a check runs, so a click often landed on a dropped id. Assign only when the command differs,
+    // so the id the window shows stays valid for as long as the click target is unchanged.
+    const key = JSON.stringify(command);
+    if (key !== this.barCommandKey) {
+      this.barCommandKey = key;
+      this.bar.command = command;
+    }
     this.bar.show();
   }
 
