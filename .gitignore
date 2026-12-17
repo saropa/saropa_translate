@@ -112,3 +112,4 @@ node_modules/
 # Generated copy of the root CHANGELOG.md (extension/tools/changelog.js, run by npm's
 # vscode:prepublish before every vsce package). The root file is the only one edited by hand.
 /extension/CHANGELOG.md
+scripts/claude-mode.ps1
