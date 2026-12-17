@@ -645,6 +645,29 @@ class CliTests(unittest.TestCase):
         self.cli("go-back")
         self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3.5:9b")
 
+    def test_go_back_expect_refuses_a_changed_default(self):
+        """Undo names the tag its Make Default stored; a different stored default refuses, and nothing is written."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        # Another window chose a third model after this click.
+        self.cli("make-default", "qwen3:14b", "--format", "json")
+        before = (self.hub / "models" / "selection.json").read_bytes()
+        code, _, err = self.cli("go-back", "--expect", "qwen3.5:9b")
+        self.assertEqual(code, 2)
+        # What failed, why, and what to do, in the same message.
+        self.assertIn("Not undone", err)
+        self.assertIn("changed after this Make Default", err)
+        self.assertIn("Setup > Models", err)
+        self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)
+        self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3:14b")
+
+    def test_go_back_expect_matching_default_undoes(self):
+        """The stored default is still the one the click set (any letter case): Undo works as before."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        code, out, err = self.cli("go-back", "--expect", "QWEN3.5:9B", "--format", "json")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(json.loads(out)["restored_auto"])
+        self.assertIsNone(model_settings.load_selection(self.hub / "models"))
+
     def test_go_back_with_nothing_remembered(self):
         """Nothing to go back to: a usage refusal, nothing written."""
         code, _, err = self.cli("go-back")
@@ -847,6 +870,36 @@ class SettingsTests(unittest.TestCase):
             restored, _ = model_settings.go_back(folder)
             self.assertEqual(restored["version"], "qwen3:8b")
             self.assertEqual(model_settings.load_selection(folder)["version"], "qwen3:8b")
+
+
+class GoBackExpectTests(unittest.TestCase):
+    """``model_settings.go_back(expect=...)`` on its own."""
+
+    def test_expect_none_keeps_the_old_swap(self):
+        """Without expect the swap needs no tag (Engines Go Back from an older screen)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            model_settings.save_selection(folder, "qwen3", "qwen3:8b", "Q4", "2026-11-29", "preferred")
+            model_settings.make_default(folder, "qwen3.5", "qwen3.5:9b", "Q4_K_M", "2026-11-29", "preferred")
+            restored, _ = model_settings.go_back(folder)
+            self.assertEqual(restored["version"], "qwen3:8b")
+
+    def test_expect_mismatch_raises_and_writes_nothing(self):
+        """A stored default other than expect raises DefaultChanged and leaves the file as it was."""
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            model_settings.save_selection(folder, "qwen3", "qwen3:8b", "Q4", "2026-11-29", "preferred")
+            model_settings.make_default(folder, "qwen3.5", "qwen3.5:9b", "Q4_K_M", "2026-11-29", "preferred")
+            before = (folder / model_settings.SELECTION_FILE).read_bytes()
+            with self.assertRaises(model_settings.DefaultChanged) as caught:
+                model_settings.go_back(folder, expect="qwen3:8b")
+            self.assertEqual(caught.exception.expected, "qwen3:8b")
+            self.assertEqual((folder / model_settings.SELECTION_FILE).read_bytes(), before)
+
+    def test_nothing_remembered_is_none_even_with_expect(self):
+        """No remembered choice stays the "nothing to go back to" answer."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(model_settings.go_back(Path(tmp), expect="qwen3:8b"))
 
 
 def windows_posix(path) -> str:

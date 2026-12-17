@@ -34,6 +34,7 @@ from .items import (
     CREATE_FOLDER,
     DOWNLOAD_MODEL,
     FIXABLE,
+    MAKE_DEFAULT,
     RESTART_OLLAMA,
     RUN_INSTALLER,
     SET_USER_ENV,
@@ -147,56 +148,92 @@ def apply(item_id: str, confirmed_by: str, *, profile: dict, settings: dict,
 
 
 def _run(kind: str | None, args: dict, ctx: SetupContext) -> dict | None:
-    """Carry out one fix kind; raise on failure (``apply`` turns it into a result).
+    """Carry out one fix kind through ``FIX_HANDLERS``; raise on failure (``apply`` turns it into a result).
 
-    Returns the restart's folder proof, None for every other kind.
+    Returns the restart's folder proof, None for every other kind. Why a table: each kind is
+    handled in exactly one place, so ``test_setup_fix_kinds`` can prove that no kind is unhandled
+    or handled twice.
     """
-    # Create a hub folder (or the missing model store folder).
-    if kind == CREATE_FOLDER:
-        Path(args["path"]).mkdir(parents=True, exist_ok=True)
-        return
-    # A hub setting goes through the C15 change request, never a direct file edit.
-    if kind == WRITE_SETTING:
-        if ctx.settings_writer is None:
-            raise RuntimeError("no settings writer")
-        ctx.settings_writer(args["key"], args["value"])
-        return
-    # A user-scope variable (Machine scope is never fixable).
-    if kind == SET_USER_ENV:
-        if ctx.env_writer is None:
-            raise RuntimeError("no environment writer")
-        ctx.env_writer.set_user(args["name"], args["value"])
-        return
-    # The download goes through the hub's client, never a shell command.
-    if kind == DOWNLOAD_MODEL:
-        if ctx.pull_client is None:
-            raise RuntimeError("no download client")
-        ctx.pull_client.pull(args["tag"])
-        return
-    # Install or upgrade with the package manager; a non-zero exit is a failure.
-    if kind == RUN_INSTALLER:
-        if ctx.command_runner is None:
-            raise RuntimeError("no command runner")
-        code = ctx.command_runner.run(list(args["argv"]))
-        if code != 0:
-            raise RuntimeError("the installer did not finish; its output above says why")
-        return
-    # Start the Ollama server detached, so it outlives this command.
-    if kind == START_OLLAMA:
-        if ctx.command_runner is None:
-            raise RuntimeError("no command runner")
-        _start_ollama(args, ctx)
-        return
-    # Quit Ollama (exact program names only) and start it again; refuses while a job runs.
-    if kind == RESTART_OLLAMA:
-        return restart_fix.restart(ctx, args)
-    # The old app's settings.json named a folder the owner moved away from, which kept the model-folder
-    # warning up with no way to clear it. One value changes, after a backup copy beside the file. The
-    # backup name is the one the preview showed (apply re-ran the check just now); the fix log records it.
-    if kind == UPDATE_LEGACY_SETTINGS:
-        legacy_settings.write_location(Path(args["path"]), args["value"], backup=args.get("backup"))
-        return None
-    raise ValueError(f"unknown fix kind {kind!r}")
+    handler = FIX_HANDLERS.get(kind or "")
+    # A kind with no handler here (or none at all) is a bug in a check, never silently skipped.
+    if handler is None:
+        raise ValueError(f"unknown fix kind {kind!r}")
+    return handler(args, ctx)
+
+
+def _fix_create_folder(args: dict, ctx: SetupContext) -> None:
+    """Create a hub folder (or the missing model store folder)."""
+    Path(args["path"]).mkdir(parents=True, exist_ok=True)
+
+
+def _fix_write_setting(args: dict, ctx: SetupContext) -> None:
+    """A hub setting goes through the C15 change request, never a direct file edit."""
+    if ctx.settings_writer is None:
+        raise RuntimeError("no settings writer")
+    ctx.settings_writer(args["key"], args["value"])
+
+
+def _fix_set_user_env(args: dict, ctx: SetupContext) -> None:
+    """A user-scope variable (Machine scope is never fixable)."""
+    if ctx.env_writer is None:
+        raise RuntimeError("no environment writer")
+    ctx.env_writer.set_user(args["name"], args["value"])
+
+
+def _fix_download_model(args: dict, ctx: SetupContext) -> None:
+    """The download goes through the hub's client, never a shell command."""
+    if ctx.pull_client is None:
+        raise RuntimeError("no download client")
+    ctx.pull_client.pull(args["tag"])
+
+
+def _fix_run_installer(args: dict, ctx: SetupContext) -> None:
+    """Install or upgrade with the package manager; a non-zero exit is a failure."""
+    if ctx.command_runner is None:
+        raise RuntimeError("no command runner")
+    code = ctx.command_runner.run(list(args["argv"]))
+    if code != 0:
+        raise RuntimeError("the installer did not finish; its output above says why")
+
+
+def _fix_start_ollama(args: dict, ctx: SetupContext) -> None:
+    """Start the Ollama server detached, so it outlives this command."""
+    if ctx.command_runner is None:
+        raise RuntimeError("no command runner")
+    _start_ollama(args, ctx)
+
+
+def _fix_restart_ollama(args: dict, ctx: SetupContext) -> dict | None:
+    """Quit Ollama (exact program names only) and start it again; refuses while a job runs."""
+    return restart_fix.restart(ctx, args)
+
+
+def _fix_update_legacy_settings(args: dict, ctx: SetupContext) -> None:
+    """Point the old app's settings.json at the folder in use.
+
+    The old app's settings.json named a folder the owner moved away from, which kept the model-folder
+    warning up with no way to clear it. One value changes, after a backup copy beside the file. The
+    backup name is the one the preview showed (apply re-ran the check just now); the fix log records it.
+    """
+    legacy_settings.write_location(Path(args["path"]), args["value"], backup=args.get("backup"))
+
+
+# Every fix kind ``setup fix`` applies, one handler each (keys are exactly ``FIX_KINDS``).
+FIX_HANDLERS = {
+    CREATE_FOLDER: _fix_create_folder,
+    WRITE_SETTING: _fix_write_setting,
+    SET_USER_ENV: _fix_set_user_env,
+    DOWNLOAD_MODEL: _fix_download_model,
+    RUN_INSTALLER: _fix_run_installer,
+    START_OLLAMA: _fix_start_ollama,
+    RESTART_OLLAMA: _fix_restart_ollama,
+    UPDATE_LEGACY_SETTINGS: _fix_update_legacy_settings,
+}
+
+# Fix kinds the Setup screen runs itself, as the named hub command, because they are one-click and
+# reversible rather than confirmed hub fixes: ``setup fix`` never applies them (their item is neutral
+# info, not fixable). Disjoint from ``FIX_HANDLERS``: a kind is handled in exactly one of the two.
+SCREEN_RUN_KINDS = {MAKE_DEFAULT: ("engines", "make-default")}
 
 
 # Seam: the pause between checks of a started server (tests replace it).

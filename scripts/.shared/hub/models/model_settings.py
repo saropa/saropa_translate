@@ -135,11 +135,28 @@ def make_default(folder: Path, model_id: str, tag: str, quant: str | None,
     return selection, previous
 
 
-def go_back(folder: Path) -> tuple[dict, dict] | None:
+class DefaultChanged(Exception):
+    """The stored default is no longer the one the caller's click set, so going back would overwrite a newer choice.
+
+    Fields: ``expected`` is the tag the caller expected to find stored.
+    """
+
+    def __init__(self, expected: str):
+        super().__init__(expected)
+        self.expected = expected
+
+
+def go_back(folder: Path, *, expect: str | None = None) -> tuple[dict, dict] | None:
     """Swap the global choice with the remembered one; returns ``(restored, now_previous)`` or None.
 
     Swapped rather than dropped, so a second Go back returns to the newer
     model. None when nothing is remembered (no Make default happened yet).
+
+    *expect* is the tag the caller's own Make Default stored (Setup's Undo). Fix: Undo swapped
+    whatever default was stored at that moment, so after another window or the command line chose a
+    third model, Undo silently replaced that newer choice. When *expect* is given and the stored
+    choice is not that tag (compared without case), nothing is written and ``DefaultChanged`` is
+    raised. Without *expect* the behavior is unchanged.
     """
     data = _read_json(folder / SELECTION_FILE, {})
     previous = data.get("previous_selection")
@@ -147,6 +164,10 @@ def go_back(folder: Path) -> tuple[dict, dict] | None:
     if not previous:
         return None
     current = data.get("selection")
+    stored = ((current or {}).get("version") or "").lower()
+    # The default moved on since the caller's click: refuse before writing anything.
+    if expect is not None and stored != expect.strip().lower():
+        raise DefaultChanged(expect)
     # The remembered state was "nobody chose": restoring it removes the stored choice.
     restored = None if previous.get("auto") else previous
     _write_json(folder / SELECTION_FILE, {**data, "schema": SCHEMA, "selection": restored,

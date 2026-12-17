@@ -42,6 +42,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Added
 
 - Setup check: when the model comes from the automatic pick, the check shows "Using automatic pick: {model}" with a Make Default button that stores it in one click (nothing is downloaded or started), and Undo puts the automatic pick back; a pinned model (`SAROPA_QWEN_MODEL`) shows no button
+- Setup check: the "Using automatic pick" note now says why that model was chosen, for example "Chosen because the graphics card has 12 GB and this model needs 8 GB"; without a readable graphics card it says the card was not detected and the model is the default for machines without one
 - Setup > Languages: "Model for each language" is now a collapsible section (open by default); each row shows the language's flag, and a single select whose first option is "Default (model name)" applies a pick at once with Undo, replacing the Default label, Use Model and Use the Default buttons
 - Setup > Languages: Add Top 10 Languages and Add Top 20 Languages buttons add every language of the list (most total speakers, English excluded) the project does not already have, in one change with Undo and the Save to Project bar; a button with nothing left to add is disabled and its tooltip lists the languages already included
 
@@ -50,11 +51,13 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: files inside dependency, example, build or test-data folders (such as `dependency_overrides/.../example_l10n/app_en.arb`) are no longer offered as a second set of English files, so the "Two sets of English files" warning appears only for two real sets; when it does, it says why the file is in use, drops the guessing wording, and offers Use This File only on the file not in use
 - Setup > Models: a suggested upgrade model whose upgrade card is not shown (set aside with Not Now, or the model in use is not marked old) had no visible button on its row, only the hidden "..." menu; the row now carries Show Suggestion Again, Download, or Make Default (when the model is already on this PC, so no download is offered)
 - Setup check: "No translation model is chosen" no longer shows when no model was picked by hand; the check now follows the same automatic pick the Engines screen shows, so it reports that model as installed or offers its download
+- Setup check and Setup > Models: Undo after Make Default (`engines go-back`) no longer overwrites a default chosen elsewhere in between; it refuses in the same card, saying the default changed after this Make Default and to pick the model again on Setup > Models
 
 ### Internal
 
 - Setup > Models: one function (`suggestedAction`) now decides the action of a suggested model, and both the upgrade card and the suggested row use it, so they cannot disagree; no visible change
 - One function (`model_pick.default_pick`) now names the tool's model for the Setup check and every Engines screen action, so the two cannot disagree; the card-unreadable and pinned cases are tested
+- Setup fixes: each fix kind is handled in one place (`fixes.FIX_HANDLERS` for the kinds `setup fix` applies, `fixes.SCREEN_RUN_KINDS` for `make_default`, which the Setup screen runs as `engines make-default`), and a test fails when a kind is unhandled or handled twice
 
 ---
 

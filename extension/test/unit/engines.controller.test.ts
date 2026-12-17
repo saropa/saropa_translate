@@ -543,7 +543,8 @@ describe("engines actions", () => {
     assert.ok(before.followUps?.goBack, "the status offers Go Back");
     await controller.handle("goBack", null, c.ctx);
     assert.equal(c.asked.length, 0);
-    assert.deepEqual(c.runs[0].args, ["engines", "go-back", "--format", "json"]);
+    // The stored default on screen is named, so the tool refuses when it was changed elsewhere since.
+    assert.deepEqual(c.runs[0].args, ["engines", "go-back", "--expect", "qwen3.5:9b", "--format", "json"]);
     assert.notEqual(c.runs[0].ownerGo, true);
     assert.ok(c.requested.includes("engines"));
     const notice = (controller.state(c.ctx) as EnginesView).defaultChange;

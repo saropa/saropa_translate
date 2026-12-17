@@ -8,7 +8,7 @@ Command (``scripts/translate.py engines ...``)::
     engines check-model TAG [--format text|jsonl]
     engines trial        [--old TAG] [--new TAG] [--size 20|50|100] [--locale L ...] [--format text|json]
     engines make-default TAG [--format text|json]
-    engines go-back      [--format text|json]
+    engines go-back      [--expect TAG] [--format text|json]
     engines remove TAG   [--format text|json]
     engines old-strings  [--project NAME ...] [--old-model GLOB ...] [--format text|json]
     engines ollama install|update|start [--format text|jsonl]
@@ -236,6 +236,9 @@ def configure(parser) -> None:
         p.add_argument("--format", choices=choices, default="text", help=t("engines.opt.format"))
         if name in ("pull", "make-default", "remove", "check-model"):
             p.add_argument("tag", help=t("engines.opt.tag"))
+        if name == "go-back":
+            # Setup's Undo names the tag its Make Default stored; a different stored default refuses the swap.
+            p.add_argument("--expect", default=None, metavar="TAG", help=t("engines.opt.expect"))
         if name == "nllb-folder":
             p.add_argument("path", help=t("engines.opt.path"))
         if name == "ollama-signin":
@@ -808,7 +811,12 @@ def _tier(models: list[dict], folder: Path, model_id: str) -> str:
 
 def _go_back(args, root: Path) -> int:
     """``go-back``: restore the choice the last make-default replaced."""
-    swapped = model_settings.go_back(Path(root) / "models")
+    try:
+        swapped = model_settings.go_back(Path(root) / "models", expect=getattr(args, "expect", None))
+    except model_settings.DefaultChanged as exc:
+        # Undo of a Make Default whose result was replaced since: say what, why and what to do; nothing was written.
+        _common.err(t("engines.go_back.changed", tag=exc.expected))
+        return _common.USAGE
     if swapped is None:
         _common.err(t("engines.go_back.none"))
         return _common.USAGE

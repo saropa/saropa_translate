@@ -78,6 +78,8 @@ const LEGACY_SETTINGS_FIX = "update_legacy_settings";
 /** The neutral setup note "using the automatic pick" (hub/setup/checks.py) and the fix kind of its Make Default button. */
 const AUTOMATIC_MODEL_ID = "models.automatic";
 const MAKE_DEFAULT_FIX = "make_default";
+/** The tool's exit code for a refusal it explains in one plain sentence (hub/cli/_common.py USAGE). */
+const USAGE_EXIT = 2;
 /** Where the "create all" confirmation sits (not a setup item id, which never holds a space). */
 const ALL_FOLDERS = "all folders";
 const BUILD_MODES = ["full", "check", "test", "package", "screens"];
@@ -238,6 +240,8 @@ interface FixLine {
    * save replaced (`engines go-back`). A reversible action runs on its click and offers Undo, never a confirmation.
    */
   undo?: true;
+  /** With `undo`: the tag Make Default stored; Undo names it so a later change of the default is not overwritten. */
+  madeTag?: string;
 }
 
 /** What a confirm click does. */
@@ -2315,7 +2319,7 @@ async function makeDefault(ctx: TabContext, id: string): Promise<void> {
     const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version }), script: "translate",
       args: ["engines", "make-default", tag, "--format", "json"], repeat: "never", log: "always", resultInTab: true });
     if (outcome.ok) {
-      memory.fixResult = { id, level: "ok", logRef: null, undo: true,
+      memory.fixResult = { id, level: "ok", logRef: null, undo: true, madeTag: tag,
         line: ctx.t("Default is now {version}. Undo puts the automatic pick back.", { version }) };
     } else {
       const reason = outcome.message || outcome.summary;
@@ -2347,14 +2351,23 @@ async function undoMakeDefault(ctx: TabContext, id: string): Promise<void> {
     ctx.refresh();
     return;
   }
+  // Read before the line is cleared: the tag this click's Make Default stored.
+  const madeTag = memory.fixResult.madeTag;
   memory.fixing = id;
   memory.fixResult = null;
   ctx.refresh();
   try {
+    // Fix: Undo swapped whatever default was stored, so a default chosen elsewhere since was overwritten. The tool
+    // now refuses unless the stored default is still the one this click set (`--expect`).
     const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
-      args: ["engines", "go-back", "--format", "json"], repeat: "never", log: "always", resultInTab: true });
+      args: ["engines", "go-back", ...(madeTag ? ["--expect", madeTag] : []), "--format", "json"], repeat: "never",
+      log: "always", resultInTab: true });
     if (outcome.ok) {
       memory.fixResult = { id, level: "ok", logRef: null, line: ctx.t("Undone: the automatic pick is used again.") };
+    } else if (outcome.code === USAGE_EXIT && outcome.message) {
+      // The tool's own refusal (the default changed since, or nothing is remembered) already says what failed, why
+      // and what to do, in plain words; a log would add nothing, and "try again" would be wrong.
+      memory.fixResult = { id, level: "problem", logRef: null, line: outcome.message };
     } else {
       const reason = outcome.message || outcome.summary;
       memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,

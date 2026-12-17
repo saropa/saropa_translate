@@ -220,6 +220,31 @@ def _download_item(ctx: SetupContext, profile: dict, item_id: str, detail: str,
                      fix_kind=DOWNLOAD_MODEL, fix_args={"tag": tag, "download_bytes": size})
 
 
+def _automatic_reason(tag: str, model: dict) -> tuple[str, dict]:
+    """The automatic-pick note's sentence key and params: the card's size against the model's need.
+
+    Why one sentence per case (the model name stays in it once): the pick is a plain function of the
+    card, so the note says which. No card read: the registry's default for machines without one. A
+    card smaller than the smallest model needs: the smallest model is used. Without the registry's
+    size for the tag the note keeps the short form, never a guessed number.
+    """
+    card, need = model.get("card_gb"), model.get("need_gb")
+    # Settings that carry no reason at all (a caller that did not read the card): the short form.
+    if "card_gb" not in model:
+        return "setup.models.automatic", {"tag": tag}
+    # No card reading: the pick is the no-card default whatever the model needs.
+    if card is None:
+        return "setup.models.automatic_no_card", {"tag": tag}
+    # A card was read but the registry has no size for this tag: nothing to compare.
+    if need is None:
+        return "setup.models.automatic", {"tag": tag}
+    params = {"tag": tag, "card": f"{card:g}", "need": f"{need:g}"}
+    # The card is smaller than every model: the smallest is used, as the Engines screen says.
+    if card < need:
+        return "setup.models.automatic_small", params
+    return "setup.models.automatic_card", params
+
+
 def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[SetupItem]:
     """The selected model is installed; models with missing weights get downloaded again."""
     out: list[SetupItem] = []
@@ -242,8 +267,8 @@ def _model_items(ctx: SetupContext, profile: dict, settings: dict) -> list[Setup
     # that stores it. Neutral info, not a warning: the tool works as it is; the button only pins the choice.
     # A store-probe failure does not hide it (the pick does not depend on the store).
     if tag and (settings.get("model") or {}).get("automatic"):
-        out.append(SetupItem("models.automatic", OK, "setup.models.automatic", {"tag": tag}, neutral=True,
-                             fix_kind=MAKE_DEFAULT))
+        detail, params = _automatic_reason(tag, settings["model"])
+        out.append(SetupItem("models.automatic", OK, detail, params, neutral=True, fix_kind=MAKE_DEFAULT))
     for s in stores:
         # Only the active store matters: Ollama loads from there.
         if not s.get("active"):

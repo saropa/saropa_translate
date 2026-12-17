@@ -46,3 +46,16 @@ without `selection.json` (tag set, file not created), stored selection wins (pic
 ### Warnings on the touched screen (Setup > Setup check) and their fixes
 
 - No model chosen: Choose a Model. Model missing or weight file missing: Download button. Missing folder: Create button (Create All for two or more). Ollama missing or old: install or upgrade button, else steps. Ollama not running: Start Ollama. Model folder conflict: Set Model Folder and Show Model Folders. Items the person works on elsewhere (steps, keys, Python, graphics settings) and items that could not be checked: Re-check. The automatic-pick note is neutral info with its Make Default button, not a warning. None without a fix.
+
+## Finish Report: Undo guard, one fix-kind registry, and the reason for the automatic pick
+
+- Undo guard: `engines go-back --expect TAG` (`model_settings.go_back(expect=)`, raises `DefaultChanged`) refuses and writes nothing when the stored default is not TAG (case-insensitive). The Setup note's Undo passes the tag its own Make Default stored; the Engines tab's Go Back passes the stored default on screen (only when the default's source is the stored selection). The refusal (exit 2) is one plain sentence in the same card: what failed, why (the default changed after this Make Default), what to do (pick the model again on Setup > Models), with no log and no "try again". Without `--expect` the behavior is unchanged.
+- Fix kinds: `fixes._run` dispatches through `FIX_HANDLERS` (the 8 `FIX_KINDS`); `SCREEN_RUN_KINDS` holds `make_default` (run by the Setup screen as `engines make-default`). `tests/test_setup_fix_kinds.py` proves the tables are disjoint, cover FIX_KINDS plus make_default, cover every `fix_kind=` named in `hub/setup/*.py`, and that an unhandled kind raises.
+- Reason for the pick: `c15.automatic_pick` (one card read) returns tag, source, card GB and need GB; `automatic_pick_tag` wraps it. The note has four sentences by case (card fits, card smaller than the smallest model, card not detected, no size known), each naming the model once: `setup.models.automatic_card|_small|_no_card` in `setup.json` and `settings.en.json`.
+- Tests: test_setup_fix_kinds 3, test_setup_checks 29, test_setup_prereqs 38, test_engines_upgrade 71, test_setup_fixes 18 (1 skipped); `scripts/build.py check` passes. Extension tests edited (settings.tab.test.ts: Undo args, refusal in the card, the three reason sentences; engines.controller.test.ts: go-back args) but NOT run: free RAM was 1.56 GB and 1.14 GB, under the 2 GB gate, and `npx tsc` was not run.
+- Code review (low): no findings.
+
+### Warnings on the touched screens and their fixes
+
+- Setup > Setup check: No model chosen: Choose a Model. Model missing or weight file missing: Download button. Missing folder: Create (Create All for two or more). Ollama missing or old: install or upgrade button, else steps. Ollama not running: Start Ollama. Model folder conflict: Set Model Folder and Show Model Folders. Items worked on elsewhere and unchecked items: Re-check. The automatic-pick note is neutral info with Make Default; its Undo refusal states the next step in its own card. None without a fix.
+- Setup > Engine: Go Back failure shows on the run bar with the tool's sentence; the tab's other warnings are untouched and keep their fixes.

@@ -1459,13 +1459,16 @@ async function applyGoBack(ctx: TabContext): Promise<void> {
   const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
   // Read before the run: the status may be read again while the default saves.
   const llamaInUse = !!llamaStatus(ctx)?.in_use;
+  // Fix: the swap used whatever default was stored when it ran, so a default changed elsewhere after this screen
+  // was drawn was overwritten. With a stored default on screen the tool refuses unless it is still that one.
+  const expectStored = cli?.default?.source === "selection" && cli.default.tag ? ["--expect", cli.default.tag] : [];
   const version = versionLabel(ctx, target);
   // A notice or failure from an earlier change must not stand while this one saves.
   delete ctx.memory[DEFAULT_CHANGE];
   delete ctx.memory[LLAMA_KEPT];
   ctx.refresh();
   const outcome = await ctx.run({ label: ctx.t("Going back to the previous model"), script: "translate",
-    args: ["engines", "go-back", "--format", "json"], log: "always" });
+    args: ["engines", "go-back", ...expectStored, "--format", "json"], log: "always" });
   // Go Back changes the default too, so a llama.cpp model in use would outrank it the same way.
   await finishDefaultChange(ctx, outcome, llamaInUse, { version, previousTag, previousVersion, tag: target });
   ctx.requestCheck("engines", "goBack");

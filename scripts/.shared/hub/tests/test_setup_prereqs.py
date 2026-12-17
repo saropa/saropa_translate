@@ -295,25 +295,58 @@ class C15BridgeTests(unittest.TestCase):
 
     def test_read_defaults(self):
         """An empty hub root and no pickable model: the root path only (no model, no cache override)."""
-        with mock.patch.object(c15, "automatic_pick_tag", return_value=None):
+        with mock.patch.object(c15, "automatic_pick", return_value=None):
             self.assertEqual(c15.settings_from_hub(self.root), {"paths": {"root": str(self.root)}})
+
+    @staticmethod
+    def _picked(tag, card_gb, need_gb, source="card"):
+        """The shape ``c15.automatic_pick`` returns, for the tests that stand in for it."""
+        return {"tag": tag, "source": source, "card_gb": card_gb, "need_gb": need_gb}
+
+    def test_automatic_pick_reports_card_and_need(self):
+        """The pick carries the card reading and the model's need (the note's reason); no card gives None."""
+        from hub.models import model_pick
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(model_pick.PIN_ENV, None)
+            got = self._pick_full(8.0)
+            self.assertEqual((got["tag"], got["source"], got["card_gb"], got["need_gb"]), ("fake-mid:8b", "card", 8.0, 6.0))
+            got = self._pick_full(None)
+            self.assertEqual((got["tag"], got["source"], got["card_gb"]), ("fake-small:4b", "no_gpu", None))
+
+    def _pick_full(self, card_gb):
+        """``c15.automatic_pick`` with the same fakes as ``_pick_with`` (no card, registry file or network)."""
+        from hub.engines import upgrade
+        from hub.models import model_pick
+        from hub.pc_profile import collect, live
+
+        def row(tag, need):
+            return {"tag": tag, "stamp": tag.replace(":", "_"), "size": "5 GB", "vram_need_gb": {"value": need}}
+        models = [{"id": "fake", "engine": "ollama", "versions": [row("fake-big:14b", 10), row("fake-mid:8b", 6),
+                                                                   row("fake-small:4b", 3)]}]
+        meta = {"default_ladder": ["fake-big:14b", "fake-mid:8b", "fake-small:4b"], "no_gpu_default": "fake-small:4b"}
+        with mock.patch.object(model_pick, "load", return_value=(models, meta)), \
+                mock.patch.object(collect, "default_context", return_value=None), \
+                mock.patch.object(live, "SystemResources", return_value=None), \
+                mock.patch.object(upgrade, "read_card", return_value=upgrade.Card(card_gb)):
+            return c15.automatic_pick(self.root)
 
     def test_automatic_pick_without_selection_file(self):
         """No selection.json: the tool's automatic pick is the model tag, and nothing is written."""
         from hub.models import model_pick
         env = {k: v for k, v in os.environ.items() if k != model_pick.PIN_ENV}
         with mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(c15, "automatic_pick_tag", return_value="fake-auto:9b"):
+                mock.patch.object(c15, "automatic_pick", return_value=self._picked("fake-auto:9b", 12.0, 8.0)):
             got = c15.settings_from_hub(self.root)
         # The flag lets the setup check say "using automatic pick" and offer Make Default.
-        self.assertEqual(got["model"], {"tag": "fake-auto:9b", "automatic": True})
+        # The card reading and the model's need ride along, so the note can say why this model.
+        self.assertEqual(got["model"], {"tag": "fake-auto:9b", "automatic": True, "card_gb": 12.0, "need_gb": 8.0})
         self.assertFalse((self.root / "models" / "selection.json").exists())
 
     def test_stored_selection_beats_automatic_pick(self):
         """A stored selection is used and the automatic pick is never consulted."""
         from hub.models import model_settings
         model_settings.save_selection(self.root / "models", "fake", "fake-chosen:8b", None, "2026-01-01", "unclear")
-        with mock.patch.object(c15, "automatic_pick_tag", side_effect=AssertionError("not consulted")):
+        with mock.patch.object(c15, "automatic_pick", side_effect=AssertionError("not consulted")):
             got = c15.settings_from_hub(self.root)
         self.assertEqual(got["model"], {"tag": "fake-chosen:8b"})
 
@@ -321,7 +354,7 @@ class C15BridgeTests(unittest.TestCase):
         """A shell pin outranks a stored default, so the pinned tag is checked but flagged as no automatic pick."""
         from hub.models import model_pick
         with mock.patch.dict(os.environ, {model_pick.PIN_ENV: "fake-pinned:1b"}), \
-                mock.patch.object(c15, "automatic_pick_tag", return_value="fake-pinned:1b"):
+                mock.patch.object(c15, "automatic_pick", return_value=self._picked("fake-pinned:1b", None, None, "pin")):
             got = c15.settings_from_hub(self.root)
         self.assertEqual(got["model"], {"tag": "fake-pinned:1b"})
 

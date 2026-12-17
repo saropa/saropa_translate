@@ -225,6 +225,27 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(item.params, {"tag": "fake-new:9b"})
         self.assertTrue(item.as_dict()["neutral"])
 
+    def test_automatic_note_says_why(self):
+        """The note names the card against the model's need, the model once; no card or no size say what was used."""
+        def note(**more):
+            settings = dict(self.settings, model={"tag": "fake-new:9b", "automatic": True, **more})
+            return find_item(check_all(load("profile_ok"), settings, ctx()), "models.automatic")
+        item = note(card_gb=12.0, need_gb=8.0)
+        self.assertEqual((item.detail, item.params), ("setup.models.automatic_card", {"tag": "fake-new:9b", "card": "12", "need": "8"}))
+        item = note(card_gb=2.0, need_gb=3.5)
+        self.assertEqual((item.detail, item.params["card"], item.params["need"]), ("setup.models.automatic_small", "2", "3.5"))
+        self.assertEqual(note(card_gb=None, need_gb=6.0).detail, "setup.models.automatic_no_card")
+        # A card with no registry size for the tag: the short form, no invented number.
+        item = note(card_gb=12.0, need_gb=None)
+        self.assertEqual((item.detail, item.params), ("setup.models.automatic", {"tag": "fake-new:9b"}))
+        # Each sentence names the model once and fills every placeholder.
+        loc = Localizer(locale="en", read_os=False)
+        for kw in ({"card_gb": 12.0, "need_gb": 8.0}, {"card_gb": 2.0, "need_gb": 3.5}, {"card_gb": None, "need_gb": 6.0}):
+            n = note(**kw)
+            text = loc.t(n.detail, **n.params)
+            self.assertEqual(text.count("fake-new:9b"), 1, text)
+            self.assertNotIn("{", text)
+
     def test_stored_model_has_no_automatic_note(self):
         """A stored or absent selection adds no automatic-pick note."""
         items = check_all(load("profile_ok"), self.settings, ctx())

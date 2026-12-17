@@ -1036,9 +1036,41 @@ describe("settings screen", () => {
     assert.equal(after.buttons("Undo").length, 1);
     // Undo restores the replaced choice (the automatic pick again) with go-back.
     await r.op("undoDefault", { id: "models.automatic" });
-    assert.deepEqual(r.runs.at(-1)!.args, ["engines", "go-back", "--format", "json"]);
+    // Undo names the tag this click stored, so the tool can refuse when the default changed since.
+    assert.deepEqual(r.runs.at(-1)!.args, ["engines", "go-back", "--expect", "qwen3.5:9b", "--format", "json"]);
     assert.equal(r.state().fixResult.undo, undefined);
     assert.equal(r.state().fixResult.level, "ok");
+  });
+
+  it("Undo refused because the default changed since says why and what to do, in the note's card, with no log", async () => {
+    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) } });
+    await r.op("makeDefault", { id: "models.automatic" });
+    const refusal = "Not undone: the default is no longer qwen3.5:9b. It changed after this Make Default, and going back would overwrite the newer choice. Pick the model again on Setup > Models.";
+    // The tool's usage refusal (exit code 2) carries the sentence.
+    (r.ctx as Any).run = (request: Any) => {
+      r.runs.push(request);
+      return Promise.resolve({ ok: false, code: 2, reason: "exit", json: null, log: "L.log", summary: "The run did not finish.", message: refusal });
+    };
+    await r.op("undoDefault", { id: "models.automatic" });
+    const s = r.state();
+    assert.equal(s.fixResult.level, "problem");
+    assert.equal(s.fixResult.line, refusal);
+    assert.equal(s.fixResult.undo, undefined);
+    // The sentence stands in the note's own card.
+    const card = screen(s).root.findAll((e) => e.classList.contains("set-note") && e.textContent.includes(refusal));
+    assert.equal(card.length, 1);
+  });
+
+  it("the automatic note says why the model was chosen, naming it once", () => {
+    const withReason = (detail: string, params: Record<string, unknown>) =>
+      screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [{ ...automaticNote, detail, params }] }) } }).state()).root.textContent;
+    const text = withReason("setup.models.automatic_card", { tag: "qwen3.5:9b", card: "12", need: "8" });
+    assert.ok(text.includes("Chosen because the graphics card has 12 GB and this model needs 8 GB."), text);
+    assert.equal(text.split("qwen3.5:9b").length - 1, 1, text);
+    assert.ok(withReason("setup.models.automatic_small", { tag: "qwen3.5:9b", card: "2", need: "3.5" })
+      .includes("The graphics card has 2 GB, less than the 3.5 GB this model needs."));
+    assert.ok(withReason("setup.models.automatic_no_card", { tag: "qwen3.5:9b" })
+      .includes("Graphics card not detected; this is the default for machines without one."));
   });
 
   it("a failed Make Default says why, with the log, in the note's own card", async () => {

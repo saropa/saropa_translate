@@ -38,13 +38,15 @@ class SettingRefused(RuntimeError):
     """The settings library did not apply a setup fix's change (``apply`` logs it as failed)."""
 
 
-def automatic_pick_tag(base: Path) -> str | None:
-    """The tag the tool uses when nobody has chosen: the Engines screen's automatic pick.
+def automatic_pick(base: Path) -> dict | None:
+    """The automatic pick and why: ``{"tag", "source", "card_gb", "need_gb"}``, or None when nothing can be picked.
 
     Why: with no selection.json the tool still runs a model (``model_pick.pick``: pin, else the
     largest ladder size that fits the card). The setup check reported "no model chosen" while
-    that model was in use. Read only: reads the registry and the card (nvidia-smi) and writes
-    nothing, never selection.json. Returns None when no model can be picked (registry unreadable).
+    that model was in use, and then could not say why that model. Read only: reads the registry and
+    the card (nvidia-smi) once and writes nothing, never selection.json. ``source`` is the
+    ``model_pick`` source word (``card``, ``no_gpu``, ``pin``); ``card_gb`` is None when no card was
+    read; ``need_gb`` is None when the registry has no size for the tag.
     """
     from hub.engines import upgrade  # noqa: PLC0415
     from hub.pc_profile import collect  # noqa: PLC0415
@@ -56,9 +58,18 @@ def automatic_pick_tag(base: Path) -> str | None:
         # The same function the Engines screen calls (pin from the environment, then selection, then the
         # card), so the two screens cannot name different models. An unreadable card gives total_gb None:
         # pick answers with the registry's no-GPU default, or the pin when one is set.
-        return model_pick.default_pick(models, meta, vram_gb=card.total_gb).tag or None
+        picked = model_pick.default_pick(models, meta, vram_gb=card.total_gb)
+        if not picked.tag:
+            return None
+        return {"tag": picked.tag, "source": picked.source, "card_gb": card.total_gb, "need_gb": picked.need_gb}
     except Exception:  # noqa: BLE001 - an unreadable registry or card must leave the old none_selected answer
         return None
+
+
+def automatic_pick_tag(base: Path) -> str | None:
+    """The tag of ``automatic_pick`` (None when nothing can be picked)."""
+    picked = automatic_pick(base)
+    return picked["tag"] if picked else None
 
 
 def settings_from_hub(root: Path | None = None, storage_report: dict | None = None) -> dict:
@@ -76,7 +87,8 @@ def settings_from_hub(root: Path | None = None, storage_report: dict | None = No
     # only when nothing can be picked does the check keep asking the user to choose.
     automatic = False
     if not selection.get("version"):
-        auto = automatic_pick_tag(base)
+        picked = automatic_pick(base)
+        auto = picked["tag"] if picked else None
         if auto:
             selection = {**selection, "version": auto}
             # A shell pin (SAROPA_QWEN_MODEL) outranks any stored default, so Make Default could not change the
@@ -88,6 +100,9 @@ def settings_from_hub(root: Path | None = None, storage_report: dict | None = No
         # The tag came from the automatic pick, not a stored choice: the check says so and offers Make Default.
         if automatic:
             out["model"]["automatic"] = True
+            # Why this model, for the note: the card's size against the model's need (None when not known).
+            out["model"]["card_gb"] = picked["card_gb"]
+            out["model"]["need_gb"] = picked["need_gb"]
         # Only a selected cloud engine needs its key checked.
         if selection.get("model") in models_bridge.keyed_engines():
             out["engines_needing_keys"] = [selection["model"]]
