@@ -43,6 +43,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - Setup check: when the model comes from the automatic pick, the check shows "Using automatic pick: {model}" with a Make Default button that stores it in one click (nothing is downloaded or started), and Undo puts the automatic pick back; a pinned model (`SAROPA_QWEN_MODEL`) shows no button
 - Setup > Languages: "Model for each language" is now a collapsible section (open by default); each row shows the language's flag, and a single select whose first option is "Default (model name)" applies a pick at once with Undo, replacing the Default label, Use Model and Use the Default buttons
+- Setup > Languages: Add Top 10 Languages and Add Top 20 Languages buttons add every language of the list (most total speakers, English excluded) the project does not already have, in one change with Undo and the Save to Project bar; a button with nothing left to add is disabled and its tooltip lists the languages already included
 
 ### Fixed
 
