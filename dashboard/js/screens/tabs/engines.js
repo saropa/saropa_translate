@@ -2703,8 +2703,6 @@
           // The headline and steps first, then what the person was just offered or told, then the closed sections.
           ["confirm", "unavailable", "error", "flow", "settingBanners", "llamaStatus"].forEach(function (name) { holder.appendChild(part(name)); });
           ["how", "backup", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
-          // Export Settings: a small card after the sections, always visible (hidden only while the tool cannot run).
-          holder.appendChild(part("exportSettings"));
           sections.how.body.appendChild(part("ways"));
           sections.backup.body.appendChild(part("modelSettings"));
           sections.signin.body.appendChild(part("signin"));
@@ -2717,6 +2715,9 @@
           // Density limit: the change-folder control stays in the section; the Ollama files and the cleanup each sit in a
           // labeled expander.
           sections.folders.body.appendChild(part("folderRows"));
+          // Export Settings lives inside the closed Folders and disk section: as a loose card after the sections it put a
+          // second visible button on the default screen (density cap: six controls) and displaced Folders as the last section.
+          sections.folders.body.appendChild(part("exportSettings"));
           ["files", "cleanup"].forEach(function (name) { sections.folders.body.appendChild(mores[name].node); });
           ["ollamaData", "program"].forEach(function (name) { mores.files.body.appendChild(part(name)); });
           mores.cleanup.body.appendChild(part("blobs"));
