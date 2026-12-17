@@ -37,9 +37,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.10.2] - Unreleased
+## [0.11.0] - Unreleased
 
-A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-10-2)
+A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-11-0)
 
 ### Added
 
