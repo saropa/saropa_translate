@@ -21,6 +21,7 @@ Command (``scripts/translate.py engines ...``)::
     engines ollama-data-move [--to FOLDER | --undo | --recover | --delete-copy FOLDER] [--dry-run] [--format text|json]
     engines model-folder (--set FOLDER | --default | --undo CURRENT PREVIOUS) [--format text|json]
     engines data-root [--migrate] [--format text|json]
+    engines export-settings [--format text|json]
 
 * ``data-root`` reads what the old per-user data folder (the system drive's application data) still holds; with
   ``--migrate`` it moves that to the data root file by file (``hub.settings.root_migration``). Locked files stay and
@@ -116,9 +117,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from hub import causes
+from hub import settings as hub_settings
 from hub.engines import actions, blob_origin, blobs, commands, eventlog, online, program_move, signin, startguard, trash, upgrade
 from hub.engines import folders as _folders
-from hub.engines import data_move, log_clean
+from hub.engines import data_move, log_clean, settings_export
 from hub.engines import model_env
 from hub.engines import nllb as nllb_disk
 from hub.engines import settings as engine_settings
@@ -134,7 +136,7 @@ NAME = "engines"
 MB = 1_000_000
 HELP = "engines.help"
 ACTIONS = ("status", "online", "pull", "check-model", "trial", "make-default", "go-back", "remove", "old-strings", "ollama", "nllb-folder", "blobs",
-           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder", "data-root", "clean-logs")
+           "ollama-move", "ollama-signin", "ollama-data", "ollama-data-move", "model-folder", "data-root", "clean-logs", "export-settings")
 
 # ---- seams: tests replace these; the real ones touch this PC --------------------------------
 
@@ -2129,11 +2131,40 @@ def _clean_logs(args, root: Path) -> int:
     return _common.FAILED if failed else _common.OK
 
 
+def _export_settings(args, root: Path) -> int:
+    """``export-settings``: write every engine setting (secrets redacted) to one JSON file under ``<root>/exports``."""
+    from hub.audit import utc_stamp  # noqa: PLC0415 - same stamp form as audit and export file names
+
+    stamp = utc_stamp()
+    try:
+        doc = settings_export.build(root, generated_at=stamp)
+    except hub_settings.SettingsError as exc:
+        # SettingsError is a RuntimeError (not the ValueError run() catches): a damaged settings or registry file
+        # stops the export, and the sentence names the file so the card can say what to repair.
+        _stopped(args, t("engines.export_settings.error_damaged", detail=str(exc)))
+        return _common.FAILED
+    try:
+        target = settings_export.write(root, doc, stamp)
+    except OSError as exc:
+        # Say where the file was meant to go and why it could not be written, so the card can tell the person what to do.
+        folder = str(Path(root) / settings_export.EXPORTS_FOLDER)
+        _stopped(args, t("engines.export_settings.error_write", folder=folder, error=str(exc)))
+        return _common.FAILED
+    # The path is absolute so the screen can link it and copy it.
+    out = {"schema": "engines-settings-export-result.v1", "file": str(target.resolve()), "folder": str(target.resolve().parent)}
+    if args.format == "json":
+        _common.print_json(out)
+    else:
+        _say(t("engines.export_settings.done", file=out["file"]))
+    return _common.OK
+
+
 HANDLERS = {"status": _status, "online": _online, "pull": _pull, "check-model": _check_model, "trial": _trial, "make-default": _make_default,
             "go-back": _go_back, "remove": _remove, "old-strings": _old_strings, "ollama": _ollama,
             "nllb-folder": _nllb_folder, "blobs": _blobs, "ollama-move": _ollama_move,
             "ollama-signin": _signin, "ollama-data": _ollama_data, "ollama-data-move": _ollama_data_move,
-            "model-folder": _model_folder, "data-root": _data_root, "clean-logs": _clean_logs}
+            "model-folder": _model_folder, "data-root": _data_root, "clean-logs": _clean_logs,
+            "export-settings": _export_settings}
 
 
 def run(args) -> int:

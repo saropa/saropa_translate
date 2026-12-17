@@ -648,6 +648,9 @@ class Extension {
           return false;
         }
       },
+      // Engine tab, Export Settings: a toast (never modal) with the file's path and Copy Path / Copy JSON. Not awaited by
+      // the click; the Engine card already says where the file is, so a closed toast loses nothing.
+      exportedFile: (file) => void safe("extension exportedFile", () => this.offerExportedFile(file)),
       // Setup > Projects' Open (UI plan 4.3b): the project's folder in a NEW window, so this window keeps its own
       // project (style guide 2.3) and the person sets that project up inside it. Only a folder the tool listed
       // reaches here (projects.ts looks it up by name). A refusal resolves false and the row says so.
@@ -1278,6 +1281,30 @@ class Extension {
           : item.click === "failure" && input.failure ? { command: "saropaTranslate.openScreen", title: t("Open"), arguments: [input.failure.tab, undefined, STATUS_CLICK] }
           : { command: "saropaTranslate.openScreen", title: t("Translate"), arguments: ["translate", undefined, STATUS_CLICK] };
     this.bar.show();
+  }
+
+  /**
+   * The toast after Export Settings: the saved file's path with Copy Path and Copy JSON. Copy JSON reads the file when
+   * clicked, so it copies what is on disk now; a file that cannot be read is said in a second toast with what to do,
+   * never silently (the card of the Engine tab already carries the success line).
+   */
+  private async offerExportedFile(file: string): Promise<void> {
+    const copyPath = t("Copy Path");
+    const copyJson = t("Copy JSON");
+    const pick = await vscode.window.showInformationMessage(t("Engine settings saved to {file}.", { file }), copyPath, copyJson);
+    if (pick === copyPath) {
+      await vscode.env.clipboard.writeText(file);
+    } else if (pick === copyJson) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch (err) {
+        void vscode.window.showWarningMessage(t("The settings file could not be read to copy it ({reason}). Open {file} and copy its text by hand.",
+          { reason: String((err as Error)?.message || err), file }));
+        return;
+      }
+      await vscode.env.clipboard.writeText(text);
+    }
   }
 
   /** One VS Code notification, never modal. */

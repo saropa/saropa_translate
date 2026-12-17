@@ -2170,6 +2170,24 @@
         kit.statusFrame(el("div", { class: "engines-disk-folder" }, [list, slot("folderRows")]), v.level === "attention" ? "attention" : "neutral")];
     }
 
+    /**
+     * The Export Settings card (extension/src/screens/tabs/enginesExport.ts): one button that saves every engine setting
+     * to a JSON file (no secrets). While it runs the button gives way to a status line; afterwards the card says where the
+     * file is (the host links the path) or what failed and what to do, with Open Log. The host also raises a toast with
+     * Copy Path and Copy JSON. The run bar opens in the slot at the bottom.
+     */
+    function exportCard(ctx, v) {
+      const out = v.outcome;
+      return [el("p", { class: "kit-muted", text: ctx.t("engines.export.intro") }),
+        v.busy ? el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.export.working") })])
+          : el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.export.button"), kind: "secondary", icon: "export", busyOnClick: true,
+            onClick: function () { ctx.op("exportSettings", null); } })]),
+        out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
+          out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            onClick: function () { ctx.openRef(out.logRef); } }) : null]) : null,
+        slot("exportSettings")].filter(Boolean);
+    }
+
     /** One folder row: name, path, facts, what a missing folder needs, the warning, then buttons, result and Undo. */
     function folderRow(ctx, r) {
       const facts = [r.size ? ctx.t("engines.folderrow.size", { size: r.size }) : null,
@@ -2398,7 +2416,7 @@
         redraw("unavailable", MODELS ? null : view.unavailable, function (u) { return unavailableCard(ctx, u); });
         // Fix: "blobs" was left out, so a Free up disk space card drawn before Python went missing stayed on screen with live
         // Delete/Move buttons whose scripts cannot run; it is cleared with the other parts.
-        ["error", "flow", "engineLine", "ways", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "aboutHead", "licenses", "list", "online", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
+        ["error", "flow", "engineLine", "ways", "upgrade", "changed", "follow", "enginesTop", "tableTop", "keysNote", "hiddenEngines", "machine", "folderRows", "exportSettings", "aboutHead", "licenses", "list", "online", "settingBanners", "settingSwitches", "modelSettings", "blobs", "program", "ollamaData", "signin", "checks", "llamacpp", "llamaStatus", "speed"]
           .forEach(function (name) { redraw(name, null); });
         return;
       }
@@ -2492,6 +2510,8 @@
       // The change-folder control: open when the disk is low (it is the fix for that warning), else on request.
       redraw("folderRows", view.folderRows && view.folderRows.rows.length ? view.folderRows : null,
         function (d) { return folderRows(ctx, d); });
+      // Export Settings sits below the sections; Setup > Models has no such card (it is not an engine setting step).
+      redraw("exportSettings", !MODELS && view.exportSettings ? view.exportSettings : null, function (d) { return exportCard(ctx, d); });
       // One list inside the Models fold, usable models first (UI plan 5.3: no fold inside a fold; the two
       // closed side groups this replaces hid rows two clicks deep).
       const settings = view.settings || null;
@@ -2683,6 +2703,8 @@
           // The headline and steps first, then what the person was just offered or told, then the closed sections.
           ["confirm", "unavailable", "error", "flow", "settingBanners", "llamaStatus"].forEach(function (name) { holder.appendChild(part(name)); });
           ["how", "backup", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          // Export Settings: a small card after the sections, always visible (hidden only while the tool cannot run).
+          holder.appendChild(part("exportSettings"));
           sections.how.body.appendChild(part("ways"));
           sections.backup.body.appendChild(part("modelSettings"));
           sections.signin.body.appendChild(part("signin"));

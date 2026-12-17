@@ -40,6 +40,7 @@ import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine 
 import { onFailureRelease } from "./tabTrap";
 import { BlobsView, blobsView, handleBlobsOp, releaseBlobsBusy, isBlobsPending, repeatBlobs, runBlobsPending } from "./enginesBlobs";
 import { releaseDataBusy, DATA_ANCHOR, DATA_KEY_PREFIX, DATA_OPS, DataView, dataView, handleDataOp, isDataPending, runDataPending } from "./enginesData";
+import { EXPORT_ANCHOR, EXPORT_OPS, ExportView, exportView, handleExportOp, releaseExportBusy } from "./enginesExport";
 import { releaseFoldersBusy, FOLDERS_ANCHOR, FOLDER_OPS, FoldersView, foldersView, handleFolderOp, isFolderPending, runFolderPending } from "./enginesFolders";
 import { releaseProgramBusy, PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handleProgramOp, isProgramPending, programView, runProgramPending } from "./enginesProgram";
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
@@ -403,6 +404,8 @@ export interface EnginesView {
   folderRows: FoldersView | null;
   /** The Start Ollama at sign-in card (enginesSignin.ts); null with a tool that reports no sign-in facts. */
   signin: SigninView | null;
+  /** The Export Settings card (enginesExport.ts); set by the controller, absent in a view built without one. */
+  exportSettings?: ExportView | null;
   /** The closed Model checks section (enginesChecks.ts); set by the controller, null when there is no installed model. */
   checks?: ChecksView | null;
   /** The closed Speed test section; set by the controller (benchmarkSpeed.ts speedSection). */
@@ -1643,6 +1646,8 @@ export const CONTROLS: ControlSpec[] = [
   // `engines clean-logs` after a dry run. Declared here so each CLI function has a control (owner rule R34).
   { fn: "engines.data_root", label: "Move Tool Data", gate: "write" },
   { fn: "engines.clean_logs", label: "Clean Logs", gate: "delete" },
+  // Export Settings (enginesExport.ts): runs `engines export-settings`, which writes the engine settings file (no secrets).
+  { fn: "engines.export_settings", label: "Export Settings", gate: "write" },
   // The llama.cpp status card (enginesLlamacpp.ts): install or update fetches from the network behind a confirmation.
   { fn: "llamacpp.install", label: "Install or Update llama.cpp", gate: "download" },
   { fn: "llamacpp.folder", label: "Choose llama.cpp and Model Folder", gate: "write" },
@@ -1729,6 +1734,7 @@ onFailureRelease("engines", (ctx) => {
   releaseBlobsBusy(ctx);
   releaseDataBusy(ctx);
   releaseFoldersBusy(ctx);
+  releaseExportBusy(ctx);
   releaseProgramBusy(ctx);
   releaseLlamaBusy(ctx);
 });
@@ -1774,6 +1780,8 @@ export const controller: TabController = {
     view.llamaStatus = llamaStatusCard(ctx);
     // The folder rows read the larger-model view's folder buttons, so they follow the same rules for when each is offered.
     view.folderRows = foldersView(ctx, view.llamacpp);
+    // Export Settings: its busy flag and the last result (enginesExport.ts).
+    view.exportSettings = exportView(ctx);
     // That row's buttons (its menu and the closed header's fix) are the card's: they name it, so their question and
     // run bar open there even when the model is also the default or the suggested upgrade.
     const merged = view.llamacpp?.ollama?.tag;
@@ -1837,6 +1845,10 @@ export const controller: TabController = {
     // The model folder's own buttons (Change Folder, Use Default Folder, Undo) report on their row too.
     if (FOLDER_OPS.includes(op)) {
       return FOLDERS_ANCHOR;
+    }
+    // Export Settings reports in its own card, never in a banner.
+    if (EXPORT_OPS.includes(op)) {
+      return EXPORT_ANCHOR;
     }
     const view = controller.state(ctx) as EnginesView;
     const tag = str(args, "tag")?.toLowerCase() || null;
@@ -2087,6 +2099,10 @@ export const controller: TabController = {
     }
     // Unused Ollama files: scan, ask, delete, move, ignore, use this folder (enginesBlobs.ts).
     if (await handleBlobsOp(op, args, ctx)) {
+      return;
+    }
+    // Export Settings: writes the engine settings file and offers Copy Path and Copy JSON (enginesExport.ts).
+    if (EXPORT_OPS.includes(op) && await handleExportOp(op, args, ctx)) {
       return;
     }
     // The folder rows: Change Folder, Use Default Folder and Undo of the Ollama model folder (enginesFolders.ts).

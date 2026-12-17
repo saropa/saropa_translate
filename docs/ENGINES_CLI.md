@@ -350,6 +350,16 @@ open is skipped and listed. `--dry-run` changes nothing and says what would go. 
 `failed[]`, `total_bytes`, `size_after_bytes`. `status` carries `log_folders[]` (`id`, `path`, `size_text` of log files,
 `files`, `free_text`, `drive`). The Folders rows of Setup > Engine are the UI of this action.
 
+## `export-settings` (schema `engines-settings-export-result.v1`)
+
+Writes every engine configuration setting to one new JSON file, `<hub data folder>/exports/engine-settings-<UTC stamp>.json`
+(`hub.engines.settings_export`). The file (`engines-settings-export.v1`) holds `engine` (every engine setting with its
+default filled in), `engine_saved` (only what was saved), `model_selection`, `per_language_models` and `keys` (per online
+engine, whether a service access code is present: never the code). A field whose name looks like a secret is written as
+`[redacted]`. Stdout JSON: `file` (absolute path) and `folder`. Exit 1 when a settings file is damaged or the file cannot
+be written (the JSON `summary` says what and what to do). Reads and writes settings files only; no model, no network.
+The Export Settings button of the Engine tab is the UI of this action.
+
 ## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 
 ```jsonc

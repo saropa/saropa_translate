@@ -117,6 +117,11 @@ export interface ScreenHostDeps {
    */
   revealFolder?(path: string): Promise<boolean>;
   /**
+   * The toast after Export Settings (extension.ts), for TabContext.exportedFile. Absent in tests and older hosts: the
+   * tab then shows its card line only.
+   */
+  exportedFile?(file: string): void;
+  /**
    * Open a project's folder in a new window (extension.ts: vscode.openFolder), for TabContext.openProject. Absent in
    * tests and older hosts: Setup > Projects then draws no Open button.
    */
@@ -1512,6 +1517,8 @@ export class ScreenHost {
       setDataFolder: this.deps.setDataFolder ? (folder) => this.deps.setDataFolder!(folder) : undefined,
       // Only offered when the host can open folders, so a tab never draws an Open Folder button that does nothing.
       revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
+      // Export Settings' toast (Copy Path, Copy JSON); absent when the host has none.
+      exportedFile: this.deps.exportedFile ? (file) => this.deps.exportedFile!(file) : undefined,
       // Setup > Projects' Open: the controller hands only a folder the tool listed.
       openProject: this.deps.openProject ? (path) => this.deps.openProject!(path) : undefined,
       // The helper's starter, handed on as is; the tab calls it only from a click's handler.

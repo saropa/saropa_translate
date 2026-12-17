@@ -254,6 +254,12 @@ export interface TabContext {
    */
   revealFolder?(path: string): Promise<boolean>;
   /**
+   * Additive: tell the host a file was just written for the person (Engine tab, Export Settings), so it raises a toast
+   * with the file's path and two buttons, Copy Path and Copy JSON. Fire and forget: never blocks the click, and the tab
+   * already says the same in its own card. Optional so test contexts and older hosts may leave it out.
+   */
+  exportedFile?(file: string): void;
+  /**
    * Additive (UI plan 4.3b, Setup > Projects): open a project's folder in a new VS Code window, from a click on
    * its Open button, so its granular settings are set inside that project. Resolves false when VS Code refused.
    * Optional so test contexts and older hosts may leave it out; the page then draws no Open button.

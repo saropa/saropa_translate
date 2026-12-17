@@ -473,5 +473,9 @@
   "engines.checks.fix.too_slow": "Pick a smaller model than {name} on this screen, or close programs that use the graphics card and press Check This Model.",
   "engines.checks.fix.install_program": "Press Install llama.cpp on the Qwen 4 card in this section.",
   "engines.checks.fix.free_memory": "Close programs that use system memory, then press Check This Model.",
-  "engines.checks.fix.fallback": "In NVIDIA Control Panel, open Manage 3D settings and set CUDA - Sysmem Fallback Policy to Prefer No Sysmem Fallback for llama-server.exe, then press Check This Model."
+  "engines.checks.fix.fallback": "In NVIDIA Control Panel, open Manage 3D settings and set CUDA - Sysmem Fallback Policy to Prefer No Sysmem Fallback for llama-server.exe, then press Check This Model.",
+  "engines.export_settings.help": "Write every engine setting (model, ports, temperatures, timeouts, per-language models, key presence; never a secret) to one JSON file",
+  "engines.export_settings.done": "Engine settings saved to {file}.",
+  "engines.export_settings.error_write": "The engine settings file could not be written to {folder} ({error}). Free space or allow writing in that folder, then press Export Settings again.",
+  "engines.export_settings.error_damaged": "The engine settings were not exported because a settings file is damaged ({detail}). Repair or restore that file, then press Export Settings again."
 }

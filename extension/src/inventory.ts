@@ -460,6 +460,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Clean Logs on the same Folders rows: a dry run sizes the files, then `engines clean-logs` removes them. The
   // `engines ollama-data --move-logs` and `--through-saropa` flags share the engines.ollama_data row above.
   control("engines.clean_logs", "engines"),
+  // Export Settings in the Engine tab: runs `engines export-settings` (hub/engines/settings_export.py; enginesExport.ts).
+  control("engines.export_settings", "engines"),
   // Stores the old NLLB model folder (path only; reads and runs no model). Developer view, like the NLLB row.
   control("engines.nllb_folder", "engines", { dev: true }),
   // The Larger model card (screens/tabs/enginesLlamacpp.ts): the hub's own llama.cpp server for @llama.cpp models.
