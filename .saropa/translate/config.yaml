@@ -1280,5 +1280,9 @@
     "Saropa",
     "Saropa Translate",
     "Ollama"
-  ]
+  ],
+  "context": {
+    "description": "Check, translate and review the translation files of your app or VS Code extension, with a model that runs on your own computer.",
+    "audience": "Flutter software developers"
+  }
 }
