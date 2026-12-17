@@ -472,8 +472,7 @@ def gather_status(args, root: Path) -> dict:
     folder = Path(root) / "models"
     selection = model_settings.load_selection(folder)
     previous = model_settings.load_previous_selection(folder)
-    pick = model_pick.pick(models, meta, vram_gb=card.total_gb, selection=selection,
-                           pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    pick = model_pick.default_pick(models, meta, vram_gb=card.total_gb, selection=selection)
     status = upgrade.build_status(
         models=models, meta=meta, local=local, disk=disk, card=card,
         free_disk=disk_reading.free if disk_reading.ok else None, store=str(store), store_source=store_source, default=pick,
@@ -779,7 +778,8 @@ def _make_default(args, root: Path) -> int:
         return _common.USAGE
     selection = model_settings.load_selection(folder)
     # What the tool used before, when nobody had chosen: so Go back can return to it.
-    auto = None if selection else model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb).tag
+    auto = None if selection else model_pick.default_pick(
+        models, meta, vram_gb=upgrade.read_card(_resources()).total_gb, use_pin=False).tag
     new, previous = model_settings.make_default(folder, model_id, args.tag, (version or {}).get("quant"),
                                                 date.today().isoformat(), tier, auto_tag=auto)
     eventlog.write("engines.make_default", {"tag": args.tag, "previous": (previous or {}).get("version")})
@@ -829,8 +829,8 @@ def _remove(args, root: Path) -> int:
     models, meta = _registry(args)
     folder = Path(root) / "models"
     selection = model_settings.load_selection(folder)
-    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb, selection=selection,
-                              pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    default = model_pick.default_pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                                      selection=selection)
     hub_model = engine_settings.load(root).model
     try:
         client = _action_client()
@@ -900,8 +900,8 @@ def _old_strings(args, root: Path) -> int:
 
     models, meta = _registry(args)
     folder = Path(root) / "models"
-    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
-                              selection=model_settings.load_selection(folder))
+    default = model_pick.default_pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                                      selection=model_settings.load_selection(folder), use_pin=False)
     globs = list(args.old_model) or old_globs(models, default.tag)
     names = list(args.project) or [p.name for p in registry.load(root)]
     projects = []
@@ -974,9 +974,8 @@ def _unused_models(args, root: Path) -> list[dict]:
     """Installed models that are not the default, not the hub model and not in the registry (``remove`` offers them)."""
     models, meta = _registry(args)
     folder = Path(root) / "models"
-    default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
-                              selection=model_settings.load_selection(folder),
-                              pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+    default = model_pick.default_pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                                      selection=model_settings.load_selection(folder))
     keep = {default.tag.lower(), str(engine_settings.load(root).model or "").lower()}
     try:
         installed = model_local.list_installed(_store())
@@ -996,9 +995,8 @@ def _selected_tags(args, root: Path) -> set[str]:
     try:
         models, meta = _registry(args)
         folder = Path(root) / "models"
-        default = model_pick.pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
-                                  selection=model_settings.load_selection(folder),
-                                  pin=os.environ.get(model_pick.PIN_ENV, "").strip() or None)
+        default = model_pick.default_pick(models, meta, vram_gb=upgrade.read_card(_resources()).total_gb,
+                                          selection=model_settings.load_selection(folder))
         return {t.lower() for t in (default.tag, str(engine_settings.load(root).model or "")) if t}
     except Exception:  # noqa: BLE001 - a damaged registry or card reader must not stop the scan
         return set()

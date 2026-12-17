@@ -21,6 +21,7 @@ anything: this module only reads two JSON files.
 """
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -169,6 +170,22 @@ def selection_tag(models: list[dict], selection: dict | None) -> str | None:
     if model is not None and model.get("engine") != OLLAMA:
         return None
     return tag.strip()
+
+
+def default_pick(models: list[dict], meta: dict, *, vram_gb: float | None, selection: dict | None = None,
+                 use_pin: bool = True) -> Pick:
+    """The tool's model today: ``pick`` with the shell pin read from the environment.
+
+    Why one function: the Engines screen (``hub.cli.engines``) and the Setup check
+    (``hub.setup.c15.automatic_pick_tag``) each read ``SAROPA_QWEN_MODEL`` and called ``pick`` on
+    their own, so a change to one could make the two screens name different models. Both call
+    this. *vram_gb* is the card's total memory (None when no card can be read, which ``pick``
+    answers with the registry's no-GPU default; a pin still wins). *use_pin* False ignores the
+    pin: the two callers that always did (the model a Make Default replaces, the old-strings
+    scan) keep that behavior.
+    """
+    pin = os.environ.get(PIN_ENV, "").strip() or None if use_pin else None
+    return pick(models, meta, vram_gb=vram_gb, selection=selection, pin=pin)
 
 
 def pick(models: list[dict], meta: dict, *, vram_gb: float | None, selection: dict | None = None,
