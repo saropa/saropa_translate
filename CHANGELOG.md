@@ -52,6 +52,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Models: a suggested upgrade model whose upgrade card is not shown (set aside with Not Now, or the model in use is not marked old) had no visible button on its row, only the hidden "..." menu; the row now carries Show Suggestion Again, Download, or Make Default (when the model is already on this PC, so no download is offered)
 - Setup check: "No translation model is chosen" no longer shows when no model was picked by hand; the check now follows the same automatic pick the Engines screen shows, so it reports that model as installed or offers its download
 - Setup check and Setup > Models: Undo after Make Default (`engines go-back`) no longer overwrites a default chosen elsewhere in between; it refuses in the same card, saying the default changed after this Make Default and to pick the model again on Setup > Models
+- Setup > Languages: Add Top 10 / Top 20 Languages says "Added 1: German. Save to the project to keep it." (and the singular Undo line) when one language is added, and matches offered language tags regardless of case or underscore
 
 ### Internal
 

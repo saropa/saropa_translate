@@ -146,6 +146,23 @@ class DefaultChanged(Exception):
         self.expected = expected
 
 
+def _same_tag(stored: str | None, expect: str) -> bool:
+    """Whether the stored default is the tag the caller expected (whitespace trimmed on both sides).
+
+    Registry tags (``qwen3.5:9b``) are case-insensitive, so they compare without case. A digest-style
+    tag (``name@sha256:...``) names one exact blob, so it compares exactly after the trim. An empty
+    expectation never matches: it names nothing, so it must not pass against "no stored default"
+    (both empty), which would let an Undo with a lost tag overwrite a state it never saw.
+    """
+    wanted = (expect or "").strip()
+    have = (stored or "").strip()
+    if not wanted or not have:
+        return False
+    if "@sha256:" in wanted or "@sha256:" in have:
+        return have == wanted
+    return have.lower() == wanted.lower()
+
+
 def go_back(folder: Path, *, expect: str | None = None) -> tuple[dict, dict] | None:
     """Swap the global choice with the remembered one; returns ``(restored, now_previous)`` or None.
 
@@ -155,7 +172,7 @@ def go_back(folder: Path, *, expect: str | None = None) -> tuple[dict, dict] | N
     *expect* is the tag the caller's own Make Default stored (Setup's Undo). Fix: Undo swapped
     whatever default was stored at that moment, so after another window or the command line chose a
     third model, Undo silently replaced that newer choice. When *expect* is given and the stored
-    choice is not that tag (compared without case), nothing is written and ``DefaultChanged`` is
+    choice is not that tag (whitespace trimmed; case ignored except for digest tags; see ``_same_tag``), nothing is written and ``DefaultChanged`` is
     raised. Without *expect* the behavior is unchanged.
     """
     data = _read_json(folder / SELECTION_FILE, {})
@@ -164,9 +181,8 @@ def go_back(folder: Path, *, expect: str | None = None) -> tuple[dict, dict] | N
     if not previous:
         return None
     current = data.get("selection")
-    stored = ((current or {}).get("version") or "").lower()
     # The default moved on since the caller's click: refuse before writing anything.
-    if expect is not None and stored != expect.strip().lower():
+    if expect is not None and not _same_tag((current or {}).get("version"), expect):
         raise DefaultChanged(expect)
     # The remembered state was "nobody chose": restoring it removes the stored choice.
     restored = None if previous.get("auto") else previous

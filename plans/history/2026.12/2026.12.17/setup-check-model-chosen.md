@@ -59,3 +59,9 @@ without `selection.json` (tag set, file not created), stored selection wins (pic
 
 - Setup > Setup check: No model chosen: Choose a Model. Model missing or weight file missing: Download button. Missing folder: Create (Create All for two or more). Ollama missing or old: install or upgrade button, else steps. Ollama not running: Start Ollama. Model folder conflict: Set Model Folder and Show Model Folders. Items worked on elsewhere and unchecked items: Re-check. The automatic-pick note is neutral info with Make Default; its Undo refusal states the next step in its own card. None without a fix.
 - Setup > Engine: Go Back failure shows on the run bar with the tool's sentence; the tab's other warnings are untouched and keep their fixes.
+
+### Follow-up: go-back --expect hardening
+
+- The extension compiled (`tsc -p .` exit 0) and its edited tests ran: settings.tab 204 of 204 pass, engines.controller 109 of 109 pass. Free RAM was 3.98 GB before and 3.80 GB after the compile.
+- `model_settings._same_tag` now decides the `--expect` match: whitespace trimmed on both sides, registry tags compared without case, digest tags (`name@sha256:...`) compared exactly, an empty expectation or an empty stored default never matches. Without `--expect` nothing changed.
+- Tests: 5 added to test_engines_upgrade; the file runs 81 tests, all pass; `scripts/build.py check` passes. Code review (low): no findings.

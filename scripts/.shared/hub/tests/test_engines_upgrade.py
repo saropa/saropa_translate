@@ -668,6 +668,53 @@ class CliTests(unittest.TestCase):
         self.assertTrue(json.loads(out)["restored_auto"])
         self.assertIsNone(model_settings.load_selection(self.hub / "models"))
 
+    def test_go_back_expect_trims_whitespace(self):
+        """Leading and trailing whitespace on the expected tag does not cause a false refusal."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        code, _, err = self.cli("go-back", "--expect", "  qwen3.5:9b \t")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(model_settings.load_selection(self.hub / "models"))
+
+    def test_go_back_expect_mixed_case_matches_registry_tag(self):
+        """Case is ignored for registry tags: a mixed-case expectation still undoes."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        code, _, _ = self.cli("go-back", "--expect", "Qwen3.5:9B")
+        self.assertEqual(code, 0)
+
+    def test_go_back_expect_empty_refuses_and_writes_nothing(self):
+        """An empty or blank expectation names nothing: refused, file untouched."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        before = (self.hub / "models" / "selection.json").read_bytes()
+        for blank in ("", "   "):
+            with self.subTest(blank=blank):
+                code, _, err = self.cli("go-back", "--expect", blank)
+                self.assertEqual(code, 2)
+                self.assertIn("Not undone", err)
+                self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)
+
+    def test_go_back_expect_with_no_stored_default_refuses(self):
+        """Expecting a tag when no default is stored (selection cleared) is a changed default: refused."""
+        self.cli("make-default", "qwen3.5:9b", "--format", "json")
+        # Undo once: the stored choice is now cleared, the newer one is remembered as previous.
+        self.cli("go-back")
+        self.assertIsNone(model_settings.load_selection(self.hub / "models"))
+        before = (self.hub / "models" / "selection.json").read_bytes()
+        code, _, err = self.cli("go-back", "--expect", "qwen3.5:9b")
+        self.assertEqual(code, 2)
+        self.assertIn("Not undone", err)
+        self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)
+
+    def test_go_back_expect_digest_tag_compares_exactly_after_trim(self):
+        """A name@sha256:... tag is trimmed but never case-folded: a different-case digest refuses."""
+        digest = "qwen3.5:9b@sha256:abcdef0123"
+        self.cli("make-default", digest, "--format", "json")
+        before = (self.hub / "models" / "selection.json").read_bytes()
+        code, _, _ = self.cli("go-back", "--expect", digest.upper())
+        self.assertEqual(code, 2)
+        self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)
+        code, _, err = self.cli("go-back", "--expect", f"  {digest}  ")
+        self.assertEqual(code, 0, err)
+
     def test_go_back_with_nothing_remembered(self):
         """Nothing to go back to: a usage refusal, nothing written."""
         code, _, err = self.cli("go-back")
