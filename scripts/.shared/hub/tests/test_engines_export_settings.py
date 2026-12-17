@@ -32,6 +32,10 @@ class RedactTests(unittest.TestCase):
         self.assertEqual(out["api_key"], settings_export.REDACTED)
         self.assertEqual(out["nested"]["Token"], settings_export.REDACTED)
         self.assertEqual(out["nested"]["ok"][0], {"password": settings_export.REDACTED, "n": 1})
+        # Names the first pattern missed (review fix) are blanked; a harmless look-alike is kept.
+        more = settings_export.redact({"private_key": "a", "access-key": "b", "Bearer": "c", "key": "d", "key_id": "e", "keep_alive": "5m"})
+        self.assertEqual({k for k, v in more.items() if v == settings_export.REDACTED}, {"private_key", "access-key", "Bearer", "key", "key_id"})
+        self.assertEqual(more["keep_alive"], "5m")
         # The input is not changed.
         self.assertEqual(doc["api_key"], "sk-1")
 

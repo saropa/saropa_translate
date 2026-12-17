@@ -29,7 +29,12 @@ SCHEMA = "engines-settings-export.v1"
 EXPORTS_FOLDER = "exports"
 FILE_PREFIX = "engine-settings-"
 # A field name that holds a secret; matched case-insensitively on the whole name.
-_SECRET_NAME = re.compile(r"(api[_-]?key|token|secret|password|passwd|credential|auth)", re.IGNORECASE)
+# Review fix: "private_key", "access_key", "bearer" and a bare "key" (also "my-key", "key_id") slipped past the first
+# pattern. A bare key is matched only as a whole word between separators so "keep_alive" and "keys_note" style names
+# are not blanked by accident.
+_SECRET_NAME = re.compile(
+    r"(api[_-]?key|private[_-]?key|access[_-]?key|bearer|token|secret|password|passwd|credential|auth|(?:^|[_\-\s])key(?:$|[_\-\s]))",
+    re.IGNORECASE)
 REDACTED = "[redacted]"
 SECRETS_NOTE = "No service access codes, tokens or passwords are included; any such field is shown as [redacted]."
 
