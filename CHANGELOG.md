@@ -37,6 +37,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
+## [0.11.1] - Unreleased
+
+### Fixed
+
+- Setup > Models: a suggested upgrade model whose upgrade card is not shown (set aside with Not Now, or the model in use is not marked old) had no visible button on its row, only the hidden "..." menu; the row now carries Show Suggestion Again, Download, or Make Default (when the model is already on this PC, so no download is offered)
+
 ## [0.11.0] - 2026-12-16
 
 A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-11-0)

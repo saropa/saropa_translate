@@ -522,6 +522,14 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   } else if (level === "attention" || level === "problem") {
     // Not on this PC: its Download. Fit not known: read the PC again.
     fix = actions.find((a) => a.op === "download") || RECHECK_LOCAL;
+  } else if (role === "suggested" && !(cli.default.state === "old" && dismissed !== r.tag)) {
+    // Fix: the suggested row was left with no visible button on the assumption that the upgrade card above it
+    // is the action. That card is drawn only while the default is "old" and the offer is not set aside, so
+    // otherwise the offered model had no Download or Use button anywhere but the hidden "..." menu. The row
+    // now carries the act itself: bring the offer back (set aside), Download (not on this PC), or Make Default
+    // (already on this PC, so no download is offered).
+    fix = actions.find((a) => a.op === "showUpgrade") || actions.find((a) => a.op === "download")
+      || actions.find((a) => a.op === "makeDefault") || null;
   }
   return {
     tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,

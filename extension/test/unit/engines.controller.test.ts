@@ -408,7 +408,8 @@ describe("engines view: every engine on screen", () => {
       for (const m of view(state).models) {
         if (m.level === "attention" || m.level === "problem") {
           assert.ok(m.fix || m.fixText, `${state}/${m.tag} has a warning badge and no fix`);
-        } else {
+        } else if (m.role !== "suggested") {
+          // A suggested row may carry the offer's act when the upgrade card is not drawn (tested below).
           assert.equal(m.fix, null, `${state}/${m.tag} has no warning, so no fix is drawn`);
         }
       }
@@ -429,6 +430,8 @@ describe("engines view: every engine on screen", () => {
       const after = (controller.state(c.ctx) as EnginesView);
       assert.equal(after.flow.find((n) => n.id === "models")!.clear?.op, "showUpgrade");
       assert.ok(after.models.find((m) => m.tag === row.tag)!.actions.some((a) => a.op === "showUpgrade"));
+      // Fix under test: with the card set aside, the offered row carries its own button, not only the "..." menu.
+      assert.equal(after.models.find((m) => m.tag === row.tag)!.fix?.op, "showUpgrade");
     }
   });
 
