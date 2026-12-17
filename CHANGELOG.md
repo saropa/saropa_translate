@@ -38,7 +38,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ---
 
-## [0.12.0] - Unreleased
+## [0.12.0] - 2026-12-17
 
 The Setup check now uses the same automatic model pick as the Engines screen, explains why it was chosen, and lets you save it as the default in one click. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-12-0)
 
@@ -64,6 +64,7 @@ The Setup check now uses the same automatic model pick as the Engines screen, ex
 - Setup > Models: one function (`suggestedAction`) now decides the action of a suggested model, and both the upgrade card and the suggested row use it, so they cannot disagree; no visible change
 - One function (`model_pick.default_pick`) now names the tool's model for the Setup check and every Engines screen action, so the two cannot disagree; the card-unreadable and pinned cases are tested
 - Setup fixes: each fix kind is handled in one place (`fixes.FIX_HANDLERS` for the kinds `setup fix` applies, `fixes.SCREEN_RUN_KINDS` for `make_default`, which the Setup screen runs as `engines make-default`), and a test fails when a kind is unhandled or handled twice
+- Test upkeep: the language-list test no longer pins a fixed locale list, the Setup classification test knows the four automatic-pick note codes are OK details, and the Languages density budgets count the Add Top 10 and Top 20 buttons and the Model for each language fold
 
 ---
 
