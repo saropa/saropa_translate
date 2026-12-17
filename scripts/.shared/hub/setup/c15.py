@@ -35,6 +35,30 @@ class SettingRefused(RuntimeError):
     """The settings library did not apply a setup fix's change (``apply`` logs it as failed)."""
 
 
+def automatic_pick_tag(base: Path) -> str | None:
+    """The tag the tool uses when nobody has chosen: the Engines screen's automatic pick.
+
+    Why: with no selection.json the tool still runs a model (``model_pick.pick``: pin, else the
+    largest ladder size that fits the card). The setup check reported "no model chosen" while
+    that model was in use. Read only: reads the registry and the card (nvidia-smi) and writes
+    nothing, never selection.json. Returns None when no model can be picked (registry unreadable).
+    """
+    import os  # noqa: PLC0415
+
+    from hub.engines import upgrade  # noqa: PLC0415
+    from hub.models import model_pick  # noqa: PLC0415
+    from hub.pc_profile import collect  # noqa: PLC0415
+    from hub.pc_profile.live import SystemResources  # noqa: PLC0415
+
+    try:
+        models, meta = model_pick.load(None)
+        card = upgrade.read_card(SystemResources(collect.default_context()))
+        pin = os.environ.get(model_pick.PIN_ENV, "").strip() or None
+        return model_pick.pick(models, meta, vram_gb=card.total_gb, pin=pin).tag or None
+    except Exception:  # noqa: BLE001 - an unreadable registry or card must leave the old none_selected answer
+        return None
+
+
 def settings_from_hub(root: Path | None = None, storage_report: dict | None = None) -> dict:
     """The setup settings shape built from the C15 view under *root*."""
     base = hub_root(root)
@@ -45,6 +69,13 @@ def settings_from_hub(root: Path | None = None, storage_report: dict | None = No
     if cache:
         out["paths"]["cache"] = str(cache)
     selection = shared.get("model_selection") or {}
+    # Fix: no stored selection used to mean "no model" although the tool runs its automatic pick.
+    # Use the same pick as the Engines screen so the check reaches the installed/missing branches;
+    # only when nothing can be picked does the check keep asking the user to choose.
+    if not selection.get("version"):
+        auto = automatic_pick_tag(base)
+        if auto:
+            selection = {**selection, "version": auto}
     # The selection stores the model id and its version tag (what Ollama pulls).
     if selection.get("version"):
         out["model"] = {"tag": selection["version"]}

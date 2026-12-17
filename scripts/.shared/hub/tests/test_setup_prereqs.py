@@ -294,8 +294,24 @@ class C15BridgeTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_read_defaults(self):
-        """An empty hub root: the root path only (no model, no cache override)."""
-        self.assertEqual(c15.settings_from_hub(self.root), {"paths": {"root": str(self.root)}})
+        """An empty hub root and no pickable model: the root path only (no model, no cache override)."""
+        with mock.patch.object(c15, "automatic_pick_tag", return_value=None):
+            self.assertEqual(c15.settings_from_hub(self.root), {"paths": {"root": str(self.root)}})
+
+    def test_automatic_pick_without_selection_file(self):
+        """No selection.json: the tool's automatic pick is the model tag, and nothing is written."""
+        with mock.patch.object(c15, "automatic_pick_tag", return_value="fake-auto:9b"):
+            got = c15.settings_from_hub(self.root)
+        self.assertEqual(got["model"], {"tag": "fake-auto:9b"})
+        self.assertFalse((self.root / "models" / "selection.json").exists())
+
+    def test_stored_selection_beats_automatic_pick(self):
+        """A stored selection is used and the automatic pick is never consulted."""
+        from hub.models import model_settings
+        model_settings.save_selection(self.root / "models", "fake", "fake-chosen:8b", None, "2026-01-01", "unclear")
+        with mock.patch.object(c15, "automatic_pick_tag", side_effect=AssertionError("not consulted")):
+            got = c15.settings_from_hub(self.root)
+        self.assertEqual(got["model"], {"tag": "fake-chosen:8b"})
 
     def test_write_cache_then_read(self):
         """The cache fix writes shared.storage.cache, with a history record, and reads back."""
