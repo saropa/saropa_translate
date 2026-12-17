@@ -16,7 +16,7 @@ import { describe, it } from "node:test";
 import { EnginesData, LLAMA_ARGS, ONLINE_ARGS, REFRESH_ARGS, STATUS_ARGS, legacyView, runEngines } from "../../src/checks/kinds/engines";
 import { KEYS_ARGS, runKeys } from "../../src/checks/kinds/keys";
 import { CheckContext, CheckFailed, CheckKind, CheckResult, CliResult } from "../../src/checks/types";
-import { EnginesView, applyLocaleChoice, buildView, controller } from "../../src/screens/tabs/engines";
+import { EnginesView, SuggestedActionInput, applyLocaleChoice, buildView, controller, suggestedAction } from "../../src/screens/tabs/engines";
 import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
@@ -1289,3 +1289,31 @@ describe("a download Ollama refuses as too old", () => {
 
 /** The shape of a status command entry, loose enough to say "no command on this PC". */
 type CliCommandLike = { line: string | null; argv: string[] | null };
+
+describe("suggestedAction: one decision for the upgrade card and the suggested row", () => {
+  const base: SuggestedActionInput = { installed: true, dismissed: false, cardDrawn: false, trialDone: false, canMakeDefault: true, hasSize: true };
+  // Each case: the facts that differ from `base`, then the expected kind and label (null: no action).
+  const cases: Array<[string, Partial<SuggestedActionInput>, string | null, string | null]> = [
+    ["card, not on PC, size", { cardDrawn: true, installed: false }, "download", "engines.action.download_size"],
+    ["card, not on PC, no size", { cardDrawn: true, installed: false, hasSize: false }, "download", "engines.action.download"],
+    ["card, on PC, no trial", { cardDrawn: true }, "trial", "engines.action.trial"],
+    ["card, on PC, trial done", { cardDrawn: true, trialDone: true }, "makeDefault", "engines.action.make_default"],
+    ["card, install unknown, no trial", { cardDrawn: true, installed: null }, "trial", "engines.action.trial"],
+    ["card ignores canMakeDefault", { cardDrawn: true, trialDone: true, canMakeDefault: false }, "makeDefault", "engines.action.make_default"],
+    ["row, set aside, on PC", { dismissed: true }, "showUpgrade", "engines.action.show_upgrade_model"],
+    ["row, set aside, not on PC", { dismissed: true, installed: false }, "showUpgrade", "engines.action.show_upgrade_model"],
+    ["row, not on PC, size", { installed: false }, "download", "engines.action.download_row_size"],
+    ["row, not on PC, no size", { installed: false, hasSize: false }, "download", "engines.action.download_row"],
+    ["row, on PC, may switch", {}, "makeDefault", "engines.action.make_default"],
+    ["row, on PC, may not switch", { canMakeDefault: false }, null, null],
+    ["row, install unknown", { installed: null }, null, null],
+    ["row never offers a trial", { trialDone: false }, "makeDefault", "engines.action.make_default"],
+  ];
+  for (const [name, over, kind, label] of cases) {
+    it(name, () => {
+      const got = suggestedAction({ ...base, ...over });
+      assert.equal(got?.kind ?? null, kind);
+      assert.equal(got?.label ?? null, label);
+    });
+  }
+});

@@ -44,6 +44,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: files inside dependency, example, build or test-data folders (such as `dependency_overrides/.../example_l10n/app_en.arb`) are no longer offered as a second set of English files, so the "Two sets of English files" warning appears only for two real sets; when it does, it says why the file is in use, drops the guessing wording, and offers Use This File only on the file not in use
 - Setup > Models: a suggested upgrade model whose upgrade card is not shown (set aside with Not Now, or the model in use is not marked old) had no visible button on its row, only the hidden "..." menu; the row now carries Show Suggestion Again, Download, or Make Default (when the model is already on this PC, so no download is offered)
 
+### Internal
+
+- Setup > Models: one function (`suggestedAction`) now decides the action of a suggested model, and both the upgrade card and the suggested row use it, so they cannot disagree; no visible change
+
+---
+
 ## [0.11.0] - 2026-12-16
 
 A project's old `.saropa-translate` folder now always ends up in `.saropa/translate`, committed files included. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-11-0)

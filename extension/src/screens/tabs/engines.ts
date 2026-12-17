@@ -455,6 +455,55 @@ const RECHECK: ViewAction = { op: "recheck", label: "engines.action.recheck", ga
 /** Writes only the tool's own data and uses no network, so the click needs no confirmation. */
 const READ_LICENSES: ViewAction = { op: "learn", label: "engines.action.read_licenses", gate: "write" };
 
+/** What a suggested model's action is, by kind; null from the decider means no action. */
+export type SuggestedActionKind = "showUpgrade" | "download" | "trial" | "makeDefault";
+
+/** The facts that decide a suggested model's action. */
+export interface SuggestedActionInput {
+  /** On this PC: true yes, false no, null/undefined not known. */
+  installed: boolean | null | undefined;
+  /** The offer was set aside with Not Now. */
+  dismissed: boolean;
+  /** The upgrade card above the table is drawn (it carries the act). */
+  cardDrawn: boolean;
+  /** A trial of the model against the default has been done. */
+  trialDone: boolean;
+  /** The row may become the default (it fits and is not a local file); the card needs no such check. */
+  canMakeDefault: boolean;
+  /** The model has a download size to name in the label. */
+  hasSize: boolean;
+}
+
+/**
+ * The one decision for a suggested model's action. Both the upgrade card and the suggested row ask here, so
+ * the two can never disagree. Card drawn: Download when missing, else Try in Models until a trial exists,
+ * else Make Default. Card not drawn: the row carries the act itself: Show Suggestion Again (set aside),
+ * Download (not on this PC) or Make Default (on this PC and allowed); a trial is never offered on the row.
+ * Labels differ by surface (the row's name the model already shown on the row).
+ */
+export function suggestedAction(i: SuggestedActionInput): { kind: SuggestedActionKind; label: string } | null {
+  if (i.cardDrawn) {
+    // The card is the action: the plan's order is download, then try, then make default.
+    if (i.installed === false) {
+      return { kind: "download", label: i.hasSize ? "engines.action.download_size" : "engines.action.download" };
+    }
+    return i.trialDone ? { kind: "makeDefault", label: "engines.action.make_default" }
+      : { kind: "trial", label: "engines.action.trial" };
+  }
+  // No card: the set-aside offer comes back first (a download would hide that it was set aside).
+  if (i.dismissed) {
+    return { kind: "showUpgrade", label: "engines.action.show_upgrade_model" };
+  }
+  if (i.installed === false) {
+    return { kind: "download", label: i.hasSize ? "engines.action.download_row_size" : "engines.action.download_row" };
+  }
+  // Already on this PC: no download is offered, only the switch, and only when the row may offer it.
+  if (i.installed && i.canMakeDefault) {
+    return { kind: "makeDefault", label: "engines.action.make_default" };
+  }
+  return null;
+}
+
 /** The model row the table shows for one CLI row. */
 function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | null): ModelRow {
   // Only the tool's chosen replacement is the suggestion. Fix: every newer model that fits was marked
@@ -529,8 +578,13 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
     // otherwise the offered model had no Download or Use button anywhere but the hidden "..." menu. The row
     // now carries the act itself: bring the offer back (set aside), Download (not on this PC), or Make Default
     // (already on this PC, so no download is offered).
-    fix = actions.find((a) => a.op === "showUpgrade") || actions.find((a) => a.op === "download")
-      || actions.find((a) => a.op === "makeDefault") || null;
+    // The shared decider picks the act; the row's own action of that kind (same op, label and gate) is the fix.
+    const pick = suggestedAction({ installed: r.installed, dismissed: !!dismissed && dismissed === r.tag, cardDrawn: false,
+      trialDone: false, canMakeDefault: r.fits !== false && !r.model_id.startsWith("local:"), hasSize: !!r.download_text });
+    // Invariant: a suggested row is never default or too big, so each kind the decider returns here has its
+    // action built above under the same conditions (showUpgrade: set aside; download: installed false; makeDefault:
+    // installed and canMakeDefault); the find cannot miss.
+    fix = (pick && actions.find((a) => a.op === pick.kind)) || null;
   }
   return {
     tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,
@@ -800,17 +854,15 @@ function upgradeCard(data: EnginesData, rows: ModelRow[], dismissed: string | nu
   const sug = rows.find((r) => r.tag === rep.tag);
   const trial = data.cli.trials?.[rep.tag];
   const params = { version: rep.version || rep.tag, size: rep.download_text || "" };
-  let step: ViewAction;
-  // The plan's order: download when missing, then try on 20 texts, then make it the default.
-  if (rep.installed === false) {
-    step = { op: "download", args: { tag: rep.tag }, label: rep.download_text ? "engines.action.download_size" : "engines.action.download", params, gate: "download" };
-  } else if (!trial) {
-    // UI plan 4.8 (work item 16): every trial lives on Setup > Compare Models. This step opens it with the
-    // model chosen; the trial runs there, and its result comes back here through the engine status (trials).
-    step = { op: "trial", args: { tag: rep.tag }, label: "engines.action.trial", params };
-  } else {
-    step = { op: "makeDefault", args: { tag: rep.tag }, label: "engines.action.make_default", params, gate: "write" };
-  }
+  // The shared decider (also used by the suggested row) picks the act: download when missing, then try on
+  // 20 texts, then make it the default. The card is drawn here, so it always returns an action.
+  const pick = suggestedAction({ installed: rep.installed, dismissed: false, cardDrawn: true, trialDone: !!trial,
+    canMakeDefault: true, hasSize: !!rep.download_text })!;
+  const args = { tag: rep.tag };
+  // UI plan 4.8 (work item 16): the trial step opens Setup > Compare Models with the model chosen; the trial
+  // runs there, and its result comes back here through the engine status (trials). It has no gate.
+  const step: ViewAction = pick.kind === "trial" ? { op: "trial", args, label: pick.label, params }
+    : { op: pick.kind, args, label: pick.label, params, gate: pick.kind === "download" ? "download" : "write" };
   return {
     current: { tag: d.tag, version: d.row.version || d.tag },
     suggested: { tag: rep.tag, version: rep.version || rep.tag, sizeText: rep.download_text, installed: rep.installed, spareMb: rep.spare_mb },

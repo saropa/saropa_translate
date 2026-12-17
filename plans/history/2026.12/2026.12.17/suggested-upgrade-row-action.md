@@ -32,3 +32,13 @@ Searched `extension/test/` and the Python test folders for `modelRow`, `showUpgr
 - `node --test out/test/unit/engines.controller.test.js`: 95 tests, 95 pass, 0 fail.
 - `scripts/build.py check`: PASS (syntax, US spelling, changelog).
 - No translation, model run or download was started.
+
+## Finish Report: one decider for the suggested action
+
+- `extension/src/screens/tabs/engines.ts`: new exported `suggestedAction` decides the action (Show Suggestion Again, Download, Try in Models, Make Default, or none) and its label from installed, set aside, card drawn, trial done, may-switch and size. `upgradeCard` and the suggested branch of `modelRow` both call it, so they cannot disagree. No visible change.
+- `extension/test/unit/engines.controller.test.ts`: 14 table-driven cases cover every state.
+- Review (`code-review low`): one finding, the row `find` could miss the picked action. Checked: the suggested role is never default or too big, so each picked kind always has its action built under the same conditions. Not a defect; an invariant comment was added.
+- Warnings on Setup > Models: unchanged from the report above; each has its fix or a plain sentence.
+- Free RAM before tsc: 3.68 GB. `npx tsc -p .`: exit 0. `engines.controller.test.js`: 109 tests, 109 pass, 0 fail. `scripts/build.py check`: PASS.
+- No translation, model run or download was started.
+
