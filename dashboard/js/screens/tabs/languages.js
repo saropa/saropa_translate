@@ -330,8 +330,8 @@
 
   /**
    * W11: the model each language uses (moved from the Models row menu, language first): one row per project language with
-   * a pick of the downloaded models, Use Model, and Use the Default. A change is applied on the click and shows an Undo
-   * line in this card. With no model downloaded the card says so and links to Models; before the engine check was read it
+   * a flag and name and one select: the first option is the default (named), then the downloaded models. A pick is applied
+   * at once and shows an Undo line in this card. With no model downloaded the card says so and links to Models; before the engine check was read it
    * says the list is not read yet (plain information, no warning).
    */
   function modelCard(state, ctx) {
@@ -346,26 +346,43 @@
           busyOnClick: false, onClick: function () { ctx.op("openModels"); } })]));
     } else {
       body.push(el("ul", { class: "lang-list" }, state.languages.map(function (r) {
+        const key = String(r.locale).toLowerCase();
+        const ownTag = m.currentTags && m.currentTags[key];
+        // The first option is the default and says which model that is, so the user never has to look it up elsewhere.
+        // It is selected when the language has no model of its own; choosing it clears the override.
+        const defaultText = m.defaultName ? t("languages.model.default_option", { version: m.defaultName }) : t("languages.model.default_unknown");
+        const known = ownTag && m.models.some(function (x) { return x.tag === ownTag; });
+        const options = [el("option", { value: "", text: defaultText, selected: !ownTag })].concat(
+          m.models.map(function (x) { return el("option", { value: x.tag, text: x.version, selected: x.tag === ownTag }); }));
+        // A language whose own model is no longer downloaded still shows it selected, so the row never claims "Default" falsely.
+        if (ownTag && !known) { options.push(el("option", { value: ownTag, text: (m.current && m.current[key]) || ownTag, selected: true })); }
         const select = el("select", { class: "lang-model-select", "aria-label": t("languages.model.pick", { language: r.name }),
-          dataset: { focus: "model-" + r.locale } }, [el("option", { value: "", text: t("languages.model.choose") })].concat(
-          m.models.map(function (x) { return el("option", { value: x.tag, text: x.isDefault ? t("languages.model.default_tag", { version: x.version }) : x.version }); })));
-        const use = kit.button({ label: t("languages.model.use"), kind: "secondary", disabled: true, onClick: function () {
-          if (select.value) { ctx.op("useModel", { locale: r.locale, tag: select.value }); }
-        } });
-        // Use Model waits for a pick, so a click is never a silent no-op.
-        kit.listen(select, "change", "languages model pick", function () { use.disabled = !select.value; });
-        const back = kit.button({ label: t("languages.model.default"), kind: "secondary",
-          onClick: function () { ctx.op("defaultModel", { locale: r.locale }); } });
-        // The model this language uses now, beside its pick: its name, or "Default" when the language follows the default.
-        const own = m.current && m.current[String(r.locale).toLowerCase()];
-        const now = el("span", { class: "kit-muted lang-model-now", dataset: { current: own ? "own" : "default" },
-          text: own ? t("languages.model.now", { version: own }) : t("languages.model.now_default") });
-        return el("li", { class: "lang-row", dataset: { locale: r.locale } }, [el("strong", { text: r.name }), now, select, use, back]);
+          dataset: { focus: "model-" + r.locale, current: ownTag ? "own" : "default" } }, options);
+        select.disabled = Boolean(state.busy);
+        // Choosing applies at once (no separate button): a model sets this language's override, the Default option clears
+        // it. The host answers with an Undo line in this card; if the page is not redrawn the pick is put back with a reason.
+        kit.listen(select, "change", "languages model pick", function () {
+          const picked = select.value;
+          select.disabled = true;
+          kit.optimisticUnchanged(select, function () {
+            select.value = ownTag || "";
+            select.disabled = Boolean(state.busy);
+          });
+          if (picked) { ctx.op("useModel", { locale: r.locale, tag: picked }); } else { ctx.op("defaultModel", { locale: r.locale }); }
+        });
+        return el("li", { class: "lang-row", dataset: { locale: r.locale } }, [
+          el("div", { class: "lang-row-main" }, [kit.flag(r.locale, { name: r.name }), el("strong", { class: "lang-name", text: r.name })]), select]);
       })));
     }
     // The newest change and its Undo, right under the rows it changed (the run bar and failures open here too).
     body.push(m && m.undo ? kit.undoLine(m.undo, ctx) : null, kit.runSlot("models"));
-    return card(t("languages.model.title"), null, body);
+    // A collapsible section on the shared fold, open by default; the pill counts the languages it holds. A fresh
+    // Undo opens it so the outcome of a change is never hidden in a closed section.
+    const fold = kit.fold({ id: "languages.model", title: t("languages.model.title"), class: "kit-card lang-fold", open: true,
+      count: state.languages.length, countLabel: tp("languages.model.count", state.languages.length, { count: kit.number(state.languages.length) }),
+      children: body });
+    if (m && m.undo) { fold.reveal(); }
+    return fold.node;
   }
 
   /**

@@ -1522,6 +1522,10 @@ export interface LocaleModelsView {
   models: { tag: string; version: string; isDefault: boolean }[];
   /** Language code (lowercase) to the model that language uses now; a language not listed follows the default. */
   current: Record<string, string>;
+  /** Language code (lowercase) to the tag of that language's own model, so its pick can be shown as selected. */
+  currentTags: Record<string, string>;
+  /** The version name of the default model, so the "Default (...)" choice says what the default is; null when none is known. */
+  defaultName: string | null;
   undo: UndoLine | null;
 }
 
@@ -1537,6 +1541,10 @@ export function localeModelsView(ctx: TabContext): LocaleModelsView | null {
     // so a language never shows "Default" while it really has its own choice.
     current: Object.fromEntries(Object.entries(data.cli.locale_models || {})
       .map(([locale, tag]) => [locale.toLowerCase(), data.cli.models.find((m) => m.tag === tag)?.version || tag])),
+    currentTags: Object.fromEntries(Object.entries(data.cli.locale_models || {}).map(([locale, tag]) => [locale.toLowerCase(), tag])),
+    // The default is the model flagged is_default; when the list does not flag one, the status's own default tag names it.
+    defaultName: data.cli.models.find((m) => m.is_default === true)?.version
+      || data.cli.models.find((m) => m.tag === data.cli.default?.tag)?.version || data.cli.default?.tag || null,
     undo: undoLine(ctx, LOCALE_UNDO_CARD),
   };
 }

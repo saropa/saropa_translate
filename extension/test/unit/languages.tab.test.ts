@@ -444,14 +444,35 @@ describe("languages: the model for each language (W11)", () => {
     assert.deepEqual(older.localeModels!.current, {});
   });
 
-  it("shows the model beside each language's pick, and Default when none is set", () => {
+  it("names the default model in the status", () => {
+    const state = languagesState(fakeCtx({ ...results(), engines: engineCheck({ de: "gemma3:12b" }) }).ctx);
+    assert.equal(state.localeModels!.defaultName, "Qwen 3, 8B");
+    assert.deepEqual(state.localeModels!.currentTags, { de: "gemma3:12b" });
+  });
+
+  /** The select of one language's model row, found by the row's locale (the languages list shares the row class). */
+  const modelSelect = (base: LanguagesState, locale: string) => screen({ ...base, confirm: null }).root
+    .findAll((e) => e.getAttribute("class") === "lang-row").filter((r) => r.dataset.locale === locale)
+    .flatMap((r) => r.findAll((e) => e.tagName === "select"))[0];
+
+  it("the first option names the default model and is selected when no model is chosen; a chosen model is selected instead", () => {
     const base = languagesState(fakeCtx({ ...results(), engines: engineCheck({ de: "gemma3:12b" }) }).ctx);
-    const rows = screen({ ...base, confirm: null }).root.findAll((e) => e.getAttribute("class") === "lang-row");
-    // The languages list uses the same row class, so the model rows are those that hold the "now" line.
-    const now = (locale: string) => rows.filter((r) => r.dataset.locale === locale)
-      .flatMap((r) => r.findAll((e) => (e.getAttribute("class") || "").includes("lang-model-now")))[0]?.textContent;
-    assert.equal(now("de"), "Uses Gemma 3, 12B");
-    assert.equal(now("fr"), "Default");
+    const fr = modelSelect(base, "fr");
+    assert.equal(fr.findAll((e) => e.tagName === "option")[0].textContent, "Default (Qwen 3, 8B)");
+    assert.equal(fr.value, "");
+    assert.equal(modelSelect(base, "de").value, "gemma3:12b");
+  });
+
+  it("applies a pick at once with no Use Model or Use the Default button; the Default option clears the override", () => {
+    const base = languagesState(fakeCtx({ ...results(), engines: engineCheck({ de: "gemma3:12b" }) }).ctx);
+    const s = screen({ ...base, confirm: null });
+    assert.equal(s.buttons("Use Model").length, 0);
+    assert.equal(s.buttons("Use the Default").length, 0);
+    const de = s.root.findAll((e) => e.getAttribute("class") === "lang-row").filter((r) => r.dataset.locale === "de")
+      .flatMap((r) => r.findAll((e) => e.tagName === "select"))[0];
+    de.value = "";
+    de.dispatch("change");
+    assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "defaultModel", args: { locale: "de" } });
   });
 });
 
