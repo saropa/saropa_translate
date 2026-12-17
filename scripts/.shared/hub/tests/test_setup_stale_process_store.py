@@ -148,15 +148,20 @@ class StaleProcessCopyTests(unittest.TestCase):
         self.assertEqual(authoritative_store(profile), CHOSEN)
 
     def test_restart_command_comes_from_the_install_folder_not_the_model_folder(self):
-        """The Ollama app is started from the registered install folder, wherever the models live."""
+        """The server is started from the registered install, wherever the models live."""
         with tempfile.TemporaryDirectory() as install:
             app = Path(install) / "ollama app.exe"
             app.write_bytes(b"x")
-            argv = start_command("windows", {"install_dir": install, "executable": str(Path(install) / "ollama.exe")})
-        self.assertEqual(argv, [str(app)])
-        # No app file in the install folder: the server executable, never a model-folder guess.
-        argv = start_command("windows", {"install_dir": "Z:\\none", "executable": r"Z:\none\ollama.exe"})
-        self.assertEqual(argv, [r"Z:\none\ollama.exe", "serve"])
+            exe = str(Path(install) / "ollama.exe")
+            # Executable known: the server itself is started so its output can go to the tool's log folder,
+            # even with the tray app beside it. The old assertion expected the tray app first; start_command
+            # no longer does that because the tray app writes multi-gigabyte logs to the system drive.
+            self.assertEqual(start_command("windows", {"install_dir": install, "executable": exe}),
+                             [exe, "serve"])
+            # No executable known: the tray app in the install folder is the fallback.
+            self.assertEqual(start_command("windows", {"install_dir": install}), [str(app)])
+        # Neither known: nothing to start, never a model-folder guess.
+        self.assertIsNone(start_command("windows", {"install_dir": "Z:\\none"}))
 
 
 if __name__ == "__main__":

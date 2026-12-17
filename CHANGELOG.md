@@ -75,6 +75,7 @@ A project's old `.saropa-translate` folder now always ends up in `.saropa/transl
 - One data-root definition per language (`hub/settings/paths.py` `default_root`, `extension/src/paths.ts` `defaultRoot`) pinned by a shared case table (`extension/test/fixtures/data_root_cases.json`); the key store, backups, profile, model settings, hook script, lock files and the extension's temp files all route through it
 - New `backups` command (`hub/cli/backups.py`, `hub/write/backup_retention.py`, `backups.v1`) and catalog row B63 (`shared.backups.keep`) with its own Backups group; the retention pass runs from `RunBackup` on the tool's own backup folder only, and the extension passes every Undo's backup run as `--keep-run`.
 
+- The restart-command test now expects the server (`ollama serve`) when the executable is known and the tray app only as the fallback, matching `start_command` (`hub/tests/test_setup_stale_process_store.py`).
 ---
 
 ## [0.10.1] - 2026-12-15
