@@ -107,6 +107,13 @@ class TrackedRegistryTests(unittest.TestCase):
                 self.assertEqual(model_pick.pick(models, meta, vram_gb=gb).tag, expected)
         self.assertEqual(meta["no_gpu_default"], "qwen3.5:9b")
 
+    def test_hy_mt3_is_listed_but_never_picked(self):
+        """No cache stamp and no measured memory need: not a candidate at any card size."""
+        models, _meta = model_pick.load()
+        tag = "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M"
+        self.assertIn(tag, [v["tag"] for m in models for v in m["versions"]])
+        self.assertNotIn(tag, [c.tag for c in model_choice.candidates(models)])
+
 
 if __name__ == "__main__":
     unittest.main()

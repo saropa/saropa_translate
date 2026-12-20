@@ -750,6 +750,17 @@ class CliTests(unittest.TestCase):
         code, _, _ = self.cli("make-default", "JustFrederik/nllb-200-3.3B-ct2-float16")
         self.assertEqual(code, 2)
 
+    def test_make_default_refuses_llamacpp_tags(self):
+        """A llama.cpp id is not in the model registry; it must still be refused, with nothing stored."""
+        for tag in ("qwen4-35b-a3b@llama.cpp", "Unlisted@LLAMA.CPP"):
+            with self.subTest(tag=tag):
+                code, out, err = self.cli("make-default", tag, "--format", "json")
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+                self.assertIn("Setup > Engine", err)
+        # Nothing was remembered, so there is nothing to go back to.
+        self.assertEqual(self.cli("go-back")[0], 2)
+
     def test_actions_refuse_without_the_owner_go_ahead(self):
         """pull, trial and remove need SAROPA_TRANSLATE_OWNER_GO, which tests never set."""
         for args in (("pull", "qwen3.5:9b"), ("trial", "--old", "qwen3:8b", "--new", "qwen3.5:9b"),

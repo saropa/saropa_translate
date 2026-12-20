@@ -72,7 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--round", type=int, default=1, help="benchmark round, recorded in run_meta.json")
     ap.add_argument("--size", choices=tuple(SIZE_DEFAULTS), default="small",
                     help=f"small (default): {runner.SMALL_ROWS} strings per locale; full: the whole matrix")
-    ap.add_argument("--candidates", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D, Q4); small: A,B")
+    ap.add_argument("--candidates", help="candidate IDs (built: A, A0, B, R, C, C0, C5, D, Q4, H); small: A,B")
     ap.add_argument("--set", default=str(DEFAULT_SET), help="test-set JSONL")
     ap.add_argument("--locales", help="comma list; small: de; full: all 24")
     ap.add_argument("--modes", default="raw,tag,sentinel,native", help="placeholder modes for the matrix phase")

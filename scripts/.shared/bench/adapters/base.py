@@ -90,6 +90,12 @@ class Adapter:
     # Locales the model does not support (plan 5.7: Hy-MT2 is excluded for
     # sw). The planner skips them and the dry run says so.
     excluded_locales: frozenset[str] = frozenset()
+    # The smallest context window this family is run with; 0 means the run's own num_ctx.
+    min_num_ctx: int = 0
+
+    def num_ctx_for(self, num_ctx: int) -> int:
+        """The window this family's requests and model load use: the run's, raised to the family's floor."""
+        return max(num_ctx, self.min_num_ctx)
 
     def messages(self, row: dict, locale: str, encoded: codec.Encoded, mode: str,
                  output: str, defect_lines: list[str]) -> list[dict]:
@@ -122,6 +128,8 @@ class Adapter:
             row = {**row, "context": context}
         msgs = self.messages(row, locale, encoded, mode, output, defect_lines or [])
         options = dict(base_options)
+        # The same window the runner loads the model with, or Ollama would reload it on the first request.
+        num_ctx = self.num_ctx_for(num_ctx)
         options["num_ctx"] = num_ctx
         options["num_predict"] = num_predict_for(row["english"])
         options.setdefault("seed", SEED)

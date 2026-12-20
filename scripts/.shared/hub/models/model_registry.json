@@ -97,6 +97,35 @@
       ]
     },
     {
+      "id": "hy-mt3-7b",
+      "name": "Hy-MT3-7B",
+      "vendor": "Tencent",
+      "kind": "translation model",
+      "engine": "ollama",
+      "needs_key": false,
+      "plan_id": null,
+      "plan_rank": 13,
+      "family": "hy-mt3",
+      "replaces": [],
+      "locales": "102 listed, Hebrew included",
+      "fits_gpu": null,
+      "owner_ruling": null,
+      "license": {
+        "name": "Apache 2.0",
+        "id": "Apache-2.0",
+        "commercial_use": "yes",
+        "territory_excluded": [],
+        "output_restrictions": "none",
+        "source_url": "https://huggingface.co/tencent/Hy-MT3-7B-GGUF",
+        "date_checked": "2026-12-20",
+        "verification": "unverified",
+        "notes": "Model card metadata states apache-2.0 (read 2026-12-20); the repository LICENSE.txt was not read for this entry."
+      },
+      "versions": [
+        {"tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M", "tag_verified": false, "quant": "Q4_K_M", "size": "5.15 GB", "vram_need_gb": {"value": null, "source": "unknown"}, "status": "round-1 candidate H (D11); file size read 2026-12-20 on the model page; loading in Ollama is unverified"}
+      ]
+    },
+    {
       "id": "translategemma",
       "name": "TranslateGemma",
       "vendor": "Google",

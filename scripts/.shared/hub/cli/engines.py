@@ -766,6 +766,13 @@ def _trial(args, root: Path) -> int:
 
 def _make_default(args, root: Path) -> int:
     """``make-default``: store TAG as the model table choice and remember the one it replaces."""
+    from hub.engines.llamacpp import catalog  # noqa: PLC0415
+
+    # Fix: the registry does not list llama.cpp ids, so such a tag was stored as "local:<tag>" and handed to the
+    # Ollama-only picker. Refused by its suffix, in any letter case, before anything is read or written.
+    if catalog.is_llamacpp(args.tag.strip().lower()):
+        _common.err(t("engines.default.llamacpp", tag=args.tag))
+        return _common.USAGE
     models, meta = _registry(args)
     model, version = model_registry.find_version(models, args.tag)
     model_id = model["id"] if model else model_registry.LOCAL_PREFIX + args.tag

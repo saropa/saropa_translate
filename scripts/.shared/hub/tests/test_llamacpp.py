@@ -312,7 +312,7 @@ class LaunchTests(unittest.TestCase):
                            num_ctx=8192)
         line = " ".join(args)
         for part in ("--host 127.0.0.1", "--port 11480", "-ot per_layer_token_embd=CPU", "--n-cpu-moe 33",
-                     "-ngl 999", "-ctk q8_0", "-ctv q8_0", "-fa on", "-c 8192", "--jinja", f"--alias {QWEN4}"):
+                     "-ngl 999", "-ctk q8_0", "-ctv q8_0", "-fa on", "-c 8192", "--cache-ram 0", "--jinja", f"--alias {QWEN4}"):
             self.assertIn(part, line)
         self.assertNotIn("--moe-cache-mib", line)
         self.assertNotIn("--spec-type", line)

@@ -59,6 +59,7 @@
   "engines.default.too_big": "Default model: {tag} - needs about {need} GB; this card has {gb} GB.",
   "engines.default.unknown": "Default model: {tag}. The card was not read, so newer models cannot be checked for fit.",
   "engines.default.not_ollama": "{tag} is not an Ollama model; it cannot be the default model.",
+  "engines.default.llamacpp": "{tag} was not made the default: this command only sets an Ollama model. To use a llama.cpp model, choose it on Setup > Engine.",
   "engines.default.excluded": "{tag} is refused: its license excludes this use.",
   "engines.default.made": "Default model is now {tag}. Previous default remembered: {previous}.",
   "engines.model.too_big": "{tag} - newer, but needs about {need} GB; this card has {gb} GB. Not offered.",

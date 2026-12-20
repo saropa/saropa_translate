@@ -368,7 +368,8 @@ The Export Settings button of the Engine tab is the UI of this action.
 {"schema": "engines-remove.v1", "removed": "qwen3:8b"}
 ```
 
-`make-default` refuses a non-Ollama model and a license tier of `excluded`. When nobody had chosen a model, the
+`make-default` refuses a non-Ollama model (any tag ending `@llama.cpp` included: exit 2, one line on stderr) and
+a license tier of `excluded`. When nobody had chosen a model, the
 card-size choice is remembered as `{"version": ..., "auto": true}`; going back to it removes the stored choice.
 `remove` refuses the current default and the hub's `engine.model` setting.
 

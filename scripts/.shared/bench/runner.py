@@ -211,7 +211,7 @@ def print_dry_run(plan: RunPlan, out=None, show_prompts: int = 0) -> dict:
             w(f"   step: GET /api/tags, refuse if {cand.model} is not pulled (never pulls)\n")
             w("   step: GET /api/ps; while another client's model is loaded (or free VRAM is short), wait up to "
               "--wait-gpu-minutes, then stop (never unloads it)\n")
-            w(f"   step: POST /api/generate load, keep_alive {base.RUN_KEEP_ALIVE}, options {{\"num_ctx\": {plan.num_ctx}}}\n")
+            w(f"   step: POST /api/generate load, keep_alive {base.RUN_KEEP_ALIVE}, options {{\"num_ctx\": {cand.adapter.num_ctx_for(plan.num_ctx)}}}\n")
             w("   step: GET /api/ps, require size_vram == size, else unload and skip the candidate\n")
         w("   step: sample nvidia-smi memory.used every 1 s while the candidate runs\n")
         for p in reqs:
@@ -393,7 +393,7 @@ class Executor:
         reads the same record, and falls back to the file size only when nothing was measured.
         """
         if self.sizes is not None:
-            measured = self.sizes.get(cand.model, row.get("digest"), self.plan.num_ctx)
+            measured = self.sizes.get(cand.model, row.get("digest"), cand.adapter.num_ctx_for(self.plan.num_ctx))
             if measured:
                 return admission.need_mib_from_size(measured), "measured"
         return admission.need_mib_from_size(row.get("size")), "file"
@@ -412,7 +412,9 @@ class Executor:
     def _run_candidate(self, cand: Candidate) -> None:
         """Load, verify fit, run, unload; one loads.jsonl record whatever happens."""
         from bench.ollama_client import OllamaError, OllamaTimeout  # noqa: PLC0415
-        record = {"candidate": cand.id, "model": cand.model, "num_ctx": self.plan.num_ctx}
+        # A family with its own floor (Hy-MT3) loads, records and requests at that window.
+        num_ctx = cand.adapter.num_ctx_for(self.plan.num_ctx)
+        record = {"candidate": cand.id, "model": cand.model, "num_ctx": num_ctx}
         pulled = {m.get("name"): m for m in self.client.models()}
         if cand.model not in pulled:
             # preflight() normally stops the run before this; kept for a model removed while the run goes.
@@ -442,7 +444,7 @@ class Executor:
         try:
             started = self.clock()
             try:
-                resp = self.client.load(cand.model, self.plan.num_ctx, base.RUN_KEEP_ALIVE)
+                resp = self.client.load(cand.model, num_ctx, base.RUN_KEEP_ALIVE)
             except (OllamaError, OllamaTimeout) as exc:
                 # One model that will not load must not take the other candidates with it; the command
                 # still reports it (self.skipped), so the run does not end as a plain success.
@@ -460,9 +462,9 @@ class Executor:
             # a load admitted by a measured size that then spilled drops it, as a translation run does.
             if self.sizes is not None and not cand.split:
                 if record["fits_gpu"]:
-                    self.sizes.record(cand.model, record.get("digest"), self.plan.num_ctx, entry)
+                    self.sizes.record(cand.model, record.get("digest"), num_ctx, entry)
                 elif admitted_by_measure:
-                    self.sizes.failed(cand.model, record.get("digest"), self.plan.num_ctx)
+                    self.sizes.failed(cand.model, record.get("digest"), num_ctx)
             if cand.split:
                 # A split model (llama.cpp) is not on the card alone by design; record that and run it.
                 record["fits_gpu"] = False

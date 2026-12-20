@@ -20,7 +20,7 @@ from unittest import mock  # noqa: E402
 
 from bench import admission, blind, checks, codec, icu, report, runner, server_settings, testset  # noqa: E402
 from bench import spans as sp  # noqa: E402
-from bench.adapters import CANDIDATES, GEMMA_TAG, HY_MT2_Q4_TAG, INDEX_TAG, resolve  # noqa: E402
+from bench.adapters import CANDIDATES, GEMMA_TAG, HY_MT2_Q4_TAG, HY_MT3_TAG, INDEX_TAG, resolve  # noqa: E402
 from hub.validate import cldr_plurals  # noqa: E402
 
 sys.path.insert(0, str(_bench_env.SHARED / "commands"))
@@ -181,6 +181,26 @@ class NewAdapterTest(unittest.TestCase):
         self.assertEqual({p.locale for p in plan.requests}, {"de"})
         with self.assertRaises(ValueError):
             self._prompt("C", "first_run.007", "native", locale="sw")
+
+    def test_hy_mt3_formats_sampling_and_context(self):
+        """H: one user turn, the card's English prompt with English names, card sampling, context 8192, no think."""
+        built, text = self._prompt("H", "first_run.007", "raw", locale="he")
+        self.assertEqual(text, "Translate the following text into Hebrew. Note that you should only output the "
+                               "translated result without any additional explanation:\n\n"
+                         + BY_ID["first_run.007"]["english"])
+        self.assertEqual([m["role"] for m in built.body["messages"]], ["user"])
+        self.assertNotIn("think", built.body)
+        self.assertEqual({k: built.body["options"][k]
+                          for k in ("temperature", "top_p", "top_k", "repeat_penalty", "num_ctx")},
+                         {"temperature": 0.7, "top_p": 0.6, "top_k": 20, "repeat_penalty": 1.05, "num_ctx": 8192})
+        _b, native = self._prompt("H", "long.009", "native", locale="ja")
+        self.assertIn("into Japanese.", native)
+        self.assertIn("{buddy} (4 times", native)
+        # The model is loaded at the window its requests ask for; the other candidates keep the run's own.
+        client = _bench_env.FakeClient(pulled=[HY_MT3_TAG, GEMMA_TAG])
+        _run(client, ("H", "D"))
+        loads = {c[1][0]: c[1][1] for c in client.calls if c[0] == "load"}
+        self.assertEqual(loads, {HY_MT3_TAG: 8192, GEMMA_TAG: 2048})
 
     def test_translategemma_fixed_format(self):
         """D: the required message with two blank lines before the text; plain only; no think."""

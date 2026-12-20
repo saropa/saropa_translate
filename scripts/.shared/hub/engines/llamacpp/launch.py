@@ -14,6 +14,9 @@ Flags and why (every one is in llama.cpp's own help; sources in
   (half the cache memory).
 * ``-c``: the context the run asked for (``num_ctx``); ``-np 1``: one slot,
   because a run sends one request at a time.
+* ``--cache-ram 0``: no prompt cache in system memory, so the experts and the
+  n-gram table keep that memory on a 32 GB PC. The flag is in the minimum
+  build (b12973 ``common/arg.cpp``: "0 - disable").
 * ``--jinja``: the model's own chat template, which reads
   ``chat_template_kwargs.enable_thinking`` (thinking off per request).
 * ``--host 127.0.0.1 --port``: this PC only (ruling D9), on the hub's port.
@@ -43,7 +46,7 @@ def argv(exe: Path, model: Model, first_part: Path, split: fit.Split, *, port: i
     args = [str(exe), "-m", str(first_part), "--alias", model.id,
             "-ngl", "999", "-ot", f"{model.ngram_tensor}=CPU", "--n-cpu-moe", str(split.n_cpu_moe),
             "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
-            "-c", str(int(num_ctx)), "-np", "1", "--jinja",
+            "-c", str(int(num_ctx)), "-np", "1", "--cache-ram", "0", "--jinja",
             "--host", HOST, "--port", str(int(port))]
     if moe_cache_mib:
         args += ["--moe-cache-mib", str(int(moe_cache_mib))]

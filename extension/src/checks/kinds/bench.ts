@@ -26,7 +26,7 @@ export type BenchSize = typeof SIZES[number];
  * The contestants `bench_run` can run (scripts/.shared/bench/adapters/__init__.py CANDIDATES). The
  * command has no machine list of them; a test fails when this copy and the Python table differ.
  */
-export const CANDIDATE_IDS = ["A", "A0", "B", "R", "C", "C0", "C5", "D", "Q4"] as const;
+export const CANDIDATE_IDS = ["A", "A0", "B", "R", "C", "C0", "C5", "D", "Q4", "H"] as const;
 
 /** What `bench_run` compares when no contestant is named, per size (cmd_bench_run SIZE_DEFAULTS). */
 export const DEFAULT_CANDIDATES: Readonly<Record<BenchSize, readonly string[]>> = {
@@ -57,6 +57,8 @@ export const MODELS: readonly BenchListModel[] = [
   { id: "A", name: "Qwen 3.5", kind: "general", variants: ["A0"] },
   { id: "Q4", name: "Qwen 4", kind: "general", variants: [] },
   { id: "B", name: "Index-Translate", kind: "translation", variants: [] },
+  // The newer Hy-MT line is listed before the older one.
+  { id: "H", name: "Hy-MT3", kind: "translation", variants: [] },
   { id: "C", name: "Hy-MT2", kind: "translation", variants: ["C0", "C5"] },
   { id: "D", name: "TranslateGemma", kind: "translation", variants: [] },
   { id: "R", name: "Qwen 3", kind: "general", older: true, variants: [] },

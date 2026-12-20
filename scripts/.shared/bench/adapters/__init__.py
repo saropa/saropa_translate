@@ -1,11 +1,11 @@
 """Per-model prompt adapters (plan 5.9) and the round-1 candidate table (plan 5.7).
 
-Four adapters: ``qwen_chat`` (candidates A, A0, R, Q4), ``index_translate`` (B),
-``hy_mt2`` (C, C0, C5) and ``translategemma`` (D). Each sends its family's own
+Five adapters: ``qwen_chat`` (candidates A, A0, R, Q4), ``index_translate`` (B),
+``hy_mt2`` (C, C0, C5), ``translategemma`` (D) and ``hy_mt3`` (H). Each sends its family's own
 documented prompt format; running a model with another family's format is
 what made the earlier comparison script unfair to Index-Translate-9B (plan,
-EARLY TEST E1, prerequisite 3). Round 1 downloads only B (D11): C, C0, C5 and
-D are built and tested against fakes, and a real run skips them as "not
+EARLY TEST E1, prerequisite 3). Round 1 is A, B and H (D11): C, C0, C5 and
+D are built and tested against fakes, and a real run refuses them as "not
 pulled" until the owner pulls them.
 """
 from __future__ import annotations
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from bench.adapters.base import Adapter
 from bench.adapters.hy_mt2 import HyMt2Adapter
+from bench.adapters.hy_mt3 import HyMt3Adapter
 from bench.adapters.index_translate import IndexTranslateAdapter
 from bench.adapters.qwen_chat import QwenChatAdapter
 from bench.adapters.translategemma import TranslateGemmaAdapter
@@ -28,6 +29,9 @@ INDEX_TAG = "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"
 # so whether the owner's Ollama build loads it is unverified. Not pulled.
 HY_MT2_Q4_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q4_K_M"
 HY_MT2_Q5_TAG = "hf.co/unsloth/Hy-MT2-7B-GGUF:Q5_K_M"
+# Hy-MT3-7B Q4_K_M from the vendor's own GGUF repository (file Hy-MT3-7B-Q4_K_M.gguf, 5.15 GB, read
+# 2026-12-20). Not pulled; loading in Ollama is unverified.
+HY_MT3_TAG = "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M"
 # Ollama library tag (plan 5.3: 3.3 GB). Not pulled.
 GEMMA_TAG = "translategemma:4b"
 # Qwen4-35B-A3B through the hub's own llama.cpp server (plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md).
@@ -35,6 +39,8 @@ QWEN4_LLAMACPP_ID = "qwen4-35b-a3b@llama.cpp"
 # Hy-MT2 card sampling for the 7B (temperature 0.7, top_p 0.6, top_k 20,
 # repetition_penalty 1.05; Ollama's name is repeat_penalty).
 HY_MT2_CARD = {"temperature": 0.7, "top_p": 0.6, "top_k": 20, "repeat_penalty": 1.05}
+# The Hy-MT3 card gives the 7B the same four values; its own name so a change to one card stays with that model.
+HY_MT3_CARD = dict(HY_MT2_CARD)
 
 
 @dataclass(frozen=True)
@@ -56,6 +62,7 @@ _QWEN = QwenChatAdapter()
 _INDEX = IndexTranslateAdapter()
 _HY = HyMt2Adapter()
 _GEMMA = TranslateGemmaAdapter()
+_HY3 = HyMt3Adapter()
 
 # Plan 5.7 round 1. Qwen temperature 0.1 matches the 2026-11-29 run so A is
 # comparable with it; presence_penalty is sent explicitly so the dry run
@@ -83,6 +90,9 @@ CANDIDATES: dict[str, Candidate] = {
     # temperature, so the two compare. It runs split across card, memory and disk (bench.llamacpp_client).
     "Q4": Candidate("Q4", QWEN4_LLAMACPP_ID, _QWEN, {"temperature": 0.1},
                     "Qwen4-35B-A3B through llama.cpp, split across card and memory, thinking off", "qwen4", split=True),
+    # Last in the table: the extension's copy of these IDs keeps the same order.
+    "H": Candidate("H", HY_MT3_TAG, _HY3, dict(HY_MT3_CARD),
+                   "Hy-MT3-7B Q4_K_M, card sampling, context 8192", "hy-mt3-7b"),
 }
 
 # Plan 5.7 names no other round-1 candidate; the table stays for later rounds.
