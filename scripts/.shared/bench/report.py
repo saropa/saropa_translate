@@ -99,7 +99,7 @@ def summarize(run_dir: Path, verdicts: dict[tuple, str] | None = None) -> dict:
 
 def _new_stats() -> dict:
     """Empty counters for one system (or one system in one locale)."""
-    return {"rows": 0, "first_fail": 0, "final_fail": 0, "icu_breaks": 0, "leaks": 0,
+    return {"rows": 0, "first_fail": 0, "final_fail": 0, "icu_breaks": 0, "leaks": 0, "repaired": 0,
             "finding_ids": Counter(), "walls": [], "tps": [], "verdicts": Counter(),
             "locale_verdicts": defaultdict(Counter)}
 
@@ -115,6 +115,9 @@ def _accumulate(s: dict, rec: dict, f1: dict | None, verdict: str | None, locale
         s["finding_ids"].update(ids)
     if ids & ICU_IDS:
         s["icu_breaks"] += 1
+    # Rows whose final answer had whitespace or line breaks repaired: shown apart, never folded into a pass count.
+    if any(f["id"] == "output_repaired" for f in rec.get("findings", [])):
+        s["repaired"] += 1
     # Leaks count on any attempt: a leaked prompt is a defect even if the retry fixed it.
     if any(f["id"] in LEAK_IDS for r in (f1, rec) if r for f in r.get("findings", [])):
         s["leaks"] += 1
@@ -242,6 +245,13 @@ def render(summary: dict) -> str:
         lines.append(f"| {'/'.join(system)} | {s['rows']} | {_pct(s['first_fail'], s['rows'])} | "
                      f"{_pct(s['final_fail'], s['rows'])} | {s['icu_breaks']} | {s['leaks']} | {med} | "
                      f"{p90_text} | {tps} | {top} |")
+    repaired_rows = [(system, systems[system]["repaired"]) for system in sorted(systems) if systems[system]["repaired"]]
+    if repaired_rows:
+        # The repair is part of every pass above; this shows how many rows owed their edge whitespace or line breaks to it.
+        lines += ["", "## Repaired whitespace", "",
+                  "Final answers whose leading or trailing whitespace or line-break form was restored from the English "
+                  "text before checking (the other checks are unchanged):", ""]
+        lines += [f"- {'/'.join(system)}: {count} of {systems[system]['rows']} rows" for system, count in repaired_rows]
     lines += ["", "## Memory per candidate", "",
               "| Candidate | Model | size | size_vram | Fits GPU | Load s | Peak used MiB | Spare MiB | Unloaded | Note |",
               "|---|---|---|---|---|---|---|---|---|---|"]

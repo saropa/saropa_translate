@@ -76,6 +76,7 @@ from hub.translate import parking
 from hub.validate import HARD, Finding, ValidateContext, finding, validate
 from hub.validate.format import has_words
 from hub.validate.icu import outside_case
+from hub.validate.edge_repair import repair_output
 from hub.validate.leaks import strip_control_tokens
 
 DEFAULT_RETRY_TEMPERATURE = 0.3
@@ -109,6 +110,8 @@ class _Tally:
     output_tokens: int = 0
     model_ms: int = 0
     step: int = 1
+    # Kinds of whitespace/line-break repair (edge_repair) that rescued an answer this request used.
+    repairs: list[str] = field(default_factory=list)
 
     def add(self, timings: Mapping[str, int]) -> None:
         """Add one reply's counters."""
@@ -127,6 +130,8 @@ class _Outcome:
     problems: list[str] = field(default_factory=list)
     raw: str | None = None
     encoded: enc.Encoded | None = None
+    # Repair kinds applied to this answer before it was judged (edge_repair); empty when it came as it was.
+    repairs: tuple[str, ...] = ()
 
     @property
     def passed(self) -> bool:
@@ -373,6 +378,7 @@ class LadderEngine:
             return None
         tally = _Tally(attempts=1)
         tally.add(share)
+        tally.repairs += outcome.repairs
         result = self._whole(req, level, {unit.path: outcome.text}, ctx, tally, started)
         # A batch answer that fails as a whole string gets the full ladder too, never a park from the batch.
         if result.status != OK:
@@ -449,7 +455,10 @@ class LadderEngine:
                 return piece
             parts.append(piece.text)
         # Passing or not, the joined text's own check is what the caller reads.
-        return self._check(unit.text, split.join(parts), None, ctx, req.identical_ok, [], _masks(unit.items))
+        joined = self._check(unit.text, split.join(parts), None, ctx, req.identical_ok, [], _masks(unit.items))
+        if joined.passed:
+            tally.repairs += joined.repairs
+        return joined
 
     def _call(self, req: TranslateRequest, items, unit_text: str, hint: str, modes: md.ModeConfig,
               ctx: ValidateContext, tally: _Tally, defects: Sequence[str], *, retry: bool,
@@ -507,6 +516,9 @@ class LadderEngine:
                                                                           prompt.whole):
             outcome.problems.append(builder.REFERENCE_ECHO)
         outcome.raw, outcome.encoded = text, encoded
+        # Only a repaired answer that was then accepted counts: a repair on a rejected attempt changed nothing.
+        if outcome.passed:
+            tally.repairs += outcome.repairs
         return outcome
 
     def _complete(self, call: ModelCall) -> ModelReply:
@@ -546,6 +558,11 @@ class LadderEngine:
         still catches a dropped or doubled block; the whole string is
         validated with the real blocks afterwards.
         """
+        # One shared post-processing step before judging (owner ruling): edge whitespace and line-break form are
+        # restored from the source, so a model's added or dropped edge space or break never fails the string. The
+        # validators below are unchanged and judge the repaired text like any other answer.
+        fixed = repair_output(unit_text, value, ctx.profile)
+        value = fixed.text
         checked_en, checked_value = unit_text, value
         for block_text, token in masks:
             checked_en = checked_en.replace(block_text, token)
@@ -558,7 +575,7 @@ class LadderEngine:
         problems = list(problems)
         if _english_copy(unit_text, value) and not identical_ok:
             problems.append(builder.ENGLISH_COPY)
-        return _Outcome(value, findings, problems)
+        return _Outcome(value, findings, problems, repairs=fixed.kinds)
 
     def _options(self, req: TranslateRequest, messages: Sequence[dict], unit_text: str, retry: bool) -> dict:
         """Model options for one call: request options, num_predict, num_ctx sized to fit (plan 5.6)."""
@@ -600,6 +617,9 @@ class LadderEngine:
         # Only a park on findings carries the answer; every other result's meta stays as before.
         if answer is not None:
             meta["answer"] = answer
+        # Whitespace or line-break repairs that rescued an answer, so a report can show them apart (never hidden).
+        if tally.repairs:
+            meta["repairs"] = ",".join(dict.fromkeys(tally.repairs))
         # A transient result carries the plain cause of its failure (empty when the backend gave none).
         if status == TRANSIENT and self._transient_detail:
             meta["detail"] = self._transient_detail

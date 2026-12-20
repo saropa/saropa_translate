@@ -42,7 +42,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bench import admission, checks, codec, resume, testset
+from bench.rescore import profile_for
 from bench.adapters import Candidate, base
+from hub.validate.edge_repair import REPAIRED_FINDING, repair_output
 
 # Plan 5.7 timing protocol.
 TIMING_LOCALE = "de"
@@ -509,12 +511,21 @@ class Executor:
         return resp, self.clock() - started
 
     def _score(self, p: Planned, built: base.BuiltRequest, resp: dict) -> tuple[str | None, list]:
-        """Parse, decode and check one answer; nothing is repaired."""
+        """Parse, decode, repair edge whitespace and line breaks, and check one answer."""
         content = (resp.get("message") or {}).get("content", "")
         text, parse_error = p.candidate.adapter.parse(content, p.output)
         restored = codec.decode(text, built.encoded) if text is not None else None
+        # The same post-processing step the hub runs before it judges an answer (owner ruling: whitespace and
+        # line-break problems are repaired, not failed). The checks below are unchanged and see the repaired text.
+        repaired = None
+        if restored is not None:
+            repaired = repair_output(p.row["english"], restored, profile_for(p.row.get("source") or {}))
+            restored = repaired.text
         # ARB rows are judged by Flutter's plural rules, the same ones their prompt was built with.
         findings = checks.check(p.row["english"], restored, p.locale, flutter=checks.is_arb_row(p.row))
+        # A soft finding, so the hard count never moves because of it, and the report can show repairs apart.
+        if repaired is not None and repaired.repaired:
+            findings.append(checks.Finding(REPAIRED_FINDING, checks.SOFT, ",".join(repaired.kinds)))
         if parse_error:
             findings.append(checks.Finding("structured_parse", checks.HARD, parse_error))
         if resp.get("done_reason") == "length":

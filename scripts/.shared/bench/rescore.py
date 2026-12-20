@@ -29,10 +29,11 @@ from pathlib import Path
 
 from bench import checks
 from hub import validate as hv
+from hub.validate.edge_repair import REPAIRED_FINDING
 
-# Findings the runner adds from the response itself; the text validators
+# Findings the runner adds from the response itself (or from its repair step); the text validators
 # cannot see them, so a re-score keeps them.
-RUN_FINDINGS = frozenset({"structured_parse", "truncated"})
+RUN_FINDINGS = frozenset({"structured_parse", "truncated", REPAIRED_FINDING})
 # Files of a run folder that a re-score copies unchanged.
 COPIED = ("loads.jsonl", "timing.jsonl")
 CHANGES_FILE = "rescore_changes.jsonl"
