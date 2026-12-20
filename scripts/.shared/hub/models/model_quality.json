@@ -4,6 +4,1098 @@
   "records": [
     {
       "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "hy-mt3-7b",
+      "model_tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+      "mode": "native/plain/H",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "*",
+      "numerator": 477,
+      "denominator": 501,
+      "value": 9.5,
+      "note_lines": [
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 13,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 13 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: plural or choice structure broken in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: spaces or line breaks fixed automatically before checking in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces at the start or end changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "hy-mt3-7b",
+      "model_tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+      "mode": "native/plain/H",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "de",
+      "numerator": 166,
+      "denominator": 167,
+      "value": 9.9,
+      "note_lines": [
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: spaces or line breaks fixed automatically before checking in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "hy-mt3-7b",
+      "model_tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+      "mode": "native/plain/H",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "he",
+      "numerator": 149,
+      "denominator": 167,
+      "value": 8.9,
+      "note_lines": [
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 13,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 13 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: plural or choice structure broken in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "hy-mt3-7b",
+      "model_tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+      "mode": "native/plain/H",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "ja",
+      "numerator": 162,
+      "denominator": 167,
+      "value": 9.7,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces at the start or end changed in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "index-translate-9b",
+      "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "mode": "native/plain/B",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "*",
+      "numerator": 480,
+      "denominator": 501,
+      "value": 9.6,
+      "note_lines": [
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 7,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 7 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: plural or choice structure broken in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: unbalanced curly braces in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.cut_off",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: answer cut off before the end in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.too_long",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: text far longer than the English in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "German",
+            "count": 3,
+            "total": 167
+          },
+          "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "German",
+            "count": 2,
+            "total": 167
+          },
+          "text": "German: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "index-translate-9b",
+      "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "mode": "native/plain/B",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "de",
+      "numerator": 164,
+      "denominator": 167,
+      "value": 9.8,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "German",
+            "count": 3,
+            "total": 167
+          },
+          "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "German",
+            "count": 2,
+            "total": 167
+          },
+          "text": "German: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "index-translate-9b",
+      "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "mode": "native/plain/B",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "he",
+      "numerator": 153,
+      "denominator": 167,
+      "value": 9.2,
+      "note_lines": [
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 7,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 7 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: plural or choice structure broken in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: unbalanced curly braces in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.cut_off",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: answer cut off before the end in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.too_long",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: text far longer than the English in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "index-translate-9b",
+      "model_tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "mode": "native/plain/B",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "ja",
+      "numerator": 163,
+      "denominator": 167,
+      "value": 9.8,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.fixed",
+          "params": {
+            "where": "Japanese",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Japanese: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "qwen3.5",
+      "model_tag": "qwen3.5:9b",
+      "mode": "raw/plain/A",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "*",
+      "numerator": 467,
+      "denominator": 501,
+      "value": 9.3,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 12,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 12 of 167 strings."
+        },
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.wrong_letters",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: letters from the wrong writing system in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "German",
+            "count": 3,
+            "total": 167
+          },
+          "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: spaces at the start or end changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.tag_order",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: paired tags swapped in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: spaces at the start or end changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "qwen3.5",
+      "model_tag": "qwen3.5:9b",
+      "mode": "raw/plain/A",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "de",
+      "numerator": 162,
+      "denominator": 167,
+      "value": 9.7,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "German",
+            "count": 3,
+            "total": 167
+          },
+          "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: spaces at the start or end changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.tag_order",
+          "params": {
+            "where": "German",
+            "count": 1,
+            "total": 167
+          },
+          "text": "German: paired tags swapped in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "qwen3.5",
+      "model_tag": "qwen3.5:9b",
+      "mode": "raw/plain/A",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "he",
+      "numerator": 145,
+      "denominator": 167,
+      "value": 8.7,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Hebrew",
+            "count": 12,
+            "total": 167
+          },
+          "text": "Hebrew: placeholders, tags or protected items lost, added or changed in 12 of 167 strings."
+        },
+        {
+          "key": "bench.rating.plural_missing",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167,
+            "category": "two"
+          },
+          "text": "Hebrew: the \"two\" plural form the language needs is missing in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Hebrew",
+            "count": 4,
+            "total": 167
+          },
+          "text": "Hebrew: brand or protected words changed in 4 of 167 strings."
+        },
+        {
+          "key": "bench.rating.wrong_letters",
+          "params": {
+            "where": "Hebrew",
+            "count": 2,
+            "total": 167
+          },
+          "text": "Hebrew: letters from the wrong writing system in 2 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Hebrew",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Hebrew: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
+      "test_id": "bench-round1-2026-12-20-rating",
+      "test_date": "2026-12-20",
+      "test_label": "Check rating, round 1",
+      "domain": "Saropa UI strings, bench/sets/round1.jsonl, full set (501 strings, same rows for every model)",
+      "rubric": "10 x strings passing every check after automatic fixes / strings tested; minimum 40 strings per language; not a measure of natural wording",
+      "model_digest": "not recorded",
+      "judge": "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)",
+      "model_id": "qwen3.5",
+      "model_tag": "qwen3.5:9b",
+      "mode": "raw/plain/A",
+      "source": "measured",
+      "metric": "rating_out_of_10",
+      "locale": "ja",
+      "numerator": 160,
+      "denominator": 167,
+      "value": 9.6,
+      "note_lines": [
+        {
+          "key": "bench.rating.placeholders",
+          "params": {
+            "where": "Japanese",
+            "count": 3,
+            "total": 167
+          },
+          "text": "Japanese: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+        },
+        {
+          "key": "bench.rating.icu_broken",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: plural or choice structure broken in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.protected_words",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: brand or protected words changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.braces",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: unbalanced curly braces in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.line_breaks",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: number of line breaks changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.edge_spaces",
+          "params": {
+            "where": "Japanese",
+            "count": 1,
+            "total": 167
+          },
+          "text": "Japanese: spaces at the start or end changed in 1 of 167 strings."
+        },
+        {
+          "key": "bench.rating.scope",
+          "params": {},
+          "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+        }
+      ]
+    },
+    {
+      "schema": "quality.v1",
       "test_id": "q0-wrong-only-2026-11-19",
       "test_label": "Q0",
       "test_date": "2026-11-19",
