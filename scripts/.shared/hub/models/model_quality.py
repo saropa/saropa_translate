@@ -27,6 +27,7 @@ import math
 import os
 import re
 import tempfile
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
@@ -49,7 +50,26 @@ ALL_LOCALES = "*"
 # speed carries the rows it was taken over as its sample size.
 RATE_METRICS = ("good_rate", "awkward_rate", "wrong_rate", "hard_fail_after_retry_rate")
 COUNT_METRICS = ("icu_break_count", "prompt_leak_count")
-MEASURED_METRICS = RATE_METRICS + COUNT_METRICS + ("median_s_per_string",)
+# The check rating (n/10): 10 x strings that passed every check after the automatic fixes / strings tested.
+# It measures that placeholders, plural forms and structure survive, not how natural the wording is.
+RATING_METRIC = "rating_out_of_10"
+# Owner ruling: fewer tested strings than this in one language is "not tested" (value null), never a number.
+RATING_MIN_STRINGS = 40
+
+def rating_value(numerator: int, denominator: int) -> float | None:
+    """The rating out of 10 for *numerator* passed of *denominator* tested, one decimal; None below the minimum.
+
+    The one place the formula lives (benchmark, importer and tests all call it). Rounded half up with exact
+    decimals: binary floats round 9.25 down to 9.2, and a rating must not depend on that.
+    """
+    # Too few strings, or none: the figure is unknown, never 0 (R24).
+    if denominator < RATING_MIN_STRINGS or denominator <= 0:
+        return None
+    exact = Decimal(10 * numerator) / Decimal(denominator)
+    return float(exact.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+MEASURED_METRICS = RATE_METRICS + COUNT_METRICS + ("median_s_per_string", RATING_METRIC)
 # Rates shown first in one-line summaries, in this order: the good rate is
 # the owner's example ("percent good"); a wrong-only test (Q0) shows its wrong rate.
 HEADLINE_METRICS = ("good_rate", "wrong_rate")
@@ -61,7 +81,7 @@ REQUIRED = ("schema", "test_id", "test_date", "domain", "model_id", "locale", "m
 # tables, the rubric, a flag for counts the source gives as approximate, the
 # reference a vendor figure comes from, and free notes.
 OPTIONAL = ("model_tag", "model_digest", "mode", "numerator", "denominator", "value",
-            "test_label", "rubric", "approximate", "source_ref", "notes")
+            "test_label", "rubric", "approximate", "source_ref", "notes", "note_lines")
 ALLOWED = frozenset(REQUIRED + OPTIONAL)
 # Two records with the same identity describe the same figure.
 IDENTITY = ("test_id", "model_id", "model_tag", "mode", "locale", "metric")
@@ -163,6 +183,9 @@ def _measured_problems(record: dict) -> list[str]:
     if metric in RATE_METRICS and numerator > denominator:
         problems.append("numerator larger than denominator")
     value = record.get("value")
+    # The rating has its own rule (below the minimum the value is null), so it is checked apart and ends here.
+    if metric == RATING_METRIC:
+        return problems + _rating_problems(numerator, denominator, value, record.get("note_lines"))
     # value is optional; when present it must agree with the counts it summarizes.
     if value is not None:
         if not _number(value):
@@ -174,6 +197,31 @@ def _measured_problems(record: dict) -> list[str]:
     # The median speed is a value, not a ratio of the counts, so it must be given.
     if metric == "median_s_per_string" and not _number(value):
         problems.append("median_s_per_string needs a value")
+    return problems
+
+
+def _rating_problems(numerator: int, denominator: int, value: object, note_lines: object) -> list[str]:
+    """Checks for one rating record: its value must follow the owner's formula and the minimum sample rule."""
+    problems = []
+    # Passed strings cannot exceed tested strings.
+    if numerator > denominator:
+        problems.append("numerator larger than denominator")
+    # Under the minimum the figure stays unknown: null, never a number and never 0.
+    if denominator < RATING_MIN_STRINGS:
+        if value is not None:
+            problems.append(f"rating value must be null below {RATING_MIN_STRINGS} tested strings")
+    elif not _number(value):
+        problems.append("rating needs a value (10 x numerator / denominator, one decimal)")
+    # The stored value must equal the formula, so no screen shows a rating the counts do not give.
+    elif numerator <= denominator and value != rating_value(numerator, denominator):
+        problems.append("rating value does not equal 10 x numerator / denominator rounded to one decimal")
+    # Note lines are optional plain-words data for the (i) note: a list of {key, params, text}.
+    if note_lines is not None:
+        valid = isinstance(note_lines, list) and all(
+            isinstance(line, dict) and _text(line.get("key")) and isinstance(line.get("params"), dict)
+            and _text(line.get("text")) for line in note_lines)
+        if not valid:
+            problems.append("note_lines must be a list of objects with key, params and text")
     return problems
 
 
