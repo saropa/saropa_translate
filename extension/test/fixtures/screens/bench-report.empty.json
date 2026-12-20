@@ -5,6 +5,7 @@
   "ratings": null,
   "date": null,
   "size": null,
+  "num_ctx": null,
   "set": "round1.jsonl",
   "languages": [],
   "models": []

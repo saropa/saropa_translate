@@ -515,21 +515,70 @@ def cmd_selection(args: argparse.Namespace) -> int:
 
 
 def cmd_quality_import(args: argparse.Namespace) -> int:
-    """Validate a quality.v1 file and merge it into the quality store (all or nothing)."""
+    """Validate a quality.v1 file and merge it into the quality store (all or nothing).
+
+    With ``--json`` one document is printed for a screen: ``ok``, ``dry_run``, the counts, and on a refusal a
+    plain ``summary`` sentence plus the ``problems`` (so the card can say what failed and why).
+    """
     store_path = Path(args.quality) if args.quality else model_quality.STORE_PATH
     registry = model_registry.load_registry(Path(args.registry) if args.registry else None)
     try:
         records = model_quality.read_records(Path(args.path))
         result = model_quality.import_records(records, store_path, registry, dry_run=args.dry_run)
     except model_quality.QualityError as exc:
-        print(t("models.quality.import_refused", count=str(len(exc.problems))), file=sys.stderr)
-        for problem in exc.problems:
-            print(f"  {problem}", file=sys.stderr)
+        summary = t("models.quality.import_refused", count=str(len(exc.problems)))
+        if args.json:
+            # The sentence ends in a colon for the text form's problem list; a screen's sentence does not.
+            print(json.dumps({"ok": False, "dry_run": args.dry_run, "summary": summary.rstrip(":"), "problems": exc.problems},
+                             ensure_ascii=False))
+        else:
+            print(summary, file=sys.stderr)
+            for problem in exc.problems:
+                print(f"  {problem}", file=sys.stderr)
         return 1
     key = "models.quality.import_dry_run" if args.dry_run else "models.quality.import_done"
-    print(t(key, added=str(result["added"]), unchanged=str(result["unchanged"]),
-            total=str(result["total"]), path=str(store_path)))
+    text = t(key, added=str(result["added"]), unchanged=str(result["unchanged"]),
+             total=str(result["total"]), path=str(store_path))
+    if args.json:
+        print(json.dumps({"ok": True, "dry_run": args.dry_run, **result, "summary": text}, ensure_ascii=False))
+    else:
+        print(text)
     return 0
+
+
+def cmd_quality_undo(args: argparse.Namespace) -> int:
+    """Take back an import of a quality.v1 file: remove the records of the file that are still stored unchanged.
+
+    The Undo of the Compare Models button that adds ratings. A figure someone replaced since is left alone (it is
+    counted as ``changed``) and the answer says so; with nothing left to remove the answer is the plain
+    "already undone" sentence. ``--json`` prints one document with ``ok``, ``refused_reason`` and ``reason`` like
+    ``locale-undo`` does, so the screen's shared Undo can word the outcome.
+    """
+    store_path = Path(args.quality) if args.quality else model_quality.STORE_PATH
+    try:
+        records = model_quality.read_records(Path(args.path))
+        result = model_quality.remove_records(records, store_path)
+    except model_quality.QualityError as exc:
+        said = t("models.quality.undo_unreadable", count=str(len(exc.problems)))
+        if args.json:
+            print(json.dumps({"ok": False, "refused_reason": "bad_backup", "reason": said, "summary": said,
+                              "problems": exc.problems}, ensure_ascii=False))
+        else:
+            print(said, file=sys.stderr)
+        return 1
+    # Nothing was removed: either the import was already taken back, or a later change replaced the figures.
+    refused = None if result["removed"] else ("changed" if result["changed"] else "already")
+    reason = t(f"models.quality.undo_{refused}") if refused else None
+    if args.json:
+        print(json.dumps({"ok": refused is None, "refused_reason": refused, "reason": reason,
+                          "removed": result["removed"], "changed": result["changed"], "total": result["total"],
+                          "summary": reason or t("models.quality.undo_done", removed=str(result["removed"]))},
+                         ensure_ascii=False))
+    elif reason:
+        print(reason, file=sys.stderr)
+    else:
+        print(t("models.quality.undo_done", removed=str(result["removed"])))
+    return 0 if refused is None else 1
 
 
 def cmd_quality(args: argparse.Namespace) -> int:
@@ -626,7 +675,14 @@ def build_parser() -> argparse.ArgumentParser:
                              help=t("models.help.quality_import"))
     qimport.add_argument("path", help=t("models.help.quality_path"))
     qimport.add_argument("--dry-run", action="store_true", help=t("models.help.dry_run"))
+    qimport.add_argument("--json", action="store_true", help=t("models.help.quality_import_json"))
     qimport.set_defaults(func=cmd_quality_import)
+
+    # The Undo of an import (the Compare Models button that adds ratings offers it).
+    qundo = sub.add_parser("quality-undo", parents=[shared], help=t("models.help.quality_undo"))
+    qundo.add_argument("path", help=t("models.help.quality_path"))
+    qundo.add_argument("--json", action="store_true", help=t("models.help.quality_import_json"))
+    qundo.set_defaults(func=cmd_quality_undo)
 
     quality = sub.add_parser("quality", parents=[shared], help=t("models.help.quality_cmd"))
     quality.add_argument("model", help=t("models.help.quality_model"))

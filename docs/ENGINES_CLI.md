@@ -102,7 +102,11 @@ Model row:
                "remove": {"line": "ollama rm qwen3.5:9b", "run": ["engines", "remove", "qwen3.5:9b", "--format", "json"]}},
   "license": {"name": "Apache 2.0", "source_url": "https...|null", "verification": "unverified"} | null,
   "measured": {"good_rate": 0.65, "wrong_rate": 0.056, "broken_rate": null, "sample": 160, "date": "2026-11-29",
-               "label": "Q1", "judge": "...", "tests": 1} | null      // null: not tested (say so in gray, never 0)
+               "label": "Q1", "judge": "...", "tests": 1,
+               "rating": {"value": 9.6, "tested": 334, "passed": 320, "date": "2026-12-20", "label": "...",
+                          "languages": [{"locale": "de", "value": 9.8, "tested": 167, "passed": 164, "notes": ["..."]}],
+                          "notes": ["..."], "scope": "The score measures ..."} | null   // check rating n/10 (value null: not tested)
+              } | null      // null: not tested (say so in gray, never 0)
 }
 ```
 

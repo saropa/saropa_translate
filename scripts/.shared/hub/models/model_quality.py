@@ -382,6 +382,42 @@ def import_records(records: list, store_path: Path | None = None, registry: list
     return {"added": len(added), "unchanged": unchanged, "total": len(stored) + len(added)}
 
 
+def remove_records(records: list, store_path: Path | None = None, dry_run: bool = False) -> dict:
+    """Take back an import: remove from the store the records of *records* that are still stored unchanged.
+
+    The importer only ever adds (a changed figure is refused), so the Undo of an import is removing exactly the
+    records it added. A record that is not stored is ``missing`` (already undone or never imported); one stored
+    with other numbers than the file's is ``changed`` and is left alone, so Undo never deletes a figure someone
+    else replaced. Returns ``{"removed", "missing", "changed", "total"}``; with ``dry_run`` nothing is written.
+    Records from the file are normalized the way the importer stores them, so a re-read file matches its own import.
+    """
+    store_path = Path(store_path) if store_path else STORE_PATH
+    stored = load_store(store_path)
+    by_identity = {_identity(r): r for r in stored}
+    removed_keys: set[tuple] = set()
+    missing = changed = 0
+    for record in records:
+        # An invalid record cannot have been imported; the file is the one the import validated, so this is a hand edit.
+        problems = validate_record(record)
+        if problems:
+            raise QualityError([f"record: {problem}" for problem in problems])
+        record = _normalized(record)
+        key = _identity(record)
+        have = by_identity.get(key)
+        if have is None:
+            missing += 1
+        elif have != record:
+            # Same identity with other numbers: someone replaced it; history is not rewritten by an Undo.
+            changed += 1
+        else:
+            removed_keys.add(key)
+    kept = [r for r in stored if _identity(r) not in removed_keys]
+    # A dry run reports what would change and writes nothing.
+    if not dry_run and removed_keys:
+        _write_store(store_path, kept)
+    return {"removed": len(removed_keys), "missing": missing, "changed": changed, "total": len(kept)}
+
+
 def _matches(record: dict, model_id: str, tag: str | None) -> bool:
     """True when ``record`` describes ``model_id`` (and ``tag``, when one is asked for).
 
@@ -423,6 +459,10 @@ def _test_entry(records: list[dict]) -> dict:
         # Approximate source counts stay visibly approximate on every screen.
         if record.get("approximate"):
             figure["approximate"] = True
+        # A rating record's plain-words note lines (key, params, text) reach the screens that show its (i) note and
+        # per-language detail; only records that carry them add the field, so older figures keep their shape.
+        if record.get("note_lines"):
+            figure["note_lines"] = copy.deepcopy(record["note_lines"])
         metrics.setdefault(record["locale"], {})[record["metric"]] = figure
     tags = sorted({r.get("model_tag") for r in records if r.get("model_tag")})
     return {"test_id": first["test_id"], "test_label": first.get("test_label") or first["test_id"],

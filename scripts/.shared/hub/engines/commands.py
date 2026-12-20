@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
 from hub.engines import nllb as nllb_disk
+from hub.l10n import t
 from hub.setup import tools
 
 # Platform names, as hub.setup uses them.
@@ -55,6 +56,9 @@ ENGINE_OLLAMA, ENGINE_NLLB = "ollama", "nllb"
 # Metric names of the quality store (hub.models.model_quality) the table shows.
 _ALL = "*"
 _BROKEN = "hard_fail_after_retry_rate"
+# The check rating metric (n/10) and the key of its fixed "what the score measures" sentence.
+_RATING = "rating_out_of_10"
+_SCOPE_KEY = "bench.rating.scope"
 
 
 def platform_name(sys_platform: str | None = None) -> str:
@@ -152,18 +156,55 @@ def ollama_models_command(folder: str, windows: bool) -> str:
     return f'setx OLLAMA_MODELS "{folder}"'
 
 
+def _plain_notes(lines: object) -> list[str]:
+    """The English texts of a record's note lines, without the fixed scope sentence (the (i) carries that one)."""
+    return [str(line.get("text")) for line in (lines or [])
+            if isinstance(line, Mapping) and line.get("text") and line.get("key") != _SCOPE_KEY]
+
+
+def rating_view(test: Mapping | None) -> dict | None:
+    """The check rating (n/10) of one measured test for the model table, or None when no test has one.
+
+    ``value`` is None ("not tested", gray, never 0) when the overall record has no number: under the minimum of
+    strings, or no overall record. ``languages`` lists each language's own rating with its note texts; ``notes`` are
+    the overall note texts; ``scope`` is the fixed sentence about what the score does not measure. The figures come
+    only from the measured store, never from a vendor score (vendor records are a separate list in the summary).
+    """
+    if not test:
+        return None
+    cells = {loc: figs[_RATING] for loc, figs in (test.get("metrics") or {}).items() if _RATING in figs}
+    if not cells:
+        return None
+    overall = cells.get(_ALL) or {}
+    languages = [{"locale": loc, "value": fig.get("value"), "tested": fig.get("denominator"),
+                  "passed": fig.get("numerator"), "notes": _plain_notes(fig.get("note_lines"))}
+                 for loc, fig in sorted(cells.items()) if loc != _ALL]
+    return {"value": overall.get("value"), "tested": overall.get("denominator"), "passed": overall.get("numerator"),
+            "date": test.get("test_date"), "label": test.get("test_label"), "languages": languages,
+            "notes": _plain_notes(overall.get("note_lines")), "scope": t("bench.rating.scope")}
+
+
 def measured(summary: Mapping | None) -> dict | None:
     """The newest measured test's all-languages numbers for the model table, or None (not tested).
 
     Rates are 0 to 1; a rate the test did not measure is None (the page says
     "not tested" for it, never 0). Vendor-only scores are not measurements.
+    The check rating (``rating``) comes from the newest test that has one: a rating import is a test of its own,
+    so it never replaces the rates of the newest quality test and the rates never hide it.
     """
     tests = list((summary or {}).get("measured") or [])
     # Nothing measured on this PC: "not tested".
     if not tests:
         return None
-    newest = tests[0]
-    overall = (newest.get("metrics") or {}).get(_ALL) or {}
+
+    def has_rates(test: Mapping) -> bool:
+        """True when the test measured something other than the check rating."""
+        return any(metric != _RATING for figs in (test.get("metrics") or {}).values() for metric in figs)
+
+    rated = next((x for x in tests if any(_RATING in figs for figs in (x.get("metrics") or {}).values())), None)
+    rate_tests = [x for x in tests if has_rates(x)]
+    newest = rate_tests[0] if rate_tests else None
+    overall = ((newest or {}).get("metrics") or {}).get(_ALL) or {}
 
     def rate(metric: str) -> float | None:
         """One all-languages rate, or None when this test did not measure it."""
@@ -171,9 +212,10 @@ def measured(summary: Mapping | None) -> dict | None:
         return figure.get("value")
 
     sample = max((int((f or {}).get("denominator") or 0) for f in overall.values()), default=0) or None
+    shown = newest or rated or {}
     return {"good_rate": rate("good_rate"), "wrong_rate": rate("wrong_rate"), "broken_rate": rate(_BROKEN),
-            "sample": sample, "date": newest.get("test_date"), "label": newest.get("test_label"),
-            "judge": newest.get("judge"), "tests": len(tests)}
+            "sample": sample, "date": shown.get("test_date"), "label": shown.get("test_label"),
+            "judge": shown.get("judge"), "tests": len(tests), "rating": rating_view(rated)}
 
 
 def _license(model: Mapping | None) -> dict | None:

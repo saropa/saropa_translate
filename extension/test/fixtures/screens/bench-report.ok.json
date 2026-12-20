@@ -5,6 +5,7 @@
   "ratings": null,
   "date": "2026-11-29",
   "size": "full",
+  "num_ctx": 2048,
   "set": "round1.jsonl",
   "languages": [
     "de",
@@ -24,6 +25,9 @@
       "sample": 668,
       "judged": 160,
       "date": "2026-11-29",
+      "num_ctx": 2048,
+      "context_length": 2048,
+      "repaired": 0,
       "gate_pass": false,
       "verdict": "fail",
       "reasons": [
@@ -42,6 +46,9 @@
       "sample": 668,
       "judged": 160,
       "date": "2026-11-29",
+      "num_ctx": 2048,
+      "context_length": 2048,
+      "repaired": 0,
       "gate_pass": false,
       "verdict": "fail",
       "reasons": [
@@ -59,6 +66,9 @@
       "sample": 668,
       "judged": 0,
       "date": "2026-11-29",
+      "num_ctx": 8192,
+      "context_length": 8192,
+      "repaired": 0,
       "gate_pass": null,
       "verdict": "incomplete",
       "reasons": [

@@ -143,6 +143,37 @@ class RowTests(unittest.TestCase):
         self.assertEqual((got["good_rate"], got["wrong_rate"], got["broken_rate"]), (0.65, 0.056, None))
         self.assertEqual((got["sample"], got["date"], got["tests"]), (160, "2026-11-29", 2))
 
+    def test_rating_comes_from_its_own_test_and_never_hides_the_rates(self):
+        """A rating import is a test of its own: the rates keep the newest quality test, the rating the newest rated one."""
+        scope = {"key": "bench.rating.scope", "params": {}, "text": "scope"}
+        plural = {"key": "bench.rating.plural_missing", "params": {}, "text": "Hebrew: the two form is missing."}
+        quality = {"test_id": "q1", "test_label": "Q1", "test_date": "2026-11-29", "judge": "AI",
+                   "metrics": {"*": {"good_rate": {"numerator": 1, "denominator": 2, "value": 0.5}}}}
+        # Sorts first (same date, later id), as the real "...-rating" test does.
+        rated = {"test_id": "q1-rating", "test_label": "Check rating", "test_date": "2026-11-29", "judge": "checks",
+                 "metrics": {"*": {"rating_out_of_10": {"numerator": 9, "denominator": 10, "value": 9.0,
+                                                        "note_lines": [plural, scope]}},
+                             "he": {"rating_out_of_10": {"numerator": 5, "denominator": 10, "value": None,
+                                                         "note_lines": [scope]}}}}
+        got = commands.measured({"measured": [rated, quality]})
+        self.assertEqual(got["good_rate"], 0.5)
+        self.assertEqual(got["rating"]["value"], 9.0)
+        # The fixed sentence is its own field; the notes keep the findings only.
+        self.assertEqual(got["rating"]["notes"], ["Hebrew: the two form is missing."])
+        self.assertTrue(got["rating"]["scope"])
+        # A language under the minimum has no number: not tested, never 0.
+        self.assertEqual([(x["locale"], x["value"]) for x in got["rating"]["languages"]], [("he", None)])
+
+    def test_rating_alone_leaves_the_rates_not_tested(self):
+        """A model with only a rating shows it, and every rate stays None (gray "not tested")."""
+        rated = {"test_id": "r", "test_date": "2026-12-20", "metrics": {"*": {"rating_out_of_10": {
+            "numerator": 3, "denominator": 5, "value": None}}}}
+        got = commands.measured({"measured": [rated]})
+        self.assertEqual((got["good_rate"], got["broken_rate"], got["rating"]["value"]), (None, None, None))
+        # No rating anywhere: the key is there and empty.
+        self.assertIsNone(commands.measured({"measured": [{"test_id": "q", "metrics": {"*": {"good_rate": {
+            "value": 0.1, "denominator": 3}}}}]})["rating"])
+
     def test_engine_rows_keep_each_engine(self):
         """Ollama and NLLB each have a row and their own state; NLLB is developer only and never "ready" from files alone."""
         rows = commands.engine_rows({"ollama": {"state": "not_running", "version": None}}, {"state": "found"})

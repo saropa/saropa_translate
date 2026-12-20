@@ -408,6 +408,11 @@ def json_view(summary: dict) -> dict:
             "good_rate": s["verdicts"]["G"] / judged if judged else None,
             "wrong_rate": s["verdicts"]["W"] / judged if judged else None,
             "sample": s["rows"], "judged": judged, "date": date,
+            # The window each candidate ran at, from its load record (the run's one `num_ctx` is only the request;
+            # a model with a larger floor, such as Hy-MT3, ran at its own). Null when the run did not record it.
+            "num_ctx": load.get("num_ctx"), "context_length": load.get("context_length"),
+            # Final answers whose edge spaces or line breaks the automatic fix restored before checking.
+            "repaired": s["repaired"],
             # "incomplete" is neither pass nor fail.
             "gate_pass": {"pass": True, "fail": False}.get(verdict),
             "verdict": verdict, "reasons": reasons})
@@ -418,6 +423,8 @@ def json_view(summary: dict) -> dict:
             models[-1]["quant"] = fixed
     # The ratings and the paired comparison with the default (docs/contracts/bench-rating.v1.md); null without a full set.
     return {"schema": REPORT_SCHEMA, "report": None, "quality": None, "date": date, "size": meta.get("size"),
+            # The window the run asked every model for; a model's own `num_ctx` above can be larger.
+            "num_ctx": meta.get("num_ctx"),
             "ratings": ratings(summary),
             "set": Path(str(meta.get("set") or DEFAULT_SET_NAME)).name,
             "languages": list(meta.get("locales") or []), "models": models}

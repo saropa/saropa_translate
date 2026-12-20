@@ -75,3 +75,16 @@ One record per model for the overall rating (`locale: "*"`) and per language. `n
 `denominator` tested strings, `value` the rating, or `null` when the denominator is under 40. A language with no
 strings gets no record. Optional field `note_lines` holds the note lines. The importer refuses a value that does
 not equal the formula and a number below the minimum.
+
+## On screens
+
+- **Setup > Models and Setup > Engine** show each model row's overall rating n/10 from the measured store (`engines status`
+  model row `measured.rating`: `value`, `tested`, `passed`, `languages[]`, `notes[]`, `scope`). A model with no measured
+  rating shows "not tested" in gray, never 0, and what gets one. Vendor figures are never part of it.
+- **Compare Models** shows each candidate's rating with an (i) holding the fixed sentence (`bench.rating.scope`), a fold with
+  the per-language ratings and note sentences, the paired comparison table, `verdict_text`, `next_action`, the window each
+  model ran at (`bench-report.v1` `num_ctx`) and the repaired count. The plan 5.7 figures are a closed reference section.
+- **Add Ratings to Models** (Compare Models) writes the report (which writes `rating.v1.json`), previews the import with
+  `models quality-import <file> --dry-run --json`, asks with the counts, then stores with `models quality-import <file> --json`
+  and offers Undo, which runs `models quality-undo <file> --json`. Undo removes exactly the records of the file that are still
+  stored unchanged; a figure replaced since is left alone and the answer is `ok: false, refused_reason: "changed"`.
