@@ -9,6 +9,10 @@ Contacts nothing; no model runs.
 With --json one bench-report.v1 document is printed
 (docs/contracts/bench-report.v1.md); without --out nothing is written.
 
+With --out the check ratings (n/10, per language, with their notes) are also written to rating.v1.json next
+to the report. Nothing is imported: import it later with ``translate.py models quality-import <folder>/rating.v1.json``
+(add --dry-run to preview). Contract: docs/contracts/bench-rating.v1.md.
+
 Usage (from the repository root; <scratch> is any folder outside a repository, such as the
 ``SAROPA_TRANSLATE_SCRATCH_DIR`` folder or the system temp folder):
     py -3 scripts/translate.py bench_report --in <scratch>/bench_round1 --judgments <scratch>/bench_round1_blind/judgments.csv --out <scratch>/bench_round1/report.md --judge "blind model judge <name>"
@@ -43,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default="", help="Markdown file to write (required without --json)")
     ap.add_argument("--judge", default="", help="who judged W/A/G, recorded in quality.v1.json")
     ap.add_argument("--json", action="store_true", help="print the result as one JSON document")
+    ap.add_argument("--default", default=report.BASELINE, help=t("bench.rating.help_default"))
     args = ap.parse_args(argv)
     # The text form has nothing to show without a file to write.
     if not args.out and not args.json:
@@ -60,6 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.judgments:
             verdicts = report.load_judgments(Path(args.judgments), Path(args.key) if args.key else None)
         summary = report.summarize(run_dir, verdicts)
+        # The ratings compare every model with this one on the same rows.
+        summary["default_id"] = args.default
     except (OSError, ValueError, KeyError) as exc:
         # The text form keeps its traceback; a screen gets exit 2 and nothing on stdout.
         if not args.json:
@@ -73,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         target.write_text(report.render(summary), encoding="utf-8")
         # Same folder as the Markdown, so the pair travels together (C11).
         quality = report.write_quality(summary, folder, args.judge)
+        # The check ratings as importable records, written next to the others; importing them is a separate step.
+        report.write_rating(summary, folder)
     if args.json:
         doc = report.json_view(summary)
         # Absolute, so the caller can open the files from any working directory.

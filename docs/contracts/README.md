@@ -67,6 +67,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [manifest-check.v1.md](manifest-check.v1.md) | `manifest <project> --check --json` | W2-15 |
 | [profile-storage.md](profile-storage.md) | `profile_storage <folder>... --json` | W2-15 |
 | [bench-report.v1.md](bench-report.v1.md) | `bench_report --in DIR --json` | W2-15 |
+| [bench-rating.v1.md](bench-rating.v1.md) | `ratings` field of `bench_report --json`; `rating.v1.json` with `--out` | Compare Models ratings |
 | [variants-dry.v1.md](variants-dry.v1.md) | `variants <project> --dry-run --json` | W2-15 |
 | [variants-run.v1.md](variants-run.v1.md) | `variants <project> --json` (a real run; names the backup run Undo restores) | 9.8 |
 | [dismiss.v1.md](dismiss.v1.md) | `findings accept\|unaccept <folder> --format json` | Problems screen |

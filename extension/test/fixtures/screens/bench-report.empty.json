@@ -2,6 +2,7 @@
   "schema": "bench-report.v1",
   "report": null,
   "quality": null,
+  "ratings": null,
   "date": null,
   "size": null,
   "set": "round1.jsonl",

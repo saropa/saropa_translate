@@ -17,7 +17,7 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from bench import blind, server_settings
+from bench import blind, rating, server_settings
 from bench.adapters import CANDIDATES
 # Aliased: render() already uses ``t`` as a loop variable over timing rows.
 from hub.l10n import t as _text
@@ -93,7 +93,8 @@ def summarize(run_dir: Path, verdicts: dict[tuple, str] | None = None) -> dict:
         f1 = first.get(ident)
         for s in (systems[ident[:3]], per_locale[(ident[:3], ident[3])]):
             _accumulate(s, rec, f1, verdict, ident[3])
-    return {"meta": meta, "systems": systems, "per_locale": per_locale, "loads": loads, "timing": timing,
+    # ``final`` is kept so the ratings and the paired comparison can align the same rows across models.
+    return {"meta": meta, "systems": systems, "per_locale": per_locale, "loads": loads, "timing": timing, "final": final,
             "errors": errors, "models": {r["candidate"]: r.get("model") for r in results if r.get("model")}}
 
 
@@ -198,6 +199,62 @@ def _verdict(system: tuple, s: dict, load: dict | None, baseline: dict | None) -
     return ("fail" if failed else "incomplete" if incomplete else "pass"), reasons
 
 
+def ratings(summary: dict, default_id: str | None = None) -> dict | None:
+    """The ``bench-rating.v1`` document of a run (see ``bench.rating``); None without a full-set system.
+
+    The comparison default is the argument, else the one the command set on the summary, else ``BASELINE``.
+    """
+    default_id = default_id or summary.get("default_id") or BASELINE
+    info = {cid: {"model_id": (CANDIDATES[cid].model_id if cid in CANDIDATES else cid),
+                  "tag": (summary["loads"].get(cid) or {}).get("model") or summary["models"].get(cid)
+                  or (CANDIDATES[cid].model if cid in CANDIDATES else "")} for cid in full_set_systems(summary)}
+    return rating.compute(summary.get("final", {}), full_set_systems(summary), summary["meta"], default_id, info)
+
+
+def _rating_section(doc: dict) -> list[str]:
+    """Markdown lines for the ratings, the paired comparison with the default and the notes."""
+    row_set = doc["row_set"]
+    lines = ["", f"## {_text('bench.rating.report_heading')}", "",
+             _text("bench.rating.report_rule", rows=row_set["rows"], minimum=doc["minimum"],
+                   per_language=", ".join(f"{loc} {n}" for loc, n in row_set["per_language"].items()))]
+    if not row_set["same_rows_for_every_model"]:
+        lines.append("The models were not answered on identical rows; the paired comparison uses only the rows both answered.")
+    langs = doc["languages"]
+    lines += ["", "| Model | " + " | ".join(langs) + " | Overall |", "|---|" + "---|" * (len(langs) + 1)]
+
+    def cell(c: dict) -> str:
+        """'9.4 (155 of 167)', or 'not tested'."""
+        return f"{c['rating']:.1f} ({c['passed']} of {c['tested']})" if c["rating"] is not None else "not tested"
+
+    for m in doc["models"]:
+        lines.append(f"| {m['id']} {m['tag']}{' (default)' if m['is_default'] else ''} | "
+                     + " | ".join(cell(m["languages"][loc]) for loc in langs) + f" | {cell(m['overall'])} |")
+    lines += ["", "Passed before the automatic fixes (for comparison): "
+              + "; ".join(f"{m['id']} " + ", ".join(f"{loc} {m['languages'][loc]['passed_unrepaired']}" for loc in langs)
+                          for m in doc["models"]), ""]
+    lines += ["| Candidate | Where | Wins | Ties | Losses | Rows paired | Rows only one answered | Result |",
+              "|---|---|---|---|---|---|---|---|"]
+    for m in doc["models"]:
+        if not m["paired"]:
+            continue
+        for where, p in [("all", m["paired"]["overall"])] + list(m["paired"]["languages"].items()):
+            lines.append(f"| {m['id']} | {where} | {p['wins']} | {p['ties_pass'] + p['ties_fail']} | {p['losses']} | "
+                         f"{p['paired']} | {p['unpaired_candidate'] + p['unpaired_default']} | {p['verdict']} |")
+    lines.append("")
+    for m in doc["models"]:
+        lines.append(f"- **{m['id']}**: {m['verdict_text']['text']}"
+                     + (f" {m['worse_in']['text']}" if m.get("worse_in") else "")
+                     + (f" {m['next_action']['text']}" if m.get("next_action") else ""))
+    for m in doc["models"]:
+        lines += ["", f"### Notes for {m['id']} {m['tag']}", ""]
+        lines += [f"- {line['text']}" for line in m["overall"]["note"]]
+    lines += ["", "Hebrew plural forms: " + "; ".join(
+        _text("bench.rating.report_cldr", categories=", ".join(r["categories"]),
+              checked=(r["local_cldr"] or {}).get("checked_with", "not checked") + ", CLDR " + str((r["local_cldr"] or {}).get("cldr", "?")))
+        + f" Status: {r['status']}." for m in doc["models"][:1] for loc, r in m["plural_rules"].items() if loc == "he")]
+    return lines
+
+
 def full_set_systems(summary: dict) -> dict[str, tuple]:
     """Candidate ID to its full-set system (candidate, mode, output), from run_meta's full_combo."""
     combos = summary["meta"].get("full_combo", {})
@@ -289,7 +346,9 @@ def render(summary: dict) -> str:
             n = sum(v.values())
             lines.append(f"| {'/'.join(system)} | {n} | {v['W']} | {v['A']} | {v['G']} | "
                          f"{(v['W'] / n):.1%} |" if n else f"| {'/'.join(system)} | 0 | | | | n/a |")
-    lines += ["", "## Pass or fail against plan 5.7 (full-set system per candidate)", ""]
+    # Owner ruling: the absolute limits no longer decide anything; the paired comparison below does.
+    lines += ["", "## Pass or fail against plan 5.7 (reference only; full-set system per candidate)", "",
+              _text("bench.rating.legacy_gate_note"), ""]
     full_systems = full_set_systems(summary)
     base_sys = full_systems.get(BASELINE)
     baseline = systems.get(base_sys) if base_sys else None
@@ -298,6 +357,9 @@ def render(summary: dict) -> str:
         verdict, reasons = _verdict(system, systems[system], loads.get(cid), baseline)
         verdict_of[cid] = verdict
         lines.append(f"- **{cid}** ({'/'.join(system)}): **{verdict}**" + (f"; {'; '.join(reasons)}" if reasons else ""))
+    doc = ratings(summary)
+    if doc:
+        lines += _rating_section(doc)
     lines += ["", "## Decision rule (EARLY TEST E1)", ""]
     if "B" in full_systems and baseline:
         b = systems[full_systems["B"]]
@@ -354,7 +416,9 @@ def json_view(summary: dict) -> dict:
         fixed = (meta.get("quant") or {}).get(cid)
         if fixed:
             models[-1]["quant"] = fixed
+    # The ratings and the paired comparison with the default (docs/contracts/bench-rating.v1.md); null without a full set.
     return {"schema": REPORT_SCHEMA, "report": None, "quality": None, "date": date, "size": meta.get("size"),
+            "ratings": ratings(summary),
             "set": Path(str(meta.get("set") or DEFAULT_SET_NAME)).name,
             "languages": list(meta.get("locales") or []), "models": models}
 
@@ -428,6 +492,37 @@ def quality_records(summary: dict, judge: str = "") -> list[dict]:
             if sys_key == system:
                 out += _metric_records(base, locale, stats, judge)
     return out
+
+
+RATING_FILE = "rating.v1.json"
+RATING_JUDGE = "automatic checks after automatic whitespace and line-break repair (no model judge, no native speakers)"
+
+
+def rating_records(summary: dict) -> list[dict]:
+    """Quality-store records for the check ratings: separate test id from the quality records, so both can be imported."""
+    doc = ratings(summary)
+    if not doc:
+        return []
+    meta = summary["meta"]
+    test_date = str(meta.get("started") or "")[:10] or "unknown"
+    set_name = Path(str(meta.get("set") or DEFAULT_SET_NAME)).name
+    rows = doc["row_set"]
+    base = {"schema": QUALITY_SCHEMA, "test_id": f"bench-round{meta.get('round', '?')}-{test_date}-rating",
+            "test_date": test_date, "test_label": f"Check rating, round {meta.get('round', '?')}",
+            "domain": f"Saropa UI strings, bench/sets/{set_name}, full set ({rows['rows']} strings, same rows for every model)",
+            "rubric": "10 x strings passing every check after automatic fixes / strings tested; "
+                      f"minimum {doc['minimum']} strings per language; not a measure of natural wording",
+            "model_digest": "not recorded", "judge": RATING_JUDGE}
+    return rating.quality_records(doc, base)
+
+
+def write_rating(summary: dict, folder: Path) -> Path:
+    """Write rating.v1.json (importable quality records) into *folder*; nothing is imported."""
+    target = Path(folder) / RATING_FILE
+    with open(target, "w", encoding="utf-8") as handle:
+        json.dump(rating_records(summary), handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+    return target
 
 
 def write_quality(summary: dict, folder: Path, judge: str = "") -> Path:
