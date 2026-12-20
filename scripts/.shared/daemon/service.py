@@ -206,7 +206,8 @@ class Service:
         self.alerter = al.Alerter(self.settings.alerts)
         self.log = logs.DaemonLog(self.hub_root, self.clock, self.settings.logs)
         self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
-        self.gpu = gpu_lock or locks.GpuLock()
+        # The holder record sits in this helper's own folder, so a waiting tool reads the one this helper wrote.
+        self.gpu = gpu_lock or locks.GpuLock(folder=self.folder)
         self.nightly = Path(nightly)
         self.children = child_runner or runner.ChildRunner(self.queue, pause_folder=self.folder / "pause")
         self.daemon_state = st.daemon_block(st.IDLE)
@@ -506,10 +507,39 @@ class Service:
             # Paused by the owner or given way to the PC (a yield): stopped, not failed.
             run_log.close(None, reason, reason="paused")
 
+    def _take_gpu(self, entry: q.JobEntry, what: str) -> bool:
+        """Take the GPU lock for *entry*, writing who holds it (this helper, the job, its project, the work).
+
+        The holder record is what a waiting benchmark or a second helper reads to say who it waits for; the
+        mutex alone cannot name its owner. A lock a stand-in without ``who`` handles is simply set on it.
+        """
+        self.gpu.who = {"kind": "helper", "what": what, "job_id": entry.job_id,
+                        "project": entry.job["scope"].get("project")}
+        return self.gpu.acquire(0)
+
+    def _gpu_wait(self, entry: q.JobEntry) -> dict:
+        """The waiting block of a job whose GPU lock is held by another tool."""
+        return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
+
     def _run(self, entry: q.JobEntry) -> dict:
-        """Run one admitted job to its end, a yield or a limit; every step goes to the job's run log."""
-        if not self.gpu.acquire(0):
-            return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
+        """Run one admitted job under the GPU lock; the lock is released on every way out of the job.
+
+        Fix: after ``acquire`` succeeded, opening the job log, the run-log lines, the skipped/fixed/registered
+        hooks, the log records and the status writes ran outside any ``try``. An exception in one of them
+        escaped the tick (the poll loop logs it and goes on) and left the mutex held with no job running, so
+        no other tool could take the card until the helper ended. The outer ``finally`` releases it on every
+        path; ``GpuLock.release`` is safe to repeat, so the inner release right after the run (which frees
+        the card before the job's closing records are written) stays.
+        """
+        if not self._take_gpu(entry, "translate"):
+            return self._gpu_wait(entry)
+        try:
+            return self._run_held(entry)
+        finally:
+            self.gpu.release()
+
+    def _run_held(self, entry: q.JobEntry) -> dict:
+        """The body of ``_run``: everything that happens while this helper holds the GPU lock."""
         job = entry.job
         run_log = self._job_log(entry)
         log_path = None if run_log.broken else str(run_log.path)
@@ -693,8 +723,20 @@ class Service:
         job = entry.job
         kind = schema.job_kind(job)
         gpu = kind in GPU_CHILD_KINDS
-        if gpu and not self.gpu.acquire(0):
-            return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
+        if gpu and not self._take_gpu(entry, kind):
+            return self._gpu_wait(entry)
+        try:
+            return self._run_child_held(entry, kind, gpu)
+        finally:
+            # Fix: ``_child_log``, the state change and the log record sat between the acquire and the
+            # ``try`` that released, so an exception there leaked the lock. Released here on every path
+            # (a second release is harmless).
+            if gpu:
+                self.gpu.release()
+
+    def _run_child_held(self, entry: q.JobEntry, kind: str, gpu: bool) -> dict:
+        """The body of ``_run_child``: everything that happens after the GPU lock (when the kind takes it) is held."""
+        job = entry.job
         run_log = self._child_log(entry)
         log_path = None if run_log.broken else str(run_log.path)
         try:

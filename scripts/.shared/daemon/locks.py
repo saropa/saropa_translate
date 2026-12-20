@@ -8,7 +8,10 @@
   ``fcntl.flock`` on the lock file stands in for the mutex.
 * ``GpuLock``: the named mutex ``Local\\saropa-gpu-llm`` that every Saropa tool
   takes before loading a model. An abandoned mutex (holder died) is taken
-  over, and reported as such.
+  over, and reported as such. Windows offers no way to ask who owns a mutex,
+  so the holder writes ``gpu_holder.json`` (pid, start time, who, job) beside
+  the daemon files on acquire and removes it on release; waiters read it to
+  say who they wait for. A record whose process is gone is stale and ignored.
 * ``JobObject``: processes the daemon starts are assigned to a Job Object
   with ``JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE``, so they die with the daemon
   (plan 6.7: no orphaned ``llama-server.exe``).
@@ -24,11 +27,14 @@ import signal
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 DAEMON_MUTEX = "Local\\saropa-translate-daemon"
 GPU_MUTEX = "Local\\saropa-gpu-llm"
 LOCK_FILE = "daemon.lock"
+# Who holds the GPU mutex: written by the holder on acquire, removed on release (see ``GpuLock``).
+GPU_HOLDER_FILE = "gpu_holder.json"
 # Win32 constants (winerror.h, winbase.h, winnt.h).
 ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0 = 0x00000000
@@ -200,12 +206,20 @@ class _Win32Mutex:
         import ctypes  # noqa: PLC0415
         return ctypes.get_last_error()
 
-    def release(self) -> None:
-        """Release and close."""
-        if self.handle:
-            self.k32.ReleaseMutex(self.handle)
-            self.k32.CloseHandle(self.handle)
-            self.handle = None
+    def release(self) -> bool:
+        """Release and close; False when Windows refused the release (not the owning thread), else True.
+
+        Why the result: the call's return value used to be dropped, so a release made from the wrong thread
+        failed silently and the mutex stayed held with nothing saying so.
+        """
+        if not self.handle:
+            # Nothing held (never taken, or already released): a second release is harmless.
+            return True
+        result = self.k32.ReleaseMutex(self.handle)
+        self.k32.CloseHandle(self.handle)
+        self.handle = None
+        # Fakes in tests return None; Windows returns 0 on failure and non-zero on success.
+        return result is None or bool(result)
 
 
 class _Flock:
@@ -285,14 +299,87 @@ class InstanceLock:
         self.release()
 
 
-class GpuLock:
-    """``Local\\saropa-gpu-llm``: held while a model may be loaded (Windows; a no-op elsewhere)."""
+def gpu_holder_path(folder: Path | None = None) -> Path:
+    """``gpu_holder.json`` in *folder* (default: ``<hub>/daemon``, where the helper's own files live)."""
+    if folder is None:
+        import data_paths  # noqa: PLC0415 - loaded on use; the lock classes need no hub folder
 
-    def __init__(self, mutex=None):
+        folder = data_paths.hub_root() / "daemon"
+    return Path(folder) / GPU_HOLDER_FILE
+
+
+def write_gpu_holder(who: dict, folder: Path | None = None, *, pid: int | None = None,
+                     start_of=process_start_time) -> dict:
+    """Record that this process holds the GPU lock, and return the record.
+
+    *who* says what is using the card: ``kind`` (``helper`` or ``bench``), ``what`` (the work, for example
+    ``translate``), and any of ``job_id``, ``run_id`` and ``project``. The pid and the process start time are
+    added here: the start time is what tells a reused pid from the real holder (V7), so a stale record can
+    be told apart from a live one. Written through a temporary file so a reader never sees half a record.
+    """
+    pid = pid or os.getpid()
+    record = {"pid": pid, "start": start_of(pid), "since": datetime.now().astimezone().isoformat(timespec="seconds"),
+              **{k: v for k, v in who.items() if v not in (None, "")}}
+    path = gpu_holder_path(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return record
+
+
+def read_gpu_holder(folder: Path | None = None, *, start_of=process_start_time) -> dict | None:
+    """Who holds the GPU lock now, or None when nothing says.
+
+    A record whose process is gone (a crashed holder, or a reused pid with another start time) is stale: it
+    is removed and ignored, so a waiter never names a program that no longer exists. An unreadable record
+    counts as none for the same reason.
+    """
+    path = gpu_holder_path(folder)
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        holder = Holder(int(record["pid"]), record.get("start"))
+    except (OSError, ValueError, KeyError, TypeError):
+        # Missing is the normal idle case; a damaged file says nothing usable either way.
+        return None
+    if not holder.alive(start_of):
+        # The holder ended without releasing (killed): the mutex is already free, so the record is cleaned.
+        try:
+            path.unlink()
+        except OSError:
+            # Another reader cleaned it first, or the folder is read-only: ignoring it is enough.
+            pass
+        return None
+    return record
+
+
+def clear_gpu_holder(folder: Path | None = None, *, pid: int | None = None) -> None:
+    """Remove the holder record, but only when it is this process's (a later holder's record stays)."""
+    pid = pid or os.getpid()
+    path = gpu_holder_path(folder)
+    try:
+        if int(json.loads(path.read_text(encoding="utf-8")).get("pid", -1)) != pid:
+            return
+        path.unlink()
+    except (OSError, ValueError, TypeError):
+        # No record, or one that is not readable: nothing of ours to remove.
+        pass
+
+
+class GpuLock:
+    """``Local\\saropa-gpu-llm``: held while a model may be loaded (Windows; a no-op elsewhere).
+
+    ``who`` (set by the caller before ``acquire``) is written to ``gpu_holder.json`` when the lock is taken
+    and removed on release, so a waiting tool can name the holder (the mutex itself cannot say).
+    """
+
+    def __init__(self, mutex=None, folder: Path | None = None, who: dict | None = None):
         """*mutex* is injectable; off Windows there is no GPU work, so the lock always succeeds."""
         if mutex is None and sys.platform == "win32":
             mutex = _Win32Mutex(GPU_MUTEX)
         self.mutex = mutex
+        self.folder = folder
+        self.who: dict = dict(who or {})
         self.last = None
 
     def acquire(self, timeout_ms: int = 0) -> bool:
@@ -301,12 +388,31 @@ class GpuLock:
             self.last = "acquired"
             return True
         self.last = self.mutex.wait(timeout_ms)
-        return self.last != "timeout"
+        held = self.last != "timeout"
+        if held:
+            self._record()
+        return held
+
+    def _record(self) -> None:
+        """Write the holder record; a failure is noted and never stops the work (the lock itself is held)."""
+        try:
+            write_gpu_holder(self.who or {"kind": "helper"}, self.folder)
+        except OSError as exc:
+            # The record is information for waiters; losing it must not fail a job that holds the lock.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("gpu lock holder record", exc)
 
     def release(self) -> None:
-        """Release (after the model is unloaded, plan 6.5)."""
+        """Release (after the model is unloaded, plan 6.5) and remove the holder record.
+
+        Safe to call twice: the second call finds nothing held. The record stays when Windows refused the
+        release, because the lock is then still held and the record is still true.
+        """
         if self.mutex is not None:
-            self.mutex.release()
+            released = self.mutex.release()
+            if released is not False:
+                clear_gpu_holder(self.folder)
 
 
 class JobObject:

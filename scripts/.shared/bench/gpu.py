@@ -13,6 +13,7 @@ Neither is touched by a dry run or by the tests (they inject fakes).
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -35,11 +36,22 @@ class GpuBusy(RuntimeError):
 class GpuMutex:
     """Context manager over the Windows named mutex; Windows only (plan scope)."""
 
-    def __init__(self, name: str = MUTEX_NAME, wait_s: float = 0.0, log=print):
-        """Remember the name and the wait limit (0: do not wait); nothing is created until ``__enter__``."""
+    def __init__(self, name: str = MUTEX_NAME, wait_s: float = 0.0, log=print, who: dict | None = None,
+                 holder_folder: Path | None = None):
+        """Remember the name and the wait limit (0: do not wait); nothing is created until ``__enter__``.
+
+        *who* names this run in the holder record other tools read while they wait (``kind`` is always
+        ``bench``); *holder_folder* is where that record lives (default: the helper's folder under the hub).
+        """
         self.name = name
         self.wait_s = wait_s
         self.log = log
+        self.who = {"kind": "bench", "what": "bench", **(who or {})}
+        # A bench the helper started (a queued compare, speed test or trial) names the job that owns the card.
+        job_id = os.environ.get("SAROPA_JOB_ID")
+        if job_id and "job_id" not in self.who:
+            self.who["job_id"] = job_id
+        self.holder_folder = holder_folder
         self._handle = None
         self._kernel32 = None
 
@@ -62,6 +74,7 @@ class GpuMutex:
         if not handle:
             raise GpuBusy(f"CreateMutexW failed for {self.name} (error {ctypes.get_last_error()})")
         from bench import admission  # noqa: PLC0415 - kept next to its only use
+        from daemon import locks, wait_text  # noqa: PLC0415 - the holder record and its words, loaded on use
 
         def probe() -> str | None:
             """Try to take the mutex without blocking; the reason when another tool holds it."""
@@ -69,7 +82,10 @@ class GpuMutex:
             # WAIT_ABANDONED means the previous holder died; ownership passes to us.
             if state in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
                 return None
-            return f"{self.name} is held by another tool"
+            # The mutex cannot name its owner; the holder wrote a record beside it (stale ones are ignored).
+            holder = locks.read_gpu_holder(self.holder_folder)
+            # The sentence after the colon names the holder; the part before it stays as the run bar parses it.
+            return f"{self.name} is held by another tool: {wait_text.holder_text(holder)}"
 
         # Polled in short steps, not one long native wait, so Ctrl-C still
         # stops the run while it waits (LOCAL-VERIFY on Windows).
@@ -79,14 +95,27 @@ class GpuMutex:
             k32.CloseHandle(handle)
             raise GpuBusy(f"{exc}; wait for the other tool to finish") from exc
         self._handle, self._kernel32 = handle, k32
+        # Taken: say who holds the card from now on. A failure to write never stops the run (the mutex is ours).
+        try:
+            locks.write_gpu_holder(self.who, self.holder_folder)
+        except OSError as exc:
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+            crash.note("bench gpu holder record", exc)
         return self
 
     def __exit__(self, *exc) -> None:
         """Release and close; runs on errors and Ctrl-C too."""
         if self._handle:
-            self._kernel32.ReleaseMutex(self._handle)
+            released = self._kernel32.ReleaseMutex(self._handle)
             self._kernel32.CloseHandle(self._handle)
             self._handle = None
+            # The record is removed only when Windows accepted the release; otherwise the card is still held
+            # and the record is still true.
+            if released is None or released:
+                from daemon import locks  # noqa: PLC0415 - loaded on use
+
+                locks.clear_gpu_holder(self.holder_folder)
 
 
 def _nvidia_smi() -> str | None:

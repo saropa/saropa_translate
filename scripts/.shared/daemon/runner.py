@@ -53,6 +53,9 @@ LEAKED_BY_ANOTHER_EXTENSION = "CLAUDE_AGENT_SDK_VERSION"
 NO_QUEUE_ENV = "SAROPA_TRANSLATE_NO_QUEUE"
 # Progress lines on (contract C-A).
 PROGRESS_ENV = "SAROPA_PROGRESS"
+# The helper job a child belongs to: a child that takes the GPU lock names it in the holder record, so a waiting
+# tool can say which job it waits for.
+JOB_ID_ENV = "SAROPA_JOB_ID"
 PROGRESS_MODE = "json"
 PROGRESS_PREFIX = "saropa-progress:"
 CAUSE_PREFIX = "saropa-cause:"
@@ -96,7 +99,7 @@ OUTCOMES = ("written", "held", "failed")
 SCRIPTS = Path(__file__).resolve().parents[2]
 
 
-def job_env(job: Mapping, base: Mapping[str, str]) -> dict[str, str]:
+def job_env(job: Mapping, base: Mapping[str, str], job_id: str | None = None) -> dict[str, str]:
     """The environment of *job*'s child, built from the helper's *base* (plan 5.7); *base* is never changed.
 
     The go-ahead is added only for a job whose recorded go-ahead is a click or a terminal that had it, and only to
@@ -114,6 +117,9 @@ def job_env(job: Mapping, base: Mapping[str, str]) -> dict[str, str]:
             continue
         out[name] = value
     out[PROGRESS_ENV] = PROGRESS_MODE
+    if job_id:
+        # Named for the GPU holder record (a bench child writes it); never the go-ahead or any secret.
+        out[JOB_ID_ENV] = job_id
     # UTF-8 output, so a language name or an arrow never crashes a Windows console code page.
     out["PYTHONIOENCODING"] = "utf-8"
     if by in GO_CONSENTS:
@@ -316,7 +322,7 @@ class ChildRunner:
         entry.progress = {}
         log_line("command: " + " ".join(argv[len(self.python):]))
         try:
-            process = self.spawn(argv, job_env(job, self.env), self.scripts.parent)
+            process = self.spawn(argv, job_env(job, self.env, entry.job_id), self.scripts.parent)
         except OSError as exc:
             # Python missing or the script gone: the job fails with the reason; the helper goes on.
             return ChildOutcome(st.FAILED, "spawn", {"code": None}, cause=f"The command could not start: {exc}",
