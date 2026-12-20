@@ -203,6 +203,8 @@ class Service:
         self.backoff = adm.YieldBackoff()
         # Since when each blocking condition has held, for daemon.wait.
         self.waits = waits.WaitTracker()
+        # When a wait that goes on is due another line in the logs (every minute, with the numbers so far).
+        self.beat = waits.Heartbeat()
         self.alerter = al.Alerter(self.settings.alerts)
         self.log = logs.DaemonLog(self.hub_root, self.clock, self.settings.logs)
         self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
@@ -274,6 +276,11 @@ class Service:
         block = st.daemon_block(state, reason=reason, reason_params=params, wait=wait, current=current)
         # The page shows this text as is; the code stays for the extension.
         block["reason_text"] = t(f"daemon.reason.{reason}") if reason else None
+        # Where the readings are numbers or names, the text carries them ("7.99 GB free, needs 8.0 GB"), so a
+        # job that missed its threshold by 13 MB no longer reads like one that is far short.
+        detail = waits.reason_detail(reason, params, params.get("holder")) if reason else None
+        if detail:
+            block["reason_text"] = detail
         # A CPU block also says how much of the load is Ollama's.
         if reason == "cpu" and "ollama_pct" in params:
             def shown(value):
@@ -386,17 +393,17 @@ class Service:
                          else self._set(st.WAITING, "consent", {"job_id": entry.job_id}))
             elif entry is None and backing_off:
                 # Fix: a job requeued after a timeout showed an idle helper. It is waiting, with the cause and time.
-                self.waits.clear()
+                self._clear_waits()
                 self.awake.update(False)
                 block = self._retry_wait(self.queue.entries[backing_off[0]])
             elif entry is None:
-                self.waits.clear()
+                self._clear_waits()
                 self.awake.update(False)
                 block = self._set(st.IDLE)
             elif self.parts is None:
                 block = self._set(st.WAITING, "engine", wait=waits.wait(st.ENDS_ENGINE, "engine", entry.job_id))
             elif snap is None:
-                self.waits.clear()
+                self._clear_waits()
                 block = self._set(st.WAITING, "signals",
                                   wait=waits.wait(st.ENDS_READING, "signals", entry.job_id))
             else:
@@ -405,8 +412,11 @@ class Service:
                 if not decision.admitted:
                     block = self._set(st.WAITING, decision.reason, decision.params.get(decision.reason),
                                       self._judge(entry, decision, snap, ctx))
+                    # One line when the wait starts and one a minute while it goes on, with the numbers.
+                    self._wait_note(entry, block)
                 else:
-                    # Admitted: nothing blocks, so the timers start again.
+                    # Admitted: nothing blocks, so the timers start again. The heartbeat is kept: the card may
+                    # still be taken, and that wait goes on until the lock is held (``_take_gpu``).
                     self.waits.clear()
                     block = self._run(entry)
         self.write_status()
@@ -430,8 +440,10 @@ class Service:
 
     def _judge(self, entry: q.JobEntry, decision: adm.Decision, snap: sg.Snapshot, ctx: adm.Context) -> dict:
         """What ends the wait of *entry*, refused by *decision* (``daemon.wait``)."""
-        return self.waits.judge(entry.job_id, decision, snap, ctx, self.settings.thresholds,
+        wait = self.waits.judge(entry.job_id, decision, snap, ctx, self.settings.thresholds,
                                 agent=schema.is_agent(entry.job.get("owner")))
+        # The same wait in plain words: the deciding rule's reading with its numbers, and what ends the wait.
+        return self._wait_block(entry, wait["ends"], wait["reason"], decision.params.get(wait["reason"]))
 
     def cancel_stuck(self, job_id: str) -> q.JobEntry:
         """Cancel *job_id* only if it still cannot start now (the ``jobs.cancel_stuck`` action).
@@ -515,11 +527,64 @@ class Service:
         """
         self.gpu.who = {"kind": "helper", "what": what, "job_id": entry.job_id,
                         "project": entry.job["scope"].get("project")}
-        return self.gpu.acquire(0)
+        taken = self.gpu.acquire(0)
+        # The card is ours: any wait for it has ended, so a later wait counts from zero.
+        if taken:
+            self.beat.clear()
+        return taken
 
     def _gpu_wait(self, entry: q.JobEntry) -> dict:
-        """The waiting block of a job whose GPU lock is held by another tool."""
-        return self._set(st.WAITING, "gpu_lock", wait=waits.wait(st.ENDS_SELF, "gpu_lock", entry.job_id))
+        """The waiting block of a job whose GPU lock is held by another tool, naming who holds it.
+
+        The holder record (``gpu_holder.json``) is read each poll; a stale one is ignored, and without a record
+        the text says the holder is unknown and what to do, instead of "another tool".
+        """
+        holder = locks.read_gpu_holder(self.folder)
+        wait = self._wait_block(entry, st.ENDS_SELF, "gpu_lock", {"holder": holder}, holder)
+        block = self._set(st.WAITING, "gpu_lock", {"holder": holder}, wait)
+        self._wait_note(entry, block)
+        return block
+
+    def _wait_block(self, entry: q.JobEntry, ends: str, reason: str, params: Mapping | None,
+                    holder: dict | None = None) -> dict:
+        """The ``daemon.wait`` block of *entry* with its plain sentence: the reason with numbers, and what ends it."""
+        from hub.l10n import t  # noqa: PLC0415
+
+        params = dict(params or {})
+        detail = waits.reason_detail(reason, params, holder) or t(f"daemon.reason.{reason}")
+        text = t("daemon.wait.status", text=detail, ends=waits.ends_detail(ends, reason, holder))
+        return waits.wait(ends, reason, entry.job_id, text)
+
+    def _wait_note(self, entry: q.JobEntry, block: dict) -> None:
+        """Write the wait to the logs when it starts and again every minute it goes on, with the numbers so far.
+
+        Why: a wait showed only a status code in the status file, and the helper log said nothing, so a
+        16-minute wait looked like a hang. The line says what, how long, that there is no time limit and what
+        ends it; it goes to the daemon log (machine, with the readings) and to the helper's own log.
+        """
+        from hub.l10n import t  # noqa: PLC0415
+        from . import wait_text as wt  # noqa: PLC0415
+
+        reason = block.get("reason")
+        if not reason:
+            return
+        seconds = self.beat.due((entry.job_id, reason), self.clock.now())
+        # Not due yet: the last line is less than a minute old.
+        if seconds is None:
+            return
+        wait = block.get("wait") or {}
+        holder = (block.get("reason_params") or {}).get("holder")
+        line = t("daemon.wait.heartbeat", text=block.get("reason_text") or reason, waited=wt.duration_text(seconds),
+                 ends=waits.ends_detail(wait.get("ends", st.ENDS_SELF), reason, holder))
+        params = {k: v for k, v in (block.get("reason_params") or {}).items() if k != "holder"}
+        self.log.log("info", "wait", job_id=entry.job_id, reason=reason, waited_s=int(seconds), text=line,
+                     numbers=params, holder=holder)
+        _log.info("job %s: %s", entry.job_id, line)
+
+    def _clear_waits(self) -> None:
+        """No job waits: every wait's timer and heartbeat start again if one returns."""
+        self.waits.clear()
+        self.beat.clear()
 
     def _run(self, entry: q.JobEntry) -> dict:
         """Run one admitted job under the GPU lock; the lock is released on every way out of the job.

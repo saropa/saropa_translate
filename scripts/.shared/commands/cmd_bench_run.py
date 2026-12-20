@@ -212,6 +212,9 @@ def wait_label(message: str, holders=gpu_holders) -> str | None:
     if not str(message).startswith(WAIT_PREFIX):
         return None
     reason = str(message).split("): ", 1)[1] if "): " in str(message) else str(message)
+    # The wait line ends with " [waited ...; gives up at ...; ends when ...]" (bench.admission.wait_detail): the run
+    # bar shows the reason with its own numbers, so the tail is cut off before the reason is read.
+    reason = reason.split(" [waited ", 1)[0]
     vram = _WAIT_VRAM.search(reason)
     if vram:
         free = f"{int(vram.group(1)) / MIB_PER_GB:.1f}"
@@ -228,7 +231,9 @@ def wait_label(message: str, holders=gpu_holders) -> str | None:
         models = ", ".join(re.findall(r"'([^']+)'", loaded.group(1))) or loaded.group(1)
         return t("bench.progress.wait_loaded", models=models)
     if _WAIT_LOCK in reason:
-        return t("bench.progress.wait_lock")
+        # The holder is named after the colon when its record was readable (bench.gpu); else the general sentence.
+        holder = reason.split(_WAIT_LOCK + ": ", 1)[1] if _WAIT_LOCK + ": " in reason else ""
+        return t("bench.progress.wait_lock_held", holder=holder) if holder else t("bench.progress.wait_lock")
     # A reason this parser does not know (the runner changed its words) is still shown as it is.
     return t("bench.progress.wait_other", reason=reason)
 

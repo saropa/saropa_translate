@@ -14,7 +14,7 @@ Shape::
     {"schema": "jobs.v1", "generated_at": "<stamp>",
      "daemon": {"state": "idle" | "waiting" | "translating" | "paused" | "error",
                 "reason": null | "<reason code>", "reason_params": {},
-                "wait": null | {"ends": "<WAIT_ENDS code>", "reason": "<reason code>", "job_id"},
+                "wait": null | {"ends": "<WAIT_ENDS code>", "reason": "<reason code>", "job_id", "text"?},
                 "current": null | {"job_id", "project", "locale", "key"},
                 "model": null | "<tag>", "vram_bytes": null | int,
                 "last_error": null | "<code>"},
@@ -29,7 +29,8 @@ Shape::
 the page shows ``t("daemon.reason.<code>", **reason_params)`` so the status
 file holds no language. ``wait`` says what ends a wait (``waits.py``); a
 helper from before it writes no such key, so readers must allow its absence,
-and an older reader ignores it. ``state`` values follow the WS13 status bar states.
+and an older reader ignores it. ``wait.text`` (additive) is the same wait in plain words with the numbers and
+what ends it; ``daemon.reason_text`` carries the reason's numbers ("7.99 GB free, needs 8.0 GB"). ``state`` values follow the WS13 status bar states.
 A job row's ``skipped`` (additive, absent from an older helper) names the languages its
 last count left out because their file cannot be read; the rest of the job runs.
 ``fixed`` (additive) lists the files the job fixed before translating (duplicate texts). ``registered`` (additive)

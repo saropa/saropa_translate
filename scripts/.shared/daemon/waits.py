@@ -29,6 +29,7 @@ from datetime import datetime
 from . import admission as adm
 from . import signals as sg
 from . import status as st
+from . import wait_text as wt
 
 # A reading must fail this long before it counts: one missed read is not a broken PC.
 UNREADABLE_SECONDS = 60.0
@@ -84,9 +85,86 @@ def never_met(reason: str, snap: sg.Snapshot, params: dict) -> bool:
     return total is not None and need is not None and total < need
 
 
-def wait(ends: str, reason: str, job_id: str) -> dict:
-    """The ``daemon.wait`` block."""
-    return {"ends": ends, "reason": reason, "job_id": job_id}
+def wait(ends: str, reason: str, job_id: str, text: str | None = None) -> dict:
+    """The ``daemon.wait`` block; *text* (additive) is the plain sentence with the numbers and the end."""
+    block = {"ends": ends, "reason": reason, "job_id": job_id}
+    if text:
+        block["text"] = text
+    return block
+
+
+# How often a wait that goes on says so again (the first line is written when the wait starts).
+HEARTBEAT_SECONDS = 60.0
+
+
+def reason_detail(reason: str, params: dict, holder: dict | None = None) -> str | None:
+    """A reason in plain words with its numbers ("waiting for memory: 7.99 GB free, needs 8.0 GB"), or None.
+
+    Why: the status row said ``ram`` and the catalog text "not enough free memory", so a job that gave way at
+    7.99 GB of an 8.0 GB threshold looked the same as one at 2 GB. Only the reasons whose readings are numbers
+    or names have a detailed sentence; any other reason keeps its catalog text. *holder* is the GPU holder
+    record, for ``gpu_lock``.
+    """
+    from hub.l10n import t  # noqa: PLC0415 - loaded on use
+
+    params = params or {}
+    if reason == "gpu_lock":
+        return t("daemon.wait.gpu_lock", holder=wt.holder_text(holder))
+    if reason in ("ram", "vram"):
+        return t(f"daemon.wait.{reason}", free=wt.gb_text(params.get("free")), need=wt.gb_text(params.get("need")))
+    if reason == "busy_process":
+        process = params.get("process")
+        return t("daemon.wait.busy_process", process=process) if process else t("daemon.wait.busy_process_unknown")
+    if reason == "gpu_busy":
+        if params.get("process"):
+            return t("daemon.wait.gpu_busy_process", process=params["process"], size=wt.gb_text(params.get("bytes")))
+        util = params.get("util")
+        return t("daemon.wait.gpu_busy_util", util=f"{util:.0f}") if util is not None else t("daemon.wait.gpu_busy_unknown")
+    if reason == "daily_cap":
+        return t("daemon.wait.daily_cap", hours=f"{params.get('hours', 0):g}")
+    if reason == "backoff" and params.get("until"):
+        until = wt.parse_since(params["until"])
+        return t("daemon.wait.backoff", until=wt.clock_text(until)) if until else None
+    return None
+
+
+def ends_detail(ends: str, reason: str, holder: dict | None = None) -> str:
+    """What ends the wait, in words; a GPU lock wait names the holder's end (the job finishing or yielding)."""
+    from hub.l10n import t  # noqa: PLC0415 - loaded on use
+
+    if reason == "gpu_lock" and ends == st.ENDS_SELF:
+        return wt.holder_ends_text(holder)
+    return t(f"daemon.wait.ends.{ends}")
+
+
+class Heartbeat:
+    """Says when a wait that goes on is due another line: at its start, then every ``HEARTBEAT_SECONDS``.
+
+    A wait is told apart by the job and the reason, so a job moving on to another reason starts a new line at
+    once, and a wait that ends (``clear``) starts from the beginning if it returns.
+    """
+
+    def __init__(self, every: float = HEARTBEAT_SECONDS):
+        """Nothing is waiting yet; *every* is the gap between lines of one wait, in seconds."""
+        self.every = every
+        # (job_id, reason) -> (when this wait began, when its last line was written)
+        self._state: dict[tuple[str, str], tuple[datetime, datetime]] = {}
+
+    def clear(self) -> None:
+        """No job waits any more: the next wait begins a new count."""
+        self._state.clear()
+
+    def due(self, key: tuple[str, str], now: datetime) -> float | None:
+        """Seconds this wait has lasted when a line is due now, else None; the call counts as writing it."""
+        began, last = self._state.get(key, (now, None))
+        # Only the wait that is current stays: a different key means the earlier wait ended.
+        if key not in self._state:
+            self._state.clear()
+        if last is None or (now - last).total_seconds() >= self.every:
+            self._state[key] = (began, now)
+            return (now - began).total_seconds()
+        self._state[key] = (began, last)
+        return None
 
 
 def cannot_start(snap: sg.Snapshot | None, ctx: adm.Context, th: adm.Thresholds, agent: bool) -> str | None:

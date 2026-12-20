@@ -90,6 +90,9 @@ def holder_ends_text(record: dict | None) -> str:
     """What ends a wait for the card: the holder's job finishing or yielding, or an unnamed tool finishing."""
     from hub.l10n import t  # noqa: PLC0415 - loaded on use
 
-    if record and record.get("kind") == "helper":
+    if not record:
+        # Nobody is named, so the one thing a person can do is close what still runs.
+        return t("daemon.gpu.ends.unknown")
+    if record.get("kind") == "helper":
         return t("daemon.gpu.ends.helper")
     return t("daemon.gpu.ends.tool")

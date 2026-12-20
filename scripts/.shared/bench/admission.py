@@ -20,12 +20,16 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 # Default time limit for the bench_run command, in minutes. A starting value
 # (plan 6.4 thresholds are tuned later); the owner overrides it per run.
 DEFAULT_WAIT_MINUTES = 30.0
 # How often a busy signal is checked again, in seconds.
 POLL_SECONDS = 15.0
+# How often a long wait says it is still waiting, with the time so far, the limit and what ends it (a 16-minute
+# silence looked like a hang, so a wait never goes longer than this without a line).
+HEARTBEAT_SECONDS = 60.0
 # Plan 6.4: free VRAM must cover the model plus 0.5 GiB.
 SPARE_MIB = 512
 BYTES_PER_MIB = 1024 * 1024
@@ -49,22 +53,47 @@ def first_busy(probes: list[Probe]) -> str | None:
     return None
 
 
+def wait_detail(waited_s: float, limit_s: float, ends: str, now: datetime | None = None) -> str:
+    """The bracketed tail of a wait line: time so far, the limit, when the run gives up, and what ends the wait."""
+    from daemon.wait_text import clock_text, duration_text  # noqa: PLC0415 - loaded on use, words come from the catalog
+    from hub.l10n import t  # noqa: PLC0415
+
+    now = now or datetime.now()
+    # The give-up time is the wall-clock moment the limit is reached, so a person can compare it with their own clock.
+    until = clock_text(now + timedelta(seconds=max(0.0, limit_s - waited_s)))
+    return t("bench.wait.detail", waited=duration_text(waited_s), limit=duration_text(limit_s), until=until,
+             ends=ends)
+
+
 def wait_until_clear(probes: list[Probe], limit_s: float, poll_s: float = POLL_SECONDS,
                      clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
-                     log: Callable[[str], None] = print) -> float:
-    """Poll *probes* until all are clear; returns seconds waited, raises AdmissionTimeout past *limit_s*."""
+                     log: Callable[[str], None] = print, ends: Callable[[], str] | None = None,
+                     heartbeat_s: float = HEARTBEAT_SECONDS,
+                     now: Callable[[], datetime] = datetime.now) -> float:
+    """Poll *probes* until all are clear; returns seconds waited, raises AdmissionTimeout past *limit_s*.
+
+    A line is logged when the reason changes and again every *heartbeat_s* seconds while it stays the same.
+    Each line ends with the time waited, the limit, the clock time the run gives up and what ends the wait
+    (*ends* names it; without it, the other tool finishing).
+    """
     started = clock()
     reason = first_busy(probes)
     last_logged = None
+    last_beat = None
     while reason:
         waited = clock() - started
         # Out of time: report the reason that was still true at the end.
         if waited >= limit_s:
             raise AdmissionTimeout(f"GPU still busy after {waited:.0f} s (limit {limit_s:.0f} s): {reason}")
-        # Log only when the reason changes, so a long wait is one line, not hundreds.
-        if reason != last_logged:
-            log(f"[bench] waiting for the GPU (up to {limit_s:.0f} s): {reason}")
-            last_logged = reason
+        # A new reason is logged at once; the same reason is repeated each heartbeat, so a long wait is one
+        # line a minute with the running numbers, never hundreds and never silence.
+        if reason != last_logged or last_beat is None or waited - last_beat >= heartbeat_s:
+            from hub.l10n import t  # noqa: PLC0415 - loaded on use
+
+            ends_text = ends() if ends else t("bench.wait.ends_default")
+            log(f"[bench] waiting for the GPU (up to {limit_s:.0f} s): {reason} "
+                f"{wait_detail(waited, limit_s, ends_text, now())}")
+            last_logged, last_beat = reason, waited
         sleep(min(poll_s, max(0.0, limit_s - waited)))
         reason = first_busy(probes)
     return clock() - started

@@ -87,10 +87,14 @@ class GpuMutex:
             # The sentence after the colon names the holder; the part before it stays as the run bar parses it.
             return f"{self.name} is held by another tool: {wait_text.holder_text(holder)}"
 
+        def ends() -> str:
+            """What ends the wait, from the holder named right now (it can change while this run waits)."""
+            return wait_text.holder_ends_text(locks.read_gpu_holder(self.holder_folder))
+
         # Polled in short steps, not one long native wait, so Ctrl-C still
         # stops the run while it waits (LOCAL-VERIFY on Windows).
         try:
-            admission.wait_until_clear([probe], self.wait_s, log=self.log)
+            admission.wait_until_clear([probe], self.wait_s, log=self.log, ends=ends)
         except admission.AdmissionTimeout as exc:
             k32.CloseHandle(handle)
             raise GpuBusy(f"{exc}; wait for the other tool to finish") from exc

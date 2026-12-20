@@ -19,5 +19,8 @@
   "bench.quant.several_split": "--quant cannot be used when several candidates run on the llama.cpp server ({ids}): one size would apply to all of them. Run them one at a time, each with its own --quant.",
   "bench.quant.unknown": "{cid} has no size named {quant}. Sizes in the model list: {known}.",
   "bench.quant.run_line": "{cid}: {model}, size {quant}, {gb} GB download",
-  "bench.quant.report_heading": "Sizes fixed for this run (the engine settings were not changed)"
+  "bench.quant.report_heading": "Sizes fixed for this run (the engine settings were not changed)",
+  "bench.wait.detail": "[waited {waited} of {limit}; gives up at {until}; ends when {ends}]",
+  "bench.wait.ends_default": "the other tool finishes",
+  "bench.progress.wait_lock_held": "Waiting for the graphics card: held by {holder}. It starts once that tool finishes or yields."
 }
