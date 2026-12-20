@@ -19,7 +19,15 @@ outputs are then re-scored without rerunning models. This module does that:
 
 Two findings come from the run, not from the text, and are kept as stored:
 ``structured_parse`` (the JSON answer did not parse) and ``truncated``
-(``done_reason=length``). Nothing is repaired and nothing is contacted.
+(``done_reason=length``).
+
+Repair (owner ruling: whitespace and line-break problems are fixed automatically): each stored
+answer goes through ``hub.validate.edge_repair.repair_output`` before it is checked, the same step
+the live runner and the hub ladder use, so a run stored before that step existed is judged as it
+would be today. Nothing is hidden: the record keeps the answer as the model gave it
+(``translation_unrepaired``), the repair kinds (``repairs``), the hard count and the hard finding
+ids of the unrepaired answer (``hard_unrepaired``, ``hard_ids_unrepaired``) beside the repaired
+verdict (``hard``). No model is contacted.
 """
 from __future__ import annotations
 
@@ -29,11 +37,13 @@ from pathlib import Path
 
 from bench import checks
 from hub import validate as hv
-from hub.validate.edge_repair import REPAIRED_FINDING
+from hub.validate.edge_repair import REPAIRED_FINDING, repair_output
 
 # Findings the runner adds from the response itself (or from its repair step); the text validators
 # cannot see them, so a re-score keeps them.
 RUN_FINDINGS = frozenset({"structured_parse", "truncated", REPAIRED_FINDING})
+# Kept as stored, except the repair note, which is rebuilt below so a stored note and a new repair merge into one.
+KEPT_AS_STORED = RUN_FINDINGS - {REPAIRED_FINDING}
 # Files of a run folder that a re-score copies unchanged.
 COPIED = ("loads.jsonl", "timing.jsonl")
 CHANGES_FILE = "rescore_changes.jsonl"
@@ -66,13 +76,40 @@ def _hub_findings(row: dict, translation: str | None, locale: str) -> list[dict]
             for f in hv.validate(row["english"], translation or "", ctx)]
 
 
+def _stored_repair_kinds(record: dict) -> list[str]:
+    """Repair kinds the live runner already recorded in its soft ``output_repaired`` finding (comma list)."""
+    for f in record.get("findings", []):
+        # A run made after the repair step stored the text already repaired; its kinds must not be lost.
+        if f.get("id") == REPAIRED_FINDING:
+            return [k for k in str(f.get("detail") or "").split(",") if k]
+    return []
+
+
 def rescore_record(record: dict, row: dict) -> dict:
-    """A copy of one results.jsonl record with hub findings and a recounted ``hard``."""
-    found = _hub_findings(row, record.get("translation"), record["locale"])
-    kept = [f for f in record.get("findings", []) if f.get("id") in RUN_FINDINGS]
-    findings = found + kept
-    return {**record, "findings": findings, "bench_findings": record.get("findings", []),
+    """A copy of one results.jsonl record, repaired, re-checked and with both verdicts kept.
+
+    ``translation`` and ``findings``/``hard`` are the repaired answer's; ``translation_unrepaired``,
+    ``hard_unrepaired`` and ``hard_ids_unrepaired`` are the answer as stored, judged by the same
+    validators, so the effect of the repair is visible per answer.
+    """
+    stored = record.get("translation")
+    run_kept = [f for f in record.get("findings", []) if f.get("id") in KEPT_AS_STORED]
+    repair = None
+    # No text (unparseable structured answer): nothing to repair; the validators report it as empty.
+    if stored is not None:
+        repair = repair_output(row["english"], stored, profile_for(row.get("source") or {}))
+    repaired_text = repair.text if repair else stored
+    before = _hub_findings(row, stored, record["locale"])
+    # An answer the repair did not change has the same verdict; the validators run once.
+    after = before if repaired_text == stored else _hub_findings(row, repaired_text, record["locale"])
+    kinds = list(dict.fromkeys(_stored_repair_kinds(record) + list(repair.kinds if repair else ())))
+    soft_note = [{"id": REPAIRED_FINDING, "severity": hv.SOFT, "detail": ",".join(kinds)}] if kinds else []
+    findings = after + run_kept + soft_note
+    hard_before = [f for f in before + run_kept if f["severity"] == hv.HARD]
+    return {**record, "translation": repaired_text, "translation_unrepaired": stored, "repairs": kinds,
+            "findings": findings, "bench_findings": record.get("findings", []),
             "hard": sum(1 for f in findings if f["severity"] == hv.HARD),
+            "hard_unrepaired": len(hard_before), "hard_ids_unrepaired": sorted({f["id"] for f in hard_before}),
             "validator_version": hv.VALIDATOR_VERSION}
 
 
@@ -82,7 +119,8 @@ def rescore(run_dir: Path, out_dir: Path, rows_by_id: dict[str, dict]) -> dict:
     # Re-scoring in place would overwrite the measured record of the run.
     if run_dir.resolve() == out_dir.resolve():
         raise ValueError("the output folder must differ from the run folder; the original stays as recorded")
-    counts = {"answers": 0, "skipped": 0, "now_hard": 0, "now_clean": 0, "unknown_rows": 0}
+    counts = {"answers": 0, "skipped": 0, "now_hard": 0, "now_clean": 0, "unknown_rows": 0, "repaired": 0,
+              "fixed_by_repair": 0}
     changes: list[dict] = []
     with open(run_dir / "results.jsonl", encoding="utf-8") as src, \
             open(out_dir / "results.jsonl", "w", encoding="utf-8") as dst:
@@ -100,12 +138,16 @@ def rescore(run_dir: Path, out_dir: Path, rows_by_id: dict[str, dict]) -> dict:
                 continue
             new = rescore_record(record, row)
             counts["answers"] += 1
+            # Answers whose text the repair changed, and those whose hard verdict it cleared.
+            counts["repaired"] += bool(new["translation"] != record.get("translation"))
+            counts["fixed_by_repair"] += bool(new["hard_unrepaired"] and not new["hard"])
             was_hard, is_hard = bool(record.get("hard")), bool(new["hard"])
             # A verdict that flips is what the comparison is for (plan 5.9).
             if was_hard != is_hard:
                 counts["now_hard" if is_hard else "now_clean"] += 1
                 changes.append({key: record.get(key) for key in
                                 ("candidate", "mode", "output", "locale", "row_id", "attempt", "phase")}
+                               | {"repairs": new["repairs"]}
                                | {"bench_hard_ids": sorted({f["id"] for f in record.get("findings", [])
                                                             if f["severity"] == "hard"}),
                                   "hub_hard_ids": sorted({f["id"] for f in new["findings"]
