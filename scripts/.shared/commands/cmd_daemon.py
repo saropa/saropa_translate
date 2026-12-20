@@ -27,6 +27,7 @@ import sys
 import time
 import urllib.request
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 
 # Library code lives in scripts/.shared; this file is scripts/.shared/commands/cmd_daemon.py.
@@ -233,14 +234,45 @@ def _open(root: Path) -> int:
     return OK
 
 
-def _status(root: Path) -> int:
-    """Print the status file."""
-    path = service.daemon_folder(root) / service.STATUS
+def _status(root: Path, client=None, now=None) -> int:
+    """Print the helper's status: its live answer when it runs, else the status file with its age said plainly.
+
+    Fix: the file was printed as it was, and it is rewritten only by the helper, so a helper that was busy or
+    not answering showed hours-old "idle" with no sign that it was old. Now a running helper is asked first
+    (the answer is the live document); otherwise a line says how old the file is and why it is being shown.
+    *client* and *now* are replaceable for tests; asking is read-only and starts nothing.
+    """
+    from daemon import wait_text  # noqa: PLC0415 - the shared plain-words helpers
+
+    folder = service.daemon_folder(root)
+    path = folder / service.STATUS
+    holder = locks.read_holder(folder / locks.LOCK_FILE)
+    running = holder is not None and holder.alive()
+    if running:
+        from daemon.cli_queue import HelperClient  # noqa: PLC0415 - only a status read needs the client
+
+        live = (client or HelperClient(root)).status()
+        if isinstance(live, dict):
+            print(t("daemon.cli.status.live", pid=holder.pid))
+            print(json.dumps(live, indent=2, ensure_ascii=False))
+            return OK
     try:
-        print(path.read_text(encoding="utf-8"), end="")
+        text = path.read_text(encoding="utf-8")
     except OSError:
         print(t("daemon.cli.no_status"), file=sys.stderr)
         return FAILED
+    # The age comes from when the helper stamped the document; the file's own time is the fallback.
+    written = None
+    try:
+        written = daemon_clock.parse(json.loads(text)["generated_at"])
+    except (ValueError, KeyError, TypeError):
+        written = None
+    if written is None:
+        written = datetime.fromtimestamp(path.stat().st_mtime).astimezone()
+    age = wait_text.duration_text(((now or datetime.now().astimezone()) - written).total_seconds())
+    print(t("daemon.cli.status.file_running" if running else "daemon.cli.status.file_stopped",
+            age=age, time=wait_text.clock_text(written), pid=holder.pid if holder else ""))
+    print(text, end="")
     return OK
 
 

@@ -24,6 +24,7 @@ no model is ever started here. When a job stops running, for any reason,
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -54,6 +55,9 @@ YIELD_OWNER_JOB = "owner_job"
 # Why a running idle-switch job was canceled mid-run: the owner's project choices no longer cover it.
 STOP_UNCOVERED = "idle_uncovered"
 POLL_SECONDS = 2.0   # plan 6.5: signals are polled every 2 s while running
+# How often ``status.json`` is rewritten while a job runs. A tick that runs a job spans the whole job, so the
+# file otherwise kept what it said when the job started (idle or waiting) for hours.
+STATUS_SECONDS = 30.0
 # How often the translation memory service's health is asked (tm_hub_wiring plan, step 4).
 MEMORY_CHECK_SECONDS = 30.0
 FOLDER = "daemon"
@@ -203,6 +207,8 @@ class Service:
         self.backoff = adm.YieldBackoff()
         # Since when each blocking condition has held, for daemon.wait.
         self.waits = waits.WaitTracker()
+        # Seconds between rewrites of status.json while a job runs (tests set a small one).
+        self.status_seconds = STATUS_SECONDS
         # When a wait that goes on is due another line in the logs (every minute, with the numbers so far).
         self.beat = waits.Heartbeat()
         self.alerter = al.Alerter(self.settings.alerts)
@@ -245,6 +251,34 @@ class Service:
         path = self.folder / STATUS
         write_private(path, json.dumps(self.status(), ensure_ascii=False, indent=2) + "\n")
         return path
+
+    @contextlib.contextmanager
+    def _status_beat(self):
+        """Rewrite ``status.json`` every ``status_seconds`` while the block runs (a job).
+
+        Fix: ``write_status`` ran only when a tick ended, and a tick that runs a job lasts the whole job, so
+        ``daemon status`` showed the file from the moment the job started (hours old, "idle" or "waiting")
+        while the helper was translating. The thread only reads the live document and writes the file; the
+        tick itself writes nothing until the job is over, so two writers never overlap.
+        """
+        stop = threading.Event()
+
+        def beat() -> None:
+            """Write the file each interval until stopped; a failed write is logged and the beat goes on."""
+            while not stop.wait(self.status_seconds):
+                try:
+                    self.write_status()
+                except Exception as exc:  # noqa: BLE001 - a status write must never end the job it reports on
+                    self.report("warning", "status_write", exc)
+
+        thread = threading.Thread(target=beat, name="daemon-status", daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            # Joined before the tick writes its own copy, so the temporary file is never shared.
+            thread.join(timeout=5)
 
     def _alert(self, record: dict | None) -> None:
         """Keep an alert for the page and log it."""
@@ -599,7 +633,8 @@ class Service:
         if not self._take_gpu(entry, "translate"):
             return self._gpu_wait(entry)
         try:
-            return self._run_held(entry)
+            with self._status_beat():
+                return self._run_held(entry)
         finally:
             self.gpu.release()
 
@@ -791,7 +826,8 @@ class Service:
         if gpu and not self._take_gpu(entry, kind):
             return self._gpu_wait(entry)
         try:
-            return self._run_child_held(entry, kind, gpu)
+            with self._status_beat():
+                return self._run_child_held(entry, kind, gpu)
         finally:
             # Fix: ``_child_log``, the state change and the log record sat between the acquire and the
             # ``try`` that released, so an exception there leaked the lock. Released here on every path
