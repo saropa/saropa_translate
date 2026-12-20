@@ -86,11 +86,14 @@ class Outcome:
         kind: ``ok``, ``invalid``, ``transient`` or ``stalled``.
         value: the validated value (``ok`` only).
         finding: the check id that failed (``invalid``) or the reason (others).
+        note: model, attempts, ladder step and check names behind a park, for the job's run log.
     """
 
     kind: str
     value: str | None = None
     finding: str | None = None
+    # Plain facts for the run log (model, attempts, ladder step, check names), never used to decide anything.
+    note: Mapping | None = None
 
 
 @dataclass(frozen=True)

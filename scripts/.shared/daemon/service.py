@@ -207,10 +207,14 @@ class Service:
         self.backoff = adm.YieldBackoff()
         # Since when each blocking condition has held, for daemon.wait.
         self.waits = waits.WaitTracker()
+        # The job at the head of the line that waits, and its reason in plain words with numbers (job rows show it).
+        self._row_reason: tuple[str | None, str | None] = (None, None)
         # Seconds between rewrites of status.json while a job runs (tests set a small one).
         self.status_seconds = STATUS_SECONDS
         # When a wait that goes on is due another line in the logs (every minute, with the numbers so far).
         self.beat = waits.Heartbeat()
+        # True from taking the GPU lock until this helper lets go of it (``_release_gpu``).
+        self._gpu_held = False
         self.alerter = al.Alerter(self.settings.alerts)
         self.log = logs.DaemonLog(self.hub_root, self.clock, self.settings.logs)
         self.awake = sch.KeepAwakeGuard(keep_awake or sch.FakeKeepAwake())
@@ -243,7 +247,18 @@ class Service:
         now = self.clock.now()
         # The strings worker's current text is the item of its job row (jobs.v2 progress).
         current = self.daemon_state.get("current") if isinstance(self.daemon_state, Mapping) else None
-        return st.build(now, self.daemon_state, self.queue.status_rows(now, current), self.alerts[-50:],
+        rows = self.queue.status_rows(now, current)
+        held_text = self._line_held_text() if self.queue.line_held() else None
+        waiting_id, waiting_text = self._row_reason
+        for row in rows:
+            # Every row says why it is not running, with the numbers (was the bare code: "ram").
+            text = None
+            if row["state"] == st.JOB_PAUSED and row["reason"] == q.HELPER_CLOSED:
+                text = held_text
+            elif row["state"] == st.QUEUED and row["job_id"] == waiting_id:
+                text = waiting_text
+            row["reason_text"] = text
+        return st.build(now, self.daemon_state, rows, self.alerts[-50:],
                         memory=self.tm.block if self.tm is not None else None)
 
     def write_status(self) -> Path:
@@ -419,7 +434,9 @@ class Service:
                 # Activity plan 5.5: after the helper stopped under a running job, nothing runs until Resume Line.
                 self.awake.update(False)
                 held = next(e for e in self.queue.entries.values() if e.reason == q.HELPER_CLOSED)
-                block = self._set(st.WAITING, "line_held", {"job_id": held.job_id})
+                text = self._line_held_text()
+                block = self._set(st.WAITING, "line_held", {"job_id": held.job_id, "text": text})
+                self._wait_note(held, block)
             elif entry is not None and schema.job_kind(entry.job) in schema.CHILD_KINDS:
                 # A job a person started (a click, a terminal) runs when the line reaches it: the PC admission rules
                 # are for background jobs only (plan 5.3). One without a go-ahead waits for Allow This Run.
@@ -448,6 +465,7 @@ class Service:
                                       self._judge(entry, decision, snap, ctx))
                     # One line when the wait starts and one a minute while it goes on, with the numbers.
                     self._wait_note(entry, block)
+                    self._row_reason = (entry.job_id, block["reason_text"])
                 else:
                     # Admitted: nothing blocks, so the timers start again. The heartbeat is kept: the card may
                     # still be taken, and that wait goes on until the lock is held (``_take_gpu``).
@@ -565,7 +583,18 @@ class Service:
         # The card is ours: any wait for it has ended, so a later wait counts from zero.
         if taken:
             self.beat.clear()
+            self._gpu_held = True
         return taken
+
+    def _release_gpu(self) -> None:
+        """Release the GPU lock if this helper holds it, once.
+
+        The job frees the card right after its run, and the outer ``finally`` frees it on every other way
+        out; this keeps the second call from reaching the lock at all (a stand-in lock counts calls).
+        """
+        if self._gpu_held:
+            self._gpu_held = False
+            self.gpu.release()
 
     def _gpu_wait(self, entry: q.JobEntry) -> dict:
         """The waiting block of a job whose GPU lock is held by another tool, naming who holds it.
@@ -577,7 +606,94 @@ class Service:
         wait = self._wait_block(entry, st.ENDS_SELF, "gpu_lock", {"holder": holder}, holder)
         block = self._set(st.WAITING, "gpu_lock", {"holder": holder}, wait)
         self._wait_note(entry, block)
+        self._row_reason = (entry.job_id, block["reason_text"])
         return block
+
+    def _job_name(self, entry: q.JobEntry) -> str:
+        """A job as a person names it: its label, else its project, else its id."""
+        return entry.job.get("label") or entry.job["scope"].get("project") or entry.job_id
+
+    def _line_held_text(self) -> str:
+        """Why the whole line is stopped, which job holds it, and what Resume Line will start.
+
+        Why: the text said only "the helper stopped; the line waits for Resume Line", and the daemon log wrote
+        ``line_held jobs: 1``, so nothing said that no other job would run, which job caused it, or what a
+        click would start. Resume Line makes the held jobs runnable in their place, so they come first, then
+        the jobs already waiting behind them.
+        """
+        from hub.l10n import t  # noqa: PLC0415
+        from . import wait_text as wt  # noqa: PLC0415
+
+        held = [e for j in self.queue.order if (e := self.queue.entries.get(j)) is not None
+                and e.state == st.JOB_PAUSED and e.reason == q.HELPER_CLOSED]
+        if not held:
+            return t("daemon.reason.line_held")
+        waiting = [e for j in self.queue.order if (e := self.queue.entries.get(j)) is not None
+                   and e.state == st.QUEUED]
+        names = ", ".join(self._job_name(e) for e in held)
+        # The job was paused when the helper started again, so its last update is the restart.
+        closed = wt.parse_since(held[0].updated_at)
+        when = wt.clock_text(closed) if closed else t("daemon.number.unknown")
+        if not waiting:
+            return t("daemon.line_held.alone", time=when, held=names)
+        # Three names are enough to recognize the line; the count says how many more.
+        shown = ", ".join(self._job_name(e) for e in waiting[:3]) + (f" +{len(waiting) - 3}" if len(waiting) > 3 else "")
+        return t("daemon.line_held.then", time=when, held=names, count=len(waiting), others=shown)
+
+    @staticmethod
+    def _outcome_text(outcome: worker.Outcome) -> str:
+        """One string's result for the run log: ok, or why it was held back with model, attempts and check names.
+
+        Fix: every ladder park was labeled ``stalled`` with only the code ``parked:findings``, so the log could not
+        say which model tried, how often, or which checks failed. ``stalled`` stays for a real no-token stall.
+        """
+        from hub.l10n import t  # noqa: PLC0415
+
+        if outcome.kind == worker.OUT_OK:
+            return outcome.kind
+        finding = outcome.finding or ""
+        note = outcome.note or {}
+        if outcome.kind == worker.OUT_STALLED and finding.startswith("parked:"):
+            reason = finding.split(":", 1)[1]
+            checks = ", ".join(note.get("checks") or [])
+            # A park by failed checks names them; any other park names its reason.
+            head = t("daemon.parked.checks", checks=checks) if reason == "findings" and checks \
+                else t("daemon.parked.reason", reason=reason)
+            tail = t("daemon.parked.facts", model=note.get("model") or t("daemon.number.unknown"),
+                     attempts=note.get("attempts", 0), step=note.get("step") or t("daemon.number.unknown")) \
+                if note else ""
+            return f"{head}; {tail}" if tail else head
+        return f"{outcome.kind}: {finding}" if finding else outcome.kind
+
+    def _log_start_numbers(self, entry: q.JobEntry, run_log) -> None:
+        """Say why the job started, with the memory numbers it was admitted on, in its run log and the daemon log.
+
+        Why: a job that ran 26 minutes and gave way at 7.99 GB of 8.0 GB showed no start reading, so the
+        threshold's flapping could not be seen from either log.
+        """
+        from hub.l10n import t  # noqa: PLC0415
+        from . import wait_text as wt  # noqa: PLC0415
+
+        snap = self.history.last()
+        need = self.settings.thresholds.free_ram_bytes
+        free = snap.free_ram_bytes if snap is not None else None
+        if free is None:
+            return
+        run_log.line(t("daemon.run.started_ram", free=wt.gb_text(free), need=wt.gb_text(need)))
+        self.log.log("info", "job_admitted", job_id=entry.job_id, free_ram_bytes=free, need_ram_bytes=need)
+
+    def _stop_text(self, reason: str | None, params: Mapping | None) -> str:
+        """A stop or yield reason in words with its numbers, for the run log and the job's closing line."""
+        from hub.l10n import get_localizer, t  # noqa: PLC0415
+
+        if not reason:
+            return ""
+        detail = waits.reason_detail(reason, dict(params or {}))
+        if detail:
+            return detail
+        key = f"daemon.stop.{reason}"
+        # A reason with no sentence of its own (a limit, a cancel) is shown as its code, never dropped.
+        return t(key) if get_localizer().has(key) else reason
 
     def _wait_block(self, entry: q.JobEntry, ends: str, reason: str, params: Mapping | None,
                     holder: dict | None = None) -> dict:
@@ -619,6 +735,7 @@ class Service:
         """No job waits: every wait's timer and heartbeat start again if one returns."""
         self.waits.clear()
         self.beat.clear()
+        self._row_reason = (None, None)
 
     def _run(self, entry: q.JobEntry) -> dict:
         """Run one admitted job under the GPU lock; the lock is released on every way out of the job.
@@ -636,11 +753,13 @@ class Service:
             with self._status_beat():
                 return self._run_held(entry)
         finally:
-            self.gpu.release()
+            self._release_gpu()
 
     def _run_held(self, entry: q.JobEntry) -> dict:
         """The body of ``_run``: everything that happens while this helper holds the GPU lock."""
         job = entry.job
+        # It runs now: its row no longer shows a waiting reason.
+        self._row_reason = (None, None)
         run_log = self._job_log(entry)
         log_path = None if run_log.broken else str(run_log.path)
         run_log.line(f"job {entry.job_id}: project {job['scope']['project']}, languages "
@@ -648,7 +767,7 @@ class Service:
         try:
             items = self.parts.items(job)
         except Exception as exc:  # noqa: BLE001 - an unreadable project fails its job, never the daemon
-            self.gpu.release()
+            self._release_gpu()
             cause = cause_of(exc)
             run_log.exception(exc, "counting the job's texts")
             # A queued job reaches failed through running (the queue's allowed moves).
@@ -701,6 +820,7 @@ class Service:
         self.log.log("info", "job_start", job_id=entry.job_id, project=job["scope"]["project"], strings=len(items),
                      log=log_path)
         run_log.line(f"{len(items)} texts to translate")
+        self._log_start_numbers(entry, run_log)
         if self.gpu.last == "abandoned":
             self.log.log("warning", "gpu_lock_abandoned", job_id=entry.job_id)
             run_log.line("the GPU lock was abandoned by a tool that ended; taken over")
@@ -737,9 +857,7 @@ class Service:
             except Exception as exc:
                 run_log.exception(exc, f"translating {item.locale} {item.key}")
                 raise
-            # An ok text is one short line; anything else says what the engine reported.
-            detail = "" if outcome.kind == worker.OUT_OK else f": {outcome.finding or ''}"
-            run_log.line(f"{item.locale} {item.key}: {outcome.kind}{detail}")
+            run_log.line(f"{item.locale} {item.key}: {self._outcome_text(outcome)}")
             return outcome
 
         def on_string(e: q.JobEntry) -> None:
@@ -768,14 +886,15 @@ class Service:
             result = worker.RunResult(entry.state, type(exc).__name__)
         finally:
             self._end_parts(entry.job_id)
-            self.gpu.release()
+            self._release_gpu()
             self.awake.update(False)
         # Empty when the run ended for another reason than a failed admission rule.
         params = why.get(result.reason, {})
         self.log.log("info", "job_end", job_id=entry.job_id, state=result.state, reason=result.reason,
                      reason_params=params, cause=entry.cause if result.state != st.DONE else None)
-        run_log.line(f"ended: {result.state}" + (f" ({result.reason})" if result.reason else "")
-                     + (f" {params}" if params else ""))
+        # The reason in words with its numbers ("Waiting for memory: 7.99 GB free, needs 8.0 GB"); the raw
+        # readings stay in the daemon log's reason_params.
+        run_log.line(f"ended: {result.state}" + (f". {self._stop_text(result.reason, params)}" if result.reason else ""))
         self._close_job_log(run_log, entry, result)
         # Giving way to a queued run is not the PC being busy, so it never builds up a back-off.
         if result.state == st.QUEUED and result.reason not in (None, worker.TRANSIENT, YIELD_OWNER_JOB):
@@ -795,7 +914,10 @@ class Service:
         # A yield on a failed rule is judged like a refused start; one on missing signals has no decision.
         wait = (self._judge(entry, *refused[0]) if refused
                 else waits.wait(st.ENDS_READING, result.reason, entry.job_id))
-        return self._set(st.WAITING, result.reason, params, wait)
+        block = self._set(st.WAITING, result.reason, params, wait)
+        # The job row says why it is back in the line, with the numbers it gave way on.
+        self._row_reason = (entry.job_id, block["reason_text"])
+        return block
 
     def _child_log(self, entry: q.JobEntry) -> log_layout.RunLog:
         """A new dated run log for a child job, in its project's reports (the hub's for tool-wide work)."""
@@ -833,11 +955,12 @@ class Service:
             # ``try`` that released, so an exception there leaked the lock. Released here on every path
             # (a second release is harmless).
             if gpu:
-                self.gpu.release()
+                self._release_gpu()
 
     def _run_child_held(self, entry: q.JobEntry, kind: str, gpu: bool) -> dict:
         """The body of ``_run_child``: everything that happens after the GPU lock (when the kind takes it) is held."""
         job = entry.job
+        self._row_reason = (None, None)
         run_log = self._child_log(entry)
         log_path = None if run_log.broken else str(run_log.path)
         try:
@@ -845,7 +968,7 @@ class Service:
         except q.QueueError:
             # Paused or canceled between the pick and the start: the person's change stands.
             if gpu:
-                self.gpu.release()
+                self._release_gpu()
             run_log.close(None, "not started", reason="cancel")
             return self._set(st.IDLE)
         self._set(st.TRANSLATING, current={"job_id": entry.job_id, "project": job["scope"].get("project") or "",
@@ -862,7 +985,7 @@ class Service:
                                           cause_code=cause_code_of(exc))
         finally:
             if gpu:
-                self.gpu.release()
+                self._release_gpu()
             self.awake.update(False)
         self._end_child(entry, outcome)
         if outcome.state == st.DONE:
@@ -961,7 +1084,8 @@ class Service:
         # person's Resume Line; nothing starts a model by itself after a PC restart or a crash.
         held = self.queue.hold_after_close()
         if held:
-            self.log.log("info", "line_held", jobs=len(held))
+            # The held jobs are named (was only a count), with what Resume Line will start.
+            self.log.log("info", "line_held", jobs=len(held), job_ids=held, text=self._line_held_text())
         backend = self._backend()
         self.server = srv.LiveServer(lambda port: srv.App(backend, self.session, port, on_error=self.server_error),
                                      self.port)

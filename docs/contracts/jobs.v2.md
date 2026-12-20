@@ -21,6 +21,7 @@ The `job.v1` fields (`job_id`, `created_at`, `owner`, `scope`, `priority`, `wind
 | `log` | string or null | The job's dated log (`log_layout.py`) |
 | `result` | object or null | What the ended job did (verdict, counts, next action, backup id for Undo This Run) |
 | `chain` | string or null | The id of the job this one follows (an after-run step behind its translation) |
+| `reason_text` | string or null | Additive. Why a queued job is not running, in plain words with the numbers ("Waiting for memory: 7.99 GB free, needs 8.0 GB"); for a job paused by the helper's stop, why the whole line is stopped, which job holds it and what Resume Line will start. Null when nothing waits; an older helper omits it |
 
 A `job.v1` record reads as kind `strings`; a `kind` field on a v1 record is ignored. For a kind other than
 `strings`, `scope.project` may be null (tool-wide work such as a download), `scope.locales` may be empty, and

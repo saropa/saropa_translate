@@ -108,6 +108,9 @@ def reason_detail(reason: str, params: dict, holder: dict | None = None) -> str 
     from hub.l10n import t  # noqa: PLC0415 - loaded on use
 
     params = params or {}
+    # The service words this one itself: it names the held job and what Resume Line starts.
+    if reason == "line_held" and params.get("text"):
+        return params["text"]
     if reason == "gpu_lock":
         return t("daemon.wait.gpu_lock", holder=wt.holder_text(holder))
     if reason in ("ram", "vram"):
@@ -134,6 +137,9 @@ def ends_detail(ends: str, reason: str, holder: dict | None = None) -> str:
 
     if reason == "gpu_lock" and ends == st.ENDS_SELF:
         return wt.holder_ends_text(holder)
+    # The held line waits for a person, not for a condition.
+    if reason == "line_held":
+        return t("daemon.wait.ends.line_held")
     return t(f"daemon.wait.ends.{ends}")
 
 

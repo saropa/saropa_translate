@@ -348,7 +348,11 @@ class JobRunner:
         # Held in the database and parked for review, as a run does it.
         holding.settle(state.project, state.store, ParkingLot.for_project(state.project.root), sent, result,
                        job["job_id"], staged=state.stored.pop(pos, None))
-        return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}")
+        # The run log names what was tried, so a park is not just "stalled": the model that answered last, how many
+        # answers it gave, the ladder step that ended it and the checks that failed.
+        note = {"model": sent.request.model, "attempts": result.attempts, "step": result.step,
+                "checks": sorted({f.check_id for f in result.findings})}
+        return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}", note)
 
     def _store(self, job: Mapping, state: _JobState, pairs) -> None:
         """Store every ok answer of one request at once, so a killed job loses none of them."""
