@@ -882,6 +882,25 @@
   }
 
   /**
+   * The rating n/10 of a model row (measured check rating, owner ruling: per model, from the strings that pass every check
+   * after the automatic fixes), with its (i) sentence and a fold of per-language ratings and notes. A model with no
+   * number shows the gray "not tested" and, in the same place, what gets one: on Setup > Models the row's own Compare
+   * tick; elsewhere a button that opens Models. That is neutral information, so no warning icon is drawn (7.11).
+   */
+  function modelRating(ctx, m) {
+    const done = m.rating && typeof m.rating.value === "number";
+    let after = null;
+    if (!done) {
+      after = ctx.compareTick
+        ? el("p", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_here") })
+        : el("div", { class: "kit-actions" }, [el("span", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_open") }),
+          kit.button({ label: ctx.t("engines.rating.open"), kind: "secondary", busyOnClick: false,
+            onClick: function () { ctx.send({ type: "switchTab", tab: "benchmark" }); } })]);
+    }
+    return root.SaropaBench.rating(ctx, m.rating || null, { id: "engines.rating:" + m.tag, after: after });
+  }
+
+  /**
    * The inline fix of a model row that carries a warning badge: a button named for the act (Download,
    * Show, Re-check), or one plain sentence when no button can do it. The "..." menu alone hid the act.
    */
@@ -923,6 +942,8 @@
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
+      // The larger model's card is already dense and states its own numbers; every other row shows its rating.
+      inCard ? null : modelRating(ctx, m),
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
@@ -978,7 +999,8 @@
   function modelRank(m) {
     if (m.inUse || m.role === "suggested") { return 0; }
     if (m.role === "too_big" || m.fits === false) { return 2; }
-    const untested = m.brokenPct === null && m.goodPct === null;
+    // A rating counts as a test result too: a model with only a rating is not "untested".
+    const untested = m.brokenPct === null && m.goodPct === null && !(m.rating && typeof m.rating.value === "number");
     return m.installed !== true && (untested || m.fits === null) ? 1 : 0;
   }
 

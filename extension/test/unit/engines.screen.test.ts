@@ -1394,3 +1394,53 @@ describe("engines screen: llama.cpp status card", () => {
     assert.deepEqual(buttons(drawn(l)), []);
   });
 });
+
+describe("engines screen: the rating n/10 of a model row", () => {
+  const SCOPE = "The score measures that placeholders, plural forms and structure survive, not how natural the wording is.";
+  const RATING = { value: 9.6, tested: 334, passed: 320, repaired: null, date: "2026-12-20", label: "Check rating", scope: SCOPE,
+    notes: [], languages: [
+      { locale: "de", value: 9.8, tested: 167, passed: 164, repaired: null, notes: ["German: placeholders lost in 3 of 167 strings."] },
+      { locale: "he", value: null, tested: 30, passed: 20, repaired: null, notes: ["Hebrew: not tested. At least 40 strings are needed and 30 were checked."] }] };
+
+  /** The Models variant drawn with two models: one measured and one never rated. */
+  function rows() {
+    const state = stateOf("current") as { models: Record<string, unknown>[] };
+    const base = state.models[0];
+    const model = (tag: string, extra: Record<string, unknown>) => ({ ...base, tag, version: tag, level: null, word: null, role: "other", inUse: false,
+      installed: true, fits: true, brokenPct: null, goodPct: null, actions: [], fix: null, fixText: null, ...extra });
+    state.models = [model("rated:9b", { rating: RATING }), model("plain:9b", { rating: null })];
+    const l = load("models");
+    l.send({ type: "tab", tab: "engines", state, version: 1 });
+    const row = (tag: string) => byClass(l.screen, "engines-model").find((r) => r.textContent.includes(tag))!;
+    return { l, row };
+  }
+
+  it("shows n/10 with the (i) sentence, and per-language ratings and sentences in a fold of the same row", () => {
+    const { row } = rows();
+    const r = row("rated:9b");
+    assert.match(r.textContent, /Rating/);
+    assert.match(r.textContent, /9\.6\/10/);
+    const info = byClass(r, "bench-info")[0];
+    assert.equal(info.getAttribute("title"), SCOPE);
+    const fold = byClass(r, "kit-fold").find((e) => e.dataset.fold === "engines.rating:rated:9b")!;
+    assert.equal(byClass(fold, "kit-fold-count")[0].getAttribute("title"), "2 languages");
+    assert.match(fold.textContent, /German: placeholders lost in 3 of 167 strings\./);
+    // A language under the minimum is gray "not tested", never 0.
+    assert.ok(byClass(fold, "is-untested").some((n) => n.textContent === "not tested"));
+  });
+
+  it("a model with no rating shows gray not tested, says how to get one, and has its button; no warning icon", () => {
+    const { l, row } = rows();
+    const r = row("plain:9b");
+    assert.ok(byClass(r, "bench-rating-head")[0].findAll((e) => e.classList.contains("is-untested") && e.textContent === "not tested").length === 1);
+    assert.match(r.textContent, /Run Compare Models to get a rating\./);
+    const open = r.findAll((e) => e.tagName === "button" && e.textContent === "Open Compare Models");
+    assert.equal(open.length, 1);
+    open[0].click();
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "switchTab", tab: "benchmark" });
+    // Neutral information: nothing in the rating part is a warning.
+    assert.equal(byClass(byClass(r, "bench-rating")[0], "level-attention").length, 0);
+    // The (i) of a model with no rating still says one sentence.
+    assert.match(String(byClass(r, "bench-info")[0].getAttribute("title")), /No rating yet/);
+  });
+});

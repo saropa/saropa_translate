@@ -599,13 +599,142 @@
    * Whether a model passed the quality checks, why not, and what to do, shown beside its "Use This Model". Plain
    * information (style guide 7.11): the button stays, and the choice is the person's.
    */
-  function qualityCell(m, ctx) {
+  function qualityCell(m, ctx, inUseFailed) {
     if (m.verdict === "pass") { return verdictWord(m, ctx); }
+    // Fix (analysis defect 7): when the model in use failed these limits too, "Compare another model" is no way out of
+    // the failure, and it told the person to compare away from the model they use. The sentence now says the model in
+    // use failed as well and sends them to the comparison with it, which is where the decision is made.
+    const failNext = !inUseFailed ? "benchmark.quality.fail_next"
+      : m.inUse ? "benchmark.quality.fail_next_self" : "benchmark.quality.fail_next_inuse";
     return el("div", { class: "bench-quality" }, [
       el("span", { text: verdictWord(m, ctx) }),
       (m.reasons || []).map(function (r) { return el("span", { class: "kit-muted", text: plainReason(r, ctx) }); }),
-      el("span", { class: "kit-muted", text: ctx.t(m.verdict === "fail" ? "benchmark.quality.fail_next" : "benchmark.quality.incomplete_next") })
+      el("span", { class: "kit-muted", text: ctx.t(m.verdict === "fail" ? failNext : "benchmark.quality.incomplete_next") })
     ]);
+  }
+
+  /** The window a candidate ran at, "unknown" in gray when the run did not record it, and how it differs from what the run asked. */
+  function windowLine(m, result, ctx) {
+    if (typeof m.numCtx !== "number") { return el("p", { class: "kit-muted bench-fact", text: ctx.t("benchmark.cand.window_unknown") }); }
+    const asked = result.runNumCtx;
+    // A model with its own larger floor (Hy-MT3 ran at 8,192 while the run asked for 2,048) says both, so the figures are not read as one.
+    const differs = typeof asked === "number" && asked !== m.numCtx;
+    return el("p", { class: "kit-muted bench-fact", text: ctx.t(differs ? "benchmark.cand.window_differs" : "benchmark.cand.window",
+      { count: kit.number(m.numCtx), asked: kit.number(asked) }) });
+  }
+
+  /** How many answers had their spaces or line breaks fixed automatically before checking (the repair the rating counts). */
+  function repairedLine(m, ctx) {
+    if (typeof m.repaired !== "number") { return el("p", { class: "kit-muted bench-fact", text: ctx.t("benchmark.cand.repaired_unknown") }); }
+    return el("p", { class: "kit-muted bench-fact",
+      text: m.repaired ? kit.tp("benchmark.cand.repaired", m.repaired) : ctx.t("benchmark.cand.repaired_none") });
+  }
+
+  /**
+   * One candidate: its name, the model it is compared with, its rating n/10 with the (i) and the details fold, the window
+   * it ran at, the automatic fixes, then the verdict in words and the next action (the report's `ratings.models[]`). The
+   * verdict carries its icon: green when no worse than the default, yellow when worse, with the next action beside it as
+   * the fix (style guide 7.11); not compared and the default itself are plain text.
+   */
+  function candidate(m, state, ctx, locked) {
+    const result = state.result;
+    const level = m.ratingVerdict === "pass" ? "ok" : m.ratingVerdict === "fail" ? "attention" : null;
+    return el("section", { class: "bench-cand" }, [
+      el("div", { class: "bench-line" }, [el("h3", { class: "bench-heading", text: m.name }),
+        useStep(m, "results", ctx, locked)]),
+      shared.rating(ctx, m.rating, { id: "benchmark.rating:" + m.id }),
+      windowLine(m, result, ctx),
+      repairedLine(m, ctx),
+      m.verdictText ? el("div", { class: "bench-line", role: "status" },
+        [level ? kit.status({ level: level, compact: true }).node : null, el("span", { text: m.verdictText })]) : null,
+      m.worseIn ? el("p", { class: "kit-muted", text: m.worseIn }) : null,
+      m.nextAction ? el("p", { text: m.nextAction }) : null
+    ]);
+  }
+
+  /** The paired comparison with the default: wins, losses and same results on the strings both answered, then by language in a fold. */
+  function pairedTable(result, ctx) {
+    const t = ctx.t;
+    const against = result.ratings.defaultName;
+    const rows = result.models.filter(function (m) { return m.paired; });
+    if (!rows.length) { return null; }
+    const head = [t("benchmark.table.model"), t("benchmark.paired.wins", { default: against }),
+      t("benchmark.paired.losses", { default: against }), t("benchmark.paired.same")];
+    const byLanguage = [];
+    rows.forEach(function (m) {
+      m.paired.languages.forEach(function (l) {
+        byLanguage.push([m.name, languageName(l.locale), kit.number(l.wins), kit.number(l.losses), kit.number(l.ties)]);
+      });
+    });
+    return [
+      el("h3", { class: "bench-heading", text: t("benchmark.paired.title", { default: against }) }),
+      table(head, rows.map(function (m) {
+        return [m.name, kit.number(m.paired.wins), kit.number(m.paired.losses), kit.number(m.paired.ties)];
+      })),
+      // Strings only one of the two answered are counted apart and never as ties.
+      rows.some(function (m) { return m.paired.unpaired > 0; })
+        ? el("p", { class: "kit-muted", text: t("benchmark.paired.unpaired", { default: against }) }) : null,
+      kit.fold({ id: "benchmark.paired.languages", title: t("benchmark.paired.by_language"), count: byLanguage.length,
+        countLabel: kit.tp("benchmark.paired.rows", byLanguage.length), class: "bench-details",
+        children: [table([t("benchmark.table.model"), t("benchmark.paired.language"), head[1], head[2], head[3]], byLanguage)] }).node
+    ];
+  }
+
+  /** The plural forms each language needs, with the CLDR release a copy on this PC confirmed (a fold: nothing is hidden). */
+  function pluralRules(result, ctx) {
+    const rules = result.ratings.plural || [];
+    if (!rules.length) { return null; }
+    return kit.fold({ id: "benchmark.ratings.plural", title: ctx.t("benchmark.ratings.plural_title"), count: rules.length,
+      countLabel: kit.tp("benchmark.paired.rows", rules.length), class: "bench-details",
+      children: rules.map(function (r) {
+        return el("p", { class: "kit-muted bench-fact", text: ctx.t(r.checked ? "benchmark.ratings.plural_checked" : "benchmark.ratings.plural_rule",
+          { language: languageName(r.locale), forms: r.forms.join(", "), version: r.checked || "" }) });
+      }) }).node;
+  }
+
+  /**
+   * Add Ratings to Models: the one button of the import, its sentence, the line the click leaves (the preview's question
+   * opens in the slot below, then the Undo line), all in this card (style guide 7.14). A secondary button: Compare is the tab's blue one.
+   */
+  function ratingsImport(state, ctx, locked) {
+    const t = ctx.t;
+    const button = act("ratings-add", t("benchmark.action.ratings"), locked || !state.result.canAddRatings, function () { ctx.op("ratings"); });
+    return el("div", { class: "bench-ratings-add" }, [
+      el("p", { class: "kit-muted", text: t("benchmark.ratings.add_intro") }),
+      el("div", { class: "kit-actions" }, [button]),
+      noteIn("ratings", state, ctx),
+      state.ratingsUndo ? kit.undoLine(state.ratingsUndo, ctx) : null,
+      kit.runSlot("ratings")
+    ]);
+  }
+
+  /**
+   * The earlier fixed limits (plan 5.7) and their table, kept as a closed reference (owner ruling: nothing removed). The
+   * paired comparison above is the gate; this table reads the older absolute figures.
+   */
+  function referenceLimits(result, ctx, inUseFailed) {
+    const t = ctx.t;
+    return kit.fold({ id: "benchmark.reference", title: t("benchmark.reference.title"), count: result.models.length,
+      countLabel: kit.tp("benchmark.reference.models", result.models.length), class: "bench-details",
+      children: [el("p", { class: "kit-muted", text: t("benchmark.reference.note") }),
+        table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality")],
+          result.models.map(function (m) { return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed)]; }))] }).node;
+  }
+
+  /** The ratings view of a finished comparison: basis, one block per candidate, the paired table, the import button, the reference. */
+  function ratingsView(state, ctx, locked, inUseFailed) {
+    const t = ctx.t;
+    const result = state.result;
+    const info = result.ratings;
+    return [
+      el("p", { class: "kit-muted", text: t(info.sameRows ? "benchmark.ratings.basis" : "benchmark.ratings.basis_uneven",
+        { rows: kit.number(info.rows), default: info.defaultName }) }),
+      result.models.map(function (m) { return candidate(m, state, ctx, locked); }),
+      pairedTable(result, ctx),
+      pluralRules(result, ctx),
+      ratingsImport(state, ctx, locked),
+      referenceLimits(result, ctx, inUseFailed)
+    ];
   }
 
   /** The sample comparison: how often each model translated wrongly, and the button that uses one. */
@@ -613,14 +742,28 @@
     const t = ctx.t;
     const result = state.result;
     if (!result) { return [kit.empty(t("benchmark.results.none"))]; }
+    // True when the model in use did not pass the earlier limits either: "Compare another model" must not be offered then.
+    const inUseFailed = result.models.some(function (m) { return m.inUse && m.verdict === "fail"; });
+    const rated = Boolean(result.ratings) && result.models.some(function (m) { return m.rating; });
+    let body;
+    if (!result.models.length) {
+      body = result.error ? null : kit.empty(t("benchmark.results.empty"));
+    } else if (rated) {
+      body = ratingsView(state, ctx, locked, inUseFailed);
+    } else {
+      // No ratings in this run (the sample texts alone make none): the earlier table stands, with the sentence that says
+      // where ratings come from.
+      body = [el("p", { class: "kit-muted", text: t("benchmark.ratings.none") }),
+        table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality"), ""],
+          result.models.map(function (m) {
+            return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed), useStep(m, "results", ctx, locked) || ""];
+          }))];
+    }
     return [
       el("p", { class: "kit-muted", text: t("benchmark.results.tested",
         { date: day(result.date || result.started, ctx), languages: result.languages.map(languageName).join(", ") }) }),
       unreadable(result, ctx),
-      result.models.length ? table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality"), ""],
-        result.models.map(function (m) {
-          return [m.name, share(m.broken, ctx), qualityCell(m, ctx), useStep(m, "results", ctx, locked) || ""];
-        })) : result.error ? null : kit.empty(t("benchmark.results.empty"))
+      body
     ];
   }
 
@@ -670,8 +813,9 @@
   function drawResults(state, ctx, locked) {
     const t = ctx.t;
     const project = state.textsFrom === "project";
-    const note = state.note && (state.note.card === "results" || state.note.card.indexOf("trial-") === 0) ? state.note : null;
-    redraw("results", [state.textsFrom, project ? state.previews : state.result, locked, note], function () {
+    const note = state.note && (state.note.card === "results" || state.note.card === "ratings" || state.note.card.indexOf("trial-") === 0)
+      ? state.note : null;
+    redraw("results", [state.textsFrom, project ? state.previews : state.result, locked, note, state.ratingsUndo], function () {
       return [
         el("h2", { class: "bench-title", text: t("benchmark.results.title") }),
         !project ? sampleResults(state, ctx, locked)

@@ -69,6 +69,9 @@ export function listedModel(id: string): BenchListModel | undefined {
   return MODELS.find((m) => m.id === id || (m.variants as readonly string[]).includes(id));
 }
 
+/** The file `bench_report --out` writes beside the report: the check ratings as importable quality records. */
+export const RATING_FILE = "rating.v1.json";
+
 /** Newest results folders whose numbers are read; each one is a separate command. */
 const MAX_RUNS = 5;
 /** Request counts change only when the tool does, so they are read again after a day. */
@@ -88,9 +91,77 @@ export interface BenchModel {
   date: string | null;
   /** The llama.cpp size this contestant ran at when the run fixed one (`bench_run --quant`); absent or null otherwise. */
   quant?: { quant: string; download_gb: number; model: string } | null;
+  /**
+   * The window this candidate ran at (its own load record; a model with a larger floor ran at that), and the window the
+   * engine reported. Absent from an older tool and null when the run did not record them: the screen says "unknown".
+   */
+  num_ctx?: number | null;
+  context_length?: number | null;
+  /** Final answers whose spaces or line breaks the automatic fix restored before checking (absent from an older tool). */
+  repaired?: number;
   gate_pass: boolean | null;
   verdict: "pass" | "fail" | "incomplete";
   reasons: string[];
+}
+
+/** One plain sentence of the rating notes: its string key, the named values and the English text. */
+export interface RatingNoteLine {
+  key: string;
+  params: Record<string, unknown>;
+  text: string;
+}
+
+/** The rating of one language, or of all counted languages (bench-rating.v1 "rating cell"). */
+export interface RatingCell {
+  rating: number | null;
+  status: "measured" | "not tested";
+  passed: number;
+  tested: number;
+  passed_unrepaired: number;
+  repaired: number;
+  minimum: number;
+  note: RatingNoteLine[];
+}
+
+/** Win, loss and tie counts of a candidate against the default on the same strings. */
+export interface PairedCell {
+  paired: number;
+  wins: number;
+  losses: number;
+  ties_pass: number;
+  ties_fail: number;
+  differ: number;
+  unpaired_candidate: number;
+  unpaired_default: number;
+  verdict: "pass" | "fail" | "not_tested";
+}
+
+/** One model of `ratings` (docs/contracts/bench-rating.v1.md). */
+export interface RatingModel {
+  id: string;
+  model_id: string;
+  tag: string;
+  name: string;
+  mode: string;
+  is_default: boolean;
+  overall: RatingCell;
+  languages: Record<string, RatingCell>;
+  plural_rules?: Record<string, { categories: string[]; status: string; local_cldr: { cldr?: string } | null }>;
+  paired: { overall: PairedCell; languages: Record<string, PairedCell> } | null;
+  verdict: "default" | "pass" | "fail" | "not_tested";
+  verdict_text: RatingNoteLine | null;
+  next_action: RatingNoteLine | null;
+  worse_in: RatingNoteLine | null;
+}
+
+/** The `ratings` field of bench-report.v1: ratings n/10 and the paired comparison with the default. */
+export interface BenchRatings {
+  schema: "bench-rating.v1";
+  minimum: number;
+  default: string;
+  languages: string[];
+  row_set?: { rows: number; per_language: Record<string, number>; same_rows_for_every_model: boolean };
+  models: RatingModel[];
 }
 
 /** bench-report.v1. */
@@ -102,7 +173,11 @@ export interface BenchReport {
   size: string | null;
   set: string | null;
   languages: string[];
+  /** The window the run asked every model for; a model's own `num_ctx` can be larger. Absent from an older tool. */
+  num_ctx?: number | null;
   models: BenchModel[];
+  /** Ratings n/10 and the paired comparison with the default; null when the run has no full-set system; absent from an older tool. */
+  ratings?: BenchRatings | null;
 }
 
 /** What a preview says: requests per contestant, their model tags and the languages it would use. */

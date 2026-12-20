@@ -31,7 +31,7 @@
 import * as path from "path";
 
 import { causeCard } from "../../causes";
-import { BenchData, BenchFiles, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_LANGUAGE, listedModel, modelName, parseTotal,
+import { BenchData, BenchFiles, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_LANGUAGE, RATING_FILE, listedModel, modelName, parseTotal,
   realFiles, sheetsFolder } from "../../checks/kinds/bench";
 import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult, PrereqData } from "../../checks/types";
@@ -40,7 +40,8 @@ import { ollamaBlocked } from "../ollamaStart";
 import { RunOutcome } from "../runService";
 import { plan, skipped, stepped } from "../steps";
 import { TabContext, TabController } from "../tab";
-import { isUndoData, runUndo } from "../undo";
+import { fromReport, infoOf, pairedView } from "../ratingView";
+import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
 import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard,
   modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
@@ -94,9 +95,13 @@ export interface Selection {
 /** What a confirm click of this file carries back (kept in the extension, never sent to the screen). */
 type Pending =
   | { kind: "compare"; passes: string[][] }
-  | { kind: "sheets" | "report" | "rescore" | "send"; run: string };
+  // "ratings" writes the report and previews the ratings import; "ratingsApply" is the click that stores them.
+  | { kind: "sheets" | "report" | "rescore" | "send" | "ratings" | "ratingsApply"; run: string };
 
-type Tool = "sheets" | "report" | "rescore" | "send";
+type Tool = "sheets" | "report" | "rescore" | "send" | "ratings";
+
+/** The card of the ratings import: its question, run bar, note and Undo open here, beside the button. */
+const RATINGS_CARD = "ratings";
 
 interface Memory {
   selection?: Selection;
@@ -344,6 +349,9 @@ function resultView(ctx: TabContext, run: BenchRun): object {
   const judgments = path.join(sheetsFolder(run.folder), "judgments.csv");
   const engines = enginesData(ctx);
   const offered = new Set<string>();
+  // The rating n/10 and the paired comparison with the default of each model, by candidate id (null: an older tool or a
+  // run with no full-set system, so the screen keeps the earlier table alone).
+  const rated = new Map((report?.ratings?.models || []).map((r) => [r.id, r]));
   return {
     name: run.name,
     started: run.started,
@@ -365,8 +373,26 @@ function resultView(ctx: TabContext, run: BenchRun): object {
         // Offered only for a model that can translate: not one whose program is missing or that cannot load.
         use: first && facts && usable(facts) && !facts.inUse ? m.tag : null,
         inUse: first && !!facts?.inUse,
+        // Rating n/10 (overall and per language, with its note sentences), the paired comparison with the default, the
+        // verdict in words and the next action: the report's `ratings.models[]`, never the earlier fixed limits.
+        rating: rated.has(m.id) ? fromReport(rated.get(m.id)!, m.date) : null,
+        paired: rated.has(m.id) ? pairedView(rated.get(m.id)!) : null,
+        ratingVerdict: rated.get(m.id)?.verdict ?? null,
+        isDefault: rated.get(m.id)?.is_default ?? false,
+        verdictText: rated.get(m.id)?.verdict_text?.text ?? null,
+        nextAction: rated.get(m.id)?.next_action?.text ?? null,
+        worseIn: rated.get(m.id)?.worse_in?.text ?? null,
+        // The window this candidate ran at (null: the run did not record it, so the screen says unknown) and the
+        // answers whose spaces or line breaks were fixed automatically before checking.
+        numCtx: m.num_ctx ?? null,
+        repaired: m.repaired ?? rated.get(m.id)?.overall.repaired ?? null,
       };
     }),
+    // The report-level facts of the ratings and the window the run asked every model for; null without ratings.
+    ratings: infoOf(report?.ratings),
+    runNumCtx: report?.num_ctx ?? null,
+    // Whether the ratings can be added to the Models page (the run has ratings to add).
+    canAddRatings: !!report?.ratings?.models.length,
     sheets: run.sheets,
     judged: (report?.models || []).reduce((sum, m) => sum + (m.judged || 0), 0),
     sheetRef: run.sheets ? ctx.ref(judgments) : null,
@@ -469,6 +495,8 @@ function view(ctx: TabContext): object {
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
     result: run ? resultView(ctx, run) : null,
     verdict: verdictView(ctx, data),
+    // The Undo line of the ratings import (the ratings card draws it under the button).
+    ratingsUndo: undoLine(ctx, RATINGS_CARD) as UndoLine | null,
     dev: devView(ctx, data, sel),
     openAdvanced: memory.openAdvanced || 0,
     note: memory.note || null,
@@ -791,15 +819,20 @@ function verdictView(ctx: TabContext, data: BenchData): object | null {
 }
 
 /** Run one offline tool step on a results folder; true when it worked (else the reason is on screen). */
-async function step(ctx: TabContext, label: string, args: string[]): Promise<boolean> {
+async function step(ctx: TabContext, label: string, args: string[], card = "tools"): Promise<boolean> {
+  return (await stepOutcome(ctx, label, args, card)).ok;
+}
+
+/** `step`, keeping the run's outcome (the ratings preview reads the counts the tool printed). */
+async function stepOutcome(ctx: TabContext, label: string, args: string[], card = "tools"): Promise<RunOutcome> {
   // The label names the step in the summary after Stop of a two-step tool (steps.ts).
   const outcome = await ctx.run({ label, script: "translate", args, log: "always", item: { id: label, name: label } });
   // Stopped: the run bar says so (with what was done and what not); a "step failed" note beside it would repeat
   // the fact and call the owner's own Stop a failure.
   if (!outcome.ok && outcome.reason !== "cancel") {
-    say(ctx, { level: "problem", key: "benchmark.note.tool_failed", params: { reason: outcome.summary }, card: "tools" });
+    say(ctx, { level: "problem", key: "benchmark.note.tool_failed", params: { reason: outcome.summary }, card });
   }
-  return outcome.ok;
+  return outcome;
 }
 
 /** The `bench_report` call of a folder, with the filled judging sheet when there is one. */
@@ -831,6 +864,9 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRu
       memoryOf(ctx).run = name;
       done = "benchmark.note.rescored";
     }
+  } else if (kind === "ratings") {
+    await previewRatings(ctx, files, run);
+    return;
   } else {
     // The scores are written fresh first, so judging filled in since the last report is included. Both steps
     // are named first, so a Stop on the report lists the sending as not done (steps.ts).
@@ -846,6 +882,67 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRu
     memoryOf(ctx).note = { level: "ok", key: done, card: "tools" };
   }
   ctx.requestCheck("bench", kind);
+  ctx.refresh();
+}
+
+/**
+ * Add Ratings to Models, step one: write the report (it writes rating.v1.json beside itself), then preview the import
+ * (`models quality-import --dry-run`, which writes nothing) and ask inline with the counts. The click that answers the
+ * question stores them (applyRatings) and offers Undo. Every failure shows in the ratings card, in plain words with the
+ * log one click away (the run bar's Open Log), never at the top of the screen.
+ */
+async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun): Promise<void> {
+  const t = ctx.t;
+  // A new import replaces the earlier Undo line of this card: the newest write is the one Undo takes back.
+  clearUndo(ctx, RATINGS_CARD);
+  plan(ctx, [t("Writing the report"), t("Checking the ratings")].map((label) => ({ id: label, name: label })));
+  const written = await step(ctx, t("Writing the report"), reportArgs(files, run), RATINGS_CARD);
+  const file = path.join(run.folder, RATING_FILE);
+  const checked = written
+    ? await stepOutcome(ctx, t("Checking the ratings"), ["models", "quality-import", file, "--dry-run", "--json"], RATINGS_CARD)
+    : null;
+  const doc = (checked?.json || null) as { ok?: unknown; added?: unknown; unchanged?: unknown } | null;
+  if (checked?.ok && doc?.ok === true) {
+    const added = typeof doc.added === "number" ? doc.added : 0;
+    const unchanged = typeof doc.unchanged === "number" ? doc.unchanged : 0;
+    if (added > 0) {
+      // Preview first, then the click that stores them (owner ruling); the question names what will be added and the Undo.
+      ctx.askConfirm({
+        text: t("Add {added} ratings to the Models page? {unchanged} are already there. Undo takes them back.", { added, unchanged }),
+        action: t("Add {added} Ratings", { added }), anchor: RATINGS_CARD,
+        data: { kind: "ratingsApply", run: run.name } satisfies Pending,
+      });
+    } else {
+      // Nothing new: plain information (the Models page already shows them), no question and no warning.
+      memoryOf(ctx).note = { level: "neutral", key: "benchmark.note.ratings_present", params: { count: unchanged }, card: RATINGS_CARD };
+    }
+  }
+  ctx.requestCheck("bench", "ratings");
+  ctx.refresh();
+}
+
+/**
+ * Add Ratings to Models, step two (the click on the question): store the ratings in the measured store and offer Undo,
+ * which removes exactly these records and is refused when someone replaced one since (`models quality-undo`). The
+ * result stays in the ratings card: the Undo line says what was added; a failure says why and keeps the log link.
+ */
+async function applyRatings(ctx: TabContext, run: BenchRun): Promise<void> {
+  const t = ctx.t;
+  const file = path.join(run.folder, RATING_FILE);
+  memoryOf(ctx).note = null;
+  const outcome = await stepOutcome(ctx, t("Adding the ratings to Models"), ["models", "quality-import", file, "--json"], RATINGS_CARD);
+  const doc = (outcome.json || null) as { ok?: unknown; added?: unknown } | null;
+  const added = outcome.ok && doc?.ok === true && typeof doc.added === "number" ? doc.added : 0;
+  if (added > 0) {
+    offerUndo(ctx, RATINGS_CARD, {
+      run: `ratings-${run.name}`, project: ctx.project?.folder || "", recheck: ["engines"],
+      command: ["models", "quality-undo", file, "--json"],
+      text: t("{added} ratings were added to the Models page. Undo takes them back.", { added }),
+      done: t("Undone: the ratings are no longer on the Models page."),
+    });
+  }
+  // The Engine and Models rows read the measured store again, so they show the new ratings.
+  ctx.requestCheck("engines", "ratings imported");
   ctx.refresh();
 }
 
@@ -895,7 +992,8 @@ function ownsPending(data: unknown): boolean {
   }
   const kind = (data as { kind?: unknown }).kind;
   return isUndoData(data) || isTrialPending(data) || isLlamaPending(data) || kind === "modelDownload"
-    || kind === "compare" || kind === "sheets" || kind === "report" || kind === "rescore" || kind === "send";
+    || kind === "compare" || kind === "sheets" || kind === "report" || kind === "rescore" || kind === "send"
+    || kind === "ratings" || kind === "ratingsApply";
 }
 
 /** Build the controller over a set of file reads and a clock (the real ones in the extension). */
@@ -926,6 +1024,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Results Again", gate: "write" },
       { fn: "models.quality_import", label: "Show Scores on Engine", gate: "write" },
+      // The check ratings (n/10) into the measured store: a preview first, then the store, with Undo (R34: every CLI
+      // function has its button; `models quality-import` and `models quality-undo` are these two clicks).
+      { fn: "models.quality_import", label: "Add Ratings to Models", gate: "write" },
+      // Its Undo (the shared Undo line of the ratings card): `models quality-undo` removes exactly the records it added.
+      { fn: "models.quality_undo", label: "Undo", gate: "write" },
       // The controls that moved here from Setup > Engine (W4), each once: the ones above (Download, Use This Model,
       // Download of the larger model, Use This Size) are already declared with this tab's own wording.
       ...MODEL_CONTROLS.filter((c) => !OWN_FNS.includes(c.fn)),
@@ -962,6 +1065,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         case "rescore":
         case "send":
           return "tools";
+        case "ratings":
+          return RATINGS_CARD;
         case "useDefault":
           return useCard(a.at);
         default:
@@ -1055,13 +1160,13 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         await compare(ctx, files, data);
         return;
       }
-      if (op !== "sheets" && op !== "report" && op !== "rescore" && op !== "send") {
+      if (op !== "sheets" && op !== "report" && op !== "rescore" && op !== "send" && op !== "ratings") {
         ctx.refresh();
         return;
       }
       const run = shownRun(ctx, data);
       if (!run) {
-        say(ctx, { level: "attention", key: "benchmark.note.no_results", card: "tools" });
+        say(ctx, { level: "attention", key: "benchmark.note.no_results", card: op === "ratings" ? RATINGS_CARD : "tools" });
         return;
       }
       // Replacing a judging sheet loses filled-in answers; the gear option asks before every file change.
@@ -1132,10 +1237,14 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
       if (pending.kind !== "compare") {
         const run = data.runs.find((r) => r.name === pending.run);
-        if (run) {
-          await tool(ctx, files, pending.kind, run, now);
+        const card = pending.kind === "ratings" || pending.kind === "ratingsApply" ? RATINGS_CARD : "tools";
+        if (!run) {
+          say(ctx, { level: "attention", key: "benchmark.note.no_results", card });
+        } else if (pending.kind === "ratingsApply") {
+          // The click that answers the preview's question: store the ratings.
+          await applyRatings(ctx, run);
         } else {
-          say(ctx, { level: "attention", key: "benchmark.note.no_results", card: "tools" });
+          await tool(ctx, files, pending.kind, run, now);
         }
         return;
       }

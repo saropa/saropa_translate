@@ -607,5 +607,8 @@
   "engines.count.ways.other": "{count} ways",
   "engines.line.ready": "Engine ready",
   "engines.line.open_engine": "Open Engine",
-  "engines.line.problem": "The engine needs attention."
+  "engines.line.problem": "The engine needs attention.",
+  "engines.rating.fix_here": "Tick Compare on this row, then press Compare above.",
+  "engines.rating.fix_open": "Run Compare Models to get a rating.",
+  "engines.rating.open": "Open Compare Models"
 }

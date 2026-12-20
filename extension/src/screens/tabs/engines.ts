@@ -25,6 +25,7 @@
 import { safe } from "../../errorReport";
 import { CauseCard, causeCard } from "../../causes";
 import type { Cause } from "../../progressLine";
+import { fromStore as ratingFromStore, RatingView } from "../ratingView";
 import { EnginesData, CliModelRow, CliCommand, CliOnline, REFRESH_ARGS } from "../../checks/kinds/engines";
 import { KeysData } from "../../checks/kinds/keys";
 import { SettingsData } from "../../checks/kinds/settings";
@@ -224,6 +225,11 @@ export interface ModelRow {
   wrongPct: number | null;
   sample: number | null;
   testDate: string | null;
+  /**
+   * The check rating n/10 from the measured store (overall, with per-language ratings and notes), or null: not tested
+   * (gray, never 0). Measured only; a vendor figure never reaches it (screens/ratingView.ts).
+   */
+  rating: RatingView | null;
   license: string | null;
   inUse: boolean;
   /** The download command a person can type, for Copy. */
@@ -592,6 +598,7 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
     installedDate: r.installed_date, fits: r.fits, needGb: r.vram_need_gb, needSource: r.vram_source,
     brokenPct: pctOf(r.measured?.broken_rate), goodPct: pctOf(r.measured?.good_rate), wrongPct: pctOf(r.measured?.wrong_rate),
     sample: r.measured?.sample ?? null, testDate: r.measured?.date ?? null,
+    rating: ratingFromStore(r.measured?.rating),
     license: r.license?.name ?? null, inUse: r.is_default,
     command: r.commands?.pull.line ?? `ollama pull ${r.tag}`, actions,
   };

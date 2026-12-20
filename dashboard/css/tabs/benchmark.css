@@ -90,3 +90,22 @@
 .bench-part { display: flex; flex-direction: column; gap: var(--space-2); }
 .bench-part + .bench-part { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
 .bench-tools { flex-wrap: wrap; }
+
+/* The rating n/10 (benchParts.js rating): label, number, the (i) mark, then its details fold, shared by the model rows of
+   Setup > Engine and Setup > Models and by the Compare Models candidates. In a model row it spans the whole row. */
+.bench-rating { display: flex; flex-direction: column; gap: var(--space-1); grid-column: 1 / -1; min-width: 0; }
+.bench-rating-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+/* The (i): an icon, not a control; it only holds one sentence in its tooltip. */
+.bench-info { display: inline-flex; align-items: center; color: var(--screen-muted); cursor: help; align-self: center; }
+.bench-info:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
+/* Per-language ratings and their sentences: flat lists inside the fold, no boxes. */
+.bench-rating-langs, .bench-rating-notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-2); }
+.bench-rating-lang > .bench-line { gap: var(--space-2); }
+.bench-rating-notes { padding-left: var(--space-4); list-style: disc; gap: var(--space-1); }
+.bench-rating-fold p { margin: 0; }
+
+/* A compare candidate: its facts one under the other, parted from the next candidate by a hairline. */
+.bench-cand { display: flex; flex-direction: column; gap: var(--space-1); }
+.bench-cand + .bench-cand { padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }
+.bench-fact { font-size: var(--text-small); }
+.bench-ratings-add { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--screen-border); }

@@ -1,0 +1,609 @@
+{
+  "schema": "bench-report.v1",
+  "report": null,
+  "quality": null,
+  "date": "2026-12-20",
+  "size": "full",
+  "num_ctx": 2048,
+  "ratings": {
+    "schema": "bench-rating.v1",
+    "formula": "10 x passed / tested, one decimal, half up",
+    "minimum": 40,
+    "default": "A",
+    "languages": [
+      "de",
+      "he"
+    ],
+    "row_set": {
+      "set": "bench/sets/round1.jsonl",
+      "set_sha256": null,
+      "rows": 334,
+      "per_language": {
+        "de": 167,
+        "he": 167
+      },
+      "ids_sha256": "x",
+      "same_rows_for_every_model": true,
+      "description": "x"
+    },
+    "rule": "x",
+    "models": [
+      {
+        "id": "A",
+        "model_id": "qwen3.5",
+        "tag": "qwen3.5:9b",
+        "name": "qwen3.5:9b",
+        "mode": "native/plain/A",
+        "is_default": true,
+        "overall": {
+          "rating": 9.6,
+          "status": "measured",
+          "passed": 320,
+          "tested": 334,
+          "passed_unrepaired": 318,
+          "repaired": 2,
+          "minimum": 40,
+          "note": [
+            {
+              "key": "bench.rating.placeholders",
+              "params": {
+                "where": "German",
+                "count": 3,
+                "total": 167
+              },
+              "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+            },
+            {
+              "key": "bench.rating.plural_missing",
+              "params": {
+                "where": "Hebrew",
+                "count": 4,
+                "total": 167,
+                "category": "two"
+              },
+              "text": "Hebrew: the \"two\" plural form the language needs is missing in 4 of 167 strings."
+            },
+            {
+              "key": "bench.rating.fixed",
+              "params": {
+                "where": "Hebrew",
+                "count": 2,
+                "total": 167
+              },
+              "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+            },
+            {
+              "key": "bench.rating.scope",
+              "params": {},
+              "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+            }
+          ],
+          "languages_counted": [
+            "de",
+            "he"
+          ],
+          "under_minimum_strings": 0
+        },
+        "languages": {
+          "de": {
+            "rating": 9.8,
+            "status": "measured",
+            "passed": 164,
+            "tested": 167,
+            "passed_unrepaired": 164,
+            "repaired": 0,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.placeholders",
+                "params": {
+                  "where": "German",
+                  "count": 3,
+                  "total": 167
+                },
+                "text": "German: placeholders, tags or protected items lost, added or changed in 3 of 167 strings."
+              },
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          },
+          "he": {
+            "rating": 9.3,
+            "status": "measured",
+            "passed": 156,
+            "tested": 167,
+            "passed_unrepaired": 154,
+            "repaired": 2,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.plural_missing",
+                "params": {
+                  "where": "Hebrew",
+                  "count": 4,
+                  "total": 167,
+                  "category": "two"
+                },
+                "text": "Hebrew: the \"two\" plural form the language needs is missing in 4 of 167 strings."
+              },
+              {
+                "key": "bench.rating.fixed",
+                "params": {
+                  "where": "Hebrew",
+                  "count": 2,
+                  "total": 167
+                },
+                "text": "Hebrew: spaces or line breaks fixed automatically before checking in 2 of 167 strings."
+              },
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          }
+        },
+        "plural_rules": {
+          "de": {
+            "language": "de",
+            "categories": [
+              "one",
+              "other"
+            ],
+            "code_table": "x",
+            "local_cldr": null,
+            "status": "unverified"
+          },
+          "he": {
+            "language": "he",
+            "categories": [
+              "one",
+              "two",
+              "other"
+            ],
+            "code_table": "scripts/.shared/hub/validate/cldr_plurals.py (CLDR 49)",
+            "local_cldr": {
+              "categories": [
+                "one",
+                "two",
+                "other"
+              ],
+              "cldr": "47.0",
+              "checked_with": "Node.js",
+              "date": "2026-12-20"
+            },
+            "status": "verified"
+          }
+        },
+        "paired": null,
+        "verdict": "default",
+        "verdict_text": {
+          "key": "bench.rating.default_row",
+          "params": {
+            "model": "qwen3.5:9b"
+          },
+          "text": "qwen3.5:9b is the current default, so it is the reference for the comparison."
+        },
+        "next_action": null,
+        "worse_in": null
+      },
+      {
+        "id": "B",
+        "model_id": "index-translate-9b",
+        "tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+        "name": "Index-Translate-9B-GGUF:Q4_K_M",
+        "mode": "native/plain/B",
+        "is_default": false,
+        "overall": {
+          "rating": 9.7,
+          "status": "measured",
+          "passed": 162,
+          "tested": 167,
+          "passed_unrepaired": 162,
+          "repaired": 0,
+          "minimum": 40,
+          "note": [
+            {
+              "key": "bench.rating.scope",
+              "params": {},
+              "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+            }
+          ],
+          "languages_counted": [
+            "de"
+          ],
+          "under_minimum_strings": 30
+        },
+        "languages": {
+          "de": {
+            "rating": 9.7,
+            "status": "measured",
+            "passed": 162,
+            "tested": 167,
+            "passed_unrepaired": 162,
+            "repaired": 0,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          },
+          "he": {
+            "rating": null,
+            "status": "not tested",
+            "passed": 20,
+            "tested": 30,
+            "passed_unrepaired": 20,
+            "repaired": 0,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.not_tested",
+                "params": {
+                  "where": "Hebrew",
+                  "minimum": 40,
+                  "count": 30
+                },
+                "text": "Hebrew: not tested. At least 40 strings are needed and 30 were checked."
+              },
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          }
+        },
+        "plural_rules": {
+          "de": {
+            "language": "de",
+            "categories": [
+              "one",
+              "other"
+            ],
+            "code_table": "x",
+            "local_cldr": null,
+            "status": "unverified"
+          },
+          "he": {
+            "language": "he",
+            "categories": [
+              "one",
+              "two",
+              "other"
+            ],
+            "code_table": "scripts/.shared/hub/validate/cldr_plurals.py (CLDR 49)",
+            "local_cldr": {
+              "categories": [
+                "one",
+                "two",
+                "other"
+              ],
+              "cldr": "47.0",
+              "checked_with": "Node.js",
+              "date": "2026-12-20"
+            },
+            "status": "verified"
+          }
+        },
+        "paired": {
+          "overall": {
+            "paired": 167,
+            "wins": 4,
+            "losses": 1,
+            "ties_pass": 160,
+            "ties_fail": 2,
+            "differ": 5,
+            "unpaired_candidate": 0,
+            "unpaired_default": 0,
+            "verdict": "not_tested",
+            "languages_counted": [
+              "de"
+            ],
+            "under_minimum_rows": 30
+          },
+          "languages": {
+            "de": {
+              "paired": 167,
+              "wins": 4,
+              "losses": 1,
+              "ties_pass": 160,
+              "ties_fail": 2,
+              "differ": 5,
+              "unpaired_candidate": 0,
+              "unpaired_default": 0,
+              "verdict": "pass"
+            },
+            "he": {
+              "paired": 30,
+              "wins": 1,
+              "losses": 0,
+              "ties_pass": 28,
+              "ties_fail": 1,
+              "differ": 1,
+              "unpaired_candidate": 0,
+              "unpaired_default": 0,
+              "verdict": "not_tested"
+            }
+          }
+        },
+        "verdict": "pass",
+        "verdict_text": {
+          "key": "bench.rating.verdict_pass",
+          "params": {},
+          "text": "Index-Translate-9B-GGUF:Q4_K_M is no worse than qwen3.5:9b: of 5 strings where the two differ, it passed 4 that qwen3.5:9b failed and failed 1 that qwen3.5:9b passed."
+        },
+        "next_action": {
+          "key": "bench.rating.next_pass",
+          "params": {},
+          "text": "Index-Translate-9B-GGUF:Q4_K_M can replace qwen3.5:9b. Read a sample of its wording first, because the score does not rate naturalness."
+        },
+        "worse_in": null
+      },
+      {
+        "id": "H",
+        "model_id": "hy-mt3-7b",
+        "tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+        "name": "Hy-MT3-7B-GGUF:Q4_K_M",
+        "mode": "native/plain/H",
+        "is_default": false,
+        "overall": {
+          "rating": 9.4,
+          "status": "measured",
+          "passed": 314,
+          "tested": 334,
+          "passed_unrepaired": 309,
+          "repaired": 5,
+          "minimum": 40,
+          "note": [
+            {
+              "key": "bench.rating.plural_missing",
+              "params": {
+                "where": "Hebrew",
+                "count": 13,
+                "total": 167,
+                "category": "two"
+              },
+              "text": "Hebrew: the \"two\" plural form the language needs is missing in 13 of 167 strings."
+            },
+            {
+              "key": "bench.rating.fixed",
+              "params": {
+                "where": "Hebrew",
+                "count": 5,
+                "total": 167
+              },
+              "text": "Hebrew: spaces or line breaks fixed automatically before checking in 5 of 167 strings."
+            },
+            {
+              "key": "bench.rating.scope",
+              "params": {},
+              "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+            }
+          ],
+          "languages_counted": [
+            "de",
+            "he"
+          ],
+          "under_minimum_strings": 0
+        },
+        "languages": {
+          "de": {
+            "rating": 9.9,
+            "status": "measured",
+            "passed": 165,
+            "tested": 167,
+            "passed_unrepaired": 165,
+            "repaired": 0,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          },
+          "he": {
+            "rating": 8.9,
+            "status": "measured",
+            "passed": 149,
+            "tested": 167,
+            "passed_unrepaired": 144,
+            "repaired": 5,
+            "minimum": 40,
+            "note": [
+              {
+                "key": "bench.rating.plural_missing",
+                "params": {
+                  "where": "Hebrew",
+                  "count": 13,
+                  "total": 167,
+                  "category": "two"
+                },
+                "text": "Hebrew: the \"two\" plural form the language needs is missing in 13 of 167 strings."
+              },
+              {
+                "key": "bench.rating.fixed",
+                "params": {
+                  "where": "Hebrew",
+                  "count": 5,
+                  "total": 167
+                },
+                "text": "Hebrew: spaces or line breaks fixed automatically before checking in 5 of 167 strings."
+              },
+              {
+                "key": "bench.rating.scope",
+                "params": {},
+                "text": "The score measures that placeholders, plural forms and structure survive, not how natural the wording is."
+              }
+            ]
+          }
+        },
+        "plural_rules": {
+          "de": {
+            "language": "de",
+            "categories": [
+              "one",
+              "other"
+            ],
+            "code_table": "x",
+            "local_cldr": null,
+            "status": "unverified"
+          },
+          "he": {
+            "language": "he",
+            "categories": [
+              "one",
+              "two",
+              "other"
+            ],
+            "code_table": "scripts/.shared/hub/validate/cldr_plurals.py (CLDR 49)",
+            "local_cldr": {
+              "categories": [
+                "one",
+                "two",
+                "other"
+              ],
+              "cldr": "47.0",
+              "checked_with": "Node.js",
+              "date": "2026-12-20"
+            },
+            "status": "verified"
+          }
+        },
+        "paired": {
+          "overall": {
+            "paired": 334,
+            "wins": 6,
+            "losses": 12,
+            "ties_pass": 310,
+            "ties_fail": 6,
+            "differ": 18,
+            "unpaired_candidate": 0,
+            "unpaired_default": 0,
+            "verdict": "fail",
+            "languages_counted": [
+              "de",
+              "he"
+            ],
+            "under_minimum_rows": 0
+          },
+          "languages": {
+            "de": {
+              "paired": 167,
+              "wins": 3,
+              "losses": 1,
+              "ties_pass": 160,
+              "ties_fail": 3,
+              "differ": 4,
+              "unpaired_candidate": 0,
+              "unpaired_default": 0,
+              "verdict": "pass"
+            },
+            "he": {
+              "paired": 167,
+              "wins": 3,
+              "losses": 11,
+              "ties_pass": 150,
+              "ties_fail": 3,
+              "differ": 14,
+              "unpaired_candidate": 0,
+              "unpaired_default": 0,
+              "verdict": "fail"
+            }
+          }
+        },
+        "verdict": "fail",
+        "verdict_text": {
+          "key": "bench.rating.verdict_fail",
+          "params": {},
+          "text": "Hy-MT3-7B-GGUF:Q4_K_M is worse than qwen3.5:9b: of 18 strings where the two differ, it passed 6 that qwen3.5:9b failed and failed 12 that qwen3.5:9b passed."
+        },
+        "next_action": {
+          "key": "bench.rating.next_fail",
+          "params": {},
+          "text": "Keep qwen3.5:9b as the default. Hy-MT3-7B-GGUF:Q4_K_M lost more strings than it won."
+        },
+        "worse_in": {
+          "key": "bench.rating.verdict_worse_in",
+          "params": {},
+          "text": "Hy-MT3-7B-GGUF:Q4_K_M does worse than qwen3.5:9b in: Hebrew."
+        }
+      }
+    ]
+  },
+  "set": "round1.jsonl",
+  "languages": [
+    "de",
+    "he"
+  ],
+  "models": [
+    {
+      "id": "A",
+      "model_id": "qwen3.5",
+      "tag": "qwen3.5:9b",
+      "mode": "native/plain/A",
+      "broken_rate": 0.042,
+      "good_rate": null,
+      "wrong_rate": null,
+      "sample": 334,
+      "judged": 0,
+      "date": "2026-12-20",
+      "num_ctx": 2048,
+      "context_length": 2048,
+      "repaired": 2,
+      "gate_pass": false,
+      "verdict": "fail",
+      "reasons": [
+        "hard failures after retry: FAIL (4.2%)"
+      ]
+    },
+    {
+      "id": "B",
+      "model_id": "index-translate-9b",
+      "tag": "hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M",
+      "mode": "native/plain/B",
+      "broken_rate": 0.044,
+      "good_rate": null,
+      "wrong_rate": null,
+      "sample": 334,
+      "judged": 0,
+      "date": "2026-12-20",
+      "num_ctx": 2048,
+      "context_length": 2048,
+      "repaired": 0,
+      "gate_pass": null,
+      "verdict": "incomplete",
+      "reasons": [
+        "blind W rate: not judged"
+      ]
+    },
+    {
+      "id": "H",
+      "model_id": "hy-mt3-7b",
+      "tag": "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M",
+      "mode": "native/plain/H",
+      "broken_rate": 0.05,
+      "good_rate": null,
+      "wrong_rate": null,
+      "sample": 334,
+      "judged": 0,
+      "date": "2026-12-20",
+      "num_ctx": 8192,
+      "context_length": 8192,
+      "repaired": 5,
+      "gate_pass": false,
+      "verdict": "fail",
+      "reasons": [
+        "hard failures after retry: FAIL (5.0%)"
+      ]
+    }
+  ]
+}

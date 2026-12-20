@@ -363,6 +363,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("bench_speed.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
   control("bench_speed.report", "benchmark"),
   control("models.quality_import", "benchmark"),
+  // The Undo of Add Ratings to Models: takes back exactly the records that import added.
+  control("models.quality_undo", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
   // W9: the language list and files are drawn on Setup > Languages.

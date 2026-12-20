@@ -58,7 +58,28 @@ export interface CliModelRow {
   license?: { name: string | null; source_url: string | null; verification: string | null } | null;
   /** The newest measured test, or null: "not tested" (gray, never 0). */
   measured?: { good_rate: number | null; wrong_rate: number | null; broken_rate: number | null; sample: number | null;
-    date: string | null; label: string | null; judge: string | null; tests: number } | null;
+    date: string | null; label: string | null; judge: string | null; tests: number;
+    /** The check rating (n/10) of the newest rated test, or null/absent: not tested (gray, never 0). */
+    rating?: CliRating | null } | null;
+}
+
+/**
+ * The check rating of one model as the measured store holds it (hub/engines/commands.py rating_view): n/10 from the
+ * strings that pass every check after the automatic fixes, overall and per language. Never a vendor figure.
+ */
+export interface CliRating {
+  /** The overall rating, or null: not tested (fewer strings than the minimum, or no overall record). */
+  value: number | null;
+  tested: number | null;
+  passed: number | null;
+  date: string | null;
+  label: string | null;
+  /** Each language's own rating and its note sentences (finding lines, the Hebrew plural form on its own line). */
+  languages: { locale: string; value: number | null; tested: number | null; passed: number | null; notes: string[] }[];
+  /** The overall note sentences, without the fixed sentence. */
+  notes: string[];
+  /** The fixed sentence: the score measures that placeholders, plural forms and structure survive, not how natural the wording is. */
+  scope: string;
 }
 
 /** One engine row of `engines status` (Ollama, and NLLB for developers). */
