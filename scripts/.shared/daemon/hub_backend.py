@@ -56,11 +56,15 @@ class HubBackend:
     def __init__(self, root: Path, queue: q.JobQueue, status: Callable[[], Mapping], *,
                  clock: _clock.Clock, key_store=None, agent_env: Callable[[], list[str]] = _agent_env,
                  cancel_stuck: Callable[[str], q.JobEntry] | None = None,
-                 on_refused: Callable[[str, list], None] | None = None):
+                 on_refused: Callable[[str, list], None] | None = None,
+                 on_accepted: Callable[[Mapping, q.JobEntry, int], None] | None = None):
         """Bind the hub folder, the job queue and the status builder.
 
         *on_refused(kind, problems)* records a refused job (the service logs it to the daemon log and stderr).
+        *on_accepted(action, entry, position)* records a job added to the line, so a client that lost the answer
+        can be told from the log that the job is in the line.
         """
+        self.on_accepted = on_accepted
         self.root = Path(root)
         self.on_refused = on_refused
         self.queue = queue
@@ -494,8 +498,10 @@ class HubBackend:
             owner = (schema.owner_record("cli", self.clock.now(), agent_env=self.agent_env())
                      if action.get("consent") == schema.CONSENT_TERMINAL else self._owner())
             entry = self.queue.add(api.job_from_queue_job_action(action, owner, self.clock.now()))
-            return {"job_id": entry.job_id, "state": entry.state,
-                    "position": self.queue.order.index(entry.job_id) if entry.job_id in self.queue.order else 0}
+            position = self.queue.order.index(entry.job_id) if entry.job_id in self.queue.order else 0
+            if self.on_accepted is not None:
+                self.on_accepted(action, entry, position)
+            return {"job_id": entry.job_id, "state": entry.state, "position": position}
         if kind == "jobs.resume_line":
             return {"resumed": self.queue.resume_line()}
         if kind == "jobs.pause":

@@ -1057,6 +1057,17 @@ class Service:
         """An unexpected failure answering a request: method, path and reference, never the token or the body."""
         self.report("error", "request_error", exc, method=method, path=path, reference=reference)
 
+    def _accepted(self, action: Mapping, entry: q.JobEntry, position: int) -> None:
+        """A job a client queued: one line in the daemon log, so a client that never saw the answer can be told it is in.
+
+        Why: when a terminal's request timed out or the helper was replaced mid-request, nothing logged whether the
+        job had been added, and the terminal said "not running" for a job that was in the line.
+        """
+        self.log.log("info", "job_queued", job_id=entry.job_id, job_kind=action.get("job_kind"),
+                     consent=action.get("consent"), label=entry.job.get("label"), position=position + 1)
+        _log.info("job queued (%s from %s): %s, place %s", action.get("job_kind"), action.get("consent") or "click",
+                  entry.job_id, position + 1)
+
     def _refused(self, kind: str, problems: list[str]) -> None:
         """A refused job (an agent session, an invalid record): one line in the daemon log and on stderr."""
         self.log.log("warning", "job_refused", kind=kind, problems=problems)
@@ -1068,7 +1079,7 @@ class Service:
             return self._make_backend(self)
         from .hub_backend import HubBackend  # noqa: PLC0415 - pulls in the hub report stack
         return HubBackend(self.hub_root, self.queue, self.status, clock=self.clock,
-                          cancel_stuck=self.cancel_stuck, on_refused=self._refused)
+                          cancel_stuck=self.cancel_stuck, on_refused=self._refused, on_accepted=self._accepted)
 
     def start(self) -> str:
         """Take the instance lock, serve on loopback, write the session file; returns a browser link."""
