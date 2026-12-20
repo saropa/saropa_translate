@@ -576,7 +576,11 @@ def main(argv: list[str] | None = None) -> int:
     # leaving a bare traceback. Imported here so the usage text and menu stay free of the library.
     from hub import crash  # noqa: PLC0415
 
-    return crash.run_guarded(lambda: run_command(cmd, rest), rest, command=name)
+    # Every command typed here leaves a dated log of what it printed and ends with "Log: <path>" on stderr
+    # (entry_log); the extension's and the helper's own runs keep their own logs and are left alone.
+    import entry_log  # noqa: PLC0415
+
+    return entry_log.run_logged(name, rest, lambda: crash.run_guarded(lambda: run_command(cmd, rest), rest, command=name))
 
 
 def queue_or_run(name: str, rest: list[str]) -> tuple[int | None, list[str]]:

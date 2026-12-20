@@ -179,7 +179,7 @@ class HubBackend:
         """The ``log`` view: one log's text from *offset*; None for an id the current listing does not hold."""
         from . import logs_view  # noqa: PLC0415
 
-        return logs_view.read(logs_view.folders(self.root), log_id, offset)
+        return logs_view.read(logs_view.folders(self.root), log_id, offset, logs_view.others(self.root))
 
     # ---- levels --------------------------------------------------------
 

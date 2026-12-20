@@ -359,6 +359,13 @@ export function lastLine(output: string): string {
   return redact(last.length > 300 ? `${last.slice(0, 297)}...` : last);
 }
 
+/**
+ * What a listed log is. `run` is a dated `.log` of one piece of work (describeLog reads its header); the others are
+ * the machine records the tool also writes: the helper's JSON lines, the setup changes, the error record, a model
+ * server's own log, and a benchmark run's results.
+ */
+export type LogKind = "run" | "daemon" | "setup" | "errors" | "engine" | "bench" | "other";
+
 /** One log as a list shows it. */
 export interface LogInfo {
   path: string;
@@ -373,6 +380,8 @@ export interface LogInfo {
   outcome: "done" | "failed" | "stopped" | "running" | "ended" | "unknown";
   code: number | null;
   cause: string | null;
+  /** Additive: what kind of log this is (absent reads as `run`, as before). */
+  kind?: LogKind;
 }
 
 /** The value of a "key: value" line, or null. */
@@ -490,6 +499,94 @@ export function findLogs(folders: readonly string[], limit = 50): string[] {
     }
   }
   return [...found.entries()].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0])).slice(0, limit).map(([file]) => file);
+}
+
+/** Where the tool's other logs live: the hub data folder, older data folders, and every reports folder searched. */
+export interface OtherLogPlaces {
+  /** The hub data folder (its `logs`, `llamacpp\logs` and `reports\errors.log` hold machine logs). */
+  data: string;
+  /** Older data folders that may still hold logs (the %LOCALAPPDATA% one), listed when they exist. */
+  legacy: readonly string[];
+  /** The reports folders (logFolders): a benchmark run folder under one of them is listed. */
+  reports: readonly string[];
+}
+
+/** The kind of a machine log from its file name (the folder it sits in decides `bench`). */
+export function kindOf(file: string): LogKind {
+  const name = path.basename(file).toLowerCase();
+  if (name.startsWith("daemon-") && name.endsWith(".jsonl")) {
+    return "daemon";
+  }
+  if (name === "setup_fixes.jsonl") {
+    return "setup";
+  }
+  if (name === "errors.log") {
+    return "errors";
+  }
+  // llama-server's own log and the llama.cpp install attempts.
+  if (name.includes("llama-server") || name.startsWith("llamacpp-install-")) {
+    return "engine";
+  }
+  return "other";
+}
+
+/**
+ * The tool's other logs, as files: the helper's `.jsonl` records and the setup changes in `<data>\logs`, the model
+ * server logs there and in `<data>\llamacpp\logs`, `errors.log` in a reports folder, and one `results.jsonl` per
+ * benchmark run folder under a reports folder. Why: the Logs tab listed only dated `.log` files, so these were
+ * written but could not be found from the screen. Each file is listed once; a missing folder lists nothing.
+ */
+export function findOtherLogs(places: OtherLogPlaces): string[] {
+  const files = new Set<string>();
+  /** Add the files of `folder` whose names pass `keep`; a folder that cannot be read adds nothing. */
+  const addFolder = (folder: string, keep: (name: string) => boolean): void => {
+    let names: string[];
+    try {
+      names = fs.readdirSync(folder);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const full = path.join(folder, name);
+      try {
+        if (keep(name) && fs.statSync(full).isFile()) {
+          files.add(full);
+        }
+      } catch {
+        // Removed while listing: not listed.
+      }
+    }
+  };
+  for (const root of [places.data, ...places.legacy]) {
+    addFolder(path.join(root, "logs"), (n) => n.endsWith(".jsonl") || n.endsWith(LOG_SUFFIX));
+    addFolder(path.join(root, "llamacpp", "logs"), (n) => n.endsWith(LOG_SUFFIX));
+  }
+  for (const reports of places.reports) {
+    addFolder(reports, (n) => n === "errors.log");
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(reports, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      // A day folder holds run logs (findLogs); any other folder with a results file is a benchmark run.
+      if (entry.isDirectory() && !/^\d{8}$/.test(entry.name)) {
+        addFolder(path.join(reports, entry.name), (n) => n === "results.jsonl");
+      }
+    }
+  }
+  return [...files];
+}
+
+/** Describe a machine log (kind, size, write time); its `what` is worded by the caller, which has the strings. */
+export function describeOther(file: string): LogInfo {
+  const bench = path.basename(file) === "results.jsonl";
+  const info = describeLog(file);
+  const kind: LogKind = bench ? "bench" : kindOf(file);
+  // A bench row is named for its run folder: every run's file is called results.jsonl.
+  return { ...info, kind, name: bench ? `${path.basename(path.dirname(file))}/results.jsonl` : info.name,
+    what: bench ? path.basename(path.dirname(file)) : info.name, outcome: "unknown" };
 }
 
 /** Text of a log from byte `offset` (at most `most` bytes) and the next offset: a live tail. A first read shows the end. */

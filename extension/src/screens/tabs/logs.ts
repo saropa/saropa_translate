@@ -14,7 +14,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { LogInfo, describeLog, findLogs, readFrom } from "../../logFile";
+import { LogInfo, LogKind, describeLog, describeOther, findLogs, readFrom } from "../../logFile";
 import { TabContext, TabController } from "../tab";
 
 /** How many logs the list shows: the newest; older ones stay on disk and in the folder Open Folder shows. */
@@ -68,6 +68,8 @@ export interface LogRow {
   outcome: LogInfo["outcome"];
   /** The recorded cause of a failed or stopped run, or null. */
   cause: string | null;
+  /** What kind of log it is (a run log, the helper's records, the error record, a model server log, a benchmark run); absent reads as a run log. */
+  kind?: LogKind;
 }
 
 /** The chosen log as the screen draws it. */
@@ -108,14 +110,47 @@ function listing(ctx: TabContext, fresh: boolean): Entry[] {
     return kept.entries;
   }
   const seen = new Map<string, number>();
-  const entries = findLogs(ctx.logFolders?.() ?? [], MAX_LOGS).map((file) => {
-    const info = describeLog(file);
+  // The dated run logs, then the tool's other logs (the helper's .jsonl records, errors.log, model server logs and
+  // benchmark runs): all newest first in one list, so a machine record is found from the same screen as a run.
+  const files = [
+    ...findLogs(ctx.logFolders?.() ?? [], MAX_LOGS).map((file) => ({ file, info: describeLog(file) })),
+    ...(ctx.otherLogs?.() ?? []).map((file) => ({ file, info: wordedOther(ctx, describeOther(file)) })),
+  ].sort((a, b) => writtenAt(b.file) - writtenAt(a.file)).slice(0, MAX_LOGS);
+  const entries = files.map(({ info }) => {
     const n = (seen.get(info.name) ?? 0) + 1;
     seen.set(info.name, n);
     return { id: n > 1 ? `${info.name}~${n}` : info.name, info };
   });
   ctx.memory.listing = { at: now, entries } satisfies Listing;
   return entries;
+}
+
+/** When a file was last written (ms); 0 when it cannot be read, so it sorts last instead of failing the list. */
+function writtenAt(file: string): number {
+  try {
+    return fs.statSync(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/** A machine log's row text: what it is, in words, with its file or run name. */
+function wordedOther(ctx: TabContext, info: LogInfo): LogInfo {
+  const name = info.what;
+  switch (info.kind) {
+    case "daemon":
+      return { ...info, what: ctx.t("Background helper record ({name})", { name }) };
+    case "setup":
+      return { ...info, what: ctx.t("Setup changes ({name})", { name }) };
+    case "errors":
+      return { ...info, what: ctx.t("Errors the tool recorded ({name})", { name }) };
+    case "engine":
+      return { ...info, what: ctx.t("Model server log ({name})", { name }) };
+    case "bench":
+      return { ...info, what: ctx.t("Benchmark run {name}", { name }) };
+    default:
+      return info;
+  }
 }
 
 /** Text of a log read from the middle: its first, partial line is dropped so the view starts on a whole line. */
@@ -155,7 +190,7 @@ export function logsView(ctx: TabContext): LogsView {
   return {
     folders: ctx.logFolders?.() ?? [],
     rows: entries.map(({ id, info }) => ({ id, what: info.what, project: info.project, at: info.at, size: info.size,
-      outcome: info.outcome, cause: info.cause })),
+      outcome: info.outcome, cause: info.cause, kind: info.kind ?? "run" })),
     selected,
     note: (ctx.memory.note as Note | undefined) ?? null,
   };

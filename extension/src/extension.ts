@@ -69,7 +69,7 @@ import { hoverProviders, kindWords } from "./hover";
 import { FIX_COMMAND, PanelController, readChoices, registerProblemsPanel } from "./problemsPanel";
 import { FindingFix, FindingFixTarget } from "./services/findingFix";
 import { problemsFiles } from "./screens/tabs/problems";
-import { LOG_FOLDER, LiveLog, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
+import { LOG_FOLDER, LiveLog, findOtherLogs, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
@@ -576,6 +576,7 @@ class Extension {
     this.screens = new ScreenHost({
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       logFolders: () => this.logFoldersNow(),
+      otherLogs: () => this.otherLogsNow(),
       // Integrator fix: both services were made without their deps. RenderService then answered
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
@@ -921,6 +922,19 @@ class Extension {
     const tool = repo && writableRoot(repo, this.context.extensionPath, this.data(), fs.existsSync);
     return logFolders({ project: this.projectFolder(), tool, data: this.data(),
       isProtected: (folder) => isProtectedFolder(folder, this.repo(), this.python()) });
+  }
+
+  /**
+   * The tool's other log files for Check > Logs: the helper's records and the setup changes in the hub data folder,
+   * model server logs, errors.log and benchmark run results. The old %LOCALAPPDATA% data folder is read too while it
+   * exists, because logs written before the move stay there.
+   */
+  private otherLogsNow(): string[] {
+    const data = this.data();
+    const local = (process.env.LOCALAPPDATA || "").trim();
+    const old = local ? path.join(local, "saropa-translate") : "";
+    return findOtherLogs({ data, legacy: old && path.resolve(old) !== path.resolve(data) ? [old] : [],
+      reports: [...this.logFoldersNow(), ...(old ? [path.join(old, LOG_FOLDER)] : [])] });
   }
 
   /** Open the file Saropa Log Capture writes the check lines to; says so when there is none yet. */

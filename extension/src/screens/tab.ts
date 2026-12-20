@@ -295,6 +295,11 @@ export interface TabContext {
    */
   logFolders?(): string[];
   /**
+   * Additive: the tool's other log files (the helper's .jsonl records, errors.log, model server logs, benchmark run
+   * results; logFile.findOtherLogs), for the Logs tab. Optional: test contexts and older hosts list run logs only.
+   */
+  otherLogs?(): string[];
+  /**
    * Additive: put one line, with an optional fix button, on the run bar in the card of the control being handled
    * (RunService.report), for a click that started nothing and whose redraw alone would not say why (no silent clicks).
    * Optional so test contexts and older hosts may leave it out: the tab then only redraws.

@@ -17,6 +17,7 @@ which gives the hub folder for a protected project).
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -55,26 +56,49 @@ def folders(hub_root: Path | str) -> list[Path]:
     return list(unique.values())
 
 
-def listing(where: Iterable[Path | str], limit: int = LIMIT) -> list[dict]:
-    """The newest logs in *where*, newest first: id, name, what ran, project, start, outcome, size, path."""
+def others(hub_root: Path | str) -> list[Path]:
+    """The tool's machine logs the Logs views also list: records in the hub data folder and the old one, errors.log, runs."""
+    local = os.environ.get("LOCALAPPDATA", "").strip()
+    old = Path(local) / "saropa-translate" if local else None
+    # The old data folder is read only while it exists and is not the hub folder itself.
+    legacy = [old] if old is not None and old.is_dir() and old.resolve() != Path(hub_root).resolve() else []
+    return log_layout.find_other_logs(hub_root, legacy, [*folders(hub_root), *([old / "reports"] if old else [])])
+
+
+def listing(where: Iterable[Path | str], limit: int = LIMIT, others: Iterable[Path | str] = ()) -> list[dict]:
+    """The newest logs in *where*, newest first: id, name, what ran, project, start, outcome, size, path.
+
+    *others* are the tool's machine logs (``log_layout.find_other_logs``): listed in the same order, each with its
+    ``kind`` and a neutral outcome, so the helper's records, errors.log and a benchmark run are found here too.
+    """
     rows = []
     for path in log_layout.find_logs(where, limit):
         info = log_layout.describe(path)
         info["id"] = log_id(path)
         rows.append(info)
-    return rows
+    for path in others:
+        info = log_layout.describe(Path(path))
+        kind = log_layout.kind_of(path)
+        info.update(kind=kind, id=log_id(path), outcome="unknown")
+        # A benchmark run's file is always called results.jsonl: the run's folder names it.
+        if kind == "bench":
+            info.update(what=Path(path).parent.name, name=f"{Path(path).parent.name}/results.jsonl")
+        rows.append(info)
+    # One list, newest write first (the start time of a run log is text in another format, so the file time orders).
+    rows.sort(key=lambda r: Path(r["path"]).stat().st_mtime if Path(r["path"]).exists() else 0, reverse=True)
+    return rows[:limit]
 
 
 def view(hub_root: Path | str) -> dict:
     """The ``logs`` view: the folders read (for the empty state) and the listing."""
     where = folders(hub_root)
     return {"folders": [str(f) for f in where], "hub_folder": str(log_layout.hub_reports()),
-            "logs": listing(where)}
+            "logs": listing(where, others=others(hub_root))}
 
 
-def read(where: Iterable[Path | str], wanted: str, offset: int = 0) -> dict | None:
+def read(where: Iterable[Path | str], wanted: str, offset: int = 0, other_files: Iterable[Path | str] = ()) -> dict | None:
     """The ``log`` view for id *wanted* from byte *offset*; None when the id is not in the current listing."""
-    for row in listing(where):
+    for row in listing(where, others=other_files):
         # Only an id the listing just produced is answered: the page can never name a path.
         if row["id"] == wanted:
             text, after = log_layout.read_from(row["path"], max(0, int(offset)), READ_BYTES)

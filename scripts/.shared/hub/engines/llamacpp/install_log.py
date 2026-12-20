@@ -40,7 +40,9 @@ class InstallLog:
             return
         try:
             with open(self.path, "a", encoding="utf-8") as f:
-                f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}\n")
+                # The 12-hour clock, as every line a person reads (the date stays so a log cut by midnight keeps it).
+                now = datetime.now()
+                f.write(f"{now:%Y-%m-%d} {now.strftime('%I:%M:%S %p').lstrip('0')} {text}\n")
         except OSError:
             # The disk filled part way: the install's own result is still reported.
             pass

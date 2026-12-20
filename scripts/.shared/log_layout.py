@@ -155,6 +155,15 @@ def clean(text: str) -> str:
     return _NAMED.sub(lambda m: m.group(1) + _REPLACED, out)
 
 
+def clock_text(when: datetime | None = None) -> str:
+    """A clock time on the 12-hour clock with seconds ("2:06:51 PM"): what a person reads in a run log.
+
+    Machine records keep ISO stamps (the header's ``started`` and the footer's ``finished``); only the lines a
+    person reads use this, as the style guide asks for the 12-hour clock.
+    """
+    return (when or datetime.now()).strftime("%I:%M:%S %p").lstrip("0")
+
+
 class RunLog:
     """One live log: opened at the start, appended as the work goes, closed with its outcome.
 
@@ -199,12 +208,12 @@ class RunLog:
 
     def line(self, text: str) -> None:
         """Append one line with the local time in front."""
-        self.write(f"{datetime.now().strftime('%H:%M:%S')} {text.rstrip()}\n")
+        self.write(f"{clock_text()} {text.rstrip()}\n")
 
     def exception(self, exc: BaseException, what: str = "") -> None:
         """Append the full traceback of *exc*, with what was being done."""
         body = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-        self.write(f"{datetime.now().strftime('%H:%M:%S')} ERROR{(' ' + what) if what else ''}\n{body}")
+        self.write(f"{clock_text()} ERROR{(' ' + what) if what else ''}\n{body}")
 
     def close(self, code: int | None, cause: str = "", reason: str = "exit") -> None:
         """Write the footer (reason, exit code, cause, duration) and close; a second close does nothing."""
@@ -396,6 +405,63 @@ def find_logs(folders: Iterable[Path | str], limit: int = 50) -> list[Path]:
                 continue
     newest = sorted(found.values(), key=lambda pair: (pair[0], pair[1].name), reverse=True)
     return [path for _, path in newest[:limit]]
+
+
+def kind_of(path: Path | str) -> str:
+    """What a machine log is, from its name: daemon, setup, errors, engine, bench or other (``run`` is a dated run log)."""
+    name = Path(path).name.lower()
+    if name.startswith("daemon-") and name.endswith(".jsonl"):
+        return "daemon"
+    if name == "setup_fixes.jsonl":
+        return "setup"
+    if name == "errors.log":
+        return "errors"
+    if name == "results.jsonl":
+        return "bench"
+    # llama-server's own log and the llama.cpp install attempts.
+    if "llama-server" in name or name.startswith("llamacpp-install-"):
+        return "engine"
+    return "other"
+
+
+def find_other_logs(data: Path | str, legacy: Iterable[Path | str] = (), reports: Iterable[Path | str] = ()) -> list[Path]:
+    """The tool's other logs: ``.jsonl`` records and model server logs, ``errors.log`` and benchmark run results.
+
+    Why: ``find_logs`` lists only dated ``.log`` files, so the helper's JSON records, the setup changes, the error
+    record, a model server's log and a benchmark run's ``results.jsonl`` were written but could not be found from a
+    screen. *data* is the hub data folder, *legacy* older data folders that may still hold logs and *reports* the
+    reports folders searched; a missing folder lists nothing. Twin of ``findOtherLogs`` in ``extension/src/logFile.ts``.
+    """
+    found: dict[str, Path] = {}
+
+    def add(folder: Path, keep) -> None:
+        """Add the files of *folder* that *keep* accepts; a folder that cannot be read adds nothing."""
+        try:
+            names = list(folder.iterdir())
+        except OSError:
+            return
+        for item in names:
+            try:
+                if keep(item.name) and item.is_file():
+                    found[str(item.resolve())] = item
+            except OSError:
+                # Removed while listing: not listed.
+                continue
+
+    for root in (Path(data), *map(Path, legacy)):
+        add(root / "logs", lambda n: n.endswith(".jsonl") or n.endswith(SUFFIX))
+        add(root / "llamacpp" / "logs", lambda n: n.endswith(SUFFIX))
+    for folder in map(Path, reports):
+        add(folder, lambda n: n == "errors.log")
+        try:
+            subfolders = [e for e in folder.iterdir() if e.is_dir()]
+        except OSError:
+            continue
+        for sub in subfolders:
+            # A day folder holds run logs (find_logs); any other folder with a results file is a benchmark run.
+            if not re.fullmatch(r"\d{8}", sub.name):
+                add(sub, lambda n: n == "results.jsonl")
+    return list(found.values())
 
 
 def log_id(path: Path | str) -> str:

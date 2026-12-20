@@ -180,6 +180,8 @@ export interface ScreenHostDeps {
    * TabContext.logFolders and the Logs tab. Absent in tests and older hosts: the Logs tab then lists none.
    */
   logFolders?(): string[];
+  /** The tool's other log files (logFile.findOtherLogs), for TabContext.otherLogs and the Logs tab. */
+  otherLogs?(): string[];
 }
 
 /** Script errors a screen may report per panel load before the rest are dropped (a loop must not flood the log). */
@@ -1502,6 +1504,7 @@ export class ScreenHost {
       log: (line) => this.deps.log(line),
       // The reports folders the Logs tab lists; none when the host cannot say (tests, older hosts).
       logFolders: () => this.deps.logFolders?.() ?? [],
+      otherLogs: () => this.deps.otherLogs?.() ?? [],
       // A click that started nothing says why in its own card (the click's anchor), with its fix when one exists.
       notice: (line, fix) => {
         this.deps.runs.report(tab, this.deps.t("Action"), line, anchor, fix);
