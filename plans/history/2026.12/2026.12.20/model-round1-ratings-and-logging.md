@@ -39,3 +39,14 @@ Not run: any model, translation or benchmark; `style.guards` and the integration
 ## Open items
 
 Tracked in `bugs/model_upgrade_fix.md` (stays open): Qwen 4 retest (needs "run it" and a 23.4 GB download); the dense llama.cpp checklist (gated on round 1); remaining logging items (single hub folder, retention, verbosity, profile description into the job's run log); screens still read the plan 5.7 verdict fields; a screenshot fixture for the rated view; the `PROMPT_VERSION` bump decision; retry temperature for profile models; review nits left unfixed (GPU holder unlink race, `status.json` thread safety, `Log:` line after a `--json` document with merged stderr, prose line before `daemon status` JSON, Hy-MT3 hub adapter lacks the plural-form and edge-space lines the benchmark adapter sends).
+
+## Hardening of the four weak spots (2026-12-20)
+
+Branch `harden-0-13-0`, owner-approved hardening of four items left open by the work above. No model, translation, benchmark or download was run; `SAROPA_TRANSLATE_OWNER_GO` was never set.
+
+- **Prompt version.** `PROMPT_VERSION` stays 13. A bump reaches `runner.held_reason`, which releases every held text of every model on the next run (and a queued idle job would send them). Values of a profiled model instead store the profile and its revision in the prompt version (`13+hy-mt3-7b.1`, `profiles.stamp`, set in `ladder.py` and `jobs.py`); the held-text rule reads only the global part (`profiles.base_of`), so nothing is released and no cache key changed (translation memory looks up by source hash, context and locale, not by prompt version). Parks made before this change stay held.
+- **Hub and benchmark parity.** The benchmark's edge-space line moved into the profile wording (`HyWording.keep_edges`, `INDEX_KEEP_EDGES`, `has_edge_space`); the benchmark and hub adapters of all three profiled models use it. The plural-form line was not moved: the hub never sends a whole ICU message or an edge space to a model (`units.strip_edges` cuts edges; one unit per branch with a hint), so there is no hub input for that line. The parity test covers edge-space, plural and plain strings for all three models.
+- **GPU holder race and shared queue.** `read_gpu_holder` now claims the record by atomic rename and puts back one that is not the dead holder's. `Queue.line_held` was iterating the entries without the queue lock while the status beat thread called it; it takes the lock now, and the held-line text reads one locked snapshot (`Queue.line_snapshot`).
+- **Live safety net.** No command prints the hub's request body without a model run (`run --dry-run` prints adapter, mode and window only). Nothing was built; the smallest owner step is recorded in `bugs/model_upgrade_fix.md`.
+
+Tests: `test_model_profiles`, `test_held_prompt_revision`, `test_daemon_race_hardening` (new), and the neighbors named in the commit; all pass. The new race and lock tests fail on the code before the fix.
