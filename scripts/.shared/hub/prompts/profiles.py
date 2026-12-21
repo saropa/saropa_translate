@@ -37,6 +37,18 @@ INDEX_CONSTRAINTS_MARK = "【约束要求】"
 INDEX_HARD_MARK = "【硬性要求】"
 INDEX_SOFT_MARK = "【注意】"
 INDEX_CLOSING = "只输出译文，不要有任何额外说明。"
+# Constraint line for a source that starts or ends with whitespace (the model would otherwise trim it).
+INDEX_KEEP_EDGES = "保留源文开头和结尾的空格。"
+
+
+def has_edge_space(text: str) -> bool:
+    """True when *text* starts or ends with whitespace (the one test both code paths use for the edge-space line).
+
+    The benchmark sends such a source as it is and asks the model to keep the spaces. The hub cuts edge
+    whitespace off before the prompt (``hub.prompts.units.strip_edges``) and puts it back by code, so for a
+    hub unit this is False; the shared test keeps both paths worded alike if an edge ever reaches a prompt.
+    """
+    return text[:1].isspace() or text[-1:].isspace()
 
 
 def index_prompt(lang: str, text: str, hard: list[str], soft: list[str], *, plain: bool) -> list[dict]:
@@ -68,6 +80,7 @@ class HyWording:
     structured_head: str
     keep_rule: str
     closing: str
+    keep_edges: str
 
 
 # Hy-MT2 card, Chinese form; the structured rule sentences are the harness's own short forms of the card's.
@@ -75,7 +88,8 @@ HY_MT2_WORDING = HyWording(
     default_head="将以下文本翻译为{lang}，注意只需要输出翻译后的结果，不要额外解释：",
     structured_head="请将以下软件界面文本翻译为{lang}。",
     keep_rule="只翻译用户可见的文字；代码标记、键名和变量占位符不得翻译、修改、增加或删除。",
-    closing="只需要输出翻译后的结果，不要额外解释：")
+    closing="只需要输出翻译后的结果，不要额外解释：",
+    keep_edges="保留原文开头和结尾的空格。")
 # Hy-MT3 card, English form (an English prompt takes the English language name).
 HY_MT3_WORDING = HyWording(
     default_head=("Translate the following text into {lang}. Note that you should only output the translated "
@@ -83,7 +97,8 @@ HY_MT3_WORDING = HyWording(
     structured_head="Translate the following software interface text into {lang}.",
     keep_rule=("Translate only the user-facing text. Never translate or alter code tags, keys or variable "
                "placeholders."),
-    closing="Only output the translated result without any additional explanation:")
+    closing="Only output the translated result without any additional explanation:",
+    keep_edges="Keep the leading and trailing spaces of the source.")
 
 
 def hy_prompt(wording: HyWording, lang: str, text: str, extras: list[str], *, plain: bool) -> list[dict]:
@@ -114,6 +129,8 @@ class ModelProfile:
         mode: the placeholder mode the rating used (``native``), or None for the hub's own setting.
         batch: True when the model's format can word a batch request.
         no_batch_reason: the plain sentence for the run log when ``batch`` is False.
+        revision: the profile's own prompt revision, stored in the provenance stamp (``stamp``). Bump it when
+            the profile's wording or message shape changes, so stored values tell the old prompt from the new.
     """
 
     key: str
@@ -127,6 +144,7 @@ class ModelProfile:
     batch: bool = False
     no_batch_reason: str = ("its own prompt format takes one string per request and has no wording for a "
                             "list of strings with a JSON answer")
+    revision: str = "1"
 
 
 # Index-Translate-9B: greedy decoding, thinking off (card). Rated with candidate B of the benchmark.
@@ -175,3 +193,32 @@ def describe(model: str, profile: ModelProfile | None, batch_size: int) -> list[
                      f"{profile.mode or 'the hub setting'} mode) although batches of {batch_size} were asked "
                      f"for: {profile.no_batch_reason}")
     return lines
+
+
+# -- Provenance stamp ---------------------------------------------------------------------------------
+# Joins the global prompt version and the profile in a stored ``prompt_version``: "13+hy-mt3-7b.1".
+STAMP_JOIN = "+"
+
+
+def stamp(base: str, model: str | None) -> str:
+    """The ``prompt_version`` to store for a value made by *model*: *base* alone, or *base* plus its profile.
+
+    Why not bump the global ``PROMPT_VERSION``: ``hub.translate.runner.held_reason`` sends every held text
+    again when the version changes, which would re-run work (queued idle jobs included) for every model and
+    project. A profiled model's prompt changed only for that model, so the stamp carries the profile and its
+    revision instead: stored values tell the profile prompt (``13+index-translate-9b.1``) from the generic
+    one (``13``) with no side effect. A model without a profile gets *base* unchanged, byte for byte.
+    """
+    profile = profile_for(model)
+    return base if profile is None else f"{base}{STAMP_JOIN}{profile.key}.{profile.revision}"
+
+
+def base_of(stamped: str | None) -> str | None:
+    """The global prompt version inside a stored stamp (``"13+hy-mt3-7b.1"`` gives ``"13"``); None stays None.
+
+    Callers that compare a stored version with ``PROMPT_VERSION`` (the held-text rule) use this, so a profile
+    stamp never changes what counts as the same prompt: only the global version does.
+    """
+    if stamped is None:
+        return None
+    return stamped.split(STAMP_JOIN, 1)[0]

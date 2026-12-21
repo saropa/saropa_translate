@@ -59,8 +59,9 @@ class HyMt3Adapter(base.Adapter):
             # Lists the target language's plural forms (shared by every adapter).
             lines += base.icu_instructions(row["english"], locale, "en", flutter=checks.is_arb_row(row))
         # Edge spaces are part of the string and are otherwise trimmed by the model.
-        if row["english"][:1].isspace() or row["english"][-1:].isspace():
-            lines.append("Keep the leading and trailing spaces of the source.")
+        if profiles.has_edge_space(row["english"]):
+            # The wording is the profile's, shared with the hub adapter.
+            lines.append(profiles.HY_MT3_WORDING.keep_edges)
         if row.get("context"):
             lines.append("Where the text appears: " + row["context"])
         for defect in defect_lines:

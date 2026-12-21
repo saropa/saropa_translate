@@ -369,7 +369,8 @@ class JobRunner:
     def _stamped(self, state: _JobState, item: runner.WorkItem, result: eb.TranslateResult) -> eb.TranslateResult:
         """*result* naming the model build and prompt its provenance records."""
         meta = {**result.meta, "model_digest": _digest(state.backend, item.request.model),
-                "prompt_version": _prompt_version()}
+                # The profile stamp for a profiled model (hub.prompts.profiles.stamp), the plain version otherwise.
+                "prompt_version": profiles.stamp(_prompt_version(), item.request.model)}
         return dataclasses.replace(result, meta=meta)
 
     def commit(self, job: Mapping, locale: str, values: Mapping[str, str]) -> dict[str, str]:

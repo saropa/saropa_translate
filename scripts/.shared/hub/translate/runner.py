@@ -51,6 +51,7 @@ from hub.memory._common import StringId, value_hash
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PLAIN_TEXT_SAME_AS, PROMPT_VERSION, builder, element_notes
+from hub.prompts import profiles as model_profiles  # the local name "profiles" is a dict in _nearby_pool
 from hub.settings import paths as hub_paths
 from hub.spans import SpanParseError, brand_list, parse
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
@@ -519,7 +520,9 @@ def held_reason(park: Mapping | None, english: str, model: str, digest: str | No
     # No park, or a park about an older English, model or prompt: the request differs now.
     if not park or park.get("source_hash") != value_hash(english) or park.get("model") != model:
         return False
-    version = park.get("prompt_version")
+    # A profiled model's park carries "13+profile.rev"; only the global version decides what is the same prompt, so
+    # the profile stamp (added without a PROMPT_VERSION bump) never releases a held text for a resend.
+    version = model_profiles.base_of(park.get("prompt_version"))
     # Same prompt for this text: the current version, or an older one whose prompt is unchanged for a brand-free text.
     same_prompt = version == PROMPT_VERSION or (
         version in PLAIN_TEXT_SAME_AS and has_brand is not None and not has_brand())

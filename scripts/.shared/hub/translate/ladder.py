@@ -68,7 +68,7 @@ from hub.engines.base import (
     TranslateRequest,
     TranslateResult,
 )
-from hub.prompts import PROMPT_VERSION, builder, units
+from hub.prompts import PROMPT_VERSION, builder, profiles, units
 from hub.prompts import encode as enc
 from hub.prompts import modes as md
 from hub.spans import IcuBlock, Parsed, Span
@@ -611,7 +611,9 @@ class LadderEngine:
         timings = {"total_ms": int((time.perf_counter() - started) * 1000), "model_ms": tally.model_ms,
                    "prompt_tokens": tally.prompt_tokens, "output_tokens": tally.output_tokens,
                    "calls": tally.calls}
-        meta = {"prompt_version": PROMPT_VERSION}
+        # A profiled model's value carries its profile and revision in the stamp ("13+hy-mt3-7b.1"), so stored values
+        # tell the profile prompt from the generic one without bumping PROMPT_VERSION (a bump would resend held texts).
+        meta = {"prompt_version": profiles.stamp(PROMPT_VERSION, getattr(self, "_model", None))}
         digest = self._digest()
         if digest:
             meta["model_digest"] = digest

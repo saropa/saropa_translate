@@ -354,6 +354,10 @@ class IndexTranslateAdapter(Adapter):
             hard.append("每对 <gN>...</gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if p.encoded.newlines:
             hard.append(f"保留源文的换行数（{p.encoded.newlines}）。")
+        # Same line and test as the benchmark adapter (profiles): a unit's edges are normally cut by code before
+        # the prompt (units.strip_edges), so this fires only if a source with an edge space reaches the model.
+        if profiles.has_edge_space(p.encoded.text):
+            hard.append(profiles.INDEX_KEEP_EDGES)
         for defect in p.defects:
             # Retry hints stay in English: they quote the elements verbatim.
             hard.append("上次译文有误：" + defect)
@@ -405,6 +409,9 @@ class HyMt3Adapter(Adapter):
             lines.append("Translate the text inside each <gN> … </gN> pair and keep both markers.")
         if p.encoded.newlines:
             lines.append(f"Keep exactly {_times(p.encoded.newlines).replace('time', 'line break')}.")
+        # Same line and test as the benchmark adapter (profiles); see the Index-Translate adapter for why it is rare.
+        if profiles.has_edge_space(p.encoded.text):
+            lines.append(self.wording.keep_edges)
         lines += list(p.defects)
         if p.output == STRUCTURED:
             lines.append('Answer as JSON: {"translation": "..."}')
@@ -445,6 +452,9 @@ class HyMt2Adapter(HyMt3Adapter):
             lines.append("每对 <gN>...</gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
         if p.encoded.newlines:
             lines.append(f"保留原文的换行数（{p.encoded.newlines}）。")
+        # Same line and test as the benchmark adapter (profiles); see the Index-Translate adapter for why it is rare.
+        if profiles.has_edge_space(p.encoded.text):
+            lines.append(self.wording.keep_edges)
         lines += [f"（英文说明）{line}" for line in _product_lines(p.context, p.encoded) + _context_lines(ctx)]
         if p.hint:
             lines.append(f"（英文说明）{p.hint}")

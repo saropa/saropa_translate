@@ -60,8 +60,9 @@ class IndexTranslateAdapter(base.Adapter):
         if row.get("icu"):
             # Lists the target language's plural forms, one hard constraint per line.
             hard += base.icu_instructions(row["english"], locale, "zh", flutter=checks.is_arb_row(row))
-        if row["english"][:1].isspace() or row["english"][-1:].isspace():
-            hard.append("保留源文开头和结尾的空格。")
+        if profiles.has_edge_space(row["english"]):
+            # The wording is the profile's, shared with the hub adapter.
+            hard.append(profiles.INDEX_KEEP_EDGES)
         for defect in defect_lines:
             # Retry hints stay in English: they quote the elements verbatim.
             hard.append("上次译文有误：" + defect)

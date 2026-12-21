@@ -59,8 +59,9 @@ class HyMt2Adapter(base.Adapter):
         if row.get("icu"):
             # Lists the target language's plural forms (shared by every adapter).
             lines += base.icu_instructions(row["english"], locale, "zh", flutter=checks.is_arb_row(row))
-        if row["english"][:1].isspace() or row["english"][-1:].isspace():
-            lines.append("保留原文开头和结尾的空格。")
+        if profiles.has_edge_space(row["english"]):
+            # The wording is the profile's, shared with the hub adapter.
+            lines.append(profiles.HY_MT2_WORDING.keep_edges)
         if row.get("context"):
             lines.append("界面位置（英文说明）：" + row["context"])
         for defect in defect_lines:

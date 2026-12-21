@@ -52,6 +52,10 @@ from . import builder, catalog, element_notes, encode, languages, modes, units
 #     exactly)' instead of '<x1/> (1 time, a product name)' (wording in prompts/catalog.py; the Chinese
 #     adapter names it too). The stand-in form and the post-check are unchanged. Only prompts of a text
 #     holding a brand term differ from version 12; a text held under 12 is sent again once only when its English holds a brand term (PLAIN_TEXT_SAME_AS).
+# A model with a profile (hub.prompts.profiles) stores "<PROMPT_VERSION>+<profile>.<revision>" in the provenance of its
+# values (profiles.stamp). A change to one profile's prompt bumps that profile's ``revision``, not this version: a bump
+# here makes runner.held_reason send every held text of every model again. Readers that compare with PROMPT_VERSION
+# use profiles.base_of.
 PROMPT_VERSION: str = "13"
 # Earlier versions whose prompt is word for word the current one for a text that holds NO masked brand term (the
 # version 13 change names a brand term; nothing else moved). A held (parked) text of such a version stays held

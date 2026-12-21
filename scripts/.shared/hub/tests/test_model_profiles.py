@@ -283,5 +283,142 @@ class BenchHubParityTests(unittest.TestCase):
         self.assertEqual(hub_messages("index_translate", "Hello {name}"), self._bench("B", "Hello {name}"))
 
 
+    # -- edge spaces and plurals (hardening: the shared wording and what the hub really sends) ---------
+    EDGE = ("  Save changes", "Settings  ", " Open file ")
+    PLURAL = "{count, plural, one{# file} other{# files}}"
+
+    @staticmethod
+    def _hub_raw(adapter: str, text: str, locale: str = "de") -> list[dict]:
+        """The hub adapter's messages for *text* sent exactly as it is (edges kept), the way the benchmark sends it."""
+        enc = en.encode(parse(text, "generic").items, md.ModeConfig("native", {}))
+        return builder.get_adapter(adapter).messages(builder.PromptInput(enc, locale, {}))
+
+    def test_edge_space_strings_are_identical_for_all_three_models(self):
+        """A source with an edge space gets the same keep-the-spaces line in the hub and in the benchmark."""
+        for cid, adapter in (("B", "index_translate"), ("H", "hy_mt3"), ("C", "hy_mt2")):
+            for locale in ("de", "ja", "zh"):
+                for text in self.EDGE:
+                    with self.subTest(cand=cid, locale=locale, text=text):
+                        hub = self._hub_raw(adapter, text, locale)
+                        self.assertEqual(hub, self._bench(cid, text, locale))
+                        # The line itself comes from the profile, once.
+                        line = (profiles.INDEX_KEEP_EDGES if cid == "B" else
+                                (profiles.HY_MT3_WORDING if cid == "H" else profiles.HY_MT2_WORDING).keep_edges)
+                        self.assertEqual(hub[0]["content"].count(line), 1)
+
+    def test_the_hub_cuts_edges_so_a_unit_never_carries_the_line(self):
+        """Through the unit planner an edge space never reaches the prompt: code puts it back (units.strip_edges)."""
+        for adapter in ("index_translate", "hy_mt3", "hy_mt2"):
+            for text in self.EDGE:
+                with self.subTest(adapter=adapter, text=text):
+                    unit = units.plan(parse(text, "generic"), "de").unit
+                    self.assertFalse(profiles.has_edge_space(unit.text))
+                    self.assertEqual(hub_messages(adapter, text), hub_messages(adapter, text.strip()))
+
+    def test_plain_strings_stay_identical_and_carry_no_edge_line(self):
+        """Plain strings: the same message in both paths and no keep-the-spaces line."""
+        for cid, adapter in (("B", "index_translate"), ("H", "hy_mt3"), ("C", "hy_mt2")):
+            for text in self.BARE:
+                with self.subTest(cand=cid, text=text):
+                    msg = hub_messages(adapter, text)
+                    self.assertEqual(msg, self._bench(cid, text))
+                    for wording in (profiles.HY_MT3_WORDING.keep_edges, profiles.HY_MT2_WORDING.keep_edges,
+                                    profiles.INDEX_KEEP_EDGES):
+                        self.assertNotIn(wording, msg[0]["content"])
+
+    def test_a_plural_is_never_sent_whole_by_the_hub(self):
+        """The hub sends one unit per ICU branch with its own hint; the benchmark's whole-message plural lines
+        have no hub input to describe, so the two paths cannot be byte-equal for a plural by design. What must hold:
+        no unit text is the ICU message, each branch message carries the branch hint, and the benchmark names forms."""
+        level = units.plan(parse(self.PLURAL, "arb"), "de")
+        for adapter in ("index_translate", "hy_mt3", "hy_mt2"):
+            sent = [u for u in level.units() if u.needs_model]
+            self.assertGreaterEqual(len(sent), 1)
+            for unit in sent:
+                with self.subTest(adapter=adapter, path=unit.path):
+                    # The unit as the model sees it (the encoder), never the whole ICU message.
+                    enc = en.encode(unit.items, md.ModeConfig("native", {}))
+                    self.assertNotIn("plural", enc.text)
+                    content = builder.get_adapter(adapter).messages(
+                        builder.PromptInput(enc, "de", {}, hint=unit.hint))[0]["content"]
+                    self.assertNotIn("plural,", content)
+                    self.assertIn(unit.hint, content)
+        for cid in ("B", "H", "C"):
+            with self.subTest(cand=cid):
+                cand = bench_adapters.CANDIDATES[cid]
+                body = cand.adapter.build(cand.model, {}, {"english": self.PLURAL, "icu": True}, "de",
+                                          cand.adapter.default_mode, "plain").body["messages"]
+                self.assertIn("plural", body[0]["content"])
+
+
+class PromptStampTests(unittest.TestCase):
+    """The provenance stamp tells a profiled model's prompt from the generic one without a PROMPT_VERSION bump."""
+
+    def test_stamp_names_profile_and_revision_and_leaves_other_models_alone(self):
+        self.assertEqual(profiles.stamp("13", INDEX), "13+index-translate-9b.1")
+        self.assertEqual(profiles.stamp("13", HY3), "13+hy-mt3-7b.1")
+        self.assertEqual(profiles.stamp("13", HY2), "13+hy-mt2-7b.1")
+        # No profile: the plain version, byte for byte.
+        self.assertEqual(profiles.stamp("13", QWEN), "13")
+        self.assertEqual(profiles.stamp("13", None), "13")
+
+    def test_base_of_gives_the_global_version_back(self):
+        for stamped, base in (("13+hy-mt3-7b.1", "13"), ("13", "13"), ("12+index-translate-9b.2", "12")):
+            self.assertEqual(profiles.base_of(stamped), base)
+        self.assertIsNone(profiles.base_of(None))
+
+    def test_the_global_prompt_version_is_not_bumped(self):
+        """A bump would send held texts again on the next run; the stamp carries the change instead."""
+        from hub.prompts import PROMPT_VERSION  # noqa: PLC0415
+        self.assertEqual(PROMPT_VERSION, "13")
+
+    def test_a_ladder_result_carries_the_stamp(self):
+        """A real ladder run on the scripted fake backend: profiled model stamped, unprofiled model plain."""
+        import dataclasses as dc  # noqa: PLC0415
+
+        from hub.engines.fake import FakeBackend  # noqa: PLC0415
+        from hub.translate.ladder import LadderEngine  # noqa: PLC0415
+        sys.path.insert(0, str(_hub_env.fixture_dir("engine")))
+        import engine_cases as ec  # noqa: PLC0415
+        for model, expected in ((HY3, "13+hy-mt3-7b.1"), (INDEX, "13+index-translate-9b.1"), (QWEN, "13"),
+                                ("fake-model:9b", "13")):
+            with self.subTest(model=model):
+                req = dc.replace(ec.request("Save changes", "generic"), model=model)
+                result = LadderEngine(FakeBackend(["ok"])).translate(req)
+                self.assertEqual(result.meta["prompt_version"], expected)
+
+    def test_a_job_stamp_carries_the_profile_too(self):
+        """``jobs`` re-stamps results with the global version; for a profiled model the profile stays in it."""
+        import types  # noqa: PLC0415
+
+        from hub.translate import jobs  # noqa: PLC0415
+        cls = next(c for c in vars(jobs).values() if isinstance(c, type) and "_stamped" in vars(c))
+        state = types.SimpleNamespace(backend=types.SimpleNamespace(model_digest=lambda model: "d1"))
+        for model, expected in ((HY2, "13+hy-mt2-7b.1"), (QWEN, "13")):
+            with self.subTest(model=model):
+                item = types.SimpleNamespace(request=types.SimpleNamespace(model=model))
+                result = eb.TranslateResult("v", [], 1, eb.OK, None, {}, 1, {})
+                stamped = cls._stamped(object.__new__(cls), state, item, result)
+                self.assertEqual((stamped.meta["prompt_version"], stamped.meta["model_digest"]), (expected, "d1"))
+
+    def test_holding_a_stamped_park_keeps_it_held_like_a_plain_one(self):
+        """A held text of a profiled model, stamped or not, is the same prompt for the held rule (no resend)."""
+        from hub.engines import base as eb2  # noqa: PLC0415
+        from hub.memory._common import value_hash  # noqa: PLC0415
+        from hub.prompts import PROMPT_VERSION  # noqa: PLC0415
+        from hub.translate import runner  # noqa: PLC0415
+        from hub.translate.parking import HOLD_REPEAT  # noqa: PLC0415
+        english = "Keep {count} files"
+        for version in (PROMPT_VERSION, profiles.stamp(PROMPT_VERSION, HY3)):
+            with self.subTest(version=version):
+                park = {"source_hash": value_hash(english), "model": HY3, "prompt_version": version,
+                        "reason": eb2.REASON_FINDINGS, "hold": HOLD_REPEAT}
+                self.assertTrue(runner.held_reason(park, english, HY3))
+        # An older global version is still released, stamped or not (the rule is unchanged).
+        old = {"source_hash": value_hash(english), "model": HY3, "prompt_version": "11+hy-mt3-7b.1",
+               "reason": eb2.REASON_FINDINGS, "hold": HOLD_REPEAT}
+        self.assertFalse(runner.held_reason(old, english, HY3))
+
+
 if __name__ == "__main__":
     unittest.main()
