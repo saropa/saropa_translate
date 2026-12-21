@@ -393,7 +393,23 @@ class JobQueue:
 
     def line_held(self) -> bool:
         """True while a job waits paused because the helper stopped under it (Resume Line releases it)."""
-        return any(e.state == st.JOB_PAUSED and e.reason == HELPER_CLOSED for e in self.entries.values())
+        # Fix: iterated ``entries`` with no lock, while the status beat thread (service._status_beat) calls this as
+        # the tick thread or an HTTP request adds or rotates a job, which raises "dictionary changed size during
+        # iteration" and skips that status write. Every other reader and writer of the entries holds this lock.
+        with self._lock:
+            return any(e.state == st.JOB_PAUSED and e.reason == HELPER_CLOSED for e in self.entries.values())
+
+    def line_snapshot(self) -> tuple[list[JobEntry], list[JobEntry]]:
+        """(jobs held by the helper's stop, jobs waiting to run), in run order, read under the queue lock.
+
+        For the status text of a held line: the service used to walk ``order`` and ``entries`` unlocked from the
+        status beat thread while the tick thread changed them; one locked snapshot gives it a consistent view.
+        """
+        with self._lock:
+            entries = [e for j in self.order if (e := self.entries.get(j)) is not None]
+        held = [e for e in entries if e.state == st.JOB_PAUSED and e.reason == HELPER_CLOSED]
+        waiting = [e for e in entries if e.state == st.QUEUED]
+        return held, waiting
 
     def resume_line(self) -> list[str]:
         """Resume Line: make every job the helper's stop paused runnable again, in its place; returns their ids.

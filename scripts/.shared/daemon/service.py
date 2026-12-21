@@ -624,12 +624,10 @@ class Service:
         from hub.l10n import t  # noqa: PLC0415
         from . import wait_text as wt  # noqa: PLC0415
 
-        held = [e for j in self.queue.order if (e := self.queue.entries.get(j)) is not None
-                and e.state == st.JOB_PAUSED and e.reason == q.HELPER_CLOSED]
+        # One snapshot under the queue lock: this runs on the status beat thread while the tick thread edits the queue.
+        held, waiting = self.queue.line_snapshot()
         if not held:
             return t("daemon.reason.line_held")
-        waiting = [e for j in self.queue.order if (e := self.queue.entries.get(j)) is not None
-                   and e.state == st.QUEUED]
         names = ", ".join(self._job_name(e) for e in held)
         # The job was paused when the helper started again, so its last update is the restart.
         closed = wt.parse_since(held[0].updated_at)

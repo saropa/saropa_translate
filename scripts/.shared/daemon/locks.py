@@ -26,6 +26,7 @@ import os
 import signal
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -344,13 +345,53 @@ def read_gpu_holder(folder: Path | None = None, *, start_of=process_start_time) 
         return None
     if not holder.alive(start_of):
         # The holder ended without releasing (killed): the mutex is already free, so the record is cleaned.
-        try:
-            path.unlink()
-        except OSError:
-            # Another reader cleaned it first, or the folder is read-only: ignoring it is enough.
-            pass
+        _remove_stale_holder(path, holder)
         return None
     return record
+
+
+def _remove_stale_holder(path: Path, dead: Holder) -> None:
+    """Remove the record at *path* only when it is still the *dead* holder's, never a newer holder's.
+
+    Race this fixes: the reader read a record, judged its holder dead, and then a new holder took the GPU lock
+    and replaced the file before the reader's ``unlink``; a plain ``unlink`` deleted the LIVE holder's record,
+    so waiters stopped naming it. A re-read before ``unlink`` only narrows the window, so the file is first
+    claimed by an atomic rename to a private name: whatever sat at *path* at that instant is what is judged.
+    A record that is not the dead holder's (same pid and start time) is put back, untouched, and nothing is
+    deleted. If the put-back finds yet another record already at *path*, that newer record wins and the claimed
+    one (older) is dropped.
+    """
+    tomb = path.with_name(f"{path.name}.{os.getpid()}.{uuid.uuid4().hex}.stale")
+    try:
+        # Atomic: afterwards the file at *path* is gone and the tomb holds exactly what was there.
+        os.replace(path, tomb)
+    except OSError:
+        # Another reader cleaned it first, or the holder released: nothing left to remove.
+        return
+    try:
+        claimed = json.loads(tomb.read_text(encoding="utf-8"))
+        same = Holder(int(claimed["pid"]), claimed.get("start")) == dead
+    except (OSError, ValueError, KeyError, TypeError):
+        # Unreadable claimed file: it was not a valid live record, so dropping it matches the old behavior.
+        same = True
+    if not same:
+        # A new holder wrote its record between the read and the claim: give it back (link fails if an even
+        # newer record exists, which is the right outcome).
+        try:
+            os.link(tomb, path)
+        except OSError:
+            # No hard links here (or the put-back failed): move it back instead when nothing newer took the path,
+            # so a live holder's record is never lost to the claim.
+            if not path.exists():
+                try:
+                    os.replace(tomb, path)
+                except OSError:
+                    pass
+    try:
+        tomb.unlink()
+    except OSError:
+        # Read-only folder or already gone: a leftover tomb name is harmless (nothing reads it).
+        pass
 
 
 def clear_gpu_holder(folder: Path | None = None, *, pid: int | None = None) -> None:
