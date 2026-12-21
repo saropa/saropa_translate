@@ -25,6 +25,7 @@ variables, so its jobs are refused (``schema.check_owner``).
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 from collections.abc import Callable, Mapping
@@ -500,7 +501,12 @@ class HubBackend:
             entry = self.queue.add(api.job_from_queue_job_action(action, owner, self.clock.now()))
             position = self.queue.order.index(entry.job_id) if entry.job_id in self.queue.order else 0
             if self.on_accepted is not None:
-                self.on_accepted(action, entry, position)
+                # Fix: the job is already in the line here; a failing log write must not turn the accepted
+                # request into an error answer, or the client re-sends and the job is queued twice.
+                try:
+                    self.on_accepted(action, entry, position)
+                except Exception:  # noqa: BLE001 - recording is best effort, the job is queued either way
+                    logging.getLogger(__name__).exception("on_accepted failed for job %s", entry.job_id)
             return {"job_id": entry.job_id, "state": entry.state, "position": position}
         if kind == "jobs.resume_line":
             return {"resumed": self.queue.resume_line()}

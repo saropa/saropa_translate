@@ -51,6 +51,10 @@ EDGE_NEWLINE = "edge_newline"
 NEWLINE_FORM = "newline_form"
 # The finding id the benchmark stores (a soft finding, so the hard count never changes because of it).
 REPAIRED_FINDING = "output_repaired"
+# Soft finding the live runner stores when a repair changed the answer: its detail is the number of hard findings
+# the answer had BEFORE the repair, so "passed before the automatic fixes" is a real figure and not a copy of the
+# repaired verdict (the live record keeps only the repaired text).
+UNREPAIRED_HARD_FINDING = "output_unrepaired_hard"
 
 
 @dataclass(frozen=True)

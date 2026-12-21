@@ -76,6 +76,17 @@ class ClientCauseTests(unittest.TestCase):
         self.assertIsNone(self.call(replaced))
         self.assertEqual(self.client.failure, cli_queue.FAIL_REPLACED)
 
+    def test_a_refused_connection_stays_not_running_even_if_the_session_changed(self):
+        # The request never reached any helper, so the job cannot be in the line.
+        self.write_session()
+
+        def refused(*_a, **_k):
+            self.write_session(token="t2", port=5002)
+            raise urllib.error.URLError(ConnectionRefusedError())
+
+        self.assertIsNone(self.call(refused))
+        self.assertEqual(self.client.failure, cli_queue.FAIL_NOT_RUNNING)
+
     def test_a_garbled_reply_is_unreadable(self):
         self.write_session()
         reply = mock.MagicMock()

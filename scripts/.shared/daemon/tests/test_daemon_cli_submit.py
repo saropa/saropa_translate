@@ -210,6 +210,21 @@ class ConsentTests(unittest.TestCase):
                                "command": {"script": "translate", "args": ["run", "demo"]}})
         self.assertEqual(svc.queue.get(clicked["job_id"]).job["owner"]["surface"], "dashboard")
 
+    def test_a_failing_acceptance_record_does_not_fail_an_accepted_job(self):
+        """The job is already in the line; a log write that raises must not turn the answer into an error."""
+        root = env.temp_dir(self)
+        svc = service.Service(root, clock=env.fake_clock())
+
+        def broken(_action, _entry, _position):
+            raise OSError("log not writable")
+
+        backend = hb.HubBackend(root, svc.queue, svc.status, clock=env.fake_clock(), agent_env=lambda: [],
+                                on_accepted=broken)
+        with self.assertLogs(level="ERROR"):
+            result = backend.act({"kind": "jobs.queue_job", "job_kind": "translate", "consent": "terminal",
+                                  "command": {"script": "translate", "args": ["run", "demo"]}})
+        self.assertIsNotNone(svc.queue.get(result["job_id"]))
+
 
 if __name__ == "__main__":
     unittest.main()

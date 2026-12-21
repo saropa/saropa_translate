@@ -290,7 +290,7 @@ class JobRunner:
         if asked not in state.loaded:
             # NoModelLoaded propagates: the daemon marks the job failed with the reason.
             state.loaded[asked] = loading.prepare(state.backend, asked, state.settings)
-            # Plain words in the run log for a model that runs in its own prompt format: which format, and,
+            # Plain words in the hub's Python log (not the job's run log; wiring it there stays open) for a model that runs in its own prompt format: which format, and,
             # when batches were asked for, that this model is sent one string per request and why.
             for line in profiles.describe(asked, profiles.profile_for(asked), int(state.settings.batch_size)):
                 _log.info("run log: %s", line)

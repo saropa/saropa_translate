@@ -92,7 +92,9 @@ def rescore_record(record: dict, row: dict) -> dict:
     ``hard_unrepaired`` and ``hard_ids_unrepaired`` are the answer as stored, judged by the same
     validators, so the effect of the repair is visible per answer.
     """
-    stored = record.get("translation")
+    # Fix: a record that was already repaired keeps the answer as the model gave it in translation_unrepaired;
+    # judging the stored (repaired) text again would make the "before" verdict equal the repaired one.
+    stored = record["translation_unrepaired"] if "translation_unrepaired" in record else record.get("translation")
     run_kept = [f for f in record.get("findings", []) if f.get("id") in KEPT_AS_STORED]
     repair = None
     # No text (unparseable structured answer): nothing to repair; the validators report it as empty.
@@ -105,12 +107,16 @@ def rescore_record(record: dict, row: dict) -> dict:
     kinds = list(dict.fromkeys(_stored_repair_kinds(record) + list(repair.kinds if repair else ())))
     soft_note = [{"id": REPAIRED_FINDING, "severity": hv.SOFT, "detail": ",".join(kinds)}] if kinds else []
     findings = after + run_kept + soft_note
+    # A live-repaired record stores only the repaired text but the hard count of the raw answer; that count is the
+    # truth for "before", and the per-id list is unknown, so it stays empty rather than guessed.
+    live_before = ({"hard_unrepaired": record["hard_unrepaired"], "hard_ids_unrepaired": []}
+                   if "hard_unrepaired" in record and "translation_unrepaired" not in record else {})
     hard_before = [f for f in before + run_kept if f["severity"] == hv.HARD]
     return {**record, "translation": repaired_text, "translation_unrepaired": stored, "repairs": kinds,
             "findings": findings, "bench_findings": record.get("findings", []),
             "hard": sum(1 for f in findings if f["severity"] == hv.HARD),
             "hard_unrepaired": len(hard_before), "hard_ids_unrepaired": sorted({f["id"] for f in hard_before}),
-            "validator_version": hv.VALIDATOR_VERSION}
+            "validator_version": hv.VALIDATOR_VERSION, **live_before}
 
 
 def rescore(run_dir: Path, out_dir: Path, rows_by_id: dict[str, dict]) -> dict:

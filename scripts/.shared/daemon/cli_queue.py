@@ -176,9 +176,12 @@ class HelperClient:
         helper was replaced during the request, whatever the error was; a missing file means it stopped.
         """
         now = self._session()
-        if now is not None and (now.get("token"), now.get("url")) != (sent_to.get("token"), sent_to.get("url")):
-            return FAIL_REPLACED
+        # Fix: a refused connection means the request never reached any helper, so it cannot be "in the line"
+        # even when a new helper has rewritten the session file since; only a timeout or reset can be replaced.
         reason = getattr(exc, "reason", exc)
+        refused = isinstance(exc, ConnectionRefusedError) or isinstance(reason, ConnectionRefusedError)
+        if not refused and now is not None and (now.get("token"), now.get("url")) != (sent_to.get("token"), sent_to.get("url")):
+            return FAIL_REPLACED
         if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
             return FAIL_NO_ANSWER
         # A refused connection (or a removed session file) is a helper that is not there.

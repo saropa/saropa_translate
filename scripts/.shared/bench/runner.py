@@ -44,7 +44,7 @@ from pathlib import Path
 from bench import admission, checks, codec, resume, testset
 from bench.rescore import profile_for
 from bench.adapters import Candidate, base
-from hub.validate.edge_repair import REPAIRED_FINDING, repair_output
+from hub.validate.edge_repair import REPAIRED_FINDING, UNREPAIRED_HARD_FINDING, repair_output
 
 # Plan 5.7 timing protocol.
 TIMING_LOCALE = "de"
@@ -518,6 +518,7 @@ class Executor:
         # The same post-processing step the hub runs before it judges an answer (owner ruling: whitespace and
         # line-break problems are repaired, not failed). The checks below are unchanged and see the repaired text.
         repaired = None
+        unrepaired_text = restored
         if restored is not None:
             repaired = repair_output(p.row["english"], restored, profile_for(p.row.get("source") or {}))
             restored = repaired.text
@@ -531,11 +532,21 @@ class Executor:
         if resp.get("done_reason") == "length":
             # Plan 5.6: truncation is detected by done_reason.
             findings.append(checks.Finding("truncated", checks.HARD, "done_reason=length"))
+        if repaired is not None and repaired.repaired:
+            # Fix: the record stores only the repaired text, so the verdict before the repair was lost and the
+            # report's "passed before the automatic fixes" equaled the repaired count. Judge the raw answer
+            # with the same checks and keep its hard count (run-level hard findings count in both verdicts).
+            raw = checks.check(p.row["english"], unrepaired_text, p.locale, flutter=checks.is_arb_row(p.row))
+            run_hard = sum(1 for f in findings if f.id in ("structured_parse", "truncated"))
+            findings.append(checks.Finding(UNREPAIRED_HARD_FINDING, checks.SOFT,
+                                           str(len(checks.hard(raw)) + run_hard)))
         return restored, findings
 
     def _record(self, p: Planned, built, attempt: int, resp: dict, wall: float, restored, findings) -> None:
         """One results.jsonl line with everything needed to re-score without rerunning."""
         msg = resp.get("message") or {}
+        # Present only when the repair changed the answer; rating.py treats a record without it as never repaired.
+        before = {"hard_unrepaired": int(f.detail) for f in findings if f.id == UNREPAIRED_HARD_FINDING}
         self._write(self._results, {
             "candidate": p.candidate.id, "model": p.candidate.model, "adapter": p.candidate.adapter.name,
             "phase": p.phase, "locale": p.locale, "row_id": p.row["id"], "key": p.row["key"],
@@ -544,7 +555,7 @@ class Executor:
             "content": msg.get("content"), "thinking": msg.get("thinking"),
             "translation": restored, "findings": [f.as_dict() for f in findings],
             "hard": len(checks.hard(findings)), "done_reason": resp.get("done_reason"),
-            "wall_s": wall, "timings": _timings(resp),
+            "wall_s": wall, "timings": _timings(resp), **before,
         })
 
     def _run_one(self, p: Planned) -> None:
