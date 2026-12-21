@@ -114,3 +114,4 @@ node_modules/
 /extension/CHANGELOG.md
 scripts/claude-mode.ps1
 /.saropa/translate
+bugs/lints.json
