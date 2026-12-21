@@ -85,10 +85,12 @@ describe("the activity line", () => {
     assert.equal(stepName("nope", t), undefined);
   });
 
-  it("stands on the status bar only while no screen is on view", () => {
+  it("heads the status bar tooltip with the activity line; the bar shows only its icon, screen open or not", () => {
+    // Since 43c103db the bar item is icon-only in every state, so the activity words live in the tooltip's first
+    // line; the old expectation (words beside the icon while no screen is on view) tested the removed behavior.
     const line = "Looking for unused text (3 of 7) · 2:14";
     const closed = barItem(quiet({ checking: true, activity: line }), t)!;
-    assert.equal(closed.text, `$(loading~spin) ${line}`);
+    assert.equal(closed.text, "$(loading~spin)");
     assert.ok(closed.tooltip.startsWith(`${line}\n`));
     assert.equal(closed.background, null);
     assert.equal(barItem(quiet({ checking: true, activity: line, screenOpen: true }), t)!.text, "$(loading~spin)");

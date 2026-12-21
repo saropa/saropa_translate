@@ -892,6 +892,9 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRu
  * log one click away (the run bar's Open Log), never at the top of the screen.
  */
 async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun): Promise<void> {
+  // This helper chains two runs (report, then dry-run import). stepped() is a no-op on a context the caller already
+  // stepped, so it shares that action's Stop; the guard test requires it here because it starts more than one run.
+  ctx = stepped(ctx);
   const t = ctx.t;
   // A new import replaces the earlier Undo line of this card: the newest write is the one Undo takes back.
   clearUndo(ctx, RATINGS_CARD);

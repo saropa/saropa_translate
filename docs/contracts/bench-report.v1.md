@@ -43,4 +43,4 @@ were added after the first screens; readers ignore fields they do not know.
 
 ## Fixtures
 
-`bench-report.ok.json` (judged and unjudged models), `bench-report.empty.json`.
+`bench-report.ok.json` (judged and unjudged models), `bench-report.empty.json`, `bench-report.rated.json` (a report that carries the `ratings` block of `bench-rating.v1`).
