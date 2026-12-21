@@ -1,3 +1,0 @@
-- Fixed `engines make-default` accepting a `@llama.cpp` model: the tag was stored and handed to Ollama. It now refuses with exit 2 and says to choose the model on Setup > Engine.
-- Added Hy-MT3-7B to the model list and to Compare Models (contestant H), with its own prompt format, card sampling and an 8192 context. It is never picked automatically.
-- Changed the llama.cpp server to start with `--cache-ram 0`, so it keeps no prompt cache in system memory.

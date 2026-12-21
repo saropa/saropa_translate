@@ -1,2 +1,0 @@
-- Fixed the helper's status file going stale during a run: it was rewritten only when a poll ended, and a poll that runs a job lasts the whole job, so `daemon status` showed an hours-old "idle" while the helper translated. The file is now rewritten every 30 seconds while a job runs.
-- Updated `daemon status` to ask a running helper for its live status first; when the helper does not answer or is not running, it prints the status file with a first line saying how old it is, why that file is shown and what to do (the JSON form is unchanged).

@@ -34,7 +34,48 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
     Published version: "version" in extension/package.json.
 -->
-- One rule (`hub/models/model_choice.best`: newest model line with a fit, then its largest fitting version) serves the automatic pick and the Engines upgrade check, so the page never offers a model the pick would not choose; the registry's `default_ladder` list and the quality ranking are gone.
+
+## [0.13.0] - Unreleased
+
+Models now carry a check rating out of 10 per language, Compare Models judges a model against the current default on the same strings, and the helper and the logs say what they wait for and why. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-13-0)
+
+### Added
+
+- Check rating (n/10) per model and per language: Setup > Engine and Setup > Models rows show the overall rating with an (i) holding the fixed sentence and a fold of per-language ratings and plain-words notes; a model or language with under 40 tested strings shows a gray "not tested" with what gets it a rating, never 0.
+- Compare Models shows each candidate's rating, a paired table against the default (wins, ties and losses on the same strings), the verdict in words with the next action, the memory window each model ran at (or unknown), automatic-fix counts and plural forms; the plan 5.7 limits moved to a closed reference section.
+- Add Ratings to Models button on Compare Models: previews the import, asks with counts, stores the ratings, and Undo removes exactly the records of that import.
+- Hy-MT3-7B added to the model list and to Compare Models (contestant H) with its own prompt format, card sampling and an 8192 context; it is never picked automatically.
+- Whitespace and line-break repair on every engine answer before it is checked, in the translation run and in Compare Models: the English text's exact leading and trailing whitespace and its line-break form (typed `\n` against a real line break, CRLF against LF) are restored where the count already matches, repaired answers are flagged, and Compare Models lists them under "Repaired whitespace"; interior line-break count mismatches are never guessed and still fail.
+- Check > Logs and the browser Logs page also list the helper's JSON records, the setup changes, the model server and install logs, the error record (errors.log) and each Compare Models run's results, newest first, each in words with a neutral status.
+
+### Fixed
+
+- `engines make-default` no longer accepts a `@llama.cpp` model (the tag was stored and handed to Ollama); it refuses with exit 2 and says to choose the model on Setup > Engine.
+- The helper no longer leaks the graphics card lock: an error between taking the lock and the run (opening the job log, the status write, a child's log or start) left it held with no job running, so no other tool could use the card until the helper ended; the lock is now released on every path out of a job.
+- The helper released the graphics card lock twice at the normal end of a job; the second release is now skipped.
+- `daemon status` no longer shows an hours-old "idle" while the helper translates: the status file was rewritten only when a poll ended, and a poll that runs a job lasts the whole job; it is now rewritten every 30 seconds while a job runs.
+- A terminal command that could not queue its job no longer says "The daemon is not running" for every failure; it names which of four things happened: no helper is running, the helper did not answer in time and may still have added the job (check Activity or the job list before running again), the helper refused with its reason, or a new helper replaced it while the command was sent.
+
+### Updated
+
+- The Compare Models gate: a model passes when it is no worse than the current default on the same strings (losses do not exceed wins), with a plain-words verdict and next action, instead of the absolute plan 5.7 hard-failure and plural limits; the old figures stay in the report for reference, and the screen no longer tells the person to compare another model when the model in use failed too.
+- `daemon status` asks a running helper for its live status first; when the helper does not answer or is not running, it prints the status file with a first line saying how old it is, why that file is shown and what to do (the JSON form is unchanged).
+- Waiting job rows and the run log's last line give a plain-words reason with its numbers ("Waiting for memory: 7.99 GB free, needs 8.0 GB"), and the run log starts with the memory the job was admitted on.
+- The held line's text says the whole line is stopped, which job caused it and when the helper restarted, that nothing else starts until Resume Line is pressed on Activity, and which jobs Resume Line will start.
+- The run log's line for a string the ladder held back names the checks that failed, the model, the attempts and the ladder step ("held back (checks failed: length, placeholder_parity); model qwen3.5:9b, attempts 3, ladder step 4") instead of `stalled: parked:findings`; `stalled` stays for a real no-tokens stall.
+
+### Internal
+
+- The graphics card lock writes a holder record (`gpu_holder.json` in the helper's folder: process, start time, kind of work, job, project, since) when a helper job or a benchmark takes it and removes it on release; a record whose process is gone is ignored and cleaned, and a release Windows refuses keeps the record because the lock is still held; the helper's job-start paths are covered by tests that make each one raise.
+- Wait lines every 60 seconds with numbers, the limit and what ends the wait, in the benchmark's wait for the graphics card ("[waited 3 min 0 s of 15 min 0 s; gives up at 2:39 PM; ends when that job finishes or yields]") and in the helper's waits (one line in the helper's log when a wait starts, one a minute after), each naming the holder of the card from its holder record or saying none is recorded; the status `daemon.wait` block gains a plain-words `text`.
+- Run logs and the llama.cpp install log use the 12-hour clock for the times a person reads ("2:06:51 PM"); header and footer stamps and every machine log keep ISO.
+- Every command typed in a terminal keeps a dated log in the hub's reports folder and prints `Log: <path>` as its last line on stderr, so a command's own output (a `--json` document) is unchanged; commands the extension or the helper start keep their own logs.
+- The helper writes a `job_queued` record for each job a client adds, so a lost answer can be checked against its log; the daemon log's `line_held` record names the jobs Resume Line will start.
+- The llama.cpp server starts with `--cache-ram 0`, so it keeps no prompt cache in system memory.
+- `bench_rescore` applies the whitespace and line-break repair to stored answers, so a run made before the repair step is re-scored without a model; each answer keeps the original text, the repair kinds and the verdict before the repair beside the repaired verdict.
+- Rating data: the quality store importer accepts the `rating_out_of_10` metric (null under 40 tested strings) with optional `note_lines`; `bench_report --out` writes `rating.v1.json`; `engines status` model rows carry `measured.rating`; `models quality-import` gains `--json`; new `models quality-undo` removes the records of an import still stored unchanged and refuses when one was replaced since; bench-report.v1 gains `num_ctx` and repaired counts per model; documented in docs/contracts/bench-rating.v1.md.
+- Round 1 data: twelve rated records (overall and he, de, ja per model) for qwen3.5:9b, Index-Translate-9B and Hy-MT3-7B imported from the 501-row round 1 set.
+- Docs: analyses of the model upgrade plan (review and full response), the round 1 results, the logging audit of every stage and the 2026-12-20 incidents, and the Compare Models gaps with the default picker and rating design (docs/analysis/).
 
 ---
 
@@ -65,6 +106,7 @@ The Setup check now uses the same automatic model pick as the Engines screen, ex
 - One function (`model_pick.default_pick`) now names the tool's model for the Setup check and every Engines screen action, so the two cannot disagree; the card-unreadable and pinned cases are tested
 - Setup fixes: each fix kind is handled in one place (`fixes.FIX_HANDLERS` for the kinds `setup fix` applies, `fixes.SCREEN_RUN_KINDS` for `make_default`, which the Setup screen runs as `engines make-default`), and a test fails when a kind is unhandled or handled twice
 - Test upkeep: the language-list test no longer pins a fixed locale list, the Setup classification test knows the four automatic-pick note codes are OK details, and the Languages density budgets count the Add Top 10 and Top 20 buttons and the Model for each language fold
+- One rule (`hub/models/model_choice.best`: newest model line with a fit, then its largest fitting version) serves the automatic pick and the Engines upgrade check, so the page never offers a model the pick would not choose; the registry's `default_ladder` list and the quality ranking are gone.
 
 ---
 
