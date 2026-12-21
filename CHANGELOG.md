@@ -62,6 +62,7 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - The default model no longer shows the state "unknown" with the line "the card was not read" when the card was read: a default whose registry row has no memory figure (Index-Translate-9B, Hy-MT3-7B) is now "current" when it is installed and nothing newer that fits replaces it; "unknown" now only means the card could not be read.
 - The graphics card lock holder record is no longer deleted by a reader that read a dead holder's record just before a new holder wrote its own: the removal claims the file by an atomic rename and puts a record that is not the dead holder's back; the helper's held-line status text and its held check now read the queue under its lock, since the status beat thread shares the queue with the poll thread.
 - The status bar item shows only its icon in every state: the word "Activity" and the activity line no longer sit beside the icon; the status is in the hover tooltip.
+- Add Ratings to Models now stops the whole action on Stop: its report and import-check steps run as one stepped action, as the multi-step guard requires.
 
 ### Updated
 
@@ -87,6 +88,7 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - Tests updated for the round 1 rating import: Index-Translate-9B reads measured beside its vendor figures, and the tracked quality store is checked as the seed import plus the rating records; new tests cover the before-repair count, the refused-connection cause and the failing acceptance record.
 - Model profiles (`hub/prompts/profiles.py`) hold each model family's wording, message assembly, language-name table, sampling, context floor and thinking flag once, and both the benchmark adapters and the hub adapters use them, so a rating and a real run cannot drift apart; the benchmark's Chinese language names now read the hub's table.
 - Profiled models (Index-Translate-9B, Hy-MT3-7B, Hy-MT2-7B) store their profile and its revision in the prompt version of each value they make (`13+hy-mt3-7b.1`) instead of a `PROMPT_VERSION` bump, which would have sent every held text of every model again; the held-text rule reads only the global part, so no held text is released. Hy-MT3 and Hy-MT2 send the keep-the-edge-spaces line from the shared profile wording, as the benchmark adapters do (the hub cuts edge spaces before the prompt, so a run rarely needs it), and the parity test covers edge-space, plural and plain strings for all three profiled models.
+- Tests: the status bar activity test now expects the icon-only bar and the activity line at the head of the tooltip; the bench report contract lists the rated fixture.
 
 ---
 
