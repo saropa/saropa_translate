@@ -44,7 +44,7 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
     "tag": "qwen3.5:9b",
     "source": "pin|selection|card|no_gpu",       // SAROPA_QWEN_MODEL, model table, card size, no card read
     "note": "GPU 8.0 GB VRAM → qwen3.5:9b (needs ~5.5 GB)",
-    "state": "current|old|not_installed|too_big|unknown",
+    "state": "current|old|not_installed|too_big|unknown",  // current: usable, nothing newer that fits replaces it; old: a newer model that fits is available; not_installed: chosen but not downloaded; too_big: needs more card memory than this card has; unknown: the card could not be read (a model with no memory figure in the list is still current)
     "family": "qwen3.5",
     "row": { /* model row, below */ },
     "replacement": { /* model row */ } | null,  // set when state is "old"

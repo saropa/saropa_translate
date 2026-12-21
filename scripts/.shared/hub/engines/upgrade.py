@@ -228,8 +228,16 @@ def _best_replacement(models: list[dict], rows: list[dict], card: Card, default_
                                        r["vram_need_gb"] or 0))
 
 
-def default_state(row: dict, replacement: dict | None) -> str:
-    """The default's state: not installed, too big, old, unknown (no card read) or current."""
+def default_state(row: dict, replacement: dict | None, card_read: bool = True) -> str:
+    """The default's state: not installed, too big, old, unknown (no card read) or current.
+
+    What each state means for the person:
+    * ``not_installed``: the default is chosen but not downloaded, so a run cannot start.
+    * ``too_big``: it needs more graphics memory than this card has.
+    * ``old``: a newer model that fits this card is available.
+    * ``unknown``: the card could not be read, so newer models cannot be checked for fit.
+    * ``current``: usable, and nothing newer that fits replaces it.
+    """
     # It cannot run at all: that comes first.
     if row["installed"] is False:
         return MISSING
@@ -237,8 +245,12 @@ def default_state(row: dict, replacement: dict | None) -> str:
         return TOO_BIG
     if replacement is not None:
         return OLD
-    # No card read: a newer model may fit, so "current" would be a guess.
-    if row["fits"] is None:
+    # Fix: "unknown" was chosen whenever the default's fit was unknown, and the fit is also unknown when the
+    # registry has no memory figure for the model (Index-Translate-9B, Hy-MT3-7B: loaded fine, size never
+    # recorded). That showed "the card was not read" for an installed, rated default on a card that was
+    # read. A missing figure for this model does not stop the newer-model check, which reads the other
+    # rows' figures, so only an unread card makes "current" a guess.
+    if not card_read:
         return UNKNOWN
     return CURRENT
 
@@ -346,7 +358,7 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
                            def_version or {"tag": default.tag}, default.tag, default_family, installed, card, free_disk)
         rows.insert(0, default_row)
     replacement = _best_replacement(models, rows, card, default.tag)
-    state = default_state(default_row, replacement)
+    state = default_state(default_row, replacement, card_read=card.total_gb is not None)
     prev_tag = (previous or {}).get("version")
     prev_installed = None if installed is None or not prev_tag else prev_tag.lower() in installed
     rollback = {"available": bool(prev_tag) and prev_tag.lower() != default.tag.lower() and prev_installed is not False,

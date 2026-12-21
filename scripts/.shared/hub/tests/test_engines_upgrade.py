@@ -288,6 +288,29 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(s["default"]["state"], upgrade.UNKNOWN)
         self.assertIn("not read", "\n".join(s["lines"]))
 
+    def test_hf_default_without_a_memory_figure_is_current(self):
+        """An installed hf.co default whose registry row has no memory figure is "current", not "unknown".
+
+        Fix: Index-Translate-9B and Hy-MT3-7B have a null ``vram_need_gb`` (loaded fine, size never recorded),
+        so their fit was unknown and the state read "unknown" with the line "the card was not read" on a card
+        that was read. The tag matches the registry row (Ollama lists hf.co tags in their own case).
+        """
+        for tag in ("hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M", "hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M"):
+            with self.subTest(tag=tag):
+                s = status(default_tag=tag, installed=(tag,), card_gb=8.0)
+                row = s["default"]["row"]
+                # The row IS the registry's: matched by tag, no memory figure, installed, fit unknown.
+                self.assertEqual((row["tag"], row["installed"], row["vram_need_gb"], row["fits"]),
+                                 (tag, True, None, None))
+                self.assertEqual(s["default"]["state"], upgrade.CURRENT)
+                self.assertNotIn("not read", "\n".join(s["lines"]))
+                # An unread card still makes "current" a guess, whatever the registry knows.
+                self.assertEqual(status(default_tag=tag, installed=(tag,), card_gb=None)["default"]["state"],
+                                 upgrade.UNKNOWN)
+                # Not downloaded: that comes first, as for every model.
+                self.assertEqual(status(default_tag=tag, installed=("qwen3:8b",), card_gb=8.0)["default"]["state"],
+                                 upgrade.MISSING)
+
     def test_ollama_down_reads_the_store(self):
         """Ollama not running: installed models come from the manifests on disk."""
         disk = [{"tag": "qwen3:8b", "size_bytes": 5_200_000_000}, {"tag": "bad:1", "error": "damaged"}]
