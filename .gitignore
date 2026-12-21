@@ -113,3 +113,4 @@ node_modules/
 # vscode:prepublish before every vsce package). The root file is the only one edited by hand.
 /extension/CHANGELOG.md
 scripts/claude-mode.ps1
+/.saropa/translate
