@@ -196,7 +196,7 @@ def _one_model(model: str, pairs: Sequence[tuple[dict, str]], backend, settings)
     prepare = getattr(backend, "prepare", None)
     # The real backend loads the model and checks it is fully on the card; the fake has nothing to load.
     if prepare is not None:
-        prepare(model, settings.num_ctx, settings.keep_alive)
+        prepare(model, settings.num_ctx_for(model), settings.keep_alive)
     engine = LadderEngine(backend, retry_temperature=settings.retry_temperature, split_chars=settings.split_chars,
                           keep_alive=settings.keep_alive)
     results = []

@@ -27,14 +27,10 @@ from __future__ import annotations
 
 from bench import checks, codec, locales
 from bench.adapters import base
+# The card wording and message template live in hub.prompts.profiles, shared with the hub run path.
+from hub.prompts import profiles
 
-# Card: default translation instruction, Chinese form; {lang} is a Chinese name.
-DEFAULT_HEAD = "将以下文本翻译为{lang}，注意只需要输出翻译后的结果，不要额外解释："
-# Structured-data opening; the genre is "software UI text" as for Index-Translate.
-STRUCTURED_HEAD = "请将以下软件界面文本翻译为{lang}。"
-# Rules of the card's structured-data template, written for this harness.
-KEEP_RULE = "只翻译用户可见的文字；代码标记、键名和变量占位符不得翻译、修改、增加或删除。"
-CLOSING = "只需要输出翻译后的结果，不要额外解释："
+PROFILE = profiles.HY_MT2
 
 
 class HyMt2Adapter(base.Adapter):
@@ -43,7 +39,7 @@ class HyMt2Adapter(base.Adapter):
     name = "hy_mt2"
     modes = ("raw", "native", "tag", "sentinel")
     default_mode = "native"
-    send_think = False
+    send_think = PROFILE.send_think
     excluded_locales = frozenset({"sw"})
 
     def messages(self, row: dict, locale: str, encoded: codec.Encoded, mode: str,
@@ -52,8 +48,8 @@ class HyMt2Adapter(base.Adapter):
         lang = locales.CHINESE_NAMES[locale]
         if mode == "raw" and not defect_lines and output == "plain":
             # The vendor default: instruction line, then the raw string.
-            return [{"role": "user", "content": DEFAULT_HEAD.format(lang=lang) + "\n\n" + encoded.text}]
-        lines = [STRUCTURED_HEAD.format(lang=lang), KEEP_RULE]
+            return profiles.hy_prompt(profiles.HY_MT2_WORDING, lang, encoded.text, [], plain=True)
+        lines: list[str] = []
         if encoded.elements:
             # Counts in Chinese keep the rule line in one language, as for Index-Translate.
             listed = "、".join(f"{form}（{count}次）" for form, count, _desc in encoded.elements)
@@ -72,7 +68,5 @@ class HyMt2Adapter(base.Adapter):
             lines.append("上次译文有误：" + defect)
         if output == "structured":
             lines.append('以 JSON 格式输出：{"translation": "译文"}')
-        lines.append(CLOSING)
-        lines.append("")
-        lines.append(encoded.text)
-        return [{"role": "user", "content": "\n".join(lines)}]
+        # The shared template wraps these lines in the card's opening, rule and closing line.
+        return profiles.hy_prompt(profiles.HY_MT2_WORDING, lang, encoded.text, lines, plain=False)

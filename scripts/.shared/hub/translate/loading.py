@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from hub.engines import settings as engine_settings
+from hub.prompts import profiles
 
 
 class NoModelLoaded(RuntimeError):
@@ -63,18 +64,19 @@ def prepare(backend, model: str, settings: engine_settings.EngineSettings) -> Lo
     load = getattr(backend, "prepare", None)
     # A backend without a load step (the fake) answers with the asked model.
     if load is None:
-        return Loaded(model, model, settings.num_ctx)
+        return Loaded(model, model, settings.num_ctx_for(model))
     tried: list[tuple[str, str]] = []
     errors: list[Exception] = []
     for tag in engine_settings.step_down_chain(settings, model):
         try:
-            num_ctx = load(tag, settings.num_ctx, settings.keep_alive)
+            # The model's own floor (Hy-MT3: 8192) applies to the window it loads with.
+            num_ctx = load(tag, settings.num_ctx_for(tag), settings.keep_alive)
         except _refusals() as exc:
             tried.append((tag, str(exc)))
             errors.append(exc)
             continue
         # Older fakes return nothing; the asked num_ctx loaded then.
-        ctx = num_ctx if isinstance(num_ctx, int) and not isinstance(num_ctx, bool) else settings.num_ctx
+        ctx = num_ctx if isinstance(num_ctx, int) and not isinstance(num_ctx, bool) else settings.num_ctx_for(tag)
         return Loaded(model, tag, ctx, tuple(tried))
     raise NoModelLoaded(model, tuple(tried), tuple(errors))
 
@@ -88,6 +90,15 @@ def retarget(item, loaded: Loaded, settings: engine_settings.EngineSettings, pro
     if req.model == loaded.model:
         return dataclasses.replace(item, request=dataclasses.replace(req, options=options))
     plan = settings.plan_for(loaded.model, project_modes)
+    # Stepping down to another model: the sampling of the model it left (its profile) does not carry over, and
+    # the new model's own comes in; the hub's temperature returns where the old profile had set it.
+    left = profiles.profile_for(req.model)
+    for key in (left.options if left else {}):
+        options.pop(key, None)
+    if left and "temperature" in left.options:
+        options["temperature"] = settings.temperature
+    options.update(plan.options)
     new = dataclasses.replace(req, model=loaded.model, options=options, mode=plan.modes.base,
-                              kind_modes=dict(plan.modes.per_kind), structured=plan.structured, adapter=plan.adapter)
+                              kind_modes=dict(plan.modes.per_kind), structured=plan.structured, adapter=plan.adapter,
+                              send_think=plan.send_think)
     return dataclasses.replace(item, request=new)

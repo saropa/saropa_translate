@@ -107,7 +107,7 @@ class OverrideNameTests(unittest.TestCase):
         p = prompt_input("pt", {"language": "Brazilian Portuguese"})
         self.assertIn("into Brazilian Portuguese (pt)", builder.DefaultAdapter().messages(p)[-1]["content"])
         self.assertIn("into Brazilian Portuguese (pt)", builder.batch_messages([p])[-1]["content"])
-        self.assertIn("翻译为巴西葡萄牙语", builder.IndexTranslateAdapter().messages(p)[0]["content"])
+        self.assertIn("翻译成巴西葡萄牙语", builder.IndexTranslateAdapter().messages(p)[0]["content"])
 
     def test_free_text_override(self):
         """A name the tables do not hold is used as written, even for a locale with no table entry."""

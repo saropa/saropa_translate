@@ -18,7 +18,7 @@ settings set engine.<field> ...``), checked by ``check``.
 | Field | Default | Why |
 |---|---|---|
 | ``model`` | none (model table choice) | D7 waits on E1b |
-| ``adapters`` | ``index-translate`` -> ``index_translate`` | prompt format per model family |
+| ``adapters`` | ``index-translate`` -> ``index_translate`` | prompt format per model family; models with a profile (``hub.prompts.profiles``) get theirs without a pattern |
 | ``modes`` | tag, with brace, dollar, printf raw | plan 3.6 recommendation, D8 to confirm |
 | ``structured`` | false | plan 3.6: per model by benchmark |
 | ``per_model`` | none | winning mode per model after E1b |
@@ -55,12 +55,15 @@ import fnmatch
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from hub.prompts import builder
+from hub.prompts import builder, profiles
 from hub.prompts import modes as md
 
 SECTION = "engine"
 DEFAULTS: dict = {
     "model": None,
+    # Kept as shipped (the settings page and its fixture list this default). The adapter of a model with its
+    # own prompt format also comes from its profile (hub.prompts.profiles: Index-Translate, Hy-MT2, Hy-MT3), so
+    # a model is covered whether or not a pattern is written here; a pattern written here wins over the profile.
     "adapters": {"*index-translate*": "index_translate", "*Index-Translate*": "index_translate"},
     "modes": {"base": md.RECOMMENDED_BASE, "per_kind": dict(md.RECOMMENDED_PER_KIND)},
     "structured": False,
@@ -99,6 +102,11 @@ class ModelPlan:
     adapter: str
     modes: md.ModeConfig
     structured: bool
+    # From the model's profile (hub.prompts.profiles), empty for a model without one: the card's sampling
+    # sent with every call, the context window floor and whether the ``think`` field is sent.
+    options: Mapping = field(default_factory=dict)
+    min_num_ctx: int = 0
+    send_think: bool = True
 
 
 @dataclass(frozen=True)
@@ -117,18 +125,33 @@ class EngineSettings:
     def plan_for(self, model: str, project_modes: Mapping | None = None) -> ModelPlan:
         """Adapter, modes and output for *model*: defaults, then per-model, then the project's block."""
         own = dict(self.per_model.get(model) or {})
-        adapter = own.get("adapter") or self._adapter(model)
+        profile = profiles.profile_for(model)
+        adapter = own.get("adapter") or self._adapter(model, profile)
         modes = md.from_mapping(self.modes, md.ModeConfig())
+        # The mode the model was rated in comes before the person's per-model and project choices, so those
+        # still win; a model without a profile skips this step and keeps the global modes as before.
+        if profile is not None and profile.mode:
+            modes = md.from_mapping({"base": profile.mode}, modes)
         modes = md.from_mapping(own.get("modes"), modes)
         modes = md.from_mapping(project_modes, modes)
         structured = bool(own.get("structured", self.structured))
-        return ModelPlan(adapter, modes, structured)
+        if profile is None:
+            return ModelPlan(adapter, modes, structured)
+        return ModelPlan(adapter, modes, structured, dict(profile.options), profile.min_num_ctx, profile.send_think)
 
-    def _adapter(self, model: str) -> str:
-        """The first ``adapters`` pattern that matches the tag, else ``default``."""
+    def num_ctx_for(self, model: str) -> int:
+        """The context window to load *model* with: the setting, raised to the model profile's floor."""
+        profile = profiles.profile_for(model)
+        return max(int(self.num_ctx), profile.min_num_ctx if profile else 0)
+
+    def _adapter(self, model: str, profile: profiles.ModelProfile | None = None) -> str:
+        """The first ``adapters`` pattern that matches the tag, else the model profile's adapter, else ``default``."""
         for pattern, name in (self.adapters or {}).items():
             if fnmatch.fnmatchcase(model, pattern):
                 return name
+        # A model with its own prompt format (hub.prompts.profiles) gets that adapter; the rest keep the default.
+        if profile is not None:
+            return profile.adapter
         return builder.DefaultAdapter.name
 
 

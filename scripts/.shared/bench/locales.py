@@ -25,17 +25,14 @@ ENGLISH_NAMES: dict[str, str] = {
     "zh": "Simplified Chinese",
 }
 
-# Chinese language names for the Index-Translate prompt. The model card says
+# Chinese language names for the Index-Translate and Hy-MT2 prompts. The model card says
 # its client maps short codes to Chinese language names but does not publish
 # the table; these are the standard Chinese names, so the exact strings the
-# vendor client uses are unverified.
-CHINESE_NAMES: dict[str, str] = {
-    "ar": "阿拉伯语", "bn": "孟加拉语", "de": "德语", "es": "西班牙语", "fa": "波斯语",
-    "fil": "菲律宾语", "fr": "法语", "he": "希伯来语", "hi": "印地语", "id": "印度尼西亚语",
-    "it": "意大利语", "ja": "日语", "ko": "韩语", "nl": "荷兰语", "pl": "波兰语",
-    "pt": "葡萄牙语", "ru": "俄语", "sw": "斯瓦希里语", "th": "泰语", "tr": "土耳其语",
-    "uk": "乌克兰语", "ur": "乌尔都语", "vi": "越南语", "zh": "简体中文",
-}
+# vendor client uses are unverified. Read from the hub's table (hub.prompts.languages), the one
+# source the hub run path uses too, so a benchmark run and a real run name a language the same way.
+from hub.prompts import languages as _hub_languages  # noqa: E402 - after the module text on purpose
+
+CHINESE_NAMES: dict[str, str] = {tag: _hub_languages.name(tag, _hub_languages.CHINESE_NAMES) for tag in ALL_LOCALES}
 
 
 def parse_locales(raw: str | None) -> list[str]:

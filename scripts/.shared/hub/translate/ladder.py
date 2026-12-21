@@ -335,7 +335,8 @@ class LadderEngine:
         options["num_predict"] += 24 * len(prepared)
         limit = sum(RUNAWAY_FACTOR * max(len(e.text), RUNAWAY_FLOOR) + 40 for *_x, e in prepared)
         batch = tuple((e.text, _forms(e)) for *_x, e in prepared)
-        call = ModelCall(first.model, tuple(messages), options, True, self.keep_alive, texts, (), batch, limit)
+        call = ModelCall(first.model, tuple(messages), options, True, self.keep_alive, texts, (), batch, limit,
+                         first.send_think)
         try:
             reply = self._complete(call)
         except Transient as exc:
@@ -489,7 +490,7 @@ class LadderEngine:
         options = self._options(req, messages, unit_text, retry)
         limit = RUNAWAY_FACTOR * max(len(encoded.text), RUNAWAY_FLOOR) + 40
         call = ModelCall(req.model, tuple(messages), options, req.structured, self.keep_alive,
-                         encoded.text, _forms(encoded), (), limit)
+                         encoded.text, _forms(encoded), (), limit, req.send_think)
         reply = self._complete(call)
         # Counted only after an answer arrived: a Transient above is not an attempt.
         tally.attempts += 1
@@ -683,7 +684,14 @@ def request_for(english: str, parsed: Parsed, locale: str, *, model: str, plan, 
     whole-message switch (``hub.translate.nearby``); their defaults send the
     string alone, as before.
     """
+    # A model with a profile (hub.prompts.profiles) is sent the sampling its card gives, over the hub's own
+    # temperature, and a context window of at least its floor; a plan without them leaves *options* as given.
+    merged = {**dict(options), **dict(getattr(plan, "options", None) or {})}
+    floor = int(getattr(plan, "min_num_ctx", 0) or 0)
+    if floor:
+        merged["num_ctx"] = max(int(merged["num_ctx"]), floor)
     return TranslateRequest(english=english, parsed=parsed, locale=locale, context=dict(context or {}),
-                            mode=plan.modes.base, structured=plan.structured, model=model, options=dict(options),
+                            send_think=bool(getattr(plan, "send_think", True)),
+                            mode=plan.modes.base, structured=plan.structured, model=model, options=merged,
                             kind_modes=dict(plan.modes.per_kind), adapter=plan.adapter, validate=validate_ctx,
                             identical_ok=identical_ok, references=tuple(references), show_whole=show_whole)

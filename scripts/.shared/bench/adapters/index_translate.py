@@ -28,17 +28,11 @@ from __future__ import annotations
 
 from bench import checks, codec, locales
 from bench.adapters import base
+# The card wording, the message template and the sampling live in one place, shared with the hub run path.
+from hub.prompts import profiles
 
-# Card: plain translation line, with English named as the source language.
-PLAIN_HEAD = "请将以下英语文本翻译为{lang}，直接输出翻译结果，不要进行任何解释。"
-# Card: constrained template opening; the genre here is "software UI text".
-CONSTRAINED_HEAD = "请将以下英语{genre}翻译成{lang}，并且严格遵循所有约束要求。"
-GENRE = "软件界面文本"
-SOURCE_MARK = "【源文】"
-CONSTRAINTS_MARK = "【约束要求】"
-HARD_MARK = "【硬性要求】"
-SOFT_MARK = "【注意】"
-CLOSING = "只输出译文，不要有任何额外说明。"
+# The profile this adapter rates (hub.prompts.profiles): sampling, thinking flag and mode come from it.
+PROFILE = profiles.INDEX_TRANSLATE
 
 
 class IndexTranslateAdapter(base.Adapter):
@@ -54,7 +48,7 @@ class IndexTranslateAdapter(base.Adapter):
         lang = locales.CHINESE_NAMES[locale]
         if mode == "raw" and not defect_lines and output == "plain":
             # The vendor default: plain prompt, raw string, no constraints.
-            return [{"role": "user", "content": PLAIN_HEAD.format(lang=lang) + "\n\n" + encoded.text}]
+            return profiles.index_prompt(lang, encoded.text, [], [], plain=True)
         hard: list[str] = []
         soft: list[str] = []
         if encoded.elements:
@@ -75,12 +69,6 @@ class IndexTranslateAdapter(base.Adapter):
             hard.append('以 JSON 格式输出：{"translation": "译文"}')
         if row.get("context"):
             soft.append("界面位置（英文说明）：" + row["context"])
-        items = [f"{HARD_MARK}{h}" for h in hard] + [f"{SOFT_MARK}{s}" for s in soft]
-        lines = [CONSTRAINED_HEAD.format(genre=GENRE, lang=lang), SOURCE_MARK, encoded.text]
-        # The card's template always has a constraints block; with nothing to
-        # constrain (raw mode, plain output, no context) the plain prompt above applies.
-        if items:
-            lines.append(CONSTRAINTS_MARK)
-            lines += [f"{i}. {item}" for i, item in enumerate(items, 1)]
-        lines.append(CLOSING)
-        return [{"role": "user", "content": "\n".join(lines)}]
+        # The shared template adds the marks and numbers the items; with nothing to constrain it leaves the
+        # constraints block out, as the card's fragments show.
+        return profiles.index_prompt(lang, encoded.text, hard, soft, plain=False)

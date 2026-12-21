@@ -238,12 +238,17 @@ class ProductContextTests(unittest.TestCase):
 class IndexTranslateTests(unittest.TestCase):
     """The ported Index-Translate card formats."""
 
-    def test_plain_prompt_without_constraints(self):
-        """Nothing to constrain: the card's plain prompt, one user message."""
+    def test_template_without_constraints(self):
+        """Nothing to constrain: still the constrained template (native mode, as rated), one user message.
+
+        Fix: this used to expect the card's plain line, a format the benchmark never rated the model in.
+        """
         encoded = en.encode(units.plan(parse("Save changes", "generic"), "de").unit.items, md.ModeConfig("native", {}))
         msgs = builder.IndexTranslateAdapter().messages(builder.PromptInput(encoded, "de", {}))
         self.assertEqual(len(msgs), 1)
-        self.assertTrue(msgs[0]["content"].startswith("请将以下英语文本翻译为德语"))
+        self.assertTrue(msgs[0]["content"].startswith("请将以下英语软件界面文本翻译成德语"))
+        # No constraints block when there is nothing to constrain.
+        self.assertNotIn("【约束要求】", msgs[0]["content"])
 
     def test_constrained_prompt_lists_elements(self):
         """Spans become a hard constraint with counts."""

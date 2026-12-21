@@ -18,6 +18,8 @@ from bench.adapters.hy_mt3 import HyMt3Adapter
 from bench.adapters.index_translate import IndexTranslateAdapter
 from bench.adapters.qwen_chat import QwenChatAdapter
 from bench.adapters.translategemma import TranslateGemmaAdapter
+# The sampling each family is rated with lives in the model profiles, shared with the hub run path.
+from hub.prompts import profiles
 
 # Exact Ollama tag for Index-Translate-9B Q4_K_M. Verified 2026-11-29 against
 # the GGUF model card, which gives "ollama run hf.co/IndexTeam/Index-Translate-9B-GGUF:Q4_K_M"
@@ -38,9 +40,9 @@ GEMMA_TAG = "translategemma:4b"
 QWEN4_LLAMACPP_ID = "qwen4-35b-a3b@llama.cpp"
 # Hy-MT2 card sampling for the 7B (temperature 0.7, top_p 0.6, top_k 20,
 # repetition_penalty 1.05; Ollama's name is repeat_penalty).
-HY_MT2_CARD = {"temperature": 0.7, "top_p": 0.6, "top_k": 20, "repeat_penalty": 1.05}
+HY_MT2_CARD = dict(profiles.HY_MT2.options)
 # The Hy-MT3 card gives the 7B the same four values; its own name so a change to one card stays with that model.
-HY_MT3_CARD = dict(HY_MT2_CARD)
+HY_MT3_CARD = dict(profiles.HY_MT3.options)
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,7 @@ CANDIDATES: dict[str, Candidate] = {
                    "qwen3.5:9b, presence_penalty 1.5 (library default, sent explicitly)", "qwen3.5"),
     "A0": Candidate("A0", "qwen3.5:9b", _QWEN, {"temperature": 0.1, "presence_penalty": 0.0},
                     "qwen3.5:9b, presence_penalty 0", "qwen3.5"),
-    "B": Candidate("B", INDEX_TAG, _INDEX, {"temperature": 0.0},
+    "B": Candidate("B", INDEX_TAG, _INDEX, dict(profiles.INDEX_TRANSLATE.options),
                    "Index-Translate-9B Q4_K_M, card settings: greedy, temperature 0, thinking off",
                    "index-translate-9b"),
     "R": Candidate("R", "qwen3:8b", _QWEN, {"temperature": 0.1},

@@ -76,6 +76,9 @@ class TranslateRequest:
     # True: an ICU branch or a sentence part is shown the whole English message it belongs to, as
     # reference only. Off with the nearby texts setting, so turning it off gives the old prompts exactly.
     show_whole: bool = False
+    # False for a model with no thinking mode (its profile, hub.prompts.profiles): the request leaves the
+    # ``think`` field out, as the benchmark does. True keeps the backend's own setting.
+    send_think: bool = True
 
     def __post_init__(self) -> None:
         """Refuse a request without ``num_ctx`` or with a source that is not its parse."""
@@ -143,6 +146,8 @@ class ModelCall:
     forms: tuple[str, ...] = ()
     batch: tuple[tuple[str, tuple[str, ...]], ...] = ()
     max_chars: int | None = None
+    # Copied from the request: False leaves the ``think`` field out of the request body.
+    send_think: bool = True
 
 
 @dataclass(frozen=True)

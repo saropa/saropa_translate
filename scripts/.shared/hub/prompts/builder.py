@@ -19,12 +19,13 @@ Contract points, each covered by a snapshot test:
   an ICU branch or sentence part, are marked reference only and must not be
   translated or copied (``reference_lines``, checked by ``reference_echo``).
 
-Two adapters are ported from the benchmark (``bench/adapters``), not
-imported: ``default`` (one system and one user message in English, the
-plan 3.6 wording) and ``index_translate`` (the Index-Translate-9B card's
-constrained format, used for ``native`` mode). Which adapter a model gets is
-configuration (``hub.engines.settings``), so the E1b result (D7) changes a
-setting, not this code.
+The adapters are ``default`` (one system and one user message in English, the
+plan 3.6 wording) and, for models with their own documented format, ``index_translate``
+(Index-Translate-9B), ``hy_mt3`` and ``hy_mt2``. The model-specific wording and message
+templates live in ``profiles`` and are shared with the benchmark adapters
+(``bench/adapters``), so a rating and a real run send the same text. Which adapter a model
+gets is its profile or configuration (``hub.engines.settings``), so the E1b result (D7)
+changes a setting, not this code.
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ from hub.validate import Finding, icu
 # One typed-newline rule shared with the newline.escaped check, so the swap and the check never disagree.
 from hub.validate.format import TYPED_NEWLINE, typed_newline_count
 
-from . import catalog, element_notes, languages
+from . import catalog, element_notes, languages, profiles
 from .encode import Encoded
 
 PLAIN, STRUCTURED = "plain", "structured"
@@ -317,19 +318,22 @@ class IndexTranslateAdapter(Adapter):
 
     Plain prompt for a raw unit with nothing to constrain; otherwise the
     card's constrained template with fixed elements as hard constraints.
-    One user message, no system message (card).
+    One user message, no system message (card). Always the constrained template: that is the format the model
+    was rated in (benchmark native mode), whether or not the string has constraints.
     """
 
     name = "index_translate"
     modes = ("raw", "native", "tag", "sentinel")
-    PLAIN_HEAD = "请将以下英语文本翻译为{lang}，直接输出翻译结果，不要进行任何解释。"
-    CONSTRAINED_HEAD = "请将以下英语{genre}翻译成{lang}，并且严格遵循所有约束要求。"
-    GENRE = "软件界面文本"
-    SOURCE_MARK = "【源文】"
-    CONSTRAINTS_MARK = "【约束要求】"
-    HARD_MARK = "【硬性要求】"
-    SOFT_MARK = "【注意】"
-    CLOSING = "只输出译文，不要有任何额外说明。"
+    # The card wording is written once, in hub.prompts.profiles, and shared with the benchmark adapter; these
+    # names stay so callers and tests that read them from the adapter keep working.
+    PLAIN_HEAD = profiles.INDEX_PLAIN_HEAD
+    CONSTRAINED_HEAD = profiles.INDEX_CONSTRAINED_HEAD
+    GENRE = profiles.INDEX_GENRE
+    SOURCE_MARK = profiles.INDEX_SOURCE_MARK
+    CONSTRAINTS_MARK = profiles.INDEX_CONSTRAINTS_MARK
+    HARD_MARK = profiles.INDEX_HARD_MARK
+    SOFT_MARK = profiles.INDEX_SOFT_MARK
+    CLOSING = profiles.INDEX_CLOSING
     # Reference-only items (hub.translate.nearby): the whole message of a part, and nearby texts with their
     # existing translations. Both say not to translate or output them.
     REFERENCE_WHOLE = REFERENCE_MARK_ZH + "【源文】是下面这条完整英文消息的一部分，只翻译【源文】，不要翻译整条消息："
@@ -366,15 +370,90 @@ class IndexTranslateAdapter(Adapter):
             soft.append(f"{self.REFERENCE_WHOLE}{whole_for_model(p.whole, p.encoded)}")
         if p.references:
             soft.append(self.REFERENCE_NEARBY.format(lang=lang) + "；".join(_pair(en, tr) for en, tr in p.references))
-        # Nothing to constrain: the vendor's plain prompt.
-        if not hard and not soft:
-            return [{"role": "user", "content": self.PLAIN_HEAD.format(lang=lang) + "\n\n" + p.encoded.text}]
-        items = [f"{self.HARD_MARK}{h}" for h in hard] + [f"{self.SOFT_MARK}{s}" for s in soft]
-        lines = [self.CONSTRAINED_HEAD.format(genre=self.GENRE, lang=lang), self.SOURCE_MARK, p.encoded.text,
-                 self.CONSTRAINTS_MARK]
-        lines += [f"{i}. {item}" for i, item in enumerate(items, 1)]
-        lines.append(self.CLOSING)
-        return [{"role": "user", "content": "\n".join(lines)}]
+        # Fix: a unit with nothing to constrain used to get the card's plain line here, but the rating was made in
+        # native mode, where the benchmark sends the constrained template for every string (the constraints block
+        # is simply left out). The run path sends what was rated, so a bare string gets the same template.
+        return profiles.index_prompt(lang, p.encoded.text, hard, soft, plain=False)
+
+
+class HyMt3Adapter(Adapter):
+    """Hy-MT3-7B card format (ported from ``bench/adapters/hy_mt3.py``, wording shared through ``profiles``).
+
+    One user message, no system message, English wording and English language names. A unit with nothing to
+    say beyond the text still gets the structured-data rules (the format it was rated in), plus these
+    lines when present: product, context, hint, reference blocks, the fixed elements, retry hints.
+    """
+
+    name = "hy_mt3"
+    modes = ("raw", "native", "tag", "sentinel")
+    wording = profiles.HY_MT3_WORDING
+
+    def _lang(self, p: PromptInput) -> str:
+        """The language name in the form the card's wording uses (the English table, the project's own name wins)."""
+        return languages.name(p.locale, override=p.context.get("language"))
+
+    def _lines(self, p: PromptInput, lang: str) -> list[str]:
+        """The lines between the rule and the closing line, in English (this model's wording language)."""
+        ctx = context_for_model(p.context, p.encoded)
+        lines = _product_lines(p.context, p.encoded) + _context_lines(ctx)
+        if p.hint:
+            lines.append(p.hint)
+        lines += reference_lines(p, lang)
+        if p.encoded.elements:
+            lines.append("Keep these elements exactly, each as often as in the source: " + element_list(p.encoded))
+        if p.encoded.has_pairs:
+            lines.append("Translate the text inside each <gN> … </gN> pair and keep both markers.")
+        if p.encoded.newlines:
+            lines.append(f"Keep exactly {_times(p.encoded.newlines).replace('time', 'line break')}.")
+        lines += list(p.defects)
+        if p.output == STRUCTURED:
+            lines.append('Answer as JSON: {"translation": "..."}')
+        return lines
+
+    def messages(self, p: PromptInput) -> list[dict]:
+        """One user message in the card's default or structured-data form."""
+        lang = self._lang(p)
+        lines = self._lines(p, lang)
+        # The rating was made in native mode, which sends the structured-data form for every string, even one
+        # with no extra lines; the vendor's bare default line (the benchmark's raw mode) was not what was rated.
+        return profiles.hy_prompt(self.wording, lang, p.encoded.text, lines, plain=False)
+
+
+class HyMt2Adapter(HyMt3Adapter):
+    """Hy-MT2-7B card format (ported from ``bench/adapters/hy_mt2.py``): the Hy-MT3 layout in Chinese wording.
+
+    Chinese language names and Chinese rule sentences; context, reference and retry lines stay in English,
+    marked as English where the card has no field for them (as the Index-Translate adapter does).
+    """
+
+    name = "hy_mt2"
+    wording = profiles.HY_MT2_WORDING
+
+    def _lang(self, p: PromptInput) -> str:
+        """The Chinese language name (the project's own name is translated when the table knows it)."""
+        return languages.name(p.locale, languages.CHINESE_NAMES, p.context.get("language"))
+
+    def _lines(self, p: PromptInput, lang: str) -> list[str]:
+        """Chinese element and marker rules, English context notes marked as such, English retry hints."""
+        ctx = context_for_model(p.context, p.encoded)
+        lines: list[str] = []
+        if p.encoded.elements:
+            listed = "、".join(f"{e.form}（{e.count}次" + (f"，{catalog.named_term_zh(e.term)}" if e.term else "") + "）"
+                              for e in p.encoded.elements)
+            lines.append("以下元素必须原样保留，出现次数与原文相同：" + listed)
+        if p.encoded.has_pairs:
+            lines.append("每对 <gN>...</gN> 标记包裹的文字需要翻译，两个标记都必须保留。")
+        if p.encoded.newlines:
+            lines.append(f"保留原文的换行数（{p.encoded.newlines}）。")
+        lines += [f"（英文说明）{line}" for line in _product_lines(p.context, p.encoded) + _context_lines(ctx)]
+        if p.hint:
+            lines.append(f"（英文说明）{p.hint}")
+        lines += reference_lines(p, lang)
+        # Retry hints stay in English: they quote the elements verbatim.
+        lines += [f"上次译文有误：{d}" for d in p.defects]
+        if p.output == STRUCTURED:
+            lines.append('以 JSON 格式输出：{"translation": "译文"}')
+        return lines
 
 
 # Adapters that can word a batch (several strings in one request).
@@ -452,7 +531,8 @@ def parse_batch(content: str, count: int) -> list[str | None]:
     return out
 
 
-ADAPTERS: dict[str, Adapter] = {a.name: a for a in (DefaultAdapter(), IndexTranslateAdapter())}
+ADAPTERS: dict[str, Adapter] = {
+    a.name: a for a in (DefaultAdapter(), IndexTranslateAdapter(), HyMt3Adapter(), HyMt2Adapter())}
 
 
 def get_adapter(name: str) -> Adapter:

@@ -50,6 +50,7 @@ from hub.engines import base as eb
 from hub.engines import require_allowed
 from hub.engines import settings as engine_settings
 from hub.engines.gate import GoAhead
+from hub.prompts import profiles
 from hub.settings import registry
 from hub.write.commit import ProjectRef, end_run
 
@@ -289,6 +290,10 @@ class JobRunner:
         if asked not in state.loaded:
             # NoModelLoaded propagates: the daemon marks the job failed with the reason.
             state.loaded[asked] = loading.prepare(state.backend, asked, state.settings)
+            # Plain words in the run log for a model that runs in its own prompt format: which format, and,
+            # when batches were asked for, that this model is sent one string per request and why.
+            for line in profiles.describe(asked, profiles.profile_for(asked), int(state.settings.batch_size)):
+                _log.info("run log: %s", line)
         project_modes = (state.project.config.extra or {}).get("placeholder_modes")
         return loading.retarget(work, state.loaded[asked], state.settings, project_modes)
 

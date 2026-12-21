@@ -24,19 +24,12 @@ from __future__ import annotations
 from bench import checks, codec
 from bench.adapters import base
 # One table of language names for every English-instruction prompt.
-from hub.prompts import languages
+from hub.prompts import languages, profiles
 
-# Card: default translation instruction, English form.
-DEFAULT_HEAD = ("Translate the following text into {lang}. Note that you should only output the translated result "
-                "without any additional explanation:")
-# Structured-data opening; the genre is "software UI text" as for the other adapters.
-STRUCTURED_HEAD = "Translate the following software interface text into {lang}."
-# The card's structured-data rule, shortened.
-KEEP_RULE = ("Translate only the user-facing text. Never translate or alter code tags, keys or variable "
-             "placeholders.")
-CLOSING = "Only output the translated result without any additional explanation:"
-# Card: max_context 8192.
-CARD_NUM_CTX = 8192
+# The card wording and message template live in hub.prompts.profiles, shared with the hub run path.
+PROFILE = profiles.HY_MT3
+# Card: max_context 8192 (the profile holds the number).
+CARD_NUM_CTX = PROFILE.min_num_ctx
 
 
 class HyMt3Adapter(base.Adapter):
@@ -45,8 +38,8 @@ class HyMt3Adapter(base.Adapter):
     name = "hy_mt3"
     modes = ("raw", "native", "tag", "sentinel")
     default_mode = "native"
-    send_think = False
-    min_num_ctx = CARD_NUM_CTX
+    send_think = PROFILE.send_think
+    min_num_ctx = PROFILE.min_num_ctx
 
     def messages(self, row: dict, locale: str, encoded: codec.Encoded, mode: str,
                  output: str, defect_lines: list[str]) -> list[dict]:
@@ -54,8 +47,8 @@ class HyMt3Adapter(base.Adapter):
         lang = languages.name(locale)
         # The vendor default applies only to a first, plain request for the raw string.
         if mode == "raw" and not defect_lines and output == "plain":
-            return [{"role": "user", "content": DEFAULT_HEAD.format(lang=lang) + "\n\n" + encoded.text}]
-        lines = [STRUCTURED_HEAD.format(lang=lang), KEEP_RULE]
+            return profiles.hy_prompt(profiles.HY_MT3_WORDING, lang, encoded.text, [], plain=True)
+        lines: list[str] = []
         # Name each fixed element and its count, so the model cannot drop or double one unnoticed.
         if encoded.elements:
             lines.append("Keep these elements exactly, each as often as in the source: " + base.element_list(encoded))
@@ -75,7 +68,6 @@ class HyMt3Adapter(base.Adapter):
             lines.append("The last translation was wrong: " + defect)
         if output == "structured":
             lines.append('Answer as JSON: {"translation": "..."}')
-        lines.append(CLOSING)
-        lines.append("")
-        lines.append(encoded.text)
-        return [{"role": "user", "content": "\n".join(lines)}]
+        # The shared template puts the card's opening and rule before these lines and the closing line and
+        # the source after them.
+        return profiles.hy_prompt(profiles.HY_MT3_WORDING, lang, encoded.text, lines, plain=False)
