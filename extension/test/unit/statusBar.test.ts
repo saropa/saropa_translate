@@ -141,7 +141,7 @@ describe("the one status bar item (plan 4A.7)", () => {
     }
     // A run under way on another screen keeps its spinner and shows the pause icon beside it too.
     const running = barItem(quiet({ paused, run: { label: "Translating", done: 1, total: 9 } }), t)!;
-    assert.equal(running.text, "$(loading~spin) Activity $(debug-pause)");
+    assert.equal(running.text, "$(loading~spin) $(debug-pause)");
     // Without the tool Resume cannot run: "tool needed" stays alone, with its own fix (Locate Tool).
     const noTool = barItem(quiet({ paused, toolFound: false }), t)!;
     assert.doesNotMatch(noTool.text, /debug-pause/);
@@ -164,7 +164,7 @@ describe("the one status bar item (plan 4A.7)", () => {
   // Activity plan surface 1: the bar no longer repeats a run's counts, pace or end; it is one link to Activity.
   it("a run comes first, as a plain link to Activity with no counts", () => {
     const run = barItem(quiet({ run: { label: "Writing fixes", done: 2, total: 8 }, broken: 5, activity: "Checking (1 of 3)", screenOpen: false }), t)!;
-    assert.equal(run.text, "$(loading~spin) Activity");
+    assert.equal(run.text, "$(loading~spin)");
     assert.equal(run.click, "run");
     assert.ok(run.tooltip.startsWith("Saropa: Writing fixes\n"));
     assert.match(run.tooltip, /Click to open Activity\./);
@@ -174,7 +174,7 @@ describe("the one status bar item (plan 4A.7)", () => {
   it("a helper translating is a plain link to Activity too", () => {
     const daemon = statusModel(doc({ state: "translating", current: { job_id: "j1", project: "app_one", locale: "de" }, model: "m:q4" }), null, t, REASONS);
     const item = barItem(quiet({ daemon }), t)!;
-    assert.equal(item.text, "$(sync~spin) Activity");
+    assert.equal(item.text, "$(sync~spin)");
     assert.equal(item.click, "run");
     assert.doesNotMatch(item.tooltip, /120 of 480/);
   });

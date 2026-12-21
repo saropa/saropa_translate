@@ -491,14 +491,15 @@ export function barItem(input: BarInput, t: Translate): BarItem | null {
    * the bar itself (plan 5.6). The bar keeps its normal colors while working, so the words stay readable.
    */
   const withActivity = (shown: BarItem): BarItem => (input.activity
-    ? { ...shown, text: input.screenOpen ? shown.text : `${shown.text} ${input.activity}`,
-      tooltip: `${input.activity}\n${shown.tooltip}` } : shown);
+    // Icon only: the activity words go to the tooltip's first line, never onto the bar.
+    ? { ...shown, tooltip: `${input.activity}\n${shown.tooltip}` } : shown);
   // Something the user started comes first; a run on another screen does not hide a paused one either.
   if (input.run) {
     // Activity plan section 6, surface 1: the bar no longer repeats the run's counts, pace and end; it is one plain
     // link to Activity, where the run's progress and controls are. The spinner says that something runs.
     const shown = item("checking", t("Saropa: {label}", { label: input.run.label }), t("Click to open Activity."), "run");
-    return withWait(withPaused({ ...shown, text: `${shown.text} ${t("Activity")}` }));
+    // Icon only: the word "Activity" no longer rides on the bar; the tooltip already says "Click to open Activity."
+    return withWait(withPaused(shown));
   }
   if (!input.toolFound) {
     // Fix (style guide 7.11): the warning named no way out; the second line says what the click does.
@@ -552,7 +553,8 @@ function helperItem(daemon: BarModel, t?: Translate): BarItem {
   // keeps no count of its own.
   if (daemon.state === "translating" && t) {
     return { level: "checking", click: "run", color: barColor("checking"), background: barBackground("checking"), heading: daemon.heading,
-      text: `${leadIcon(daemon) || `$(${STATUS_ICONS.checking.icon})`} ${t("Activity")}`,
+      // Icon only; the tooltip below names the activity and the click.
+      text: leadIcon(daemon) || `$(${STATUS_ICONS.checking.icon})`,
       tooltip: [t("Saropa: translating in the background"), t("Click to open Activity.")].join("\n") };
   }
   // A quiet wait is "ok": no warning color or background, since nothing is asked of the user.
