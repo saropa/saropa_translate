@@ -1,7 +1,7 @@
 # Model upgrade: round 1, then dense llama.cpp only if justified
 
 - **Date:** 2026-12-20
-- **Status:** steps 1 and 2 done; step 3 waits for the owner's "run it"
+- **Status:** OPEN. Steps 1, 2 and 3 done; the round 1 hard-check run was measured and rated n/10 after the automatic repair. Step 4 (dense llama.cpp support) stays gated and unstarted; step 5 (Qwen 4 retest) is open and needs the owner's "run it" plus a 23.4 GB download.
 - **Basis:** [docs/analysis/model_upgrade_plan_review.md](../docs/analysis/model_upgrade_plan_review.md)
 - Code paths are under `scripts/.shared/hub/` unless written otherwise.
 
@@ -19,9 +19,9 @@
 
 1. **Fix `make-default`** so it refuses `@llama.cpp` tags. **Done.**
 2. **Owner ruling on Hy-MT3-7B.** **Done:** it joins round 1 (D11). Registry entry and bench contestant `H` added.
-3. **Run round 1** (contestants `A`, `B`, `H`; Hebrew, German, Japanese) on the owner's "run it". **Open.**
+3. **Run round 1** (contestants `A`, `B`, `H`; Hebrew, German, Japanese). **Done 2026-12-20** ([results](../docs/analysis/round1_results_2026-12-20.md)): 4,281 of 4,281 requests. Blind judging was replaced by a hard-check rating after the edge whitespace and line-break repair (`bench/rating.py`, passed of 501 tested, as n/10): `qwen3.5:9b` 9.3, Index-Translate-9B 9.6, Hy-MT3-7B 9.5 overall; Hebrew 8.7, 9.2, 8.9. Twelve rated records are in the quality store. The E1 decision rule is not decided.
 4. **Only if a llama.cpp model wins:** build dense support (list below), then allow it in `make-default` and Go back. **Gated.**
-5. **Separately:** Qwen 4 with `--cache-ram 0` (**flag added**), then the D7 test on the current launch arguments. **Open.**
+5. **Separately:** Qwen 4 with `--cache-ram 0` (**flag added**), then the D7 test on the current launch arguments. **Open:** the retest needs the owner's "run it" and a 23.4 GB download.
 
 ## Dense-model checklist (gated on round 1)
 
@@ -30,8 +30,18 @@
 - [ ] **Fit:** `engines/llamacpp/fit.py` handles only the expert split.
 - [ ] **Install checks:** the 1024/2048 MiB cache trials always run (`engines/install_checks.py`).
 - [ ] **File matching:** `engines/llamacpp/files.py` expects `-<quant>.gguf`; `Index-Translate-9B.Q4_K_M.gguf` would never be found.
-- [ ] **Prompts:** the hub builds a system plus a user message with no per-model adapter; batch and structured JSON behavior for translation-only models has to be decided.
+- [ ] **Prompts:** per-model formats now exist for Index-Translate-9B, Hy-MT3 and Hy-MT2 (`hub/prompts/profiles.py`, run one string per request); what stays open is whether llama.cpp translation-only models need batch and structured JSON behavior, and the Hy-MT3 hub adapter does not yet send the plural-form line and the leading/trailing-space line the benchmark adapter sends.
 - [ ] **Upgrade and Go back:** `engines/upgrade.py` knows only Ollama; a llama.cpp default shows "not installed", and Go back fails when the previous model is llama.cpp.
 - [ ] **Old strings:** a llama.cpp default has no family in the registry, so nothing is counted.
 - [ ] **Old pipeline:** `qwen_engine` reads the same picker and can be handed a llama.cpp id.
 - [ ] **Extension:** the llama.cpp card assumes one model.
+
+## Open follow-ups from round 1
+
+- [ ] **Qwen 4 retest** after this work: needs the owner's "run it" and a 23.4 GB download.
+- [ ] **Logging, remaining items** (`docs/analysis/logging_audit.md`): one hub log folder, retention, verbosity setting; the profile description goes to the hub's Python log, not the job's run log.
+- [ ] **Switch screens off the plan 5.7 verdict fields** onto the rating and the paired comparison.
+- [ ] **Screenshot fixture** for the rated Compare Models view.
+- [ ] **`PROMPT_VERSION` bump:** decide whether the per-model profiles change it (cached answers were made in the old format).
+- [ ] **Retry temperature:** a profile model's retry runs at 0.3, not the card's temperature the rating was made at; decide and document.
+- [ ] **Review nits left unfixed** (2026-12-20): GPU holder record unlink can race a new holder (`daemon/locks.py`); `status.json` beat thread and tick thread share the queue without a verified lock (`daemon/service.py`); `run_logged` prints `Log:` after a `--json` document when stderr is merged (`entry_log.py`); `daemon status` prints a prose line before the JSON.
