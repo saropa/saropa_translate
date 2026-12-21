@@ -259,11 +259,18 @@ class SeedTests(TempCase):
             self.assertEqual(model_quality.validate_record(record, known), [], record)
 
     def test_tracked_store_equals_seed_import(self):
-        """model_quality.json is exactly the import of the three seed files, in order."""
+        """model_quality.json is the import of the three seed files plus the imported check ratings, nothing else.
+
+        Fix: the round-1 rating import (metric rating_out_of_10, test bench-round1-...) is a later, separate import;
+        comparing the whole store to the seed import alone made this test fail for data it is not about.
+        """
         store = self.root / "q.json"
         for name in SEED_FILES:
             model_quality.import_records(self.seed[name], store, model_registry.load_registry())
-        self.assertEqual(model_quality.load_store(store), model_quality.load_store())
+        tracked = model_quality.load_store()
+        ratings = [r for r in tracked if r["metric"] == "rating_out_of_10"]
+        self.assertTrue(all(r["test_id"].startswith("bench-round1-") for r in ratings))
+        self.assertEqual([r for r in tracked if r["metric"] != "rating_out_of_10"], model_quality.load_store(store))
 
     def test_q1_shape(self):
         """Q1: three models, overall sample 160, per-locale sample 40, four locales."""
@@ -336,7 +343,9 @@ class SeedTests(TempCase):
         vendor_rows = [r for r in self.records if r["source"] == "vendor"]
         self.assertEqual(len(vendor_rows), 16)
         store = model_quality.load_store()
-        self.assertEqual(model_quality.quality_summary("index-translate-9b", store=store)["status"], "vendor-only")
+        # index-translate-9b also has a measured check rating since round 1, so it reads measured; its vendor
+        # records stay in the store. hy-mt2-7b has vendor figures only.
+        self.assertEqual(model_quality.quality_summary("index-translate-9b", store=store)["status"], "measured")
         self.assertEqual(model_quality.quality_summary("hy-mt2-7b", store=store)["status"], "vendor-only")
 
     def test_unlisted_models_not_tested(self):

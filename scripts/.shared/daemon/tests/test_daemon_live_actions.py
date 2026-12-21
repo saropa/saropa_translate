@@ -129,7 +129,9 @@ class SettingsAndModelTests(LiveActions):
         self.assertTrue(view["available"])
         statuses = {m["model_id"]: m["status"] for m in view["models"]}
         self.assertEqual(statuses["qwen3.5"], "measured")
-        self.assertEqual(statuses["index-translate-9b"], "vendor-only")
+        # Round 1 added a measured check rating for index-translate-9b; hy-mt2-7b still has vendor figures only.
+        self.assertEqual(statuses["index-translate-9b"], "measured")
+        self.assertEqual(statuses["hy-mt2-7b"], "vendor-only")
 
     def test_choose_a_model_version(self):
         model = next(m for m in self.view("models")["models"] if m["model_id"] == "qwen3.5")

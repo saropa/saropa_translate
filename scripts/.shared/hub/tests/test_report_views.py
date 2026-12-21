@@ -96,7 +96,9 @@ class QualityTests(unittest.TestCase):
         for model_id, model in by_id.items():
             self.assertEqual(model["status"], model_quality.quality_summary(model_id)["status"], model_id)
             self.assertEqual(model["hidden"], 0, model_id)
-        self.assertEqual(by_id["index-translate-9b"]["status"], quality.VENDOR_ONLY)
+        # Round 1 gave index-translate-9b a measured check rating beside its vendor figures; hy-mt2-7b is vendor-only.
+        self.assertEqual(by_id["index-translate-9b"]["status"], quality.MEASURED)
+        self.assertEqual(by_id["hy-mt2-7b"]["status"], quality.VENDOR_ONLY)
         self.assertTrue(any(r["approximate"] for r in by_id["nllb-200"]["records"]))
 
     def test_vendor_record_needs_value_and_reference(self):
