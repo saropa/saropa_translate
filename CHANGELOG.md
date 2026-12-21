@@ -47,10 +47,7 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - Hy-MT3-7B added to the model list and to Compare Models (contestant H) with its own prompt format, card sampling and an 8192 context; it is never picked automatically.
 - Whitespace and line-break repair on every engine answer before it is checked, in the translation run and in Compare Models: the English text's exact leading and trailing whitespace and its line-break form (typed `\n` against a real line break, CRLF against LF) are restored where the count already matches, repaired answers are flagged, and Compare Models lists them under "Repaired whitespace"; interior line-break count mismatches are never guessed and still fail.
 - Check > Logs and the browser Logs page also list the helper's JSON records, the setup changes, the model server and install logs, the error record (errors.log) and each Compare Models run's results, newest first, each in words with a neutral status.
-<<<<<<< HEAD
 - Hy-MT3-7B and Hy-MT2-7B now run in their own format in real runs: one user message, no system message, the card's sampling (0.7, 0.6, 20, 1.05), a context window of at least 8192 for Hy-MT3, and no thinking field in the request; the run log names the model and format, and says in plain words when batches were asked for but the model is sent one string per request.
-=======
->>>>>>> 426c0be73 (fix: status bar item shows only its icon in every state)
 
 ### Fixed
 
@@ -58,17 +55,13 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - The helper no longer leaks the graphics card lock: an error between taking the lock and the run (opening the job log, the status write, a child's log or start) left it held with no job running, so no other tool could use the card until the helper ended; the lock is now released on every path out of a job.
 - The helper released the graphics card lock twice at the normal end of a job; the second release is now skipped.
 - `daemon status` no longer shows an hours-old "idle" while the helper translates: the status file was rewritten only when a poll ended, and a poll that runs a job lasts the whole job; it is now rewritten every 30 seconds while a job runs.
-<<<<<<< HEAD
 - A terminal command that could not queue its job no longer says "The daemon is not running" for every failure; it names which of four things happened: no helper is running, the helper did not answer in time and may still have added the job (check Activity or the job list before running again), the helper refused with its reason, or a new helper replaced it while the command was sent.
 - Compare Models' "passed before the automatic fixes" figure was a copy of the repaired pass count for a run scored live; the run now records how many hard failures each repaired answer had before the repair, and a re-score keeps the answer as the model gave it.
 - A job the helper accepted is no longer reported to the terminal as refused when writing its record to the daemon log fails, which made the command get re-run and queue the job twice.
 - A terminal command whose connection was refused no longer says the job may be in the line when a new helper started meanwhile; the request never reached any helper.
 - The default model no longer shows the state "unknown" with the line "the card was not read" when the card was read: a default whose registry row has no memory figure (Index-Translate-9B, Hy-MT3-7B) is now "current" when it is installed and nothing newer that fits replaces it; "unknown" now only means the card could not be read.
 - The graphics card lock holder record is no longer deleted by a reader that read a dead holder's record just before a new holder wrote its own: the removal claims the file by an atomic rename and puts a record that is not the dead holder's back; the helper's held-line status text and its held check now read the queue under its lock, since the status beat thread shares the queue with the poll thread.
-=======
 - The status bar item shows only its icon in every state: the word "Activity" and the activity line no longer sit beside the icon; the status is in the hover tooltip.
-- A terminal command that could not queue its job no longer says "The daemon is not running" for every failure; it names which of four things happened: no helper is running, the helper did not answer in time and may still have added the job (check Activity or the job list before running again), the helper refused with its reason, or a new helper replaced it while the command was sent.
->>>>>>> 426c0be73 (fix: status bar item shows only its icon in every state)
 
 ### Updated
 
@@ -77,10 +70,7 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - Waiting job rows and the run log's last line give a plain-words reason with its numbers ("Waiting for memory: 7.99 GB free, needs 8.0 GB"), and the run log starts with the memory the job was admitted on.
 - The held line's text says the whole line is stopped, which job caused it and when the helper restarted, that nothing else starts until Resume Line is pressed on Activity, and which jobs Resume Line will start.
 - The run log's line for a string the ladder held back names the checks that failed, the model, the attempts and the ladder step ("held back (checks failed: length, placeholder_parity); model qwen3.5:9b, attempts 3, ladder step 4") instead of `stalled: parked:findings`; `stalled` stays for a real no-tokens stall.
-<<<<<<< HEAD
 - Index-Translate-9B runs differently: the hub now sends it the format it was rated in, the constrained template in one user message without a system message, with Chinese language names, the card's greedy sampling (temperature 0) and spans shown as written (native mode); a string with nothing to constrain used to get the card's bare line, which the rating never used.
-=======
->>>>>>> 426c0be73 (fix: status bar item shows only its icon in every state)
 
 ### Internal
 
@@ -94,12 +84,9 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 - Rating data: the quality store importer accepts the `rating_out_of_10` metric (null under 40 tested strings) with optional `note_lines`; `bench_report --out` writes `rating.v1.json`; `engines status` model rows carry `measured.rating`; `models quality-import` gains `--json`; new `models quality-undo` removes the records of an import still stored unchanged and refuses when one was replaced since; bench-report.v1 gains `num_ctx` and repaired counts per model; documented in docs/contracts/bench-rating.v1.md.
 - Round 1 data: twelve rated records (overall and he, de, ja per model) for qwen3.5:9b, Index-Translate-9B and Hy-MT3-7B imported from the 501-row round 1 set.
 - Docs: analyses of the model upgrade plan (review and full response), the round 1 results, the logging audit of every stage and the 2026-12-20 incidents, and the Compare Models gaps with the default picker and rating design (docs/analysis/).
-<<<<<<< HEAD
 - Tests updated for the round 1 rating import: Index-Translate-9B reads measured beside its vendor figures, and the tracked quality store is checked as the seed import plus the rating records; new tests cover the before-repair count, the refused-connection cause and the failing acceptance record.
 - Model profiles (`hub/prompts/profiles.py`) hold each model family's wording, message assembly, language-name table, sampling, context floor and thinking flag once, and both the benchmark adapters and the hub adapters use them, so a rating and a real run cannot drift apart; the benchmark's Chinese language names now read the hub's table.
 - Profiled models (Index-Translate-9B, Hy-MT3-7B, Hy-MT2-7B) store their profile and its revision in the prompt version of each value they make (`13+hy-mt3-7b.1`) instead of a `PROMPT_VERSION` bump, which would have sent every held text of every model again; the held-text rule reads only the global part, so no held text is released. Hy-MT3 and Hy-MT2 send the keep-the-edge-spaces line from the shared profile wording, as the benchmark adapters do (the hub cuts edge spaces before the prompt, so a run rarely needs it), and the parity test covers edge-space, plural and plain strings for all three profiled models.
-=======
->>>>>>> 426c0be73 (fix: status bar item shows only its icon in every state)
 
 ---
 
