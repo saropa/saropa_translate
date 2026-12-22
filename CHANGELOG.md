@@ -47,6 +47,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
 
 ### Fixed
+- Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
 
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
 - The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.

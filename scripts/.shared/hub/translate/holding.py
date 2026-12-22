@@ -94,10 +94,11 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
     slots: list[tuple[int | None, str | None]] = []
     for item, result in pairs:
         parked = result.status == eb.PARKED
-        # An identical answer the ladder accepted (two asks, Latin script) is remembered BEFORE the write gate
-        # judges it, so the gate and every later run treat that English text as this string's translation.
+        # An identical answer the ladder accepted (two asks, Latin script) counts only provisionally: the write
+        # gate sees it, but it is saved for later runs only once the gate passed and wrote the string (see
+        # _settle_echo). A held string therefore never stays pre-approved.
         if not parked and result.meta.get("echo_accepted"):
-            EchoStore.for_project(project.root).remember(
+            EchoStore.for_project(project.root).provisional(
                 StringId(item.ref.path, item.key, item.locale), item.request.english)
         answer = result.meta.get("answer") if parked else result.value
         value, extra = None, {}
@@ -272,22 +273,39 @@ def migrate(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: 
     return (runner.WRITTEN if done.changed else runner.UNCHANGED), None
 
 
+def _settle_echo(project: ProjectRef, row: Row, written: bool) -> None:
+    """Save the row's provisional echo acceptance when its text was written; drop it otherwise (gate held it)."""
+    echoes = EchoStore.for_project(project.root)
+    sid = StringId(row.resource, row.key, row.locale)
+    if written:
+        echoes.promote(sid, row.english)
+    else:
+        echoes.discard(sid, row.english)
+
+
 def process(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: Row, run_id: str,
             ref=None) -> tuple[str, str | None]:
     """Audit one waiting row, then write it or keep it; ``(outcome, detail)`` in a run's own words."""
     ref = ref or _ref(project, row)
     verdict = audit(project, row, ref, run_id)
     if verdict.state == STALE:
+        _settle_echo(project, row, False)
         store.set_stale(row.id, ", ".join(verdict.reasons))
         # The write path's own code, so every caller words it as before.
         return runner.REFUSED, CHANGED_SINCE_PLAN
     if verdict.state == REFUSED:
+        _settle_echo(project, row, False)
         store.set_refused(row.id, verdict.reasons)
         return runner.REFUSED, ", ".join(verdict.reasons)
     if verdict.state == HELD:
+        # Held by the gate: the ladder's acceptance must not outlive the hold.
+        _settle_echo(project, row, False)
         return hold(project, store, parking, row, verdict, run_id, ref)
     store.set_verdict(row.id, PASSED, VALIDATOR_VERSION, [], _dicts(verdict.soft()))
-    return migrate(project, store, parking, row, verdict, run_id, ref)
+    outcome, detail = migrate(project, store, parking, row, verdict, run_id, ref)
+    # Migrate's own gate still saw the provisional acceptance; it is kept only when the text reached the file.
+    _settle_echo(project, row, outcome in (runner.WRITTEN, runner.UNCHANGED))
+    return outcome, detail
 
 
 def settle(project: ProjectRef, store: HoldingStore, parking: ParkingLot, item, result: eb.TranslateResult,
