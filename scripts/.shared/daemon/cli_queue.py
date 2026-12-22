@@ -78,6 +78,9 @@ def queue_kind(name: str, args: list[str]) -> str | None:
         return "translate"
     if name == "redo" and first == "run":
         return "redo"
+    # A try in every language is one model job; the helper lists it with the other trials.
+    if name == "try":
+        return "trial"
     if name == "bench_run":
         return "compare"
     if name == "bench_speed" and "--report" not in flags:
@@ -294,10 +297,14 @@ def route(name: str, rest: list[str], *, hub_root: Path, scripts: Path, environ:
                 say_err(t("daemon.cli.queue.no_helper"))
                 return EXIT_FAILED, args
             sleep(FOLLOW_SECONDS)
+    # A try names its project first, as a run does; its job kind (trial) reads --project only.
+    project = project_of(kind, args) if name != "try" else next(iter(args[:1]), None)
+    if project is not None and project.startswith("-"):
+        project = None
     answer = helper.act({"kind": "jobs.queue_job", "job_kind": kind, "consent": "terminal",
                          "command": {"script": "translate", "args": [name, *args]},
                          "label": " ".join([name, *args])[:200], "locales": locales_of(args),
-                         **({"project": project_of(kind, args)} if project_of(kind, args) else {})})
+                         **({"project": project} if project else {})})
     result = (answer or {}).get("result") if (answer or {}).get("ok") else None
     if not result or not result.get("job_id"):
         say_err(refusal_text(answer, getattr(helper, "failure", None), hub_root))

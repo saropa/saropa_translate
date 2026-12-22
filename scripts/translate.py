@@ -260,6 +260,10 @@ COMMANDS: tuple[Command, ...] = (
     # port that held the name is retired. "translate" stays as an alias. --dry-run
     # prints the estimate and every request and contacts nothing; a real run
     # needs the owner's go-ahead.
+    # Owner plan: a few texts in every language, nothing saved, one verdict per language.
+    Command("try", "hub", "try",
+            "Try a few texts in every language of a project and report a verdict per language; nothing is saved",
+            "a model run: owner go-ahead for this run (exit 7 without it); writes nothing", "writes"),
     Command("run", "hub", "run",
             "Translate a project's strings: estimate first, then the model; --dry-run contacts nothing",
             "real run: approved project + owner go-ahead, no agent env vars; writes through commit_value with a backup",

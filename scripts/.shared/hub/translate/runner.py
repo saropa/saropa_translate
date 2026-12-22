@@ -300,7 +300,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
              resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False,
-             duplicates=None, fixed_out: list | None = None) -> RunPlan:
+             duplicates=None, fixed_out: list | None = None, hold: bool = True) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
 
     *nearby* sends each string with a few trusted translations of its screen
@@ -314,6 +314,9 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
     *hub* is the tool's settings folder the run uses (None: the default). Fix (review): the level rows read
     "It's Fine" acceptances from the default folder only, so a run under ``--settings-dir`` judged texts
     against another folder's acceptances.
+
+    *hold* False plans a held text like any other (``translate.py try``, which asks what the model does now
+    and writes nothing).
 
     *count_unassigned* is for the dry run only: a string whose locale has no model is
     counted in ``plan.unassigned`` instead of refusing, so a screen can show what waits
@@ -393,7 +396,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         # hold does not apply there; it is the way to try a held text once more on purpose.
         # The plan contacts nothing, so the model's digest is unknown here: the hold is judged by tag
         # (held_reason degrades that way); release_held checks the digest once a run has loaded the model.
-        if model and not keys and held_reason(park, row.english, model, has_brand=_brand_probe(project.config, row.english)):
+        if hold and model and not keys and held_reason(park, row.english, model, has_brand=_brand_probe(project.config, row.english)):
             plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
             mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
             work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
@@ -855,7 +858,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
             should_pause: Callable[[], bool] | None = None,
             pause_at_language: Callable[[], bool] | None = None,
             keep: list[dict] | None = None,
-            holding: holding_store.HoldingStore | None = None) -> RunReport:
+            holding: holding_store.HoldingStore | None = None, memory: bool = True) -> RunReport:
     """Translate, stage, audit and write (or park), in plan order; stops at the first transient failure.
 
     *holding* is the project's holding database (None: the one in the tool's
@@ -870,6 +873,9 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     changes. Passing answers are reported ``KEPT``, failed ones ``PARKED``.
     ``hub.translate.preview.accept`` writes the kept answers later, through
     ``commit_value`` with a backup, so Undo works as for any run.
+
+    *memory* False sends every text to the model, the translation memory not asked (``translate.py try``:
+    a remembered answer would say nothing about whether the model works).
 
     *create_missing* lets a passing value create its locale file when the
     file does not exist yet (``commit_value``); the ``run`` command sets it.
@@ -893,7 +899,7 @@ def execute(plan: RunPlan, engine: eb.Engine, *, run_id: str,
     # and answers the memory marked bad are held back. Without the memory (or its service) this is the
     # engine itself, so a run behaves exactly as before.
     # The settings are read only when the memory is in use, so a PC without it pays nothing.
-    if tm_reuse.tm_sync.in_use():
+    if memory and tm_reuse.tm_sync.in_use():
         engine = tm_reuse.wrap(engine, plan.project.name,
                                project_settings(hub_paths.hub_root(), plan.project.name))
     parking = ParkingLot.for_project(plan.project.root)

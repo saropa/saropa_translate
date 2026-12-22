@@ -21,7 +21,7 @@ Companion sources: `scripts/README.md` (one row per command), `docs/analysis/cli
 `translate.py COMMAND [args]` (`translate.py --help` lists every command by group; `translate.py COMMAND --help` lists its flags). With no command on an interactive console a numbered menu opens. Command groups printed by `--help`: Checks, Engines and models, Benchmarks, Keys and setup, Projects and audits, Translation and writes, Hub settings and daemon. The table of commands is `COMMANDS` in `scripts/translate.py`; commands in `scripts/.shared/hub/cli/` are auto-discovered, so a new module appears without a table edit.
 
 - `--settings-dir DIR` (on `daemon`, and passed through the dispatcher to the others) points the command at another hub folder; an empty folder behaves as a PC with no helper.
-- Job-kind commands typed in a terminal (`run`, `redo run`, `bench_*`, `engines pull|remove|trial`, `llamacpp download|install`, `semantic_check`) are handed to the running helper's line and followed there; `--no-queue` and `--detach` change that; `SAROPA_TRANSLATE_NO_QUEUE=1` runs in-process (the tests set it).
+- Job-kind commands typed in a terminal (`run`, `try`, `redo run`, `bench_*`, `engines pull|remove|trial`, `llamacpp download|install`, `semantic_check`) are handed to the running helper's line and followed there; `--no-queue` and `--detach` change that; `SAROPA_TRANSLATE_NO_QUEUE=1` runs in-process (the tests set it).
 - Model-run commands need the owner go-ahead (`SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process) and refuse in agent sessions. This page never sets it.
 - Prompts remain in `keys set` (hidden prompt), `setup fix` (typed yes), `projects approve` (`--yes` exists), `settings set` (`--yes` exists) and `daemon serve` (blocks until Ctrl+C).
 
@@ -133,6 +133,7 @@ Source: `docs/analysis/cli-and-remote-coverage.md` section 3 (read from names an
 | `refresh`, `refreshScreen`, `refreshSetup/Pc/Audit/Run` | the read command of each check kind (`status`, `doctor`, `setup check`, `pc_profile`, ...) |
 | `checkSetup`, `fixSetupItem` | `setup check`, `setup fix` (typed yes) |
 | `translateNow`, `prepareRun` | `run`, `run --preview` (owner go-ahead) |
+| Try {count} Texts (Translate and Models screens) | `try <project> --per-language 5` (owner go-ahead) |
 | `stopRun` | `daemon jobs cancel JOB_ID --yes` / `kill` |
 | `pauseRun`, `pauseRunAfterLanguage`, `keepRunGoing`, `resumeRun` | `daemon jobs pause [--after-language]` / `resume` |
 | `reviewProposals` | `daemon proposals list` / `accept` / `reject --yes` |
@@ -155,6 +156,16 @@ Read from code (`daemon/server.py`, `daemon/cli_queue.py`); no network test exis
 - MCP: stdio only, no port; gated by the `agents.access` setting.
 - Headless over SSH: every CLI command is non-GUI, so `ssh HOST python translate.py daemon jobs list --json` and `ssh HOST python translate.py mcp` follow from the design. **Unverified in practice**: no SSH run was made. An SSH port forward (`ssh -L N:127.0.0.1:N`) with the same local port should pass the Host check; **unverified**. The Windows-only parts (`signals_windows`, process-tree kill) on other systems: **unverified**.
 - An off-box client can match the extension only by speaking the HTTP protocol with the token; no client or protocol page exists (gap 6 of the coverage doc). Opening a non-loopback bind needs TLS and a persistent token first and is an owner decision.
+
+## `try`: a few texts in every language
+
+```
+translate.py try <project> [--per-language 5|20] [--locale TAG ...] [--json [--partial]]
+```
+
+Each language's chosen model translates 5 (or 20) of the project's texts; the answers are judged with the write path's checks. Nothing is saved: no project file, translation memory, provenance, parked list, remembered echo, preview or measured-size record. Waiting texts come first; a language with too few has translated texts translated again. The checks find broken output, not wrong meaning. A real model runs, so the owner's go-ahead for that run is required (exit 7 without it, and in an agent session). Exit 1 when something stopped a language (Ctrl+C, a stopped model program, a model that would not load, the GPU lock held).
+
+`--json` prints one `try-texts.v1` document (`docs/contracts/try-texts.v1.md`). `--partial` adds one line per finished language (the result so far, without texts); the last line is the whole result.
 
 ## Benchmark commands
 

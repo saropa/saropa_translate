@@ -1033,11 +1033,11 @@ def record_run(root: Path, project: ProjectRef) -> None:
         _common.err(t("cli.progress.not_recorded", project=project.name, detail=problem))
 
 
-def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead,
-              root: Path | None = None, pause_file: Path | None = None, keep: list[dict] | None = None) -> int:
-    """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only.
+def build_backend(settings: engine_settings.EngineSettings, go: GoAhead, root: Path | None, sizes=None):
+    """The real backend of a model run: Ollama with the live memory check, llama.cpp for ``@llama.cpp`` models.
 
-    *keep* makes it a preview (run_preview): answers are kept there and nothing is written.
+    One place for ``run`` and ``try``, so both load a model the same way. *sizes* replaces the measured-size
+    store (``try`` passes a read-only one, since it saves nothing).
     """
     from hub.engines.loaded_sizes import LoadedSizes  # noqa: PLC0415
     from hub.engines.ollama import (  # noqa: PLC0415
@@ -1052,8 +1052,17 @@ def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go
     backend = OllamaBackend(client, resources=resources, think_off=settings.think_off,
                             offload_ok=tuple(settings.offload_models), stream=settings.stream,
                             stall_seconds=float(settings.stall_seconds),
-                            sizes=LoadedSizes(hub_root))
-    backend = route.wrap(backend, settings, go, resources, hub_root)
+                            sizes=sizes if sizes is not None else LoadedSizes(hub_root))
+    return route.wrap(backend, settings, go, resources, hub_root)
+
+
+def _dispatch(plan: runner.RunPlan, settings: engine_settings.EngineSettings, go: GoAhead,
+              root: Path | None = None, pause_file: Path | None = None, keep: list[dict] | None = None) -> int:
+    """Real run, one model at a time (plan 5.6: one model loaded at once). Owner's PC only.
+
+    *keep* makes it a preview (run_preview): answers are kept there and nothing is written.
+    """
+    backend = build_backend(settings, go, root)
     return run_models(plan, settings, backend, plan.run_id or new_run_id(), pause_requested(pause_file),
                       pause_at_language=pause_requested(pause_file, PAUSE_LANGUAGE), keep=keep)
 

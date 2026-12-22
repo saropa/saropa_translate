@@ -37,6 +37,10 @@ SAMPLES: dict[str, list[str]] = {
     schema.KIND_INSTALL_ENGINE: ["llamacpp", "install"],
     schema.KIND_AFTER_RUN: ["after_run", "demo", "run-auto"],
 }
+# Further commands that share a kind with a sample above, so each command of a kind is parsed too.
+MORE_SAMPLES: tuple[tuple[str, list[str]], ...] = (
+    (schema.KIND_TRIAL, ["try", "demo", "--per-language", "20", "--json", "--partial"]),
+)
 # Kinds that never run a ``translate.py`` child.
 NO_CHILD_COMMAND = frozenset({schema.KIND_COMMIT})
 # Kinds the runner tells to stop at a pause file; only these may be given ``--pause-file``.
@@ -95,7 +99,7 @@ class ChildArgsParse(unittest.TestCase):
 
     def test_every_kind_parses_with_the_runner_arguments(self) -> None:
         """Click consent is the case that adds the most to the line, so it is the one parsed."""
-        for kind, command in SAMPLES.items():
+        for kind, command in (*SAMPLES.items(), *MORE_SAMPLES):
             with self.subTest(kind=kind):
                 job = {"schema": schema.SCHEMA_V2, "kind": kind, "command": {"script": "translate", "args": command},
                        "consent": {"by": schema.CONSENT_CLICK}}
@@ -109,7 +113,7 @@ class ChildArgsParse(unittest.TestCase):
 
     def test_flag_only_where_the_command_declares_it(self) -> None:
         """The go-ahead flag reaches the two bench commands and nothing else (a trial must never carry it)."""
-        for kind, command in SAMPLES.items():
+        for kind, command in (*SAMPLES.items(), *MORE_SAMPLES):
             with self.subTest(kind=kind):
                 job = {"schema": schema.SCHEMA_V2, "kind": kind, "command": {"script": "translate", "args": command},
                        "consent": {"by": schema.CONSENT_CLICK}}
