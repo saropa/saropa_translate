@@ -12,6 +12,7 @@ Companion sources: `scripts/README.md` (one row per command), `docs/analysis/cli
 - `daemon jobs`, `daemon logs`, `daemon proposals`
 - Extension commands and their CLI equivalents
 - Remote operation
+- `try`: a few texts in every language
 - Benchmark commands
 - Engines commands (the rest of this page)
 - Testing it

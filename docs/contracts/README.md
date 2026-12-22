@@ -88,6 +88,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 | [pc-profile.md](pc-profile.md) | `pc_profile --json`, `pc_profile --live --json` |
 | [setup-check.md](setup-check.md) | `setup check --json` |
 | [qa-queue.v1.md](qa-queue.v1.md) | `findings qa --format json` |
+| [try-texts.v1.md](try-texts.v1.md) | `try <project> --json` |
 
 ## Without JSON output
 
