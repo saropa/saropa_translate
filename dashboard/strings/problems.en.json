@@ -319,7 +319,6 @@
   "problems.export.origin_ai": "AI",
   "problems.export.origin_person": "A person",
   "problems.export.open": "Open File",
-  "problems.copy_path": "Copy Path",
   "problems.export.import": "Import Corrections…",
   "problems.export.refused": "Rows not imported",
   "problems.export.accept": "Accept as Translated",

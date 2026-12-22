@@ -306,7 +306,7 @@ describe("a thrown value in words", () => {
   it("words the clean-up after a run with the hand-over file's full path and Copy Path", () => {
     const both = causeText(t, { code: "run_cleanup", facts: { fixed: 12, left: 3, file: "D:/data/failed.md" } });
     assert.equal(both.line, "12 broken texts were fixed by rule after the run. 3 texts still fail. They are listed in the hand-over file: D:/data/failed.md");
-    assert.deepEqual(both.action, { label: "Copy Path", copy: "D:/data/failed.md" });
+    assert.deepEqual(both.action, { label: "Copy Path", copy: "D:/data/failed.md", isPath: true });
     const one = causeText(t, { code: "run_cleanup", facts: { fixed: 0, left: 1, file: "D:/data/failed.md" } });
     assert.equal(one.line, "1 text still fails. It is listed in the hand-over file: D:/data/failed.md");
     const clean = causeText(t, { code: "run_cleanup", facts: { fixed: 1, left: 0 } });

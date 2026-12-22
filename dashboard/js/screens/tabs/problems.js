@@ -1897,7 +1897,7 @@
           children.push(el("div", { class: "pr-line pr-path" }, [
             el("span", { class: "kit-muted", text: t("problems.failed.file") }),
             el("code", { class: "kit-path", text: f.latest.mdPath }),
-            kit.fixButton({ label: t("problems.copy_path"), copy: f.latest.mdPath }, {})]));
+            kit.fixButton({ /* icon-only Copy Path: its name is the title and aria-label (kit.copyPathButton) */ isPath: true, copy: f.latest.mdPath }, {})]));
         }
       }
       if (f.note) {
@@ -2170,7 +2170,7 @@
           kids.push(kit.button({ copyPath: true, label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             ariaLabel: t("problems.brief.open_file_aria", { file: n.path }), onClick: function () { ctx.openRef(n.ref); } }));
         }
-        kids.push(kit.fixButton({ label: t("problems.copy_path"), copy: n.path }, {}));
+        kids.push(kit.fixButton({ /* icon-only Copy Path: its name is the title and aria-label (kit.copyPathButton) */ isPath: true, copy: n.path }, {}));
       }
       if (n.logRef) {
         kids.push(kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
@@ -2201,7 +2201,7 @@
       // One plain sentence: where the brief goes and what happens next.
       if (!guided) { out.push(el("p", { class: "kit-muted", text: t("problems.brief.how") })); }
       out.push(el("div", { class: "pr-line pr-path" }, [el("span", { class: "kit-muted", text: t("problems.brief.file") }),
-        el("code", { class: "kit-path", text: b.mdPath }), kit.fixButton({ label: t("problems.copy_path"), copy: b.mdPath }, {})]));
+        el("code", { class: "kit-path", text: b.mdPath }), kit.fixButton({ /* icon-only Copy Path: its name is the title and aria-label (kit.copyPathButton) */ isPath: true, copy: b.mdPath }, {})]));
       if (b.files.length) {
         const rows = b.files.map(function (f) {
           return el("div", { class: "pr-line pr-path" }, [el("code", { class: "kit-path", text: f.path }),
@@ -3865,7 +3865,7 @@
         out.push(el("div", { class: "pr-export-result", role: "status" }, [
           el("span", { class: "pr-notice-text", text: done.text }),
           kit.button({ copyPath: true, label: t("problems.export.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(done.ref); } }),
-          done.path ? kit.fixButton({ label: t("problems.copy_path"), copy: done.path }, {}) : null,
+          done.path ? kit.fixButton({ /* icon-only Copy Path: its name is the title and aria-label (kit.copyPathButton) */ isPath: true, copy: done.path }, {}) : null,
           origins,
           kit.button({ label: t("problems.export.import"), icon: "cloud-download", onClick: function () { ctx.op("importCorrections", { origin: exportOrigin }); } }),
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismissExport"); })]));

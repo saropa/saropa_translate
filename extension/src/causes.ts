@@ -31,6 +31,8 @@ export interface Fix {
   line?: number;
   /** Or put this command on the clipboard: a shell command is never part of a failure's sentence (guide 7.15). */
   copy?: string;
+  /** The copied text is a file's path: the screen draws the icon-only Copy Path button, never a text label (owner rule). */
+  isPath?: true;
   /**
    * Or act in place (screens/ollamaStart.ts START_OLLAMA_OP): the screen gets a one-click token, so the
    * fix runs where the cause is shown instead of sending the person to another tab (owner bug report).
@@ -148,6 +150,8 @@ export interface ScreenFix {
   ref?: string;
   /** A command the button copies. */
   copy?: string;
+  /** The copied text is a file's path (Fix.isPath): drawn as the icon-only Copy Path button. */
+  isPath?: true;
   /** A one-click token: the screen sends it back as a confirm from a real click (Start Ollama in place). */
   token?: string;
   /** Why the last click on this button started nothing, shown under it; absent otherwise. */
@@ -708,7 +712,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       if (file && left) {
         return made(both(left === 1 ? t("1 text still fails. It is listed in the hand-over file: {file}", { file })
           : t("{count} texts still fail. They are listed in the hand-over file: {file}", { count: left, file })),
-          t("Give that file to an AI to fix."), { label: t("Copy Path"), copy: file });
+          t("Give that file to an AI to fix."), { label: t("Copy Path"), copy: file, isPath: true });
       }
       if (raw) {
         return made(both(t("The clean-up after the run did not finish: {detail}", { detail })), t("Run the check again on [Problems](tab:problems)."), problems());
@@ -825,7 +829,8 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
   }
   // A command to copy needs nothing from the extension: the screen puts it on the clipboard itself.
   if (action.copy) {
-    return { label: action.label, copy: action.copy };
+    // isPath carried over so the screen draws the icon-only Copy Path button instead of a text button.
+    return { label: action.label, copy: action.copy, ...(action.isPath ? { isPath: true as const } : {}) };
   }
   if (action.file) {
     const token = fileToken(where, action.file, action.line);
