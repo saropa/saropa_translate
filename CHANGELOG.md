@@ -38,7 +38,6 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ## [0.14.0] - Unreleased
 
 Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
-- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
 
 ### Added
 
@@ -46,10 +45,20 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 - The "ARB files with CRLF line endings" finding now has a Normalize Line Endings button on the Issues screen: one click rewrites every CRLF ARB file it counts with LF (byte order mark and all other bytes kept), keeps a backup, shows Undo in the same card, and reports the file count with a link to each file.
+- Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
 
 ### Fixed
+- Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
+- Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
 
 - The Models tab no longer lists a llama.cpp model that is not downloaded under "Downloaded" (it counted as downloaded whenever the program was ready; now at least one size must be on disk), and each size row reads "UD-IQ4_XS (Best)" with a "18.8 GB memory" pill, a single warning marker whose tooltip says what to do when memory is short, and no "Not downloaded" text beside its Download button.
+- The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
+- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
+- Make Judging Sheets no longer writes an empty or English-less sheet and calls it ready: a comparison with no finished answers, only empty answers, or run with a different test set now stops with a plain message (what is missing, a link to This PC > Models to run or pick it), and empty answers are left off the sheet.
+- The Models tab's Go Back button now has a sentence above it saying which model is the default now, that Make Default changed it from the earlier one, and what Go Back does, instead of the bare "Go Back to Qwen 3.5, 9B".
+- The Models tab now shows a rating on the larger model's card too (its Ollama row skipped it, so the main model never showed a rating); a model with none says to tick Compare on one of its sizes and press Compare.
+- Models tab: a model on this PC that fits the graphics card now has a visible Use This Model button on its row (the choice was only in the hidden "..." menu, so clicking a model chose nothing), and the Translate screen's "choose a smaller model" lines link to the Models tab where it is chosen.
+- Models: Use This Model and Make Default on a model row now say "Default is now ..." with Undo in the row's own card (the model table or the larger model's card); before, the notice appeared only at the top of the page, far from the button, so the click looked like it did nothing.
 - The Problems window no longer floods with about 20,000 false "wrong script" findings: Greek, Bulgarian and Tamil were checked as Latin-script languages, so every correct text was flagged; they are now judged by their own script. Each file also lists at most 25 entries (most severe first) with identical entries merged, and the rest become one entry that names the causes by rule and points to the Problems screen to review and fix them together.
 - The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (tsc, vsce, jest, npm run/publish and similar) count, Claude Code and language servers are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
@@ -65,6 +74,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
 - The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
 - The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
+- Models: pressing Compare no longer ends in "could not be counted" while a translation or another model run is going; the request count loads no model, so it is no longer treated as a second model run.
 - The plural-forms scan's 30-second bound per file can no longer fail the whole check: a file stuck in one text is now read in its own worker and abandoned on timeout (no exception is injected into the scan any more), so a timeout landing just as a file finishes keeps that file's result and the other files are still checked.
 - A change to the brand list settings made in the same process (settings store, brand editor, project override) is now seen by the very next parse instead of after the one-second stat window.
 - The stopped-check sentences for the Failed texts and AI brief cards now say "Try Again", the name of the button on those cards, instead of "Refresh".
@@ -80,12 +90,14 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - "Open the log" in error toasts and failure cards now opens that failure's own log, not the newest one.
 - `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` links now open in the extension (the manifest activates on `onUri`, and the handler serves both paths).
 - Check failures no longer show an exit code ("its command failed" with the log linked), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
+- Fullwidth check and repair: fullwidth letters and digits now get their ASCII fix (no finding without a fix), and a fullwidth colon between digits (`10：30`) maps to `:` with no space; the key scan also reads `_t(` calls
 
 ### Updated
 
 - `publish.py` now installs `extension/node_modules` itself before the checks, tests and package when it is missing, empty, older than `package.json` or `package-lock.json`, or lacks tsc or vsce: `npm ci` with a lock file, else `npm install`, skipped when current, and a failure says what failed, why and what to do with the folder and log as links.
 - Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
 - File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
+- Copy Path is now an icon-only button on every screen, including the Problems report paths that still showed a text label; its name moved into the tooltip and screen-reader label, and the check or cross icon still says whether the path was copied.
 
 ### Internal
 

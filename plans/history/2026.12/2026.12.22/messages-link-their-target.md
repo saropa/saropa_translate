@@ -1,6 +1,6 @@
 # Messages link their target
 
-Status: code and unit tests written; TypeScript build and extension tests not run (no `extension/node_modules`). Not committed.
+Status: done and pushed to main. TypeScript build clean; focused extension and Python tests pass.
 
 ## What changed
 
@@ -34,7 +34,10 @@ Status: code and unit tests written; TypeScript build and extension tests not ru
 
 - Python (D:\Tools\Python\Python314\python.exe, free RAM 6.3 GB, each file by path): `test_linkmark.py` 13 OK; `test_entry_log.py` 10 OK; `test_node_deps.py` 14 OK; `test_failed_report.py` 13 OK; `test_report_text.py` 26 OK.
 - The new `tab:` / `here:` guard logic was replayed in Python against the 285 links in the English catalogs: 0 unresolved after the `lang:maybe_used` group id fix (the replay is not the TypeScript test).
-- Extension TypeScript build and node tests: not run. `extension/node_modules/typescript/bin/tsc` is absent and installing is not permitted. Unverified: compile of `uriHandler.ts`, `errorWords.guards.test.ts`, `finish.checks.test.ts`, `uriHandler.test.ts`; the exit-code guard now passing; `benchmark.screen.test.ts` size labels (not investigated).
+- Extension `npx tsc -p .` in `extension/`: no errors.
+- Extension node tests (`node --test out/test/unit/<name>.test.js`, one file each), pass counts: uriHandler 7, errorWords.guards 27, finish.checks 25, notifier 43, statusBar 42, statusMenu 6, benchmark.screen 47, after.tab 32, engines.screen 104, issues.screen 39, languages.density 20, problems.screen 86, settings.tab 204, causes 28, problemsPanel 34, suite 33, engines.blobs 63, benchmark.ratings 16. 0 failures. benchmark.screen showed 1 failure once while another session rebuilt `out/`; three reruns passed 47 of 47.
+- Python rerun: `test_linkmark.py` 13, `test_adapters_render.py` 20, `test_report_text.py` 26, all OK.
+- `scripts/build.py check`: static guards pass for this work; the one failing guard (`write_source_scan`) names `hub/issues/ts_fix_list.py`, which this work did not add.
 
 ## Remaining gaps
 

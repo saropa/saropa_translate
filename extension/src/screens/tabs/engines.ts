@@ -249,6 +249,13 @@ export interface ModelRow {
   fix: ViewAction | null;
   /** String key of the plain sentence that says what to do when no button can do it (a model too big for the card). */
   fixText: string | null;
+  /**
+   * The visible "Use This Model" act of a model on this PC that fits the card and is not in use. Root cause of the
+   * owner bug "clicking a model on the Models tab does not choose it": the only control that made a model the one
+   * translations use sat inside the hidden "..." menu, so a row offered no visible choice. Null when the model
+   * cannot be chosen (in use, not on this PC, too big, a local file).
+   */
+  use: ViewAction | null;
 }
 
 /** The upgrade card (plan 8): a better measured model fits this PC. */
@@ -297,6 +304,12 @@ export interface OllamaTooOld {
 
 /** After a default change: go back, remove the old model, find texts made by the old one. */
 export interface FollowUps {
+  /**
+   * Plain sentence facts for the Go Back button: the model that is the default now, the one Go Back returns to and
+   * whether that one was the automatic pick. Null when no Go Back is offered. Fix: the button read "Go Back to X"
+   * with no word on what it went back from or why.
+   */
+  goBackWhy: { current: string; previous: string; auto: boolean } | null;
   goBack: ViewAction | null;
   remove: { action: ViewAction; endsGoBack: boolean }[];
   oldTexts: number | null;
@@ -313,6 +326,8 @@ export interface DefaultChange {
   undo: ViewAction | null;
   /** Dismiss the notice (clears the Undo too). */
   dismiss: ViewAction;
+  /** The card the click was made in, so the screen draws the notice there; null: the top part of the page. */
+  anchor?: DefaultCard | null;
 }
 
 /** The cards a default change can be clicked in: every download card, and the follow-up section (Go Back). */
@@ -353,6 +368,12 @@ interface DefaultChangeMemory {
    * saved by an older build: then the Undo is offered as before.
    */
   tag?: string;
+  /**
+   * The card the click was made in. Fix: the success notice was always drawn in the top part of the page, so a click
+   * on a row of the model table, far below, showed nothing next to the button and read as "does nothing". The notice
+   * now opens in the card of the click. Absent in memory saved by an older build: then the top part is used.
+   */
+  anchor?: DefaultCard;
 }
 
 /** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
@@ -600,6 +621,8 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   }
   return {
     tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,
+    // The row's own make-default action, drawn as a visible button (see ModelRow.use).
+    use: actions.find((a) => a.op === "makeDefault") || null,
     installed: r.installed, sizeText: gbText(r.installed_size_bytes) || r.download_text, build: r.installed_build,
     installedDate: r.installed_date, fits: r.fits, needGb: r.vram_need_gb, needSource: r.vram_source,
     brokenPct: pctOf(r.measured?.broken_rate), goodPct: pctOf(r.measured?.good_rate), wrongPct: pctOf(r.measured?.wrong_rate),
@@ -909,6 +932,9 @@ function followUps(data: EnginesData): FollowUps | null {
   const prev = cli.rollback?.previous?.version || null;
   const goBack = cli.rollback?.available && prev
     ? { op: "goBack", label: "engines.action.go_back", params: { version: versionOf(cli, prev) }, gate: "write" as const } : null;
+  // The explanation names both models; auto is true when the remembered default was the tool's own automatic pick.
+  const goBackWhy = goBack && prev
+    ? { current: versionOf(cli, cli.default.tag), previous: versionOf(cli, prev), auto: cli.rollback?.previous?.auto === true } : null;
   const remove = (cli.removable || []).map((r) => ({
     // "from" tells the anchor this click came from the follow-up section; a model row's menu sends none.
     action: { op: "remove", args: { tag: r.tag, from: "follow" }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
@@ -920,7 +946,7 @@ function followUps(data: EnginesData): FollowUps | null {
   if (!goBack && !remove.length && !oldTexts) {
     return null;
   }
-  return { goBack, remove, oldTexts };
+  return { goBackWhy, goBack, remove, oldTexts };
 }
 
 /** The model fields of a row with no model of its own. */
@@ -1412,7 +1438,8 @@ async function finishDefaultChange(ctx: TabContext, saved: RunOutcome, llamaInUs
     ctx.memory[LLAMA_KEPT] = { anchor, reason: released.message || released.summary, log: released.log, change } satisfies LlamaKeptMemory;
     return;
   }
-  ctx.memory[DEFAULT_CHANGE] = change;
+  // The notice remembers the card of the click (read above, before the second run) so it opens beside the button.
+  ctx.memory[DEFAULT_CHANGE] = { ...change, anchor };
 }
 
 /** Try Again of that failure: only the second half runs again, since the default is already saved. */
@@ -1597,6 +1624,7 @@ function defaultChangeView(ctx: TabContext): DefaultChange | null {
     undo: current && m.previousTag && m.previousVersion
       ? { op: "undoDefault", args: { tag: m.previousTag }, label: "engines.default_changed.undo", params: { version: m.previousVersion }, gate: "write" } : null,
     dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" },
+    anchor: m.anchor ?? null,
   };
 }
 

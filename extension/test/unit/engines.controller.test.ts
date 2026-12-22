@@ -296,6 +296,24 @@ describe("engines view: models and the upgrade", () => {
     assert.equal(untested.role, "too_big");
   });
 
+  // Bug: the Translate screen said "choose a smaller model" but a row on the Models tab offered the choice only inside
+  // the hidden "..." menu, so clicking a model chose nothing. A model on this PC that fits and is not in use now
+  // carries a visible `use` act (the same make-default op); the model in use and one too big carry none.
+  it("a model on this PC that fits has a visible Use This Model act; the one in use and the too big one have none", () => {
+    const models = view("outdated").models;
+    const used = models.find((m) => m.inUse)!;
+    assert.equal(used.use, null);
+    const tooBig = models.find((m) => m.role === "too_big")!;
+    assert.equal(tooBig.use, null);
+    const choosable = models.filter((m) => m.use);
+    for (const m of choosable) {
+      assert.equal(m.use!.op, "makeDefault");
+      assert.deepEqual(m.use!.args, { tag: m.tag });
+      assert.equal(m.installed, true);
+      assert.notEqual(m.fits, false);
+    }
+  });
+
   it("the upgrade card shows the suggestion beside the current model; Try comes before Make Default", () => {
     const card = view("outdated").upgrade!;
     assert.equal(card.current.version, "Qwen 3, 8B");
@@ -338,6 +356,8 @@ describe("engines view: models and the upgrade", () => {
   it("after a default change: Go Back, Remove the old model (ends Go Back), and the old-text count", () => {
     const f = view("changed").followUps!;
     assert.equal(f.goBack?.op, "goBack");
+    // The sentence above the button names both models, so Go Back is never a bare "go back to X".
+    assert.ok(f.goBackWhy && f.goBackWhy.current && f.goBackWhy.previous, "Go Back explains what it goes back from");
     assert.equal(f.remove[0].action.args?.tag, "qwen3:8b");
     assert.equal(f.remove[0].endsGoBack, true);
     assert.equal(f.oldTexts, 1234);
@@ -596,6 +616,20 @@ describe("engines actions", () => {
     assert.deepEqual(c.runs[1].args, ["engines", "make-default", before.tag, "--format", "json"]);
     assert.equal(c.asked.length, 0);
     assert.notEqual(c.runs[1].ownerGo, true);
+  });
+
+  // Regression: Use This Model / Make Default on a Models-tab row showed its notice only in the top part of the page,
+  // far from the row, so the click looked like it did nothing. The notice now remembers the card of the click.
+  it("the make default notice names the card the click was made in, so the screen draws it there", async () => {
+    const c = context("trial");
+    c.ctx.anchor = "table";
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.equal((controller.state(c.ctx) as EnginesView).defaultChange?.anchor, "table");
+    // A click with no known card (or one outside the cards that can hold it) falls back to the table, never to nothing.
+    const d = context("trial");
+    d.ctx.anchor = "somewhere-else";
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, d.ctx);
+    assert.equal((controller.state(d.ctx) as EnginesView).defaultChange?.anchor, "table");
   });
 
   it("the make default notice clears on Dismiss and on the next change; a failed save leaves none", async () => {

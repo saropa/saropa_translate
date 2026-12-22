@@ -83,6 +83,8 @@ from hub.validate.passthrough import is_invariant_term, is_latin_locale
 
 # Words of this many letters or more make a text worth translating (the same bar as ``script.english_leftover``).
 _WORD_RE = re.compile(r"[^\W\d_]{4,}")
+# Any word at all (two letters or more): what is left of a text once placeholders and symbols are gone.
+_ANY_WORD_RE = re.compile(r"[^\W\d_]{2,}")
 # A placeholder such as {multiplier} or {0}; its name is a code, not a word to translate.
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
 # An identical answer is accepted (Latin-script language only) for a text of fewer words than this: a sentence
@@ -708,12 +710,15 @@ def _english_copy(english: str, value: str) -> bool:
 def _echo_exempt(text: str, ctx: ValidateContext) -> bool:
     """True when *text* is the same in every language, so an identical answer is right and never a copy.
 
-    Three shapes: no word of four letters or more once placeholders are removed ("x{multiplier}", "{0}%");
-    an acronym, code or measurement (``is_invariant_term``); and a listed do-not-translate term (a brand or a
-    person's name the project keeps as written). The ``script.wrong`` and parity checks still judge the answer.
+    Three shapes: nothing but placeholders, numbers and punctuation ("x{multiplier}", "{0}%"); an acronym, code
+    or measurement (``is_invariant_term``); and a listed do-not-translate term (a brand or a person's name the
+    project keeps as written). A short real word ("Add", "Yes") is none of these: it goes through the
+    two-ask rule (``_echo_twice``, Latin script only) and stays parked elsewhere. ``script.wrong`` and parity
+    checks still judge the answer.
     """
-    # Placeholder names are code, not words: "x{multiplier}" has nothing to translate.
-    if not _WORD_RE.search(_PLACEHOLDER_RE.sub(" ", text)):
+    # Placeholder names are code, not words: "x{multiplier}" has nothing to translate. A run of two letters
+    # is a word ("OK", "Add"); a lone letter ("x", "%") is a symbol.
+    if not _ANY_WORD_RE.search(_PLACEHOLDER_RE.sub(" ", text)):
         return True
     if is_invariant_term(text):
         return True

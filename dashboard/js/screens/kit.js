@@ -466,48 +466,68 @@
    */
   function withCopyPath(node, s) {
     const copyLabel = t("kit.copy_path");
-    // Pending icon-revert timer of this pair (see the click handler).
-    let revertTimer = null;
     // Fix: with many rows on a screen every twin read just "Copy Path". When the opener has its own accessible name
     // (for example the file's name) the twin's name says which path it copies; the visible title stays short.
     const twinName = s.ariaLabel ? copyLabel + ": " + s.ariaLabel : copyLabel;
-    const twin = button({ label: copyLabel, ariaLabel: twinName, title: copyLabel, kind: s.kind === "link" ? "link" : "secondary",
-      icon: "copy", busyOnClick: false, onClick: function (event) {
-        // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
-        // (the redraw after an op replaces this button, so an icon change here would not be seen).
-        if (typeof s.copyPath === "function") {
-          s.copyPath(event);
-          return;
-        }
-        const run = { sent: false };
-        copyRun = run;
-        try {
-          s.onClick(event);
-        } finally {
-          // Cleared even when the handler threw, so a later real open is never turned into a copy.
-          copyRun = null;
-        }
-        // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
-        setTwinIcon(run.sent ? "check" : "close");
-        status.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
-        // Fix: a second click inside the window kept the first click's timer, which reset the check icon early.
-        // The pending timer is cancelled before a new one is set.
-        if (revertTimer) { root.clearTimeout(revertTimer); }
-        revertTimer = root.setTimeout(function () { revertTimer = null; setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
-      } });
+    const quiet = iconOnlyCopy({ name: twinName, kind: s.kind === "link" ? "link" : "secondary", onClick: function (event) {
+      // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
+      // (the redraw after an op replaces this button, so an icon change here would not be seen).
+      if (typeof s.copyPath === "function") {
+        s.copyPath(event);
+        return;
+      }
+      const run = { sent: false };
+      copyRun = run;
+      try {
+        s.onClick(event);
+      } finally {
+        // Cleared even when the handler threw, so a later real open is never turned into a copy.
+        copyRun = null;
+      }
+      quiet.flash(run.sent);
+    } });
+    return el("span", { class: "kit-copy-pair" }, [node, quiet.button, quiet.status]);
+  }
+
+  /**
+   * The ONE icon-only Copy Path button (owner rule: Copy Path never shows a visible text label, to keep screens quiet).
+   * Used by the opener's twin (withCopyPath) and by the copy fix buttons that copy a path (copyButton), so the look,
+   * the names and the feedback cannot drift apart. Hide nothing: the label is moved, not removed. It stays in the DOM
+   * as the visually hidden .btn-label and in title and aria-label (spec.name, "Copy Path" or "Copy Path: file").
+   * spec: {name, kind, onClick}. Returns {button, status, flash(ok)}: flash swaps the icon to a check (copied) or a
+   * cross (nothing copied) and sets the polite live status "Copied" / "Not copied"; both revert after COPIED_MS.
+   */
+  function iconOnlyCopy(spec) {
+    const copyLabel = t("kit.copy_path");
+    // Pending icon-revert timer (see flash).
+    let revertTimer = null;
+    const twin = button({ label: copyLabel, ariaLabel: spec.name || copyLabel, title: copyLabel, kind: spec.kind || "secondary",
+      icon: "copy", busyOnClick: false, onClick: spec.onClick });
     twin.classList.add("kit-copy-twin");
     // The visible label is dropped (icon-only); the accessible name is the aria-label above.
     // Own class (not .sr-only: the announcement lookup of .sr-only must not find a button label; not a .btn-* selector: the
     // button-look guard allows only the shared looks). css/screens.css hides it the same way as .sr-only.
     twin.querySelectorAll(".btn-label")[0].classList.add("kit-copy-label");
-    // Live region for the outcome: sits in the pair so it is announced without moving focus.
+    // Live region for the outcome: sits next to the button so it is announced without moving focus.
     const status = el("span", { class: "kit-copy-status", role: "status", "aria-live": "polite" });
     /** Swap the twin's codicon in place (a new node would drop the button's focus ring on redraw). */
     function setTwinIcon(name) {
       const glyph = twin.querySelectorAll(".codicon")[0];
       if (glyph) { glyph.className = names("codicon", "codicon-" + name); }
     }
-    return el("span", { class: "kit-copy-pair" }, [node, twin, status]);
+    return {
+      button: twin,
+      status: status,
+      flash: function (ok) {
+        // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
+        setTwinIcon(ok ? "check" : "close");
+        status.textContent = t(ok ? "kit.copy.done" : "kit.copy.not_done");
+        // Fix: a second click inside the window kept the first click's timer, which reset the check icon early.
+        // The pending timer is cancelled before a new one is set.
+        if (revertTimer) { root.clearTimeout(revertTimer); }
+        revertTimer = root.setTimeout(function () { revertTimer = null; setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
+      }
+    };
   }
 
   /**
@@ -2486,7 +2506,8 @@
     // "primary" or "action".
     const look = kind || "secondary";
     // A fix that is a command to run (a missing Python package) copies it, so it is not typed from a sentence.
-    if (action.copy) { return copyButton(action.label, action.copy, look); }
+    // What is copied is a file's path (action.isPath): the button is the icon-only Copy Path (owner rule), never a text label.
+    if (action.copy) { return action.isPath ? copyPathButton(action.copy, look) : copyButton(action.label, action.copy, look); }
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
     if (action.token) {
@@ -2511,11 +2532,33 @@
    * refuses it, the command appears on its own line under the button, so it can still be selected and copied.
    */
   function copyButton(label, command, look) {
+    return copyToClipboard(command, look, label);
+  }
+
+  /**
+   * The icon-only Copy Path button for a path shown in a card (problems.js reports, the hand-over file): same quiet
+   * look and feedback as the opener's twin (iconOnlyCopy). A refused clipboard still shows the path on its own line.
+   */
+  function copyPathButton(path, look) {
+    return copyToClipboard(path, look, null);
+  }
+
+  /**
+   * Shared body of copyButton and copyPathButton. label null: icon-only Copy Path (icon swap + live status);
+   * otherwise a text button whose label says the outcome (a command to copy is not a path, so it keeps its words).
+   */
+  function copyToClipboard(command, look, label) {
     const box = el("div", { class: "kit-fix" });
     // Added once, however often a refused copy is clicked again.
     let shown = false;
-    const copy = button({ label: label, kind: look, icon: "copy", busyOnClick: false, onClick: function () {
-      const say = function (key) { copy.querySelectorAll(".btn-label")[0].textContent = t(key); };
+    // Icon-only (Copy Path): the outcome is the icon swap + live status. Text (a command): the label itself says it.
+    const quiet = label === null ? iconOnlyCopy({ kind: look, onClick: function () { click(); } }) : null;
+    const copy = quiet ? quiet.button : button({ label: label, kind: look, icon: "copy", busyOnClick: false, onClick: function () { click(); } });
+    function click() {
+      const say = function (key) {
+        if (quiet) { quiet.flash(key === "kit.copy.done"); return; }
+        copy.querySelectorAll(".btn-label")[0].textContent = t(key);
+      };
       const refused = function () {
         say("kit.copy.failed");
         if (!shown) { box.appendChild(el("code", { class: "kit-path", text: command })); shown = true; }
@@ -2529,8 +2572,10 @@
       } catch (err) {
         refusedWith(err);
       }
-    } });
+    }
     box.appendChild(copy);
+    // The live status sits beside the icon so "Copied" is announced without moving focus.
+    if (quiet) { box.appendChild(quiet.status); }
     return box;
   }
 

@@ -874,6 +874,26 @@
       }
     },
     {
+      "name": "hub_envelope",
+      "adapter": "vscode_en_json",
+      "source": "scripts/.shared/hub/l10n/locales/en/envelope.json",
+      "pattern": "scripts/.shared/hub/l10n/locales/{file_tag}/envelope.json",
+      "profile": "generic",
+      "key_scan": {
+        "sources": [
+          "scripts/**/*.py"
+        ],
+        "exclude": [
+          "**/.cache/**",
+          "**/tests/**",
+          "**/test_*.py"
+        ],
+        "functions": [
+          "t"
+        ]
+      }
+    },
+    {
       "name": "dashboard_benchmark",
       "adapter": "web_json",
       "source": "dashboard/strings/benchmark.en.json",

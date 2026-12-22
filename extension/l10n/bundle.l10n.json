@@ -348,7 +348,7 @@
   "Close Ollama, delete its current log ({size}) and other old files, then start it again? Deleted files cannot be restored.": "Close Ollama, delete its current log ({size}) and other old files, then start it again? Deleted files cannot be restored.",
   "Close Ollama, move its logs and downloads back, then start it again?": "Close Ollama, move its logs and downloads back, then start it again?",
   "Close Ollama, move its logs and downloads to {folder}, then start it again?": "Close Ollama, move its logs and downloads to {folder}, then start it again?",
-  "Close apps that use the graphics card, or choose a smaller model.": "Close apps that use the graphics card, or choose a smaller model.",
+  "Close apps that use the graphics card, or choose a smaller model on [This PC > Models](tab:benchmark).": "Close apps that use the graphics card, or choose a smaller model on [This PC > Models](tab:benchmark).",
   "Close apps that use the graphics card, such as browsers.": "Close apps that use the graphics card, such as browsers.",
   "Close other apps.": "Close other apps.",
   "Close the editor and open it from the Start menu.": "Close the editor and open it from the Start menu.",

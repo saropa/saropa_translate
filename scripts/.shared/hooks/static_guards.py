@@ -836,11 +836,21 @@ def _export_index() -> Path | None:
     # Only the index file is copied: ls-files reads names from it, and nothing here needs objects.
     index = _git("rev-parse", "--git-path", "index").stdout.decode("utf-8", "replace").strip()
     index_path = Path(index) if Path(index).is_absolute() else REPO / index
-    init = subprocess.run(["git", "init", "-q", str(tmp)], capture_output=True, stdin=subprocess.DEVNULL, check=False)
-    if init.returncode != 0 or not index_path.is_file():
+    # Bug fixed: a commit made from a LINKED worktree runs the hook with GIT_DIR / GIT_INDEX_FILE (and the
+    # like) set, so a plain `git init <tmp>` re-initialized the worktree's own git dir and never created
+    # tmp/.git; the copy below then died with FileNotFoundError (WinError 3). The init therefore runs with
+    # every GIT_* variable removed, so it always builds a fresh repository inside the temp folder.
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    init = subprocess.run(["git", "init", "-q", str(tmp)], capture_output=True, stdin=subprocess.DEVNULL,
+                          check=False, env=clean_env)
+    # In a linked worktree `.git` is a file and the index lives under the common dir's worktrees/<name>/;
+    # rev-parse --git-path (which also honors GIT_INDEX_FILE) already gave the right place, so only the
+    # destination needed the guard: no fresh .git folder means the export cannot serve as a repository.
+    dest = tmp / ".git"
+    if init.returncode != 0 or not index_path.is_file() or not dest.is_dir():
         _rmtree(tmp)
         return None
-    shutil.copy2(index_path, tmp / ".git" / "index")
+    shutil.copy2(index_path, dest / "index")
     return tmp
 
 

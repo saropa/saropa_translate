@@ -196,6 +196,52 @@ describe("Copy Path beside an opener", () => {
   });
 });
 
+describe("Copy Path is icon-only everywhere", () => {
+  /** The label of a Copy Path button must be the visually hidden one: a visible text label fails here. */
+  const assertIconOnly = (twin: FakeElement) => {
+    assert.equal(twin.getAttribute("title"), "Copy Path");
+    assert.ok(/^Copy Path/.test(String(twin.getAttribute("aria-label"))), "no Copy Path aria-label");
+    // Hide nothing: the label stays in the DOM, but only as the visually hidden .kit-copy-label (css/screens.css).
+    const label = twin.querySelectorAll(".btn-label")[0];
+    assert.ok(label.classList.contains("kit-copy-label"), "the Copy Path text label is visible");
+    assert.ok(/codicon-copy/.test(String(twin.querySelectorAll(".codicon")[0].className)), "no copy icon");
+  };
+
+  it("the opener's twin is icon-only", () => {
+    const l = audit();
+    const pair = l.kit.button({ label: "Open Log", copyPath: true, onClick: () => undefined });
+    assertIconOnly(buttonsNamed(pair, "Copy Path")[0]);
+  });
+
+  it("a copy fix that copies a path (isPath) is the icon-only Copy Path: check on success, cross and the path line on refusal", async () => {
+    // Regression: Problems cards drew a text "Copy Path" button through fixButton, so only the opener twin was quiet.
+    const l = audit();
+    const fix = l.kit.fixButton({ label: "Copy Path", isPath: true, copy: "D:/data/failed.md" }, {});
+    l.screen.appendChild(fix);
+    const twin = fix.querySelectorAll("button")[0];
+    assertIconOnly(twin);
+    // No clipboard: the cross, "Not copied", and the path on its own line to select.
+    twin.click();
+    assert.ok(/codicon-close/.test(String(twin.querySelectorAll(".codicon")[0].className)), "refusal did not show the cross");
+    assert.equal(fix.querySelectorAll(".kit-copy-status")[0].textContent, "Not copied");
+    assert.equal(fix.querySelectorAll(".kit-path")[0].textContent, "D:/data/failed.md");
+    // A working clipboard: the check and "Copied".
+    const written: string[] = [];
+    (l.win as unknown as { navigator: unknown }).navigator = { clipboard: { writeText: (s: string) => { written.push(s); return Promise.resolve(); } } };
+    twin.click();
+    await Promise.resolve();
+    assert.deepEqual(written, ["D:/data/failed.md"]);
+    assert.ok(/codicon-check/.test(String(twin.querySelectorAll(".codicon")[0].className)), "success did not show the check");
+    assert.equal(fix.querySelectorAll(".kit-copy-status")[0].textContent, "Copied");
+  });
+
+  it("a copy fix that copies a command (not a path) keeps its text label", () => {
+    const l = audit();
+    const fix = l.kit.fixButton({ label: "Copy Command", copy: "pip install x" }, {});
+    assert.equal(buttonsNamed(fix, "Copy Command").length, 1);
+  });
+});
+
 describe("Copy Path without a channel", () => {
   it("with no VS Code channel the twin shows Not copied, never Copied", () => {
     // Regression: host.js marked the copy as sent before the channel check, so a page with no channel still read

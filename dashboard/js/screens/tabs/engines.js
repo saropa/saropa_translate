@@ -628,6 +628,24 @@
     return kit.statusFrame(node, "ok");
   }
 
+  /** The cards below the top of the page that hold their own default-change notice (the model table and the larger model's card). */
+  const CHANGED_IN_CARD = ["table", "llamacppOllama"];
+
+  /**
+   * The default-change notice when the click was made in the card *anchor*, else null. Fix: the notice was drawn only in
+   * the top part of the page, so a click on a row of the model table, far below, showed nothing beside the button and
+   * the click read as "does nothing". The card of the click now holds it, with its Undo and Dismiss.
+   */
+  function changedIn(ctx, view, anchor) {
+    const c = view.defaultChange;
+    return c && c.anchor === anchor ? defaultChanged(ctx, view, c) : null;
+  }
+
+  /** The notice for the top part of the page: only one whose click was not made in a card of its own (see CHANGED_IN_CARD). */
+  function changedAtTop(c) {
+    return c && CHANGED_IN_CARD.indexOf(c.anchor) < 0 ? c : null;
+  }
+
   /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */
   function followUps(ctx, view, f) {
     // The slot comes first: a Go Back or Remove run reports here, inside the opened section.
@@ -637,6 +655,12 @@
         kit.button({ label: ctx.t("engines.follow.open_review"), kind: "link", busyOnClick: false,
           // Fix: with no target the command opened Check > Overview, not Review.
           onClick: function () { ctx.command("saropaTranslate.openScreen", "review"); } })]));
+    }
+    // Fix: the Go Back button said only "Go Back to X". This sentence says what is the default now, why a way back
+    // exists (a Make Default replaced the earlier model) and what the one button does, in the same card.
+    if (f.goBack && f.goBackWhy) {
+      parts.push(el("p", { class: "engines-go-back-why", text: ctx.t(f.goBackWhy.auto ? "engines.follow.go_back_why_auto" : "engines.follow.go_back_why",
+        { current: f.goBackWhy.current, previous: f.goBackWhy.previous }) }));
     }
     const actions = [];
     if (f.goBack) { actions.push(actionButton(ctx, view, f.goBack)); }
@@ -915,12 +939,14 @@
    * number shows the gray "not tested" and, in the same place, what gets one: on Setup > Models the row's own Compare
    * tick; elsewhere a button that opens Models. That is neutral information, so no warning icon is drawn (7.11).
    */
-  function modelRating(ctx, m) {
+  function modelRating(ctx, m, inCard) {
     const done = m.rating && typeof m.rating.value === "number";
     let after = null;
     if (!done) {
+      // Fix: the larger model's card has no title line and so no Compare tick of its own; "Tick Compare on this row"
+      // would point at nothing there. Its sizes carry the ticks, so the sentence says that instead.
       after = ctx.compareTick
-        ? el("p", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_here") })
+        ? el("p", { class: "kit-muted engines-small", text: ctx.t(inCard ? "engines.rating.fix_card" : "engines.rating.fix_here") })
         : el("div", { class: "kit-actions" }, [el("span", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_open") }),
           kit.button({ label: ctx.t("engines.rating.open"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "benchmark" }); } })]);
@@ -949,6 +975,16 @@
   }
 
   /**
+   * The visible Use This Model button of a row, or null. Not drawn in the larger model's card (it has its own use
+   * button), when the row already carries the same act as its fix (the suggested row), or when the row cannot be chosen.
+   */
+  function modelUse(ctx, m, inCard) {
+    if (inCard || !m.use || (m.fix && same(m.fix, m.use))) { return null; }
+    return el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.use_row"), kind: "secondary",
+      title: actionLabel(ctx, m.use), busyOnClick: true, onClick: function () { ctx.op(m.use.op, m.use.args || null); } })]);
+  }
+
+  /**
    * One model row's content (a table row that stacks under 600 px). *wayHead*: set when the row is the Ollama way of
    * the larger model's card, which already says the name and license, so both are left out and nothing is dimmed;
    * it is that way's title line, where the row's "..." button goes.
@@ -970,13 +1006,18 @@
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
-      // The larger model's card is already dense and states its own numbers; every other row shows its rating.
-      inCard ? null : modelRating(ctx, m),
+      // Fix (owner bug: no ratings on the Models tab): the larger model's card used to skip its rating, so the model
+      // most people use showed none. Every row, the card's Ollama way included, now shows its rating or what gets one.
+      modelRating(ctx, m, inCard),
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
       // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
-      modelFix(ctx, m)
+      modelFix(ctx, m),
+      // Fix (owner bug: clicking a model did not choose it): the choice sat only in the hidden "..." menu. A model on
+      // this PC that fits the card now has a visible Use This Model button; the click runs the same make-default
+      // op as the menu item, and the outcome (with Undo) shows in the Models tab's own result card.
+      modelUse(ctx, m, inCard)
       // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
       // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);
@@ -1489,7 +1530,8 @@
     const ollamaUp = Boolean(whole) && (v.way === "ollama" || rowWarning || asked === "llamacppOllama" || Boolean(tooOld));
     // A default clicked here that the llama.cpp model still outranks says so beside the card's buttons.
     const kept = llamaKeptIn(ctx, view, "llamacppOllama", warns(v.level));
-    body.push(tooOld, kept, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
+    // A default made here says so beside the button that made it, with its Undo.
+    body.push(tooOld, kept, changedIn(ctx, view, "llamacppOllama"), v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
     // The pill counts the model sizes offered inside (fit and too big).
     const sizeCount = v.sizes ? v.sizes.fit.length + v.sizes.tooBig.length : 0;
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
@@ -2506,7 +2548,7 @@
       // One click applies Make Default (no confirm bar): this notice in the step's own area is the
       // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
       // next change (the controller drops it).
-      redraw("changed", view.defaultChange, function (c) { return defaultChanged(ctx, view, c); });
+      redraw("changed", changedAtTop(view.defaultChange), function (c) { return defaultChanged(ctx, view, c); });
       // A failed Go Back follow-through stands above the closed section, so it is never hidden inside it.
       redraw("follow", view.followUps ? { f: view.followUps, kept: view.llamaKept } : null,
         function (d) { return [llamaKeptIn(ctx, view, "follow"), followUps(ctx, view, d.f)]; });
@@ -2515,10 +2557,10 @@
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept, changed: view.defaultChange }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
         // Under the slot: the Undo of the newest per-language model change (plan 9.8), where that change ran.
-        return [tooOldIn(ctx, view, "table", asked === "table"), llamaKeptIn(ctx, view, "table"), slot("table"),
+        return [tooOldIn(ctx, view, "table", asked === "table"), llamaKeptIn(ctx, view, "table"), changedIn(ctx, view, "table"), slot("table"),
           view.localeUndo ? kit.undoLine(view.localeUndo, ctx) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
@@ -2633,7 +2675,7 @@
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
       const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
       redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
-        tooOld: view.tooOld, kept: view.llamaKept, primary: view.primary } : null,
+        tooOld: view.tooOld, kept: view.llamaKept, changed: view.defaultChange, primary: view.primary } : null,
         function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
       // Setup > Engine, "How models run": the way each model runs, the memory it needs and the llama.cpp program line.
       redraw("ways", !MODELS && view.llamacpp ? { llamacpp: view.llamacpp, asked: asked === "llamacpp", row: Boolean(wholeRow) } : null,
