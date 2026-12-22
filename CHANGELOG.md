@@ -45,6 +45,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Command line: `daemon jobs` (list, show, pause, resume, cancel, kill, set-priority, run-now, reorder, cancel-stuck, cancel-idle, resume-line), `daemon logs` (list, show a job's log, helper record) and `daemon proposals` (list, accept, reject) drive the running helper headless with `--json`, stable exit codes and no prompts; actions that end a job or proposal for good need `--yes`.
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
+- Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
 
 ### Fixed
 

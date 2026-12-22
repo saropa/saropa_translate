@@ -41,14 +41,16 @@ from daemon import admission, api, cli_control, idle_jobs, locks, service, signa
 from daemon import journal as daemon_journal, queue as daemon_queue  # noqa: E402
 from daemon import settings as daemon_settings  # noqa: E402
 from daemon import clock as daemon_clock  # noqa: E402
+from hub import envelope  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import paths  # noqa: E402
 from hub.translate import jobs as run_jobs  # noqa: E402
 
-OK, FAILED, USAGE = 0, 1, 2
+# The exit codes are the shared table (hub/envelope.py); these names stay for this file and its tests.
+OK, FAILED, USAGE = envelope.EXIT_OK, envelope.EXIT_FAILED, envelope.EXIT_USAGE
 # ``serve`` found another helper holding the lock. Its own code, so the extension (helper.ts
 # EXIT_ALREADY_RUNNING) can tell "another window's helper won" from a helper that crashed.
-ALREADY_RUNNING = 3
+ALREADY_RUNNING = envelope.EXIT_ALREADY_RUNNING
 # A poll that raised waits this long before the next, doubling to the most (seconds).
 TICK_PAUSE_FIRST = 5.0
 TICK_PAUSE_MAX = 60.0
@@ -64,11 +66,14 @@ def _parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help=t("daemon.cli.serve.help"))
     serve.add_argument("--port", type=int, default=0, help=t("daemon.cli.opt.port"))
     serve.add_argument("--no-browser", action="store_true", help=t("daemon.cli.opt.no_browser"))
-    sub.add_parser("open", help=t("daemon.cli.open.help"))
+    opener = sub.add_parser("open", help=t("daemon.cli.open.help"))
     status = sub.add_parser("status", help=t("daemon.cli.status.help"))
     status.add_argument("--json", action="store_true", help=t("daemon.cli.opt.json"))
-    sub.add_parser("signals", help=t("daemon.cli.signals.help"))
-    sub.add_parser("stop", help=t("daemon.cli.stop.help"))
+    signals = sub.add_parser("signals", help=t("daemon.cli.signals.help"))
+    stop = sub.add_parser("stop", help=t("daemon.cli.stop.help"))
+    # The common switch (hub/envelope.py): one envelope on stdout, the text for people on stderr.
+    for leaf in (serve, opener, signals, stop):
+        leaf.add_argument("--json", action="store_true", help=t("envelope.opt.json"))
     # Headless control of the running helper: jobs, logs, proposals (daemon/cli_control.py).
     cli_control.configure(sub)
     return parser
@@ -247,6 +252,8 @@ def _open(root: Path) -> int:
     except OSError:
         print(t("daemon.cli.not_running"), file=sys.stderr)
         return FAILED
+    # Under --json the one-time link is data, so a script can hand it to its own browser.
+    envelope.add_data(url=url)
     print(t("daemon.cli.link", url=url))
     webbrowser.open(url)
     return OK
@@ -312,6 +319,7 @@ def _status_json(root: Path) -> int:
             print(t("daemon.cli.status_damaged", path=str(path)), file=sys.stderr)
             return FAILED
     # l10n-ignore: machine output (JSON)
+    # This shape is a pinned contract (fixture compared byte for byte by the extension tests): left as it is.
     print(json.dumps({"schema": "daemon-status.v1", "running": running, "status": status,
                       # With no helper: jobs a person queued that wait for one (the extension then starts it).
                       "waiting_jobs": 0 if running else _waiting_jobs(folder)}, indent=2, ensure_ascii=False))
@@ -336,6 +344,8 @@ def _stop(root: Path) -> int:
     if outcome == locks.NOT_STOPPED:
         print(t("daemon.cli.stop.failed"), file=sys.stderr)
         return FAILED
+    # Under --json: whether a helper was ended or none was running (both are a clean exit).
+    envelope.add_data(stopped=outcome == locks.STOPPED)
     print(t("daemon.cli.stop.done" if outcome == locks.STOPPED else "daemon.cli.not_running"))
     return OK
 
@@ -363,6 +373,10 @@ def _signals(root: Path) -> int:
     out = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in vars(snap).items()}
     # The thresholds are the user's settings, as the daemon would apply them.
     out.update(_verdict(snap, daemon_settings.load(root).thresholds))
+    # Under --json the reading is the envelope's data; without it the bare document is printed as before.
+    if envelope.active():
+        envelope.add_data(**json.loads(json.dumps(out, default=list)))
+        return OK
     # l10n-ignore: machine output (JSON) for the owner's check
     print(json.dumps(out, indent=2, default=list))
     return OK
@@ -370,7 +384,19 @@ def _signals(root: Path) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Run one daemon action."""
-    args = _parser().parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # A rejected command line with --json still gets its one document (argparse's own message is its "why").
+    args, usage_code = envelope.parse_args(_parser(), raw, lambda argv: "daemon")
+    if usage_code is not None:
+        return usage_code
+    # serve, open, signals and stop take the common --json: text for people to stderr, one envelope on stdout.
+    if args.action in ("serve", "open", "signals", "stop") and getattr(args, "json", False):
+        return envelope.run_json(f"daemon {args.action}", lambda: _dispatch(args))
+    return _dispatch(args)
+
+
+def _dispatch(args) -> int:
+    """Run the parsed action (the body of ``main``, so ``--json`` can wrap it)."""
     root = paths.hub_root(args.settings_dir)
     # jobs / logs / proposals talk to the running helper through its session file; they never start one.
     if args.action in cli_control.GROUPS:

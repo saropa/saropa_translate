@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from hub import audit as _audit
-from hub import configcheck, progress, project_config
+from hub import configcheck, envelope, progress, project_config
 from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.settings import paths, registry
@@ -100,12 +100,18 @@ def emit(doc: dict, args, root: Path) -> Path | None:
     """Print or write *doc* as the options say; returns the file written, if any."""
     # --stdout: show, write nothing (useful in pipes and for a dry look).
     if getattr(args, "stdout", False):
-        _common.print_json(doc)
+        # Under --json the document is the envelope's data (stdout carries the envelope alone), not a second print.
+        if envelope.active():
+            envelope.add_data(audit=doc)
+        else:
+            _common.print_json(doc)
         return None
     out = Path(args.out) if args.out else paths.audits_folder(root) / _audit.audit_file_name(doc["generated_at"])
     # --out inside a protected project goes to the tool's reports folder instead.
     out = _target_paths().redirect_output(out)
     _audit.c5.write(out, doc)
+    # Under --json the caller learns where the audit file is (an absolute path) without parsing the summary text.
+    envelope.add_data(file=str(Path(out).resolve()), projects=[p["name"] for p in doc["projects"]])
     return out
 
 
