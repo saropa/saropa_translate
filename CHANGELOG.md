@@ -77,10 +77,12 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Keep All now copies `protected.jsonl` into a run backup before writing (the same whole-file backup the manifest write uses) and returns its `backup_run`, so `restore <project> --run ID --apply` can put the file back; if the copy cannot be made nothing is kept and the card says why.
 - The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
+- Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
 
 ### Updated
 
 - Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
+- File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
 
 ### Internal
 
