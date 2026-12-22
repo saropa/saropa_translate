@@ -921,12 +921,14 @@
    * number shows the gray "not tested" and, in the same place, what gets one: on Setup > Models the row's own Compare
    * tick; elsewhere a button that opens Models. That is neutral information, so no warning icon is drawn (7.11).
    */
-  function modelRating(ctx, m) {
+  function modelRating(ctx, m, inCard) {
     const done = m.rating && typeof m.rating.value === "number";
     let after = null;
     if (!done) {
+      // Fix: the larger model's card has no title line and so no Compare tick of its own; "Tick Compare on this row"
+      // would point at nothing there. Its sizes carry the ticks, so the sentence says that instead.
       after = ctx.compareTick
-        ? el("p", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_here") })
+        ? el("p", { class: "kit-muted engines-small", text: ctx.t(inCard ? "engines.rating.fix_card" : "engines.rating.fix_here") })
         : el("div", { class: "kit-actions" }, [el("span", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_open") }),
           kit.button({ label: ctx.t("engines.rating.open"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "benchmark" }); } })]);
@@ -976,8 +978,9 @@
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
-      // The larger model's card is already dense and states its own numbers; every other row shows its rating.
-      inCard ? null : modelRating(ctx, m),
+      // Fix (owner bug: no ratings on the Models tab): the larger model's card used to skip its rating, so the model
+      // most people use showed none. Every row, the card's Ollama way included, now shows its rating or what gets one.
+      modelRating(ctx, m, inCard),
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,

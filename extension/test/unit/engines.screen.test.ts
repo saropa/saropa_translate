@@ -581,6 +581,22 @@ describe("engines screen: the confirmation and the comparison-model offer render
     };
   };
 
+  it("the larger model's card shows the rating of its Ollama row, or says where to get one (owner bug: no ratings on Models)", () => {
+    // Bug: the card's way row skipped modelRating, so the main model never showed a rating or the way to get one.
+    const rated = { ...ollamaRow(), rating: { value: 9.6, tested: 334, passed: 320, repaired: null, date: "2026-12-20", label: null, scope: "Scope.", notes: [], languages: [] } };
+    const state = stateOf("download") as { models: unknown[] };
+    // The card's way row is the models list's row of the merged tag, so the rating sits on that row.
+    const rateRow = (r: unknown) => (state.models as { tag: string }[]).map((m) => (m.tag === "qwen3.6:27b" ? { ...m, rating: r } : m));
+    const withRating = showingModels("download", { llamacpp: llama({}, [rated]), models: rateRow(rated.rating) });
+    const way = byClass(byClass(withRating.screen, "engines-llama")[0], "engines-way")[0];
+    assert.match(way.textContent, /9\.6\/10/);
+    // No rating yet: gray "not tested" plus one plain sentence naming the fix (never a bare warning).
+    const bare = showingModels("download", { llamacpp: llama({}, [{ ...ollamaRow(), rating: null }]), models: rateRow(null) });
+    const bareWay = byClass(byClass(bare.screen, "engines-llama")[0], "engines-way")[0];
+    assert.ok(byClass(bareWay, "bench-rating-head")[0].findAll((e) => e.classList.contains("is-untested")).length === 1);
+    assert.match(bareWay.textContent, /Compare/);
+  });
+
   // Owner: "one button plus Advanced".
   it("the larger model's card shows one button and no choices; the way and the size are under a closed Advanced", () => {
     const row = ollamaRow();
