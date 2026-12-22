@@ -91,10 +91,15 @@ class _Reporter:
         _common.progress(label, self._file[0], self._file[1], item, step="plural_forms_text", key=key)
 
 
+def _log_line(message: str) -> None:
+    """One plain line on stderr (the run's log): an abandoned worker is visible there, and it is no error to the caller."""
+    print(message, file=sys.stderr)
+
+
 def _skipped_rows(skipped) -> list[dict]:
     """``skipped_files`` of the documents: the file, its language, the text it stopped in and the time it was given."""
     return [{"resource": s.path, "locale": s.locale, "key": s.key, "done": s.done, "total": s.total,
-             "seconds": s.seconds} for s in skipped]
+             "seconds": s.seconds, "not_started": s.not_started} for s in skipped]
 
 
 def _files(fixes) -> list[dict]:
@@ -155,7 +160,7 @@ def _preview(args, project: ProjectRef) -> int:
     """plural-forms.v1: what would change; writes nothing."""
     reporter = _Reporter()
     skipped: list = []
-    fixes = engine.scan(project, reporter.file, on_text=reporter.text, skipped=skipped)
+    fixes = engine.scan(project, reporter.file, on_text=reporter.text, skipped=skipped, log=_log_line)
     files = _preview_files(fixes)
     texts = sum(f["texts"] for f in files)
     left_files = _left_files(fixes)
@@ -177,7 +182,8 @@ def _preview(args, project: ProjectRef) -> int:
     for row in left_files:
         _say(t("plural_forms.preview.left_row", file=row["resource"], count=row["count"], keys=", ".join(row["keys"])))
     for row in skipped:
-        _say(t("plural_forms.skipped.row", file=row.path, name=row.key, seconds=int(row.seconds)))
+        _say(t("plural_forms.skipped.not_started" if row.not_started else "plural_forms.skipped.row",
+               file=row.path, name=row.key, seconds=int(row.seconds)))
     _say(t("plural_forms.preview.summary", texts=texts, files=len(files)))
     # Only when some are left: the plain sentence of what to do with them.
     if left:
@@ -200,7 +206,7 @@ def _apply(args, target, project: ProjectRef) -> int:
     except BackupError as exc:
         _common.err(t("plural_forms.error.backup", error=str(exc)))
         return _common.USAGE
-    result = engine.apply(project, Path(backup_root), _Reporter().file)
+    result = engine.apply(project, Path(backup_root), _Reporter().file, log=_log_line)
     files = _files(result.written)
     texts = sum(f["texts"] for f in files)
     failed = [{"resource": path, "reason": reason} for path, reason in result.failed]

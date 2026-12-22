@@ -8,6 +8,7 @@
   "plural_forms.progress.read": "Reading {file}",
   "plural_forms.progress.text": "Reading {file}, text {name}: {done} of {total} texts ({percent}%), {seconds} s",
   "plural_forms.skipped.row": "{file}: skipped, text {name} took longer than {seconds} seconds. The other files were checked.",
+  "plural_forms.skipped.not_started": "{file}: not checked, because earlier files kept the check busy past {seconds} seconds each. Open the stuck files first, then check again.",
   "plural_forms.row": "{file}: {count} texts",
   "plural_forms.preview.summary": "Texts to change: {texts}. Files: {files}.",
   "plural_forms.preview.key": "  {name}",

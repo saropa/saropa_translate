@@ -24,3 +24,12 @@ Extension (`npx tsc -p .` exit 0, `node --test` per file): checks.failure_reason
 - Held panel entry: information note says the entries are old, quick fix opens the Problems screen where Try Again is.
 - Keep All groups: not a warning; the result line offers Undo.
 - Defect found and fixed: the stopped-check sentences said "Press Refresh" while the card button is "Try Again".
+
+## Hardening (owner approved)
+
+- Leaked workers: `MAX_ABANDONED = 3` in `plural_forms.py`. After three abandoned workers in one scan no further file is started; each remaining file is reported as `not_started` (`skipped_files[].not_started`, contract `plural-forms.v1`) and the card shows "Not checked: earlier files kept the check busy" with Open File and Try Again. Each abandoned worker writes one line (file, seconds, text, count of allowed) to stderr, the run log. Tests: `test_plural_forms_budget.py` (cap, log line, rows; fake wait, no sleeps).
+- The 30 s bound stays the single constant `FILE_BUDGET_S`, documented there; not a setting. The skipped-file card header says "each file gets {seconds} seconds".
+- Keep All: `findings accept --kind` takes a whole-file backup of `protected.jsonl` through `hub.write.file_undo` (same mechanism as manifest write and handover) before writing and returns `backup_run` (`dismiss.v1`). `restore <project> --run ID --apply` removes or restores the file; the per-text Undo is unchanged. Without a backup nothing is written. Tests: `test_keep_all_kind.py` (backup, restore, nothing-to-keep).
+- Screen-model tests (`problems.screen.test.ts`, fake DOM, not a live UI run): failed check shows Open Log and Try Again and no Keep All on stale rows; a finished check shows Keep All in the group header with its Undo tip and posts `keepKind`; skipped-file card shows the 30-second words, Open File per file, the not-started row and Try Again. The panel note's fix is asserted by the existing `problemsPanel.test.ts` held-entry test. The real UI was not run; it is unverified.
+- Warnings added: the not-started row (fix: open stuck files, Try Again, same card).
+

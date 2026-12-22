@@ -106,6 +106,39 @@ class BudgetTests(_Case):
         self.assertEqual([(s.path, s.key) for s in skipped], [("lib/l10n/app_de.arb", "b")])
         self.assertEqual([f.ref.path for f in fixes], ["lib/l10n/app_fr.arb"])
 
+    def test_abandoned_workers_are_capped_logged_and_the_rest_reported_not_started(self):
+        """After MAX_ABANDONED stuck workers no further file is started: the rest are reported as not started (with
+        their path, so the card can offer Open File and Try Again), and each abandoned worker is logged with its file
+        and the seconds. A fake wait stands in for the clock: no sleeps."""
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        lines: list = []
+
+        def fire_when_stuck(event, seconds):
+            # German (first file) blocks on its stuck text; the 'timer' fires once it is reached.
+            entered.wait()
+            return False
+        skipped: list = []
+        with mock.patch.object(engine, "MAX_ABANDONED", 1), \
+                mock.patch.object(engine, "extra_ranges", _hanging_reader(engine.extra_ranges, entered, release)):
+            fixes = engine.scan(self.project, skipped=skipped, budget=30, wait=fire_when_stuck, log=lines.append)
+            release.set()
+        self.assertEqual([(s.path, s.key, s.not_started) for s in skipped],
+                         [("lib/l10n/app_de.arb", "b", False), ("lib/l10n/app_fr.arb", "", True)])
+        # Nothing was read after the cap, so French contributes no fix.
+        self.assertEqual(fixes, [])
+        # One log line, naming the file, the seconds and the text.
+        self.assertEqual(len(lines), 1)
+        self.assertIn("app_de.arb", lines[0])
+        self.assertIn("30 s", lines[0])
+        self.assertIn("b", lines[0])
+        # The rows the documents carry say not_started.
+        self.assertEqual([r["not_started"] for r in cli._skipped_rows(skipped)], [False, True])
+
+    def test_the_bound_is_one_documented_constant(self):
+        """The 30 s bound is a single module constant, not a setting."""
+        self.assertEqual(engine.FILE_BUDGET_S, 30.0)
+
     def test_check_between_texts_names_the_text_and_counts(self):
         """With a clock that jumps, the check between texts stops the file before the second text."""
         ticks = iter(range(0, 1000, 10))
