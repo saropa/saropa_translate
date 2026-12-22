@@ -74,7 +74,12 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 - Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
 - ARB files are now always written with LF line endings: the ARB writer no longer keeps CRLF from an existing file or English template, the tool's JSON writer no longer adds CRLF on Windows, and a new `arb.crlf_line_endings` check lists CRLF ARB files per folder with the fix beside it.
-- A size row's slow-memory warning on the Models tab now shows its fix in the row: a "Use a smaller size" button for the largest smaller size on this PC that fits the free memory, or a plain sentence when none does; the tooltip keeps only the numbers.
+- A size row's slow-memory warning on the Models tab now shows its fix in the row: a "Use a smaller size" button for the largest smaller size on this PC that fits the free memory, or, when none does but a smaller size that fits is not downloaded yet, a "Download a smaller size" button that names the size and its download size (it only offers the download, never starts one), or a plain sentence with Check Again when nothing smaller fits; the tooltip keeps only the numbers.
+- Every Python message that points to a screen, the log or a file now carries a link: clickable in a terminal, a Markdown link in written reports, and the full address in plain text and log files; the log line and printed paths are hyperlinks in a terminal.
+- Messages that say above, below, "the Ollama step" or name a menu path now link to and scroll to that place, and Problems-panel entries, finish-details rows and messages about another project link to their place.
+- "Open the log" in error toasts and failure cards now opens that failure's own log, not the newest one.
+- `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` links now open in the extension (the manifest activates on `onUri`, and the handler serves both paths).
+- Check failures no longer show an exit code ("its command failed" with the log linked), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
 
 ### Updated
 
@@ -93,13 +98,13 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
 - Per-file time bound and skipped-file tests (`test_plural_forms_budget.py`) and held-entry age tests (`problemsPanel.test`, `problems.controller.test`) cover the new behavior; the multi-root folder mismatch was traced through 12 code paths and no path mixes folders, so it stays unproven.
 - The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
+- The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
 - The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
 
 ---
 
 ## [0.13.0] - 2026-12-21
 
-- The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
 Models now carry a check rating out of 10 per language, Compare Models judges a model against the current default on the same strings, and the helper and the logs say what they wait for and why. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-13-0)
 
 ### Added
