@@ -325,6 +325,30 @@ def _dedupe(terms: Iterable[str]) -> tuple[str, ...]:
 _answer_cache: dict[tuple[str, str, str | None], tuple[tuple, tuple[str, ...]]] = {}
 
 
+# Seconds a file stamp is trusted before the files are stat-ed again. Fix: the parser asks for the list on every
+# parse and every ask stat-ed two or three files; a scan of one project parses about 28,000 texts, so it made
+# about 58,000 stat calls (6.5 s of a 24 s scan on an idle disk). On a busy disk (other children reading
+# hundreds of MB of state files) each stat waits in the queue, which stalled the plural scan on its first file
+# until the check's time limit. A change is still seen within this window by a long-running process.
+_STAMP_TTL = 1.0
+
+# (root, project) -> (monotonic time of the last stat, stamp it returned).
+_stamp_seen: dict[tuple[str, str | None], tuple[float, tuple]] = {}
+
+
+def _stamp_recent(root: Path, project: str | None = None) -> tuple:
+    """_stamp, but the files are stat-ed at most once per _STAMP_TTL seconds for the same root and project."""
+    key = (str(root), project)
+    now = time.monotonic()
+    seen = _stamp_seen.get(key)
+    # Inside the window the answer of the last look stands; no file system call is made.
+    if seen is not None and now - seen[0] < _STAMP_TTL:
+        return seen[1]
+    stamp = _stamp(root, project)
+    _stamp_seen[key] = (now, stamp)
+    return stamp
+
+
 def _stamp(root: Path, project: str | None = None) -> tuple:
     """Modification time and size of the files an answer reads (None for a missing file).
 
@@ -358,7 +382,7 @@ def effective(scope: str = SCOPE_PARSER, *, project: str | None = None, project_
     # The parser asks on every parse: answer from memory while no file it reads changed. Fix: the memo used to be
     # tool-wide only, so a per-project answer (accepted and switched-off terms) re-read the files on every parse;
     # it is now kept per project. Not used when the caller adds its own terms, which the key cannot see.
-    stamp = _stamp(base, project) if not project_terms else None
+    stamp = _stamp_recent(base, project) if not project_terms else None
     cache_key = (scope, str(base), project)
     if stamp is not None and cache_key in _answer_cache and _answer_cache[cache_key][0] == stamp:
         return _answer_cache[cache_key][1]
@@ -416,6 +440,8 @@ def _save(root: Path, doc: dict) -> None:
     from hub.project_config._io import write_json_atomic  # noqa: PLC0415
 
     write_json_atomic(root / "settings" / STATE_FILE, doc)
+    # This process just changed the file, so its own next ask must see the change at once, not after the window.
+    _stamp_seen.clear()
 
 
 def _edit(section: str, key: str, term: str, present: bool, root: Path | None) -> bool:

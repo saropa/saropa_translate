@@ -23,6 +23,8 @@ def _write(path: Path, doc: dict) -> None:
     """Write a settings file the way the settings store lays it out."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc), encoding="utf-8")
+    # The list re-stats its files at most once a second; a test edits and asks again at once, so the memo goes.
+    brand_list._stamp_seen.clear()
 
 
 class _Hub(unittest.TestCase):
@@ -35,6 +37,8 @@ class _Hub(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_SETTINGS_DIR": tmp.name})
         patcher.start()
         self.addCleanup(patcher.stop)
+        # A previous test's window must not hide this test's fresh hub folder.
+        brand_list._stamp_seen.clear()
 
     def shared(self, terms) -> None:
         """Set the tool-wide do_not_translate setting."""
@@ -99,6 +103,35 @@ class ToolWideTests(_Hub):
         self.assertEqual(brand_list.fingerprint(), "")
         self.shared(["Zorblax"])
         self.assertIn("Zorblax", brand_list.fingerprint())
+
+
+class StampWindowTests(_Hub):
+    """The file stamp is trusted for a short window, so a scan of thousands of texts does not stat per parse."""
+
+    def test_files_are_stat_ed_once_per_window(self):
+        """Many asks inside the window make one look at the files, and a later ask looks again."""
+        calls = []
+        real = brand_list._stamp
+
+        def counting(root, project=None):
+            calls.append(1)
+            return real(root, project)
+
+        with mock.patch.object(brand_list, "_stamp", counting):
+            for _ in range(500):
+                brand_list.effective("parser")
+            self.assertEqual(len(calls), 1)
+            # Past the window the files are read again, so an edit by another process is still seen.
+            brand_list._stamp_seen.clear()
+            brand_list.effective("parser")
+            self.assertEqual(len(calls), 2)
+
+    def test_a_save_in_this_process_is_seen_at_once(self):
+        """accept() writes the state file; the very next ask sees it without waiting for the window."""
+        before = brand_list.effective("parser", project="demo")
+        brand_list.accept("demo", "Zorblax")
+        self.assertIn("Zorblax", brand_list.effective("parser", project="demo"))
+        self.assertNotIn("Zorblax", before)
 
 
 class ProjectLayerTests(_Hub):
