@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 
+from hub import linkmark
 from hub.l10n import t
 
 
@@ -78,6 +79,7 @@ def render(doc: dict) -> str:
     lines += [f"## {t('problems_export.failed.md.items')}", ""]
     for number, item in enumerate(doc["items"], start=1):
         lines += _item_lines(number, item)
-    lines += [f"## {t('problems_export.failed.md.answer')}", "", t("problems_export.failed.md.answer_how"), "",
+    lines += [f"## {t('problems_export.failed.md.answer')}", "", # A report file: the Problems screen the answer is imported on becomes a Markdown link.
+              linkmark.render(t("problems_export.failed.md.answer_how"), linkmark.MARKDOWN), "",
               "```json", json.dumps({"version": 1, "overrides": _answer_rows(doc)}, indent=2, ensure_ascii=False), "```", ""]
     return "\n".join(lines)

@@ -41,7 +41,7 @@
   "daemonctl.logs.show.help": "Show the end of a job's log by job id",
   "daemonctl.opt.after_language": "pause when the current language ends, not at once",
   "daemonctl.opt.follow": "keep printing new lines until interrupted (text only; off by default)",
-  "daemonctl.opt.json": "print one JSON document; failures are JSON too, with the exit code",
+  "daemonctl.opt.json": "print one JSON document; failures are JSON too, with the reason",
   "daemonctl.opt.lines": "how many lines from the end to show",
   "daemonctl.opt.position": "place in the line, 0 or more (0 runs next)",
   "daemonctl.opt.priority": "the new priority, a whole number of 0 or more",

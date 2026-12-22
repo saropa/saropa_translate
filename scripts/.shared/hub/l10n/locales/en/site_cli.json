@@ -19,9 +19,9 @@
   "site_cli.not_applicable": "This project has no website, so there is nothing to check here. A project with a website needs a site block in its config.yaml with site.site_base, site.catalog_dir, site.tm_dir and site.pages.",
   "site_cli.error.no_site": "This project has no website settings, so this step has nothing to work on. Add a site block to the project's config.yaml with site.site_base, site.catalog_dir, site.tm_dir and site.pages, then try again.",
   "site_cli.error.no_generator": "Say which generator to run: {valid}.",
-  "site_cli.error.no_resource": "The project has no html_tm resource, so there is no translation run to scope. Add the site's resource under Setup > Languages first.",
+  "site_cli.error.no_resource": "The project has no html_tm resource, so there is no translation run to scope. Add the site's resource under [Setup > Languages](tab:languages) first.",
   "site_cli.error.scope_write": "The choice was not saved ({detail}). Allow changes for this project under Projects, then try again.",
-  "site_cli.error.unexpected": "The step stopped on an error the tool did not expect ({error}). Run Check Project and open the log; if the message names a missing package, install it yourself as shown there.",
+  "site_cli.error.unexpected": "The step stopped on an error the tool did not expect ({error}). Run Check Project and open [the log](log:last); if the message names a missing package, install it yourself as shown there.",
   "site_cli.opt.key": "For test_run --verify: a key of the test (repeat for each text of the plan)",
   "site_cli.error.verify_keys": "Name the texts to judge with the --key option, once per text; the plan lists them. Plan the test again if you do not have them."
 }

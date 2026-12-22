@@ -63,5 +63,5 @@
   "problems_export.failed.md.current": "In the file now (from_value)",
   "problems_export.failed.md.none": "(none)",
   "problems_export.failed.md.answer": "Answer format",
-  "problems_export.failed.md.answer_how": "Reply with this JSON, with new_value filled in for each text you translate and the other rows left out. It imports as it is with Import Corrections on the Problems screen."
+  "problems_export.failed.md.answer_how": "Reply with this JSON, with new_value filled in for each text you translate and the other rows left out. It imports as it is with Import Corrections on the [Problems screen](tab:problems)."
 }
