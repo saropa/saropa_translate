@@ -23,7 +23,7 @@ py -3 scripts/build.py --help
 
 | Step | Does | Gate |
 |---|---|---|
-| `check` | Parse all scripts, US spelling scan, changelog section count | none (static) |
+| `check` | Parse all scripts, US spelling scan, changelog section count, then the fast static guards (also run by the pre-commit hook; a mechanical fix is applied and staged) | none (static) |
 | `test` | Unit tests (suites `tooling`, `i18n`, `bench`, `hub`, `models`, `daemon`, `extension`; default all; the names come from `.shared/suite_table.py`) with cache isolation; `extension` is `npm test`, skipped when `extension/node_modules` is absent | isolation env |
 | `package` | Compile and test the extension, write the `.vsix`, check its content and put it in the repo root; never part of `full`; needs `npm install` in `extension/` | none |
 

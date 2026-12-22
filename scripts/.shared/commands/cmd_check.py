@@ -12,6 +12,11 @@
 5. Every ``[log]`` link in CHANGELOG.md points at the version its section's heading
    names (``<major>.x/#vX-Y-Z``); a section without a link passes.
 
+6. The fast static guard tests (``hooks/static_guards.py``, the same scans the pre-commit hook runs):
+   direct catalog write, drive path in shipped code, literal language list, report text, command and
+   README tables, config resources, settings fixture, contract fixtures. A failure with a mechanical
+   fix is repaired and staged; the rest print what to edit.
+
 Replaces the saropa_lints publish-time audits that apply to a Python repo;
 the Dart, extension and pub.dev audits were not ported (docs/PROVENANCE.md).
 
@@ -33,6 +38,7 @@ sys.path.insert(0, str(REPO / "scripts" / ".shared"))
 # folder goes on sys.path so changelog_guard imports flat, as the hook runs it.
 sys.path.insert(0, str(REPO / "scripts" / ".shared" / "hooks"))
 from us_spelling import print_spelling_report, scan_directory  # noqa: E402
+import static_guards  # noqa: E402 - the guard runner shared with the pre-commit hook
 from changelog_guard import count_unreleased_sections, heading_problems, log_link_problems  # noqa: E402
 # The packaging scan, reused as is so the two can never disagree; the commands folder is
 # added so the import also works when a test loads this file instead of running it.
@@ -107,7 +113,7 @@ def main() -> int:
     """Run all checks; exit 1 when any fails."""
     _utf8_console()
     started = time.monotonic()
-    names = ("syntax", "US spelling", "changelog")
+    names = ("syntax", "US spelling", "changelog", "static guards")
     failed: list[str] = []
 
     _begin(1, len(names), names[0], started)
@@ -130,6 +136,13 @@ def main() -> int:
     if problems:
         failed.append(names[2])
     _verdict(names[2], bool(problems))
+
+    # The same guard runner as the commit hook, over every guard: the scans that used to fail only at publish.
+    _begin(4, len(names), names[3], started)
+    guard_status = static_guards.run(None, hook=False)
+    if guard_status:
+        failed.append(names[3])
+    _verdict(names[3], bool(guard_status))
 
     # The closing line names the failed checks, so the summary is readable without scrolling.
     if failed:

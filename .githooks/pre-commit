@@ -92,6 +92,22 @@ if [ -n "$locale_files" ]; then
   fi
 fi
 
+# ── static guard gate ──
+# Runs the fast static guard tests (direct catalog write, drive path in shipped code, literal language
+# list, report text, command/README tables, config resources, settings fixture, contract fixtures,
+# changelog text) so they fail here, not at publish time (docs/analysis/publish_failure_causes.md,
+# categories A, C, D). Each guard runs only when a staged path is one it covers. A failure with a
+# mechanical fix (README table, config resource, settings fixture, contract fixture name) is repaired,
+# re-checked and staged by explicit path; the rest fail with what to edit. Lives in scripts/.shared/hooks.
+# shellcheck disable=SC2086
+printf '%s\n' "$all_files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/hooks/static_guards.py --staged
+sgd_status=$?
+if [ "$sgd_status" -ne 0 ]; then
+  echo ""
+  echo "Commit blocked: a static guard failed (see above). Fix what it names, re-stage, and commit again."
+  exit "$sgd_status"
+fi
+
 # ── changelog gate ──
 # One Unreleased section only, in a heading publish.py reads: automated sessions append to it,
 # never add another.
