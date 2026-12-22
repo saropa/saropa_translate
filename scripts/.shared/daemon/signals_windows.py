@@ -67,7 +67,9 @@ GPU_PROCESS_COUNTER = "\\GPU Process Memory(*)\\Local Usage"
 # publish). Exception: an editor also starts some background servers through
 # cmd.exe, so a dart.exe that would block is let through when its command line
 # is one of the known server signatures (``is_editor_background``).
-TOOL_IMAGES = frozenset({"dart.exe", "dartaotruntime.exe", "flutter.exe", "node.exe", "npm.exe", "npx.exe",
+# node.exe is NOT here: it runs Claude Code, language servers and editor hosts all day, so the image alone
+# proves nothing. It is judged by command line (``node_build_label``) in ``busy_processes``.
+TOOL_IMAGES = frozenset({"dart.exe", "dartaotruntime.exe", "flutter.exe", "npm.exe", "npx.exe",
                          "python.exe", "py.exe", "pythonw.exe", "msbuild.exe", "gradle.exe", "java.exe"})
 SHELL_IMAGES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "wsl.exe", "windowsterminal.exe"})
 # One argument of a Windows command line: quoted and unquoted parts with no space between
@@ -76,6 +78,16 @@ _ARG = re.compile(r'(?:"[^"]*"|[^\s"])+')
 # The saropa_lints analysis server's script, from a source checkout or the pub cache
 # ("saropa_lints-17.2.0"). Anchored on both folders so another lsp_server.dart still blocks.
 _LINTS_LSP = re.compile(r"[\\/]saropa_lints(-\d[\w.+-]*)?[\\/]bin[\\/]lsp_server\.dart$", re.IGNORECASE)
+# Scripts (file name without extension) that are a real build, test or publish when run by node.
+_NODE_BUILD_TOOLS = frozenset({"tsc", "vsce", "ovsx", "jest", "vitest", "webpack", "esbuild", "mocha", "rollup"})
+# npm/npx/yarn/pnpm wrappers that node runs, and the sub-commands of them that build, test or publish.
+_NODE_PACKAGE_CLIS = frozenset({"npm-cli", "npx-cli", "yarn", "pnpm"})
+_NODE_PACKAGE_BUILD_CMDS = frozenset({"run", "run-script", "test", "t", "build", "ci", "install", "i",
+                                      "publish", "pack", "exec", "compile", "package"})
+# Never a build, whatever else matches: AI assistant, language servers, editor hosts and long-lived watchers.
+_NODE_NOT_BUILD_SCRIPT = ("claude", "language-server", "languageserver", "tsserver", "typingsinstaller",
+                          "extensionhost", "lsp", "eslint_d", "prettierd")
+_NODE_NOT_BUILD_ARGS = frozenset({"--stdio", "--node-ipc", "--watch", "-w", "watch", "serve", "dev", "start"})
 # PDH GPU Process Memory instance names: "pid_1234_luid_0x..._phys_0".
 _PDH_PID = re.compile(r"^pid_(\d+)_")
 
@@ -173,19 +185,63 @@ def is_editor_background(image: str, command_line: str | None) -> bool:
     return not rest and _LINTS_LSP.search(head) is not None
 
 
+def node_build_label(command_line: str | None) -> str | None:
+    """"node.exe (tsc)"-style label when this node.exe is a real build, test or publish; None otherwise.
+
+    Why: ``node.exe`` is on every dev PC (Claude Code, language servers, npm helpers), so treating the
+    image as busy held idle jobs for 11+ minutes. Only a known build tool script, or an npm-style
+    wrapper run with a build/test/publish sub-command, counts. An unreadable command line is None: unlike
+    dart, node cannot be assumed busy, because nearly always it is not a build.
+    """
+    if not command_line:
+        return None
+    # Drop the quotes and the program path; what remains is the script and its arguments.
+    args = [a.replace('"', "") for a in _ARG.findall(command_line)][1:]
+    # Skip node's own options (--max-old-space-size=, --require ...) before the script.
+    while args and args[0].startswith("-"):
+        args = args[1:]
+    if not args:
+        return None
+    script, rest = args[0], args[1:]
+    # Long-lived servers and watchers never end by themselves, so they are never a build to wait for.
+    if any(m in script.lower() for m in _NODE_NOT_BUILD_SCRIPT) or any(a.lower() in _NODE_NOT_BUILD_ARGS for a in rest):
+        return None
+    name = re.split(r"[\\/]", script)[-1].lower()
+    name = re.sub(r"\.(c|m)?js$", "", name)
+    if name in _NODE_BUILD_TOOLS:
+        return f"node.exe ({name})"
+    if name in _NODE_PACKAGE_CLIS:
+        sub = next((a.lower() for a in rest if not a.startswith("-")), "")
+        if sub in _NODE_PACKAGE_BUILD_CMDS:
+            return f"node.exe ({name.removesuffix('-cli')} {sub})"
+    return None
+
+
 def busy_processes(procs: Iterable[Proc], own_pid: int,
                    command_line: Callable[[int], str | None] | None = None) -> tuple[str, ...]:
     """Tool processes started from a terminal, excluding the daemon's own tree (sorted image names).
 
     *command_line* reads one process's command line (None when it cannot); it is
-    asked only about a dart.exe that would otherwise block, to let editor
-    background servers through. Without it every such process blocks.
+    asked about a dart.exe that would otherwise block (to let editor background
+    servers through) and about every node.exe (``node_build_label``: only real
+    builds count). Without it dart blocks and node never does.
     """
     table = {p.pid: p for p in procs}
     own = {own_pid} | {p.pid for p in ancestors(own_pid, table)}
     found = set()
     for proc in table.values():
-        if proc.pid in own or proc.image.lower() not in TOOL_IMAGES:
+        if proc.pid in own:
+            continue
+        if proc.image.lower() == "node.exe":
+            # Judged by command line, not image (see ``node_build_label``).
+            chain = ancestors(proc.pid, table)
+            if (command_line is not None and any(a.image.lower() in SHELL_IMAGES for a in chain)
+                    and not any(a.pid == own_pid for a in chain)):
+                label = node_build_label(command_line(proc.pid))
+                if label:
+                    found.add(label)
+            continue
+        if proc.image.lower() not in TOOL_IMAGES:
             continue
         chain = ancestors(proc.pid, table)
         # Started under a shell, and not one of the daemon's own ancestors' children chain.

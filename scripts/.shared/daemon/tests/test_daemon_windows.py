@@ -146,10 +146,10 @@ class HelperTests(unittest.TestCase):
         child = editor + [P(6, 3, "dart.exe")]
         lines = {3: EDITOR_BACKGROUND[4], 6: _DART + " analyze"}
         self.assertEqual(sw.busy_processes(child, 99, lines.get), ("dart.exe",))
-        # Only dart.exe command lines are ever read.
+        # Only dart.exe and node.exe command lines are ever read (never python.exe's).
         asked: list[int] = []
         sw.busy_processes([P(1, 0, "cmd.exe"), P(2, 1, "python.exe"), P(3, 1, "node.exe")], 99, asked.append)
-        self.assertEqual(asked, [])
+        self.assertEqual(asked, [3])
 
     def test_snapshot_reads_command_lines(self):
         """``read`` passes the native reader through; a reader that fails leaves the process busy."""

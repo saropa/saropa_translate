@@ -117,7 +117,9 @@ def reason_detail(reason: str, params: dict, holder: dict | None = None) -> str 
         return t(f"daemon.wait.{reason}", free=wt.gb_text(params.get("free")), need=wt.gb_text(params.get("need")))
     if reason == "busy_process":
         process = params.get("process")
-        return t("daemon.wait.busy_process", process=process) if process else t("daemon.wait.busy_process_unknown")
+        # The cap is named so the wait says when it ends on its own (single source: admission.BUSY_CAP_SECONDS).
+        return (t("daemon.wait.busy_process", process=process, minutes=f"{adm.BUSY_CAP_SECONDS / 60:g}")
+                if process else t("daemon.wait.busy_process_unknown"))
     if reason == "gpu_busy":
         if params.get("process"):
             return t("daemon.wait.gpu_busy_process", process=params["process"], size=wt.gb_text(params.get("bytes")))

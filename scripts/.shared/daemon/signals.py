@@ -135,6 +135,11 @@ class SignalHistory:
             return None
         return [s for s in self._items if s.time >= start]
 
+    def busy_for(self, seconds: float) -> bool:
+        """True when every reading in the last *seconds* lists a busy process (history must reach back that far)."""
+        window = self._window(seconds)
+        return bool(window) and all(s.busy_processes for s in window)
+
     def gpu_quiet(self, seconds: float, max_pct: float) -> bool:
         """True when every GPU reading in the last *seconds* is known and under *max_pct*."""
         window = self._window(seconds)

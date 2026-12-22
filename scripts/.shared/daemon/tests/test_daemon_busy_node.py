@@ -1,0 +1,112 @@
+"""node.exe is busy only when it is a real build, test or publish; a busy block is capped.
+
+Why: every node.exe on the PC (Claude Code, language servers, npm helpers) used to block idle jobs, so a
+download waited 11+ minutes. These tests check the command-line classification, the process rule and the
+cap, and the wording of the wait (names the process, says how to clear it). No model, socket or real
+process is touched.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(_SHARED / "i18n" / "tests"), str(_SHARED / "hub" / "tests")]
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+import _daemon_env as env  # noqa: E402
+
+import unittest  # noqa: E402
+from datetime import timedelta  # noqa: E402
+
+from daemon import admission as adm  # noqa: E402
+from daemon import signals as sg  # noqa: E402
+from daemon import signals_windows as sw  # noqa: E402
+from daemon import waits  # noqa: E402
+
+NODE = '"C:\\Program Files\\nodejs\\node.exe"'
+BUILDS = {
+    NODE + ' C:\\p\\node_modules\\typescript\\bin\\tsc -p ./': "node.exe (tsc)",
+    NODE + ' "C:\\p\\node_modules\\@vscode\\vsce\\vsce" package': "node.exe (vsce)",
+    NODE + ' C:\\p\\node_modules\\jest\\bin\\jest.js': "node.exe (jest)",
+    NODE + ' C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js run compile': "node.exe (npm run)",
+    NODE + ' C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js publish': "node.exe (npm publish)",
+}
+NOT_BUILDS = [
+    NODE + ' C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js',
+    NODE + ' C:\\p\\node_modules\\typescript\\lib\\tsserver.js --stdio',
+    NODE + ' C:\\ext\\server\\out\\server.js --node-ipc --clientProcessId=1234',
+    NODE + ' C:\\p\\node_modules\\typescript\\bin\\tsc --watch',
+    NODE + ' C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js run watch',
+    NODE + ' C:\\nodejs\\node_modules\\npm\\bin\\npm-cli.js config get prefix',
+    NODE + ' C:\\p\\script.js',
+    NODE,
+    "",
+    None,
+]
+
+
+class P(sw.Proc):
+    """Short constructor for a process row."""
+
+
+class NodeClassification(unittest.TestCase):
+    """``node_build_label`` on command lines."""
+
+    def test_builds_are_named(self):
+        for line, label in BUILDS.items():
+            with self.subTest(line=line):
+                self.assertEqual(sw.node_build_label(line), label)
+
+    def test_everything_else_is_not_busy(self):
+        for line in NOT_BUILDS:
+            with self.subTest(line=line):
+                self.assertIsNone(sw.node_build_label(line))
+
+    def test_busy_processes_judges_node_by_command_line(self):
+        """Under a shell: a build blocks and is named; Claude Code and an unreadable line do not."""
+        procs = [P(1, 0, "cmd.exe"), P(2, 1, "node.exe"), P(3, 1, "node.exe")]
+        lines = {2: NODE + ' C:\\p\\node_modules\\typescript\\bin\\tsc', 3: NOT_BUILDS[0]}
+        self.assertEqual(sw.busy_processes(procs, 99, lines.get), ("node.exe (tsc)",))
+        # A reader that cannot read, or no reader: node is never assumed busy.
+        self.assertEqual(sw.busy_processes(procs, 99, lambda pid: None), ())
+        self.assertEqual(sw.busy_processes(procs, 99), ())
+        # Not started under a shell (an editor host's own node): never busy even if it looks like tsc.
+        self.assertEqual(sw.busy_processes([P(2, 0, "node.exe")], 99, lines.get), ())
+
+
+class Cap(unittest.TestCase):
+    """A busy block ends after ``busy_cap_seconds``; an unreadable list never does."""
+
+    def _history(self, busy, seconds):
+        """History of readings every 10 s over *seconds*, all with the same busy value."""
+        clock = env.fake_clock()
+        history = sg.SignalHistory()
+        start = clock.now()
+        for i in range(0, int(seconds) + 1, 10):
+            history.add(sg.Snapshot(time=start + timedelta(seconds=i), busy_processes=busy))
+        return history
+
+    def test_cap(self):
+        th = adm.Thresholds()
+        for busy, seconds, blocked in [(("node.exe (tsc)",), 60, True), (("node.exe (tsc)",), 400, False),
+                                       (None, 400, True)]:
+            with self.subTest(busy=busy, seconds=seconds):
+                history = self._history(busy, seconds)
+                decision = adm.decide(history.last(), history, adm.Context(owner_ok=True), th)
+                self.assertEqual("busy_process" in decision.reasons, blocked)
+
+
+class WaitText(unittest.TestCase):
+    """The wait names the process and says how it clears (UI guide 7.11)."""
+
+    def test_names_process_and_fix(self):
+        text = waits.reason_detail("busy_process", {"process": "node.exe (tsc)"})
+        self.assertIn("node.exe (tsc)", text)
+        self.assertIn("Close it", text)
+        self.assertIn("5 minutes", text)
+        self.assertIn("Close", waits.reason_detail("busy_process", {"process": None}))
+
+
+if __name__ == "__main__":
+    unittest.main()

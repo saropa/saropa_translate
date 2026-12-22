@@ -30,6 +30,9 @@ from datetime import datetime, timedelta
 from . import signals as sg
 from . import status as st
 
+# Longest a busy-process block may hold a job: a process that never ends (a stuck watcher, a misread
+# command line) must not queue jobs for hours. Must stay below the history's keep window (600 s).
+BUSY_CAP_SECONDS = 300.0
 GIB = 1024 ** 3
 GB = 1000 ** 3
 
@@ -63,6 +66,8 @@ class Thresholds:
     cpu_window_seconds: float = 300.0
     daily_cap_hours: float = 4.0
     require_ac: bool = True
+    # A build, test or publish may hold a job this long, then it is ignored (see ``BUSY_CAP_SECONDS``).
+    busy_cap_seconds: float = BUSY_CAP_SECONDS
 
 
 # The "Pause when the PC is busy" choice of Setup > Settings (UI plan 9.7): one word sets the nine busy
@@ -220,7 +225,10 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
         # Ollama's part is carried for the report only; None means unknown, not zero.
         failing["cpu"] = {"pct": cpu, "ollama_pct": history.ollama_cpu_average(th.cpu_window_seconds)}
     # None means processes could not be listed, so a running build cannot be ruled out.
-    if snap.busy_processes is None or snap.busy_processes:
+    # The cap: the same kind of block seen in every reading for busy_cap_seconds is ignored, so one
+    # long-running process cannot hold a job forever. An unreadable list (None) is never capped.
+    capped = bool(snap.busy_processes) and history.busy_for(th.busy_cap_seconds)
+    if (snap.busy_processes is None or snap.busy_processes) and not capped:
         failing["busy_process"] = {"process": snap.busy_processes[0] if snap.busy_processes else None}
     if ctx.repo_reason:
         failing["repo_state"] = {"state": ctx.repo_reason}
@@ -261,7 +269,9 @@ def decide_single_sample(snap: sg.Snapshot, th: Thresholds) -> Decision:
     history = sg.SignalHistory(keep_seconds=span)
     history.add(replace(snap, time=snap.time - timedelta(seconds=span)))
     history.add(snap)
-    decision = decide(snap, history, Context(owner_ok=True), th)
+    # One reading proves nothing about how long a build has run, so the busy cap must not apply: a cap
+    # longer than the back-dated history is never covered, hence never reached.
+    decision = decide(snap, history, Context(owner_ok=True), replace(th, busy_cap_seconds=span + 1))
     reasons = tuple(r for r in decision.reasons if r not in JOB_RULES)
     return Decision(admitted=not reasons, reasons=reasons, params={r: decision.params[r] for r in reasons})
 
