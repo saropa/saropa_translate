@@ -2,7 +2,7 @@
 
 Why it exists: ``script.fullwidth_punct`` flags values such as ``Ollama，картата`` or ``{name}（{path}）`` in Hindi,
 Bengali, Bulgarian and Greek, where a model wrote the CJK-width comma and brackets. The fix is mechanical and needs
-no language skill: each fullwidth ASCII variant (U+FF01-FF5E) becomes its ASCII twin, and the spacing that the
+no language skill: each fullwidth ASCII variant (U+FF01-FF5E, which includes the letters and digits ``ＡＢＣ１２３``) becomes its ASCII twin, and the spacing that the
 fullwidth form carried inside the glyph is written out (a space after a comma, a space before an opening bracket).
 No word is touched, so no machine translation is involved. Text inside a placeholder or a markup span is left as
 it is: those are parsed by the validators, and a change there would fail the parity checks anyway.
@@ -63,7 +63,9 @@ def _normalize(value: str) -> str:
         # A closing mark glued to the next word or opening bracket gets the space after it; before a space, the end
         # of the text or more punctuation nothing is added (that would double the space or split "),").
         # A full stop between two digits is a decimal point and keeps no space.
-        decimal = mark == "." and out[-2:-1] and out[-2].isdigit() and following.isdigit()
+        # Fix: a colon between digits is a time or ratio ("10：30"), and a space there ("10: 30") would corrupt it, so
+        # it follows the same digits-on-both-sides rule as the decimal point.
+        decimal = mark in ".:" and out[-2:-1] and out[-2].isdigit() and following.isdigit()
         if mark in _SPACE_AFTER and not decimal and following and not following.isspace() \
                 and (following.isalnum() or following in "({" or FULLWIDTH_PUNCT.match(following) and _ascii(following) in _OPENERS):
             out.append(" ")

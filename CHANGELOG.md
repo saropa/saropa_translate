@@ -80,6 +80,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 - Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
+- Fullwidth check and repair: fullwidth letters and digits now get their ASCII fix (no finding without a fix), and a fullwidth colon between digits (`10：30`) maps to `:` with no space; the key scan also reads `_t(` calls
 
 ### Updated
 

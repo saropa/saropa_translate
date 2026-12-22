@@ -239,10 +239,16 @@ def _command_words(english: str, before: str, after: str, edits) -> str | None:
 
 
 def _fullwidth(english: str, before: str, after: str, edits) -> str | None:
-    """Only fullwidth marks replaced by ASCII punctuation, with at most the spaces the fullwidth glyph implied."""
+    """Only fullwidth characters replaced by their ASCII twins, with at most the spaces the fullwidth glyph implied."""
     for _, _, removed, inserted in edits:
-        # Every difference must start from a fullwidth mark in the old text and end in ASCII punctuation or spaces.
-        if not fullwidth_fix.FULLWIDTH_PUNCT.search(removed) or re.search(r"[^\s!-/:-@\[-`{-~]", inserted):
+        # Every difference must start from a fullwidth character in the old text.
+        if not fullwidth_fix.FULLWIDTH_PUNCT.search(removed):
+            return "an edit is not a fullwidth mark replaced by ordinary punctuation"
+        # Fix: fullwidth letters and digits (flagged by the same check) are repaired too, so the inserted text may
+        # hold ASCII letters and digits; but only as the exact twins of what was removed. Comparing the twin text
+        # (spaces ignored, since the rule may add the spacing the glyph implied) keeps any other word change out.
+        twin = "".join(fullwidth_fix.ascii_twin_text(removed).split())
+        if "".join(inserted.split()) != twin:
             return "an edit is not a fullwidth mark replaced by ordinary punctuation"
     return None
 

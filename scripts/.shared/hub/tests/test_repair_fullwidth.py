@@ -95,6 +95,28 @@ class RepairTests(unittest.TestCase):
         """A fullwidth full stop between digits is a decimal point and gets no space."""
         self.assertEqual(fullwidth_fix._normalize("v3．5 ও পরে．নতুন"), "v3.5 ও পরে. নতুন")
 
+    def test_colon_between_digits_keeps_no_space(self):
+        """A fullwidth colon between digits is a time and maps to ':' with no space; between words it still gets one."""
+        self.assertEqual(fullwidth_fix._normalize("সময় 10：30 এ"), "সময় 10:30 এ")
+        self.assertEqual(fullwidth_fix._normalize("নাম：মান"), "নাম: মান")
+        self.assertEqual(repaired("Starts at 10:30", "শুরু 10：30 এ", "bn"), "শুরু 10:30 এ")
+
+    def test_fullwidth_digits_and_letters_repaired(self):
+        """The check flags fullwidth digits and letters, so the repair (and its span guard) must fix them."""
+        got = repaired("Version 12 of ABC", "সংস্করণ １２ এর ＡＢＣ", "bn")
+        self.assertEqual(got, "সংস্করণ 12 এর ABC")
+
+    def test_fullwidth_digits_keep_placeholders(self):
+        """A placeholder is never rewritten; the fullwidth digit outside it is repaired."""
+        self.assertEqual(fullwidth_fix._normalize("{n1} এর ５ ফাইল"), "{n1} এর 5 ফাইল")
+        self.assertEqual(fullwidth_fix._normalize("{n１}"), "{n１}")
+        self.assertEqual(repaired("{n1} of 5 files", "{n1} এর ５ ফাইল", "bn"), "{n1} এর 5 ফাইল")
+
+    def test_every_flagged_value_has_a_repair(self):
+        """No finding without its fix: each flagged fullwidth class (punctuation, digit, letter) yields a repair."""
+        for value in ("মোট，বাকি", "মোট ３ বাকি", "মোট Ｇ বাকি"):
+            self.assertNotEqual(repaired("Total x free", value, "bn"), value)
+
     def test_placeholder_untouched(self):
         """A mark inside a brace placeholder is part of the token and is left alone."""
         self.assertEqual(fullwidth_fix._normalize("{a，b}，x"), "{a，b}, x")
