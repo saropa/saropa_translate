@@ -151,6 +151,7 @@
   "engines.progress.update": "Updating Ollama",
   "engines.progress.start": "Starting Ollama",
   "engines.progress.pull": "Downloading {tag}",
+  "engines.data_root.help": "Show what the old per-user data folder still holds; with --migrate, move those files to the data root",
   "engines.blobs.help": "Find Ollama files no model uses (read only); delete them or move them to another folder only with --delete or --move",
   "engines.opt.blobs_scan": "list unused Ollama files and models; changes nothing",
   "engines.opt.blobs_delete": "delete the unused Ollama files found by a fresh scan",
