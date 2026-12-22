@@ -24,6 +24,7 @@ import io
 from collections.abc import Mapping
 
 from hub.audit import c5
+from hub import linkmark
 from hub.l10n import t
 
 from . import c5_views, levels
@@ -150,7 +151,12 @@ def _other(view: Mapping) -> list[str]:
     now a table, "None." when empty, and a sentence per project whose audit
     does not record it, so nothing is left out without being named.
     """
-    out = [f"## {t('report.page.other')}", "", t("report.md.other_intro"), ""]
+    # The Markdown report is a file: each place a sentence points at (the Problems screen) becomes a Markdown link.
+    def md(text: str) -> str:
+        """*text* with its place links drawn as Markdown links."""
+        return linkmark.render(text, linkmark.MARKDOWN)
+
+    out = [f"## {md(t('report.page.other'))}", "", md(t("report.md.other_intro")), ""]
     for name in view["lists"]:
         out += [f"### {t('report.other.' + name)}", ""]
         rows = [r for r in view["rows"] if r["list"] == name]
@@ -164,7 +170,7 @@ def _other(view: Mapping) -> list[str]:
             # "None." only when some project recorded the list; when none did, the sentences below say so.
             out += [t("report.none.other"), ""]
         # One sentence per project that did not record this list: "not recorded" is never "none".
-        out += [line for gap in gaps for line in (t("report.other.not_listed", project=gap["project"]), "")]
+        out += [line for gap in gaps for line in (md(t("report.other.not_listed", project=gap["project"])), "")]
     return out
 
 

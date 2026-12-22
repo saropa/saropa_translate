@@ -15,9 +15,9 @@ import { describe, it } from "node:test";
 import { IssueTrendPoint, IssuesDoc } from "../../src/checks/kinds/issues";
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { inventoryEntry } from "../../src/inventory";
-import { CONTROLS, controller } from "../../src/screens/tabs/issues";
+import { CONTROLS, controller, fixProjectFiles } from "../../src/screens/tabs/issues";
 import {
-  addArgs, addResourceArgs, fixAllArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, fixArgs, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
+  addArgs, addResourceArgs, fixAllArgs, canIgnore, canMarkFixed, canUnignore, closeArgs, fieldLine, fixArgs, fixWritesTranslations, historyOf, ignoreArgs, issueOfRow, nextStep, noteArgs, noteText,
   oneIssueArgs, parseIssueFocus, relativeFile, sampleViews, summaryLevel, syncArgs, trendView, unignoreArgs,
 } from "../../src/screens/tabs/issuesModel";
 import { FOLDER, AT, fixture, issuesRig as rig, passed } from "./issuesFixtures";
@@ -311,6 +311,20 @@ describe("Issues: each card's own fix", () => {
     assert.deepEqual(r.state().undo!.line, { text: "Undone: the files are back as they were before the fix.", tone: "ok", token: null });
   });
 
+  // The ARB line-ending fix rewrites catalogs, so its run must declare every language written; every other
+  // fix writes ignore files, requirements.txt or source labels and declares none (issuesModel TRANSLATION_FILE_FIXES).
+  it("applyFix declares every language written for the ARB line-ending fix, and none for the other fixes", async () => {
+    const arb = rig({ checks: { issues: listWith(1, { rule: "arb.crlf_line_endings", fix_choices: ["apply"] }) },
+      outcome: (run) => ({ json: fixDoc(run.args.includes("--apply")) }) });
+    await controller.handle("applyFix", { number: 1, choice: "apply" }, arb.ctx);
+    // runs[0] is the preview (declares nothing); runs[1] is the write.
+    assert.equal(arb.runs[1].writesLocales, "all");
+    const pt = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
+      outcome: (run) => ({ json: fixDoc(run.args.includes("--apply")) }) });
+    await controller.handle("applyFix", { number: 1, choice: "pt" }, pt.ctx);
+    assert.deepEqual(pt.runs[1].writesLocales, []);
+  });
+
   it("a fix whose answer names no backup run offers no Undo", async () => {
     const r = rig({ checks: { issues: listWith(1, { rule: "locales.pt_without_variant", fix_choices: ["br", "pt"] }) },
       outcome: (run) => ({ json: fixDoc(run.args.includes("--apply")) }) });
@@ -493,6 +507,36 @@ describe("Fix All Mechanical Issues", () => {
     assert.equal(r.state().undo!.line.tone, "ok");
   });
 
+  /** The two-fix list with issue 1 swapped for the ARB line-ending fix (a translation-file writer). */
+  const arbAndRequirements = () => {
+    const base = fixture("issues.ok.json") as IssuesDoc;
+    const over: Record<number, object> = {
+      1: { source: "settings", rule: "arb.crlf_line_endings", fix_choices: ["apply"], status: "open" },
+      2: { source: "settings", rule: "requirements.translation_package_undeclared", fix_choices: ["apply"], status: "open" },
+    };
+    return passed("issues", { ...base, issues: base.issues.map((i) => ({ ...i, ...(i.source === "settings" ? { fix_choices: [] } : {}), ...(over[i.number] || {}) })) });
+  };
+  const answer = (run: { args: string[] }) => ({ json: doc(run.args.includes("--apply")) });
+
+  it("Fix All declares every language written when the batch holds the ARB fix, and none otherwise", async () => {
+    const arb = rig({ checks: { issues: arbAndRequirements() }, outcome: answer });
+    await controller.handle("fixAll", { choices: {} }, arb.ctx);
+    // runs[0] is the preview; runs[1] is the write.
+    assert.equal(arb.runs[1].writesLocales, "all");
+    const plain = rig({ checks: { issues: twoFixes() }, outcome: answer });
+    await controller.handle("fixAll", { choices: {} }, plain.ctx);
+    assert.deepEqual(plain.runs[1].writesLocales, []);
+  });
+
+  it("Fix N Problems' project-file step declares the same: every language for the ARB fix, none otherwise", async () => {
+    const arb = rig({ checks: { issues: arbAndRequirements() }, outcome: answer });
+    await fixProjectFiles(arb.ctx);
+    assert.equal(arb.runs[1].writesLocales, "all");
+    const plain = rig({ checks: { issues: twoFixes() }, outcome: answer });
+    await fixProjectFiles(plain.ctx);
+    assert.deepEqual(plain.runs[1].writesLocales, []);
+  });
+
   it("a refusal says why where the button is; a choice the tool did not offer falls back to the default", async () => {
     const r = rig({ checks: { issues: twoFixes() }, outcome: () => ({ ok: false, json: { ...doc(false), ok: false, reason: "Not allowed.", items: [] } }) });
     await controller.handle("fixAll", { choices: { 1: "zz" } }, r.ctx);
@@ -609,6 +653,17 @@ describe("Issues model helpers", () => {
     for (const action of ["list", "sync", "add", "note", "close", "ignore", "unignore"]) {
       assert.ok(ids.includes(`issues.${action}`), action);
     }
+  });
+
+  // Pins the extension's list of translation-writing fixes; the Python side pins the same list
+  // (hub/tests/test_arb_crlf_fix.py, test_every_translation_writing_fix_is_declared_by_the_extension).
+  it("fixWritesTranslations is true for the ARB line-ending fix only", () => {
+    assert.equal(fixWritesTranslations("arb.crlf_line_endings"), true);
+    for (const rule of ["packaging.l10n_tmp_not_ignored", "requirements.translation_package_undeclared", "locales.pt_without_variant", "unknown.rule"]) {
+      assert.equal(fixWritesTranslations(rule), false, rule);
+    }
+    // A row with no rule never counts as a translation write.
+    assert.equal(fixWritesTranslations(undefined), false);
   });
 
   it("Mark Fixed is offered for open hand-made issues only", () => {

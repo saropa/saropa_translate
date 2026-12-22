@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 
 import { runProject } from "../../src/checks/kinds/project";
 import { CheckContext, CheckKind, CheckResult, ProjectCheck } from "../../src/checks/types";
-import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, resolveProject } from "../../src/deepLinks";
+import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, parseUriTab, resolveProject } from "../../src/deepLinks";
 import { Envelope, EnvelopeFs, FINDING_COMMAND, buildEnvelope, envelopeFile, hubLine, readLintsStrings, relativeFile, writeEnvelope,
   TRANSLATE_FILE } from "../../src/envelope";
 import { buildGroups, buildRows, parseFocus } from "../../src/screens/tabs/problemsModel";
@@ -514,3 +514,13 @@ describe("siblings (WS26 task 4)", () => {
     assert.equal(await editedBy(null, "f"), null);
   });
 });
+
+describe("browser-page links (vscode://saropa.saropa-translate/open?tab=ID)", () => {
+  it("reads a plain tab id from the one address and nothing else", () => {
+    assert.equal(parseUriTab("/open", "tab=problems"), "problems");
+    assert.equal(parseUriTab("/open", "tab=../x"), null);
+    assert.equal(parseUriTab("/other", "tab=problems"), null);
+    assert.equal(parseUriTab("/open", ""), null);
+  });
+});
+

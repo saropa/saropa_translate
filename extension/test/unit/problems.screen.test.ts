@@ -896,7 +896,7 @@ describe("Problems screen: the Missing view", () => {
     openGroups(s.panel());
     assert.ok(!rowIds(s.panel()).some((id) => missingIds.includes(id)));
     const text = s.panel().textContent;
-    assert.ok(text.includes("Translate each language below, then refresh this list to see what is left."));
+    assert.ok(text.includes("Translate each language in [the list below](here:next), then refresh this list to see what is left."));
     // One line per language with missing texts, its exact count from the check.
     const langs = m.languages.filter((l) => l.missing > 0);
     for (const l of langs) {
@@ -1021,6 +1021,55 @@ describe("Problems screen: Allow This Difference and Add to Glossary (settings U
       "problems.glossary.term", "problems.glossary.translation", "problems.glossary.save"]) {
       assert.ok(catalog[key], key);
     }
+  });
+});
+
+describe("Problems screen: a failed check still draws each fix (model render, not a live UI run)", () => {
+  /** A failed project check that holds the earlier good rows, as the tab draws it after a timeout. */
+  function failedWithRows() {
+    const good = fixture("project-check.ok.json");
+    return model({ checks: { project: { kind: "project", at: "2026-11-30T14:05:00Z", ok: false, data: null,
+      lastGood: { at: "2026-11-30T13:00:00Z", data: good }, error: { line: "The check took too long and was stopped.",
+        log: "D:\\my_app\\reports\\x.log" } } } });
+  }
+
+  it("the failure card carries Open Log and Try Again, and the stale rows offer no Keep All", () => {
+    const s = screen();
+    s.show(failedWithRows());
+    assert.match(s.panel().textContent, /took too long and was stopped/);
+    assert.ok(buttons(s.panel(), "Open Log").length >= 1, "Open Log is in the card");
+    assert.ok(buttons(s.panel(), "Try Again").length >= 1, "Try Again is in the card");
+    // Writes are off while the check failed (rows may be out of date), so no bulk keep is offered on them.
+    const keeps = s.panel().findAll((el) => el.tagName === "button" && /^Keep (All|\d+) /.test(el.textContent) && shown(el));
+    assert.equal(keeps.length, 0, "no Keep All on stale rows");
+  });
+
+  it("after a finished check a Keep All action heads each group of a kind it covers and asks for keepKind on the click", () => {
+    const s = screen();
+    // The simple view (History closed) is where the group headers carry their actions.
+    s.simple = true;
+    s.show(model({ checks: { project: passed("project", fixture("project-check.ok.json")) } }));
+    const keeps = s.panel().findAll((el) => el.tagName === "button" && /^Keep (All|\d+) /.test(el.textContent) && shown(el));
+    assert.ok(keeps.length >= 1, `Keep All buttons drawn: ${keeps.length}`);
+    // The button's tip says what it does and that Undo exists; it runs on the click, with no question first.
+    assert.match(keeps[0].getAttribute("title") || "", /Undo brings them back/);
+    keeps[0].click();
+    assert.equal(s.ops().at(-1)!.op, "keepKind");
+  });
+
+  it("the skipped-file card names the 30-second bound, each file with Open File, and Try Again", () => {
+    const s = screen();
+    s.show({ ...model(), plurals: { texts: 0, left: 0, readOnly: false, files: [], skipped: [
+      { file: "lib/l10n/app_ar.arb", locale: "ar", key: "kStuck", seconds: 30, notStarted: false, ref: "r1" },
+      { file: "lib/l10n/app_bg.arb", locale: "bg", key: "", seconds: 30, notStarted: true, ref: "r2" }] } });
+    const text = s.panel().textContent;
+    assert.match(text, /each file gets 30 seconds/);
+    assert.match(text, /Stopped at text kStuck after 30 seconds/);
+    assert.match(text, /Not checked: earlier files kept the check busy/);
+    assert.equal(buttons(s.panel(), "Open File").length, 2, "every listed file can be opened");
+    assert.ok(buttons(s.panel(), "Try Again").length >= 1, "the card's fix for the warning");
+    // The attention frame is there only because the card holds its fix.
+    assert.ok(s.panel().querySelectorAll(".kit-framed").length >= 1);
   });
 });
 

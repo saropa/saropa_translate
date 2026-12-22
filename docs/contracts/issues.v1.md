@@ -176,11 +176,13 @@ writes no event and is not a point. Window: the newest 14 points that are at mos
 | `ok` | boolean | false when refused; exit 1 |
 | `reason` | string or null | Why, in the UI language |
 | `applied` | boolean | true only after `--apply` wrote |
-| `changes` | list | `{file, line, before, after}`; `before` null for an added line |
+| `changes` | list | `{file, line, before, after}`; `before` null for an added line; `line` null for a change to the whole file (the ARB line-ending fix) |
 | `backup` | string or null | The backup folder after `--apply`, also after a write that failed partway |
 | `digest` | string or null | A successful `--preview` only: fingerprint of the planned files, for `--apply --expect` |
 | `left` | string or null | A step the change leaves to a person, in the UI language; the issue is not fixed until it is taken |
 | `backup_run` | string or null | After a successful `--apply`: the run `restore <project> --run ID --apply` undoes, file by file (restore.v1 whole-file run; refused when a file changed since). Null otherwise, or when the Undo record could not be kept |
+| `done` | string or null | Additive. After a successful `--apply` of a fix that words its own result (the ARB line-ending fix): the sentence with the count and the next step, in the UI language; null for the others |
+| `files` | array of strings | Additive. The project-relative files that fix changed, so the card links each one; empty for the others |
 
 ## `issues-fix-all.v1`
 

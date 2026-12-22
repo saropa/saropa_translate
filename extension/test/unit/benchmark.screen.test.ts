@@ -349,19 +349,166 @@ describe("benchmark screen: sizes and the verdict", () => {
   it("each size is a sub-row with its plain name, exact name, download size, memory as plain information and a Compare tick", () => {
     const s = show(withSizes([size("UD-IQ2_XXS", "low", { slowNow: true, canUse: true })]));
     const row = rowText(s, "UD-IQ2_XXS");
-    assert.match(row.textContent, /Lower quality/);
+    // The quality is a suffix of the exact name; no separate label line and no "needs about" sentence.
+    assert.match(row.textContent, /UD-IQ2_XXS \(Lower\)/);
+    assert.doesNotMatch(row.textContent, /Lower quality/);
     assert.match(row.textContent, /23\.4 GB download/);
-    assert.match(row.textContent, /needs about 22\.1 GB of memory/);
-    assert.match(row.textContent, /slower while memory is short/);
-    // A size that is not the chosen one shows memory as plain information: no warning mark, no Check Again.
+    assert.match(row.textContent, /22\.1 GB memory/);
+    assert.doesNotMatch(row.textContent, /needs about/);
+    // One inline warning marker whose tooltip holds the detail and the fix; no sentence in the row.
+    const marker = row.findAll((e) => e.classList.contains("bench-size-warn"));
+    assert.equal(marker.length, 1);
+    // The tooltip holds the issue numbers only; the fix is never hidden in it.
+    assert.match(String(marker[0].getAttribute("title")), /needs 22\.1 GB of free memory, 6\.0 GB is free/);
+    assert.doesNotMatch(String(marker[0].getAttribute("title")), /smaller size|close other apps/i);
+    assert.doesNotMatch(row.textContent, /slower while memory is short/);
+    // The only size is also the smallest: no button, a visible sentence says what to do.
+    assert.equal(row.findAll((e) => e.tagName === "button" && /smaller size/i.test(e.textContent)).length, 0);
+    assert.match(row.textContent, /No smaller size on this PC fits the free memory/);
+    // A size that is not the chosen one shows memory as plain information: no warning mark. Its sentence carries one
+    // Check Again so the free-memory snapshot can be refreshed (7.11).
     assert.equal(row.findAll((e) => e.classList.contains("kit-status")).length, 0);
-    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Check Again").length, 0);
+    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Check Again").length, 1);
     const box = row.findAll((e) => e.tagName === "input")[0];
     box.checked = true;
     box.fire("change");
     assert.deepEqual(s.last(), op("size", { id: "Q4@UD-IQ2_XXS", on: true }));
     row.findAll((e) => e.tagName === "button" && e.textContent === "Use This Size")[0].click();
     assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ2_XXS" }));
+  });
+
+  it("a slow size offers a visible button for the largest smaller size that fits the free memory", () => {
+    // Free 6 GB: UD-Q4_K (needs 7) does not fit; UD-Q3_K (needs 5) and UD-Q2_K (needs 3) fit; the largest that fits wins.
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+      size("UD-Q4_K", "medium", { needGb: 7 }), size("UD-Q3_K", "low", { needGb: 5 }), size("UD-Q2_K", "lowest", { needGb: 3 })]));
+    const row = rowText(s, "UD-Q6_K");
+    const fix = row.findAll((e) => e.tagName === "button" && /Use a smaller size/.test(e.textContent));
+    assert.equal(fix.length, 1);
+    assert.match(fix[0].textContent, /UD-Q3_K/);
+    fix[0].click();
+    assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-Q3_K", at: "Q4@UD-Q6_K" }));
+    // The smallest size never gets the button, and a size with no smaller fit shows the sentence.
+    assert.equal(rowText(s, "UD-Q2_K").findAll((e) => e.tagName === "button" && /smaller size/i.test(e.textContent)).length, 0);
+  });
+
+  it("the smaller-size button never targets a size that is not on this PC", () => {
+    // Free 6 GB: UD-Q3_K fits memory but is NOT on this PC (canUse false), so it must never be the button's target;
+    // UD-Q2_K is on this PC and fits, so it is chosen even though it is further down.
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+      size("UD-Q3_K", "low", { needGb: 5, state: "not_downloaded", canTick: false, canUse: false, get: "download" }),
+      size("UD-Q2_K", "lowest", { needGb: 3 })]));
+    const fix = rowText(s, "UD-Q6_K").findAll((e) => e.tagName === "button" && /Use a smaller size/.test(e.textContent));
+    assert.equal(fix.length, 1);
+    assert.match(fix[0].textContent, /UD-Q2_K/);
+    assert.doesNotMatch(fix[0].textContent, /UD-Q3_K/);
+    fix[0].click();
+    assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-Q2_K", at: "Q4@UD-Q6_K" }));
+  });
+
+  it("with no smaller size on this PC that fits, a smaller one to download that fits gets a visible Download button that starts nothing by itself", () => {
+    // Free 6 GB: UD-Q4_K (7) is too big for memory; UD-Q3_K (5) and UD-Q2_K (3) fit but are not downloaded; the largest wins.
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+      size("UD-Q4_K", "medium", { needGb: 7 }),
+      size("UD-Q3_K", "low", { needGb: 5, downloadGb: 15.2, state: "not_downloaded", canTick: false, canUse: false, get: "download" }),
+      size("UD-Q2_K", "lowest", { needGb: 3, downloadGb: 11, state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+    const row = rowText(s, "UD-Q6_K");
+    const get = row.findAll((e) => e.tagName === "button" && /Download a smaller size/.test(e.textContent));
+    assert.equal(get.length, 1);
+    // The label names the size, its download size and why (it fits the free memory).
+    assert.match(get[0].textContent, /UD-Q3_K \(Lower\), 15\.2 GB\)/);
+    assert.match(get[0].textContent, /fits the free memory/);
+    // Wired only: drawing the screen sent nothing; the click sends the row's existing Download op for exactly that size.
+    assert.equal(s.posted.filter((m) => m.type === "op").length, 0);
+    get[0].click();
+    assert.deepEqual(s.last(), op("download", { id: "Q4@UD-Q3_K" }));
+    // No use button and no plain sentence beside it: one fix only.
+    assert.equal(row.findAll((e) => e.tagName === "button" && /Use a smaller size/.test(e.textContent)).length, 0);
+    assert.doesNotMatch(row.textContent, /No smaller size on this PC fits/);
+  });
+
+  it("with nothing smaller fitting at all, the plain sentence stays and there is no Download a smaller size button", () => {
+    // The only smaller size needs 7 GB and 6 GB is free; a downloadable size that does not fit is no fix either.
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+      size("UD-Q4_K", "medium", { needGb: 7, state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+    const row = rowText(s, "UD-Q6_K");
+    assert.equal(row.findAll((e) => e.tagName === "button" && /smaller size/i.test(e.textContent)).length, 0);
+    assert.match(row.textContent, /No smaller size on this PC fits the free memory/);
+  });
+
+  /** Buttons of a row whose label matches. */
+  const buttons = (row: { findAll: (f: (e: any) => boolean) => any[] }, re: RegExp) => row.findAll((e) => e.tagName === "button" && re.test(e.textContent));
+
+  it("a model with a single size: no smaller size exists, so no button, the sentence stays with Check Again, and nothing is sent", () => {
+    const s = show(withSizes([size("UD-Q4_K", "best", { slowNow: true, needGb: 9 })]));
+    const row = rowText(s, "UD-Q4_K");
+    assert.equal(buttons(row, /smaller size/i).length, 0);
+    assert.match(row.textContent, /No smaller size on this PC fits the free memory/);
+    assert.equal(buttons(row, /^Check Again$/).length, 1);
+    assert.equal(s.posted.filter((m) => m.type === "op").length, 0);
+  });
+
+  it("the smallest of several sizes never gets a smaller-size button, only the sentence and Check Again", () => {
+    const s = show(withSizes([size("UD-Q6_K", "best", { needGb: 9 }), size("UD-Q2_K", "lowest", { slowNow: true, needGb: 9 })]));
+    const row = rowText(s, "UD-Q2_K");
+    assert.equal(buttons(row, /smaller size/i).length, 0);
+    assert.match(row.textContent, /No smaller size on this PC fits/);
+    assert.equal(buttons(row, /^Check Again$/).length, 1);
+  });
+
+  it("unknown free memory: no crash, no wrong button, a visible sentence with Check Again, and the marker tooltip is the plain one", () => {
+    for (const free of [null, undefined]) {
+      const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9, freeGb: free }),
+        size("UD-Q2_K", "lowest", { needGb: 3, freeGb: free })]));
+      const row = rowText(s, "UD-Q6_K");
+      assert.equal(buttons(row, /smaller size/i).length, 0);
+      assert.match(row.textContent, /No smaller size on this PC fits/);
+      assert.equal(buttons(row, /^Check Again$/).length, 1);
+      assert.doesNotMatch(String(row.findAll((e) => e.classList.contains("bench-size-warn"))[0].getAttribute("title")), /undefined|null|NaN/);
+    }
+  });
+
+  it("unknown memory need on the smaller sizes: they are never offered as the fix, with a sentence instead", () => {
+    for (const need of [null, undefined]) {
+      const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+        size("UD-Q3_K", "low", { needGb: need }),
+        size("UD-Q2_K", "lowest", { needGb: need, state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+      const row = rowText(s, "UD-Q6_K");
+      assert.equal(buttons(row, /smaller size/i).length, 0);
+      assert.match(row.textContent, /No smaller size on this PC fits/);
+    }
+    // The slow size itself with an unknown need still draws (no crash) and carries no number-less "NaN" text.
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: null }), size("UD-Q2_K", "lowest", { needGb: 3 })]));
+    assert.doesNotMatch(rowText(s, "UD-Q6_K").textContent, /NaN|undefined/);
+  });
+
+  it("drawing the screen never emits an op for the smaller-size fixes; only a click does", () => {
+    const s = show(withSizes([size("UD-Q6_K", "best", { slowNow: true, needGb: 9 }),
+      size("UD-Q3_K", "low", { needGb: 5, state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+    assert.equal(buttons(rowText(s, "UD-Q6_K"), /Download a smaller size/).length, 1);
+    assert.equal(s.posted.filter((m) => m.type === "op").length, 0);
+  });
+
+  it("a worse-than-default verdict with no next action says what to do; with a next action or without the verdict line it does not", () => {
+    const RATING = { value: 6, tested: 40, passed: 30, repaired: null, date: "2026-12-20", label: "Check rating", scope: "Scope.",
+      notes: [], languages: [] };
+    /** The success state carrying one rated candidate with these verdict fields. */
+    const rated = (over: Record<string, unknown>) => {
+      const state = fixture("success");
+      state.result = { ...state.result, ratings: { sameRows: true, rows: 40, defaultName: "Qwen 3.5", plural: [] },
+        models: [{ ...state.result.models[1], rating: RATING, paired: null, worseIn: null, numCtx: null, repaired: 0, ...over }] };
+      return show(state).screen.textContent;
+    };
+    const SENTENCE = /Try another model, or open the details below to see what went wrong\./;
+    // Attention (fail) + verdict line + no tool next action: the sentence is the fix and is shown.
+    assert.match(rated({ ratingVerdict: "fail", verdictText: "Worse than Qwen 3.5.", nextAction: null }), SENTENCE);
+    // The tool's own next action replaces it.
+    const given = rated({ ratingVerdict: "fail", verdictText: "Worse than Qwen 3.5.", nextAction: "Compare a larger size." });
+    assert.match(given, /Compare a larger size\./);
+    assert.doesNotMatch(given, SENTENCE);
+    // No verdict line means no warning is drawn, so no fix sentence either.
+    assert.doesNotMatch(rated({ ratingVerdict: "fail", verdictText: null, nextAction: null }), SENTENCE);
+    // A pass is not a warning.
+    assert.doesNotMatch(rated({ ratingVerdict: "pass", verdictText: "No worse than Qwen 3.5.", nextAction: null }), SENTENCE);
   });
 
   it("the chosen size that is short of memory runs slower and offers Check Again", () => {
@@ -381,11 +528,19 @@ describe("benchmark screen: sizes and the verdict", () => {
     assert.equal(row.findAll((e) => e.tagName === "input").length, 0, "a size that is not here has no tick");
     row.findAll((e) => e.tagName === "button" && e.textContent === "Download")[0].click();
     assert.deepEqual(s.last(), op("download", { id: "Q4@UD-IQ4_XS" }));
-    row.findAll((e) => e.tagName === "button" && e.textContent === "Use the size on this PC (Lower quality, 23.4 GB)")[0].click();
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Use the size on this PC (UD-IQ2_XXS (Lower), 23.4 GB)")[0].click();
     assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ4_XS" }));
     // The model's own row keeps no second Download for the same file.
     const model = rowOf(s, "Qwen 4");
     assert.equal(model.findAll((e) => e.tagName === "button" && e.textContent === "Download").length, 1);
+  });
+
+  it("a size not on this PC with a Download button has no redundant 'Not downloaded' text", () => {
+    const s = show(withSizes([size("UD-IQ4_XS", "best", { state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+    const row = rowText(s, "UD-IQ4_XS");
+    assert.match(row.textContent, /UD-IQ4_XS \(Best\)/);
+    assert.doesNotMatch(row.textContent, /Not downloaded/);
+    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Download").length, 1);
   });
 
   it("sizes too big for this PC sit in one folded section with a count pill", () => {

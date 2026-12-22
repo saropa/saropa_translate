@@ -359,21 +359,26 @@ def run(args) -> int:
 
 def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dict] | None = None,
              backup: str | None = None, digest: str | None = None, left: str | None = None,
-             backup_run: str | None = None) -> int:
+             backup_run: str | None = None, done: str | None = None, done_files: tuple[str, ...] = ()) -> int:
     """Print an ``issues-fix.v1`` document (or its lines) and return the exit code.
 
     ``backup_run`` (plan 6b and 9.8): the run ``restore <project> --run ID --apply`` undoes, so the screen can
     offer Undo of exactly this fix; None when nothing was written or the Undo record could not be kept.
+    ``done`` (additive): the sentence a fix with a richer result says in its card (count and next step), and
+    ``files`` the project-relative files it changed, so the card links each one; null / empty otherwise.
     """
     doc = {"schema": FIX_SCHEMA, "generated_at": _audit.utc_stamp(), "project": _project_ref(folder),
            "number": args.number, "choice": args.choice, "ok": reason is None, "reason": reason,
            "applied": bool(args.apply and reason is None), "changes": changes or [], "backup": backup,
-           "digest": digest, "left": left, "backup_run": backup_run}
+           "digest": digest, "left": left, "backup_run": backup_run, "done": done,
+           "files": list(done_files)}
     if args.json:
         _print_json(doc)
     elif reason is None:
         for change in doc["changes"]:
-            print(t("issues.summary.fix_line", file=change["file"], line=change["line"], after=change["after"]))
+            # A whole-file change (line None) prints the file without a line number.
+            key = "issues.summary.fix_line" if change["line"] is not None else "issues.summary.fix_file"
+            print(t(key, file=change["file"], line=change["line"], after=change["after"]))
         if doc["applied"]:
             print(t("issues.summary.fixed", count=len(doc["changes"]), backup=backup))
         # A step the write leaves to the person is said with the result, not only by the next check.
@@ -436,7 +441,8 @@ def run_fix(args, hub: Path, folder: Path) -> int:
                         backup=str(exc.folder))
     # Only a run whose Undo record was kept is named for Undo; without it restore could not undo it safely.
     return _fix_doc(folder, args, changes=made.changes, backup=str(backup), left=left,
-                    backup_run=run_id if _fixes.undo_recorded(backup) else None)
+                    backup_run=run_id if _fixes.undo_recorded(backup) else None,
+                    done=made.done, done_files=made.done_files)
 
 
 def run_list(args, hub: Path, folder: Path) -> int:

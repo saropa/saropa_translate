@@ -99,9 +99,9 @@ function waitAdvice(doc: StatusDoc, t: Translate, reason: ReasonText): WaitAdvic
     case "cancel_job":
       return stuck(t("This job cannot start."));
     case "agent_access":
-      return stuck(t("This job needs agent access. Restore it on This PC > PC Settings."), true);
+      return stuck(t("This job needs agent access. Restore it on [This PC > PC Settings](tab:settings)."), true);
     case "set_up_engine": {
-      const setUp = t("Set up an engine on This PC > Engine, then restart the helper.");
+      const setUp = t("Set up an engine on [This PC > Engine](tab:engines), then restart the helper.");
       return { lines: [...also, setUp, restartLine(t)], heading: setUp, quiet: false };
     }
     case "fix_reading":

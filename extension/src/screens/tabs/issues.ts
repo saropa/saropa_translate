@@ -51,12 +51,13 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { stepped, stoppedIn } from "../steps";
 import { UndoData, UndoOffer, backupRunOf, clearUndo, isUndoData, offerUndo, runUndo, undoKey, undoLine } from "../undo";
 import {
-  DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, addResourceArgs, canIgnore, canMarkFixed,
+  DISK_LIST_RULE, MIN_FIX_ALL, fixAllArgs, isActive, toolFixable, IssueDetailView, IssueNote, IssueRowView, IssuesState, addArgs, fixWritesTranslations, addResourceArgs, canIgnore, canMarkFixed,
   canUnignore, closeArgs, fieldLine, setupChangeArgs, fixArgs, formLanguages, historyOf, ignoreArgs, issueRows, languageNames, nextStep,
   noteArgs, noteText, oneIssueArgs, parseIssueFocus, relativeFile, rowLanguages, sampleViews, summaryLevel, syncArgs,
   trendView, undoArgs, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
+import { pinLog } from "../../pathLinks";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 export const CONTROLS: ControlSpec[] = [
@@ -287,7 +288,7 @@ export function issuesState(ctx: TabContext): IssuesState {
       ...filled, status: "failed", stale: filled.issues.length > 0, checkedAt: result.lastGood?.at || null,
       error: { line: result.error?.line || ctx.t("The issue list could not be read."),
         // The log is mentioned only where there is one to open.
-        fix: log ? ctx.t("Update Issue List reads the list again. If it still fails, [the log](log:last) says why.")
+        fix: log ? pinLog(ctx.t("Update Issue List reads the list again. If it still fails, [the log](log:last) says why."), ctx.ref(log))
           : ctx.t("Update Issue List reads the list again."), log, logRef: log ? ctx.ref(log) : null,
         cause: causeCard(ctx, result.error?.cause) },
     };
@@ -778,16 +779,22 @@ async function applyFix(ctx: TabContext, data: Extract<Pending, { kind: "fix" }>
   const mem = memoryOf(ctx);
   mem.pending = null;
   mem.fixPreview = null;
+  // The rule decides whether the write touches translation files (read before the card redraws).
+  const rule = issuesState(ctx).issues.find((r) => r.number === data.number)?.rule;
   startBusy(ctx, mem, "detail");
   const out = await ctx.run({ label: ctx.t("Writing the fix"), script: "translate", args: fixArgs(data.project, data.number, data.choice, true, data.digest),
-    // Hardening: this marked every language as written. The fixes the tool makes (hub/issues/setting_fixes.py)
-    // write ignore files, requirements.txt and a "pt" label in source or config files, never a target
-    // language's translation file; test_setting_fixes pins that list, so a new fix must revisit this.
-    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
+    // Hardening: this marked every language as written. Most fixes (hub/issues/setting_fixes.py) write ignore
+    // files, requirements.txt and a "pt" label in source or config files, never a target language's
+    // translation file. The ARB line-ending fix does rewrite catalogs, so it alone declares every language
+    // (fixWritesTranslations); test_setting_fixes pins that list, so a new fix must revisit this.
+    writesProject: true, writesLocales: fixWritesTranslations(rule) ? "all" : [], log: "always", resultInTab: true });
   endBusy(mem, "detail");
   const doc = isFix(out.json) ? out.json : null;
-  // A fix that left a step by hand is never reported as done.
-  mem.detailNote = doc?.ok ? (doc.left ? { code: "partial", text: doc.left, number: data.number } : { code: "fixed", number: data.number })
+  // A fix that left a step by hand is never reported as done; one that says its own result (count and next
+  // step) shows that sentence and one link per changed file instead of the generic line.
+  mem.detailNote = doc?.ok ? (doc.left ? { code: "partial", text: doc.left, number: data.number } : {
+    code: "fixed", number: data.number, ...(doc.done ? { text: doc.done } : {}),
+    ...(doc.files?.length ? { refs: doc.files.map((file) => ({ label: file, ref: refFor(ctx, mem, file) })) } : {}) })
     : doc ? { code: "refused", text: doc.reason || out.summary, number: data.number } : { ...failedNote(ctx, out), number: data.number };
   // Plan 6b and 9.8: the fix kept a backup with its Undo record (issues-fix.v1 backup_run), so the issue's
   // card offers Undo of exactly that run. Without one (refused, or no record) there is nothing to take back.
@@ -874,10 +881,12 @@ async function applyFixAll(ctx: TabContext, data: Extract<Pending, { kind: "fixA
   const mem = memoryOf(ctx);
   mem.pending = null;
   mem.allPreview = null;
+  const wroteTranslations = toolFixable(issuesState(ctx).issues).some((r) => fixWritesTranslations(r.rule));
   startBusy(ctx, mem, "all");
   const out = await ctx.run({ label: ctx.t("Writing the fixes"), script: "translate", args: fixAllArgs(data.project, true, data.choices, data.digest),
-    // The same fixes as one issue's Fix (see applyFix): no target language's translation file is written.
-    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
+    // The same fixes as one issue's Fix (see applyFix): a translation file is written only by the ARB
+    // line-ending fix, which declares every language.
+    writesProject: true, writesLocales: wroteTranslations ? "all" : [], log: "always", resultInTab: true });
   endBusy(mem, "all");
   const doc = isFixAll(out.json) ? out.json : null;
   if (doc?.ok) {
@@ -939,8 +948,8 @@ export async function fixProjectFiles(ctx: TabContext): Promise<ProjectFilesOutc
     return { applied: 0, run: null, refused: null };
   }
   const out = await ctx.run({ label: ctx.t("Writing the project file fixes"), script: "translate", args: fixAllArgs(project, true, choices, planned.digest),
-    // The same declaration as Fix All: no target language's translation file is written.
-    writesProject: true, writesLocales: [], log: "always", resultInTab: true });
+    // The same declaration as Fix All: a translation file is written only by the ARB line-ending fix.
+    writesProject: true, writesLocales: rows.some((r) => fixWritesTranslations(r.rule)) ? "all" : [], log: "always", resultInTab: true });
   const done = isFixAll(out.json) ? out.json : null;
   // A settings item changes only the tool's copy, which a project write does not announce.
   ctx.requestCheck("projconf", "project setting changed");

@@ -56,7 +56,8 @@
   const NO_FILE_RULE = "setup.language_file_missing";
   // The file fixes the tool offers, by rule: the button names the act.
   const FIX_LABELS = { "packaging.l10n_tmp_not_ignored": "issues.action.fix_tmp",
-    "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt" };
+    "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt",
+    "arb.crlf_line_endings": "issues.action.fix_arb_crlf" };
 
   /** A holder that redraws only when the data it shows changes, so buttons keep focus between states. */
   function slot(className) {
@@ -163,7 +164,8 @@
    */
   function noteLine(ctx, n, words, action, label) {
     if (!n) { return null; }
-    const text = (words && words[n.code]) || n.text || t("issues.result.failed");
+    // A finished fix that worded its own result (count and next step) shows that sentence, not the generic one.
+    const text = (n.code === "fixed" && n.text) || (words && words[n.code]) || n.text || t("issues.result.failed");
     // Fix: a failed change said "The log says why" with no way to the log (the run bar hides when the run
     // ends). The note carries the log's token: with one, Open Log is drawn; without one, no log is mentioned.
     const retry = n.code === "failed" && !n.logRef ? "issues.result.failed_fix_nolog" : RETRY[n.code];
@@ -173,7 +175,21 @@
     return el("p", { class: "is-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
       label ? el("span", { class: "is-num kit-muted", text: label }) : null, el("span", { text: text }),
-      retry ? el("span", { text: t(retry) }) : null, log, action || null]);
+      retry ? el("span", { text: t(retry) }) : null, log, action || null].concat(changedFiles(ctx, n)));
+  }
+
+  /** Where a planned change lands: "file:line", or the file alone for a whole-file change (line null), which has no single line. */
+  function changeWhere(change) {
+    return change.line === null || change.line === undefined ? change.file : change.file + ":" + change.line;
+  }
+
+  /** One link per file a finished fix changed (each opens the file); nothing for a note without any. */
+  function changedFiles(ctx, n) {
+    // The ref token is the extension's; the label is the project-relative path the person recognizes.
+    return (n.refs || []).map(function (r) {
+      return kit.button({ copyPath: true, label: r.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(r.ref); } });
+    });
   }
 
   /** Who did a history step. "user" is the tool's word for an unnamed person, never shown as a name. */
@@ -348,7 +364,7 @@
         })) : null;
       const lines = state.pending === "fix" && state.fixPreview ? el("ul", { class: "is-list is-fix-preview" },
         state.fixPreview.changes.map(function (change) {
-          return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: change.file + ":" + change.line }),
+          return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: changeWhere(change) }),
             el("code", { class: "is-line", text: change.after })]);
         })) : null;
       const all = state.pending === "fixAll" && state.allPreview ? allPreviewList() : null;
@@ -708,7 +724,7 @@
           el("span", { class: "is-row-title", text: item.title }),
           item.status === "planned" ? null : el("span", { class: "is-tag", text: t("issues.all.status.skipped") }),
           item.changes.map(function (change) {
-            return [el("code", { class: "is-path", text: change.file + ":" + change.line }), el("code", { class: "is-line", text: change.after })];
+            return [el("code", { class: "is-path", text: changeWhere(change) }), el("code", { class: "is-line", text: change.after })];
           }),
           item.settings_files.map(function (file) { return el("span", { text: t("issues.all.settings_file", { file: file }) }); }),
           item.reason ? el("span", { text: item.reason }) : null]);
@@ -913,7 +929,7 @@
         return [d.about ? el("p", { class: "is-next", text: d.about }) : null,
           where ? el("p", { class: "kit-muted is-next", text: t(where) }) : null,
           // The rule's own sentence from the tool; the general one covers a tool too old to send it.
-          el("p", { class: "is-next", text: d.fix || t("issues.next.settings") }),
+          el("p", { class: "is-next", text: d.fix || t("issues.next.settings", { ref: d.number }) }),
           d.codes ? el("p", { class: "is-next" }, [el("span", { text: t("issues.codes") }), el("code", { class: "is-line", text: d.codes })]) : null];
       }
       let words = "issues.next.problems";
@@ -1074,7 +1090,8 @@
         explain(d),
         ignoredLine(d),
         approvalOf(d),
-        el("div", { class: "kit-actions" }, [fixes, close, unignore, ignore]),
+        // The target of "[the file listed below](here:issue-fix-N)" in this issue's explanation.
+        el("div", { class: "kit-actions", dataset: { anchor: "issue-fix-" + d.number } }, [fixes, close, unignore, ignore]),
         ignoreForm(d, busy),
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),

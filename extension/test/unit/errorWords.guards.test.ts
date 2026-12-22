@@ -9,8 +9,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { causeText, screenFix } from "../../src/causes";
-import { findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
-import { OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND } from "../../src/screens/protocol";
+import { encodeProject, findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, pinLog, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
+import { isSectionId, OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND, tabOfLink } from "../../src/screens/protocol";
 import { foundManifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, EXTENSION } from "./helpers";
@@ -237,5 +237,104 @@ describe("screen and log links in a message (owner rule: a pointer is a link)", 
     (links[1] as unknown as { click(): void }).click();
     assert.deepEqual(opened, ["tab:problems", "log:last"]);
     assert.equal(kit.plain("Open [the log](log:last)."), "Open the log.");
+  });
+});
+
+describe("project, exact-log, in-page and web targets (owner rule: every pointer is a link)", () => {
+  it("opens a screen for one project through openScreen's focus object", () => {
+    const text = linkTargets(`Open [its Languages page](tab:languages?project=${encodeProject("My App (v2)")}).`);
+    const link = /\[its Languages page\]\(command:([^)]+)\)/.exec(text)!;
+    const [command, argument] = link[1].split("?");
+    assert.equal(command, OPEN_SCREEN_COMMAND);
+    assert.deepEqual(JSON.parse(decodeURIComponent(argument)), ["languages", { inProject: "My App (v2)" }]);
+  });
+
+  it("opens the exact log of a failed job when it is known, the newest log otherwise", () => {
+    assert.ok(linkTargets("See [the log](log:last).").includes(`command:${OPEN_LAST_LOG_COMMAND})`));
+    const exact = linkTargets("See [the log](log:last).", "C:\\logs\\job.log");
+    assert.ok(exact.includes(`command:${OPEN_PATH_COMMAND}?`), exact);
+    assert.ok(!exact.includes(OPEN_LAST_LOG_COMMAND), exact);
+  });
+
+  it("pins a screen message's log link to one token, and keeps words for screen-only targets", () => {
+    assert.equal(pinLog("Open [the log](log:last).", "tok-1"), "Open [the log](ref:tok-1).");
+    assert.equal(pinLog("Open [the log](log:last).", null), "Open [the log](log:last).");
+    assert.equal(plainTargets("[a](ref:t) [b](here:step-ollama) [c](https://ollama.com/download)"), "a b c");
+    // A notification cannot scroll a screen: the words stay, never raw markup.
+    assert.equal(linkTargets("Start it in [the Ollama step](here:step-ollama)."), "Start it in the Ollama step.");
+    assert.equal(linkTargets("Get [it](https://ollama.com/download)."), "Get [it](https://ollama.com/download).");
+  });
+
+  it("draws project, in-page, token and web links on a screen", () => {
+    const win = new FakeWindow();
+    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+    runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => m[1])
+      .filter((x) => /i18n\.js|kit\.js/.test(x)).map((x) => path.join(DASHBOARD, x)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const kit = (win as unknown as { SaropaKit: any }).SaropaKit;
+    const card = win.document.createElement("div");
+    const line = win.document.createElement("p");
+    line.textContent = `Go to [its page](tab:languages?project=${kit.enc("My App (v2)")}), [the log](ref:abc-1) or [Ollama](https://ollama.com/download).`;
+    card.appendChild(line);
+    const opened: string[] = [];
+    kit.setTargetOpener((kind: string, id: string, _node: unknown, project: string) => opened.push(`${kind}:${id}:${project}`));
+    kit.linkPaths(card, () => undefined);
+    const links = card.querySelectorAll("a") as unknown as FakeElement[];
+    assert.equal(links.length, 3);
+    (links[0] as unknown as { click(): void }).click();
+    (links[1] as unknown as { click(): void }).click();
+    assert.deepEqual(opened, ["tab:languages:My App (v2)", "ref:abc-1:"]);
+    assert.equal(kit.plain("See [x](here:step-ollama)."), "See x.");
+  });
+});
+
+
+/** Every file under dir whose name ends with one of the suffixes (the dashboard scripts and the extension sources). */
+function sourcesUnder(dir: string, suffixes: string[]): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) { return e.name === "node_modules" ? [] : sourcesUnder(full, suffixes); }
+    return suffixes.some((s) => e.name.endsWith(s)) ? [full] : [];
+  });
+}
+
+describe("message link targets", () => {
+  // The link markup every surface reads: [words](tab:ID), [words](tab:ID?project=NAME), [words](here:ID).
+  const MARK = /\]\((tab|here):([\w.:{}-]*)(?:\?project=[\w%.~{}-]*)?\)/g;
+  const links = englishStrings().flatMap(([where, text]) =>
+    [...text.matchAll(MARK)].map((m): [string, string, string] => [where, m[1], m[2]]));
+
+  // The anchors the code can mark, read from the code itself (no second list): a quoted word on a line that sets an
+  // anchor (data-anchor, dataset.anchor, kit.anchor(...), "anchor:" slots, an engines scrollTo).
+  const scripts = sourcesUnder(path.join(DASHBOARD, "js"), [".js"]).map((f) => fs.readFileSync(f, "utf8"));
+  const sources = scripts.concat(sourcesUnder(path.join(EXTENSION, "src"), [".ts"]).map((f) => fs.readFileSync(f, "utf8")));
+  const anchorLines = scripts.flatMap((s) => s.split("\n")).filter((l) => /anchor/i.test(l) || /scrollTo/.test(l));
+  const literal = (word: string): boolean => anchorLines.some((l) => l.includes(`"${word}"`) || l.includes(`'${word}'`));
+  const anywhere = (word: string): boolean => sources.some((s) => s.includes(`"${word}"`) || s.includes(`'${word}'`));
+
+  it("finds links to check (the scan itself works)", () => {
+    assert.ok(links.some(([, kind]) => kind === "tab") && links.some(([, kind]) => kind === "here"), "no tab: and here: links were found");
+  });
+
+  it("every (tab:ID) link names a real screen or tab", () => {
+    // protocol.ts is the one list of tab and screen ids; a retired id still maps to its successor.
+    const bad = links.filter(([, kind, id]) => kind === "tab" && !isSectionId(id) && !tabOfLink(id));
+    assert.deepEqual(bad, []);
+  });
+
+  it("every (here:ID) link names an anchor the code draws", () => {
+    // Built from the code: "next"/"prev" are the relative words kit.showAnchor handles; "fold:ID" names a kit.fold; the
+    // prefixed families are generated per node/part/group/step, so the prefix must be generated in code and the part
+    // after it must be a real word there; a "{ref}" placeholder is filled with a generated id at run time.
+    const FAMILIES = ["step-", "part-", "group-", "python-", "issue-fix-", "after:"];
+    const bad = links.filter(([, kind, id]) => {
+      if (kind !== "here" || id === "next" || id === "prev" || id.includes("{")) { return false; }
+      if (id.startsWith("fold:")) { return !anywhere(id.slice(5)) && !sources.some((s) => s.includes(id.slice(5))); }
+      const family = FAMILIES.find((p) => id.startsWith(p));
+      if (family) { // A group id such as "lang:maybe_used" is built from two words in code, so each word must exist there.
+        return !anywhere(family) || !id.slice(family.length).split(":").every((w) => sources.some((s) => s.includes(w))); }
+      return !literal(id);
+    });
+    assert.deepEqual(bad, []);
   });
 });

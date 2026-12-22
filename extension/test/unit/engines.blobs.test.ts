@@ -212,7 +212,7 @@ describe("unused Ollama files", () => {
     const pending = { kind: "blobs" as const, ask: { what: "model" as const, tag: "old:1b" } };
     await handleBlobsOp("blobsAsk", { kind: "model", tag: "old:1b" }, h.ctx);
     await runBlobsPending(pending, h.ctx);
-    assert.equal(blobsView(h.ctx).outcome!.text, "Ollama is not running. Start Ollama from the Ollama step on this tab.");
+    assert.equal(blobsView(h.ctx).outcome!.text, "Ollama is not running. Start Ollama in [the Ollama step](here:step-ollama).");
     // Once Ollama answers, no "not running" text is left beside Run Again.
     running = true;
     assert.equal(blobsView(h.ctx).outcome!.text, "Ollama is running now. This run did not finish. Run it again.");

@@ -78,7 +78,7 @@ export interface PluralForms {
    * Language files the scan gave up on because one text took longer than `seconds` (absent from an older tool). `key` is
    * the text it stopped in ("" when none had started); the other files were still checked.
    */
-  skipped_files?: { resource: string; locale: string; key: string; done: number; total: number; seconds: number }[];
+  skipped_files?: { resource: string; locale: string; key: string; done: number; total: number; seconds: number; not_started?: boolean }[];
 }
 
 /** bad-translations.v1 (`bad_translations --check --project PATH --json`). */

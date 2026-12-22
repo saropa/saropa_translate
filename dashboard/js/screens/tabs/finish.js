@@ -257,7 +257,7 @@
     const actions = n || ticked.length ? el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]) : null;
     return [
       head,
-      n ? el("ul", { class: "finish-list" }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
+      n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
       history,
       autoLine(state, ctx),
       n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,

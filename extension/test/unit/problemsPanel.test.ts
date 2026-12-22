@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { RULE_FILE_ROLLUP, ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
 import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PER_FILE_CAP, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
-  ageWords, byFile, heldEntry, panelEntries, readChoices } from "../../src/problemsPanel";
+  ageWords, byFile, heldEntry, pageLinkUri, panelEntries, readChoices } from "../../src/problemsPanel";
 import { buildRows, listedProblems } from "../../src/screens/tabs/problemsModel";
 import { FIXTURES, t } from "./helpers";
 
@@ -369,5 +369,14 @@ describe("problems panel: age of held entries", () => {
     // The next good check removes the note.
     c.onResult({ kind: "project", at: minutesAgo(-1), ok: true, data: doc(), lastGood: null }, FOLDER);
     assert.ok(!calls.at(-1)!.includes("saropa.held"));
+  });
+
+  it("links the screen a rollup entry points to, and only a page target", () => {
+    // The "Open the Problems screen" pointer must be clickable: the rule name carries the page command.
+    const uri = pageLinkUri({ command: PAGE_LINK, args: { page: "problems", project: "demo" } })!;
+    assert.ok(uri.startsWith(`command:${PAGE_LINK}?`));
+    assert.deepEqual(JSON.parse(decodeURIComponent(uri.split("?")[1])), [{ page: "problems", project: "demo" }]);
+    // A finding entry sits on its own line, so it points nowhere else.
+    assert.equal(pageLinkUri({ command: FINDING_LINK, args: { project: "demo", key: "k" } }), null);
   });
 });

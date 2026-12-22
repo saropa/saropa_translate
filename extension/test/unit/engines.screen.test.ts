@@ -1421,7 +1421,7 @@ describe("engines screen: llama.cpp status card", () => {
     const twin = { ...st, facts: st.facts.map((f) => ({ ...f, level: "problem", fixes: [{ op: "llamaInstall", label: "engines.llamastatus.setup_again" }] })) };
     const n = drawn(showing("download", { llamaStatus: twin }));
     assert.equal(n.findAll((e) => e.tagName === "button" && e.textContent === "Set Up Again").length, 1);
-    if (twin.facts.length > 1) { assert.ok(n.textContent.includes("The fix is Set Up Again, above."), n.textContent); }
+    if (twin.facts.length > 1) { assert.ok(n.textContent.includes("The fix is Set Up Again."), n.textContent); }
   });
 
   it("no gigabyte figure from the host is formatted with a bare toFixed (a missing one drew nothing and threw)", () => {

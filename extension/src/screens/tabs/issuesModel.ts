@@ -121,6 +121,8 @@ export interface IssueNote {
   number?: number;
   /** A failed run's log, as a token for the line's Open Log; absent when the run wrote none. */
   logRef?: string;
+  /** The project files a finished fix changed, each with a token that opens it; the line shows one link per file. */
+  refs?: { label: string; ref: string }[];
 }
 
 /** One language the Report an Issue form offers, with the translation file it fills in for it. */
@@ -167,7 +169,7 @@ export interface IssuesState {
   /** True when this build can run translations. */
   translation: boolean;
   /** The lines the open fix question would change. */
-  fixPreview: { number: number; changes: { file: string; line: number; after: string }[] } | null;
+  fixPreview: { number: number; changes: { file: string; line: number | null; after: string }[] } | null;
   /**
    * The shared Undo (plan 6b and 9.8) of the newest file fix: the issue whose card shows it, and the line
    * (screens/undo.ts). Null when no fix of this tab can be taken back or its result is gone.
@@ -461,6 +463,18 @@ export function nextStep(issue: IssueRowView, samples: SampleView[]): NextStep {
 /** The open issues the tool can fix without a model: its file fixes and the left-out manifest files. */
 export function toolFixable(rows: IssueRowView[]): IssueRowView[] {
   return rows.filter((r) => isActive(r) && r.source === "settings" && (r.rule === MANIFEST_RULE || r.fixChoices.length > 0));
+}
+
+/**
+ * The settings rules whose fix rewrites translation files (ARB catalogs), so a run of it must declare every
+ * language written (RunRequest.writesLocales "all"). The other fixes write ignore files, requirements.txt and
+ * source labels, never a translation file. test_setting_fixes pins both lists.
+ */
+const TRANSLATION_FILE_FIXES: ReadonlySet<string> = new Set(["arb.crlf_line_endings"]);
+
+/** True when the fix of *rule* writes translation files. */
+export function fixWritesTranslations(rule: string | undefined): boolean {
+  return rule !== undefined && TRANSLATION_FILE_FIXES.has(rule);
 }
 
 /** Fewest fixes Fix All is offered for: one alone has its own button in its card. */

@@ -165,6 +165,8 @@ export interface RunFix {
   ref?: string;
   /** A command the button copies to the clipboard (causes.ts Fix.copy). */
   copy?: string;
+  /** The copied text is a file's path: drawn as the icon-only Copy Path button (causes.ts Fix.isPath). */
+  isPath?: true;
   op?: string;
   fallback?: RunFix;
   token?: string;

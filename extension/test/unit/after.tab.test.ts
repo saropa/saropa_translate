@@ -441,7 +441,7 @@ describe("after translating screen", () => {
 
   it("a step with a bad Python says where its fix is, and the Python list is open", () => {
     const s = screen({ ...afterState(fakeCtx(withScript({ ok: false, problem: "wrong_version", problem_text: "Wrong version." })).ctx), confirm: null });
-    assert.ok(s.root.textContent.includes("choose another in the Python list below"));
+    assert.ok(s.root.textContent.includes("choose another in the Python list"));
     const seen = visibleControls(s.root);
     assert.ok(seen.some((c) => c.startsWith("The Python that runs")), seen.join(" | "));
   });

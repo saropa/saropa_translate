@@ -148,7 +148,7 @@ describe("Issues screen", () => {
     assert.ok(text.includes("Back again"), "a reopened issue says so");
     // Issue 1 (a project file, opened): its own title, what to change, and no trip to another tab.
     assert.ok(item(s.panel(), 1).textContent.includes("A pubspec setting is missing"));
-    assert.ok(item(s.panel(), 1).textContent.includes("Change the file listed below."));
+    assert.ok(item(s.panel(), 1).textContent.includes("Change the file listed."));
     assert.ok(!text.includes("Open Project Settings"));
     assert.ok(!text.includes("Pick an issue"));
     // A closed expander holds nothing but its header.

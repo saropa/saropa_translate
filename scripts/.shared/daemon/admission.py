@@ -222,7 +222,8 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
     if snap.notification_state is None or snap.notification_state in sg.FULLSCREEN_STATES:
         failing["fullscreen"] = {"state": snap.notification_state or "unknown"}
     if _user_input(snap, history, ctx, th):
-        failing["user_input"] = {}
+        # The effective idle time and cap ride along so the wait text names the saved values, not the defaults.
+        failing["user_input"] = {"idle_seconds": th.idle_seconds, "cap_seconds": th.user_input_cap_seconds}
     if not ctx.model_loaded:
         need = (ctx.model_vram_bytes or 0) + th.vram_margin_bytes
         if snap.free_vram_bytes is None or snap.free_vram_bytes < need:
@@ -255,7 +256,9 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
     # long-running process cannot hold a job forever. An unreadable list (None) is never capped.
     capped = bool(snap.busy_processes) and history.busy_for(th.busy_cap_seconds)
     if (snap.busy_processes is None or snap.busy_processes) and not capped:
-        failing["busy_process"] = {"process": snap.busy_processes[0] if snap.busy_processes else None}
+        # The effective cap rides along so the wait text names the saved value, not the default.
+        failing["busy_process"] = {"process": snap.busy_processes[0] if snap.busy_processes else None,
+                                   "cap_seconds": th.busy_cap_seconds}
     if ctx.repo_reason:
         failing["repo_state"] = {"state": ctx.repo_reason}
     if th.require_ac and snap.on_ac is not True:

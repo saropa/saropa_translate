@@ -236,11 +236,12 @@
       failedPart(b, ctx),
       suggestions(b, ctx),
       addPart(b, ctx),
-      part("languages.brands.kept_title", t("languages.brands.kept_about"), [
+      // The target of "[the list below](here:brands-kept)" in a failed read's stale note.
+      el("div", { dataset: { anchor: "brands-kept" } }, part("languages.brands.kept_title", t("languages.brands.kept_about"), [
         addedList(b, ctx),
         readOnlyList("languages.brands.project_terms", b.projectTerms, "languages.brands.project_where"),
         readOnlyList("languages.brands.tool_wide", b.toolWide, "languages.brands.tool_where"),
-        builtIn(b, ctx)]),
+        builtIn(b, ctx)])),
       kit.runSlot("brands")
     ]);
     const lines = [b.addLine].concat((b.suggestions || []).map(function (s) { return s.line; }),

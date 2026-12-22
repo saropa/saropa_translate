@@ -36,7 +36,9 @@ const cls = (e: FakeElement) => e.getAttribute("class") || "";
 function isControl(e: FakeElement): boolean {
   const k = tag(e);
   return k === "button" || k === "select" || k === "textarea" || k === "summary" || (k === "input" && e.getAttribute("type") !== "hidden")
-    || (k === "a" && e.hasAttribute("href"));
+    // An inline link inside a sentence (a "[words](tab:id)" pointer, kit-pathlink) names a place; it is not one more
+    // control competing for attention, so the density budget does not count it.
+    || (k === "a" && e.hasAttribute("href") && !(e.getAttribute("class") || "").includes("kit-pathlink"));
 }
 
 /** True when something between the element and the region hides it: a hidden attribute or a closed fold's body. */

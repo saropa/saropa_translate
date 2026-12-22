@@ -357,7 +357,7 @@ export interface PluralsView {
    * Files the plural scan skipped because one text took too long: the file (project-relative), the text it stopped in,
    * the time it was given and a token to open it. The card names each with its fix (open it, then Try Again).
    */
-  skipped?: { file: string; locale: string; key: string; seconds: number; ref: string | null }[];
+  skipped?: { file: string; locale: string; key: string; seconds: number; notStarted?: boolean; ref: string | null }[];
 }
 
 /** The whole view model of the tab (sent as plain JSON; the host adds `confirm`). */

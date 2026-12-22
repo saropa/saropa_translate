@@ -466,48 +466,68 @@
    */
   function withCopyPath(node, s) {
     const copyLabel = t("kit.copy_path");
-    // Pending icon-revert timer of this pair (see the click handler).
-    let revertTimer = null;
     // Fix: with many rows on a screen every twin read just "Copy Path". When the opener has its own accessible name
     // (for example the file's name) the twin's name says which path it copies; the visible title stays short.
     const twinName = s.ariaLabel ? copyLabel + ": " + s.ariaLabel : copyLabel;
-    const twin = button({ label: copyLabel, ariaLabel: twinName, title: copyLabel, kind: s.kind === "link" ? "link" : "secondary",
-      icon: "copy", busyOnClick: false, onClick: function (event) {
-        // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
-        // (the redraw after an op replaces this button, so an icon change here would not be seen).
-        if (typeof s.copyPath === "function") {
-          s.copyPath(event);
-          return;
-        }
-        const run = { sent: false };
-        copyRun = run;
-        try {
-          s.onClick(event);
-        } finally {
-          // Cleared even when the handler threw, so a later real open is never turned into a copy.
-          copyRun = null;
-        }
-        // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
-        setTwinIcon(run.sent ? "check" : "close");
-        status.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
-        // Fix: a second click inside the window kept the first click's timer, which reset the check icon early.
-        // The pending timer is cancelled before a new one is set.
-        if (revertTimer) { root.clearTimeout(revertTimer); }
-        revertTimer = root.setTimeout(function () { revertTimer = null; setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
-      } });
+    const quiet = iconOnlyCopy({ name: twinName, kind: s.kind === "link" ? "link" : "secondary", onClick: function (event) {
+      // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
+      // (the redraw after an op replaces this button, so an icon change here would not be seen).
+      if (typeof s.copyPath === "function") {
+        s.copyPath(event);
+        return;
+      }
+      const run = { sent: false };
+      copyRun = run;
+      try {
+        s.onClick(event);
+      } finally {
+        // Cleared even when the handler threw, so a later real open is never turned into a copy.
+        copyRun = null;
+      }
+      quiet.flash(run.sent);
+    } });
+    return el("span", { class: "kit-copy-pair" }, [node, quiet.button, quiet.status]);
+  }
+
+  /**
+   * The ONE icon-only Copy Path button (owner rule: Copy Path never shows a visible text label, to keep screens quiet).
+   * Used by the opener's twin (withCopyPath) and by the copy fix buttons that copy a path (copyButton), so the look,
+   * the names and the feedback cannot drift apart. Hide nothing: the label is moved, not removed. It stays in the DOM
+   * as the visually hidden .btn-label and in title and aria-label (spec.name, "Copy Path" or "Copy Path: file").
+   * spec: {name, kind, onClick}. Returns {button, status, flash(ok)}: flash swaps the icon to a check (copied) or a
+   * cross (nothing copied) and sets the polite live status "Copied" / "Not copied"; both revert after COPIED_MS.
+   */
+  function iconOnlyCopy(spec) {
+    const copyLabel = t("kit.copy_path");
+    // Pending icon-revert timer (see flash).
+    let revertTimer = null;
+    const twin = button({ label: copyLabel, ariaLabel: spec.name || copyLabel, title: copyLabel, kind: spec.kind || "secondary",
+      icon: "copy", busyOnClick: false, onClick: spec.onClick });
     twin.classList.add("kit-copy-twin");
     // The visible label is dropped (icon-only); the accessible name is the aria-label above.
     // Own class (not .sr-only: the announcement lookup of .sr-only must not find a button label; not a .btn-* selector: the
     // button-look guard allows only the shared looks). css/screens.css hides it the same way as .sr-only.
     twin.querySelectorAll(".btn-label")[0].classList.add("kit-copy-label");
-    // Live region for the outcome: sits in the pair so it is announced without moving focus.
+    // Live region for the outcome: sits next to the button so it is announced without moving focus.
     const status = el("span", { class: "kit-copy-status", role: "status", "aria-live": "polite" });
     /** Swap the twin's codicon in place (a new node would drop the button's focus ring on redraw). */
     function setTwinIcon(name) {
       const glyph = twin.querySelectorAll(".codicon")[0];
       if (glyph) { glyph.className = names("codicon", "codicon-" + name); }
     }
-    return el("span", { class: "kit-copy-pair" }, [node, twin, status]);
+    return {
+      button: twin,
+      status: status,
+      flash: function (ok) {
+        // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
+        setTwinIcon(ok ? "check" : "close");
+        status.textContent = t(ok ? "kit.copy.done" : "kit.copy.not_done");
+        // Fix: a second click inside the window kept the first click's timer, which reset the check icon early.
+        // The pending timer is cancelled before a new one is set.
+        if (revertTimer) { root.clearTimeout(revertTimer); }
+        revertTimer = root.setTimeout(function () { revertTimer = null; setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
+      }
+    };
   }
 
   /**
@@ -1712,6 +1732,17 @@
     targetOpener = typeof fn === "function" ? fn : null;
   }
 
+  /** Any text as one safe anchor word for "[words](here:ID)": letters, digits, "_", "." and "-" only. */
+  function aid(text) {
+    return String(text === undefined || text === null ? "" : text).replace(/[^\w.-]/g, "_");
+  }
+
+  /** Mark a node as the target of "[words](here:id)" and return it. */
+  function anchor(node, id) {
+    if (node && node.setAttribute) { node.setAttribute("data-anchor", id); }
+    return node;
+  }
+
   /** A project's name or folder as one safe word of link markup: no ")" or space can end the markup early. */
   function enc(project) {
     // encodeURIComponent leaves ! ' ( ) * alone; ")" would end the markup, so all five are escaped too.
@@ -1728,14 +1759,31 @@
    * Scroll to the part of this screen marked data-anchor="id" and flash it, so a sentence that says "the Ollama step
    * above" brings the person to that step. Returns false when nothing carries the anchor (the part is not drawn now).
    */
-  function showAnchor(id) {
+  function showAnchor(id, from) {
     const doc = root.document;
-    const target = doc && doc.querySelector ? doc.querySelector('[data-anchor="' + String(id).replace(/"/g, "") + '"]') : null;
+    const clean = String(id).replace(/"/g, "");
+    // "fold:ID" names a kit.fold section (its data-fold id); any other id is a data-anchor.
+    const selector = clean.indexOf("fold:") === 0 ? '[data-fold="' + clean.slice(5) + '"]' : '[data-anchor="' + clean + '"]';
+    let target = null;
+    if (clean === "next" || clean === "prev") {
+      // "above" and "below" for a part with no name of its own: the nearest visible sibling before or after the block
+      // the link sits in, climbing outward until one exists.
+      for (let block = from && from.parentNode; block && !target; block = block.parentNode) {
+        for (let sib = clean === "next" ? block.nextElementSibling : block.previousElementSibling; sib && !target;
+          sib = clean === "next" ? sib.nextElementSibling : sib.previousElementSibling) {
+          if (!sib.hidden) { target = sib; }
+        }
+      }
+    } else if (doc && doc.querySelector) {
+      target = doc.querySelector(selector);
+    }
     if (!target) { return false; }
     // A closed section holding the part is opened first (engines.js sections expose engineReveal); a collapsed
     // list group is opened by its own toggle, so the rows the sentence points to are visible when the view lands.
     for (let up = target; up; up = up.parentNode) {
       if (typeof up.engineReveal === "function") { up.engineReveal(); }
+      // A closed fold (a details element) around the part is opened so the part is visible when the view lands.
+      if (up.tagName && String(up.tagName).toLowerCase() === "details" && !up.open) { up.open = true; }
     }
     const toggle = target.querySelector && target.classList && target.classList.contains("is-collapsed")
       ? target.querySelector(".kit-group-toggle") : null;
@@ -1762,7 +1810,14 @@
       // It stops the click so a link inside a row does not also act on the row.
       if (event && event.stopPropagation) { event.stopPropagation(); }
       // A part of this screen needs no host.
-      if (kind === "here") { showAnchor(id); return; }
+      if (kind === "here") { showAnchor(id, node); return; }
+      // "log:here": the exact log of the failure card the link sits in (its own Open Log); else the newest log.
+      if (kind === "log" && id === "here") {
+        for (let up = node; up; up = up.parentNode) {
+          if (typeof up._openLog === "function") { up._openLog(); return; }
+        }
+        id = "last";
+      }
       let name = "";
       try { name = project ? decodeURIComponent(project) : ""; } catch (err) { name = ""; }
       if (targetOpener) { targetOpener(kind, id, node, name); }
@@ -2451,7 +2506,8 @@
     // "primary" or "action".
     const look = kind || "secondary";
     // A fix that is a command to run (a missing Python package) copies it, so it is not typed from a sentence.
-    if (action.copy) { return copyButton(action.label, action.copy, look); }
+    // What is copied is a file's path (action.isPath): the button is the icon-only Copy Path (owner rule), never a text label.
+    if (action.copy) { return action.isPath ? copyPathButton(action.copy, look) : copyButton(action.label, action.copy, look); }
     // A fix that acts in place (Start Ollama) carries a one-click token: sent as a confirm from a real click
     // only, so a script cannot start anything. It waits (busy) until the tab's next state ends the click.
     if (action.token) {
@@ -2476,11 +2532,33 @@
    * refuses it, the command appears on its own line under the button, so it can still be selected and copied.
    */
   function copyButton(label, command, look) {
+    return copyToClipboard(command, look, label);
+  }
+
+  /**
+   * The icon-only Copy Path button for a path shown in a card (problems.js reports, the hand-over file): same quiet
+   * look and feedback as the opener's twin (iconOnlyCopy). A refused clipboard still shows the path on its own line.
+   */
+  function copyPathButton(path, look) {
+    return copyToClipboard(path, look, null);
+  }
+
+  /**
+   * Shared body of copyButton and copyPathButton. label null: icon-only Copy Path (icon swap + live status);
+   * otherwise a text button whose label says the outcome (a command to copy is not a path, so it keeps its words).
+   */
+  function copyToClipboard(command, look, label) {
     const box = el("div", { class: "kit-fix" });
     // Added once, however often a refused copy is clicked again.
     let shown = false;
-    const copy = button({ label: label, kind: look, icon: "copy", busyOnClick: false, onClick: function () {
-      const say = function (key) { copy.querySelectorAll(".btn-label")[0].textContent = t(key); };
+    // Icon-only (Copy Path): the outcome is the icon swap + live status. Text (a command): the label itself says it.
+    const quiet = label === null ? iconOnlyCopy({ kind: look, onClick: function () { click(); } }) : null;
+    const copy = quiet ? quiet.button : button({ label: label, kind: look, icon: "copy", busyOnClick: false, onClick: function () { click(); } });
+    function click() {
+      const say = function (key) {
+        if (quiet) { quiet.flash(key === "kit.copy.done"); return; }
+        copy.querySelectorAll(".btn-label")[0].textContent = t(key);
+      };
       const refused = function () {
         say("kit.copy.failed");
         if (!shown) { box.appendChild(el("code", { class: "kit-path", text: command })); shown = true; }
@@ -2494,8 +2572,10 @@
       } catch (err) {
         refusedWith(err);
       }
-    } });
+    }
     box.appendChild(copy);
+    // The live status sits beside the icon so "Copied" is announced without moving focus.
+    if (quiet) { box.appendChild(quiet.status); }
     return box;
   }
 
@@ -2555,6 +2635,11 @@
    */
   function failure(spec) {
     const s = spec || {};
+    // A failure that has its own Open Log button points "[the log](log:last)" at that log, not at whichever is newest:
+    // the markup becomes "log:here", which the link resolves through the card's opener (targetLink).
+    const own = typeof s.onOpenLog === "function";
+    const pin = function (text) { return own && typeof text === "string" ? text.replace(/\]\(log:last\)/g, "](log:here)") : text; };
+    s.line = pin(s.line); s.reason = pin(s.reason); s.fix = pin(s.fix);
     const card = el("div", { class: "kit-card kit-failure tone-bad", role: "alert" }, [
       // One mark, leading the line (style guide 5.4): the status icon; the separate error icon was a second.
       el("h2", { class: "kit-headline-title" }, [status({ level: "problem" }).node, el("span", { text: s.line })]),
@@ -2574,6 +2659,8 @@
     const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [
       el("p", { class: "kit-last-good-label" }, relTime(s.lastGood.at, "kit.state.last_good")),
       s.lastGood.node]) : null;
+    // Read by targetLink for a "log:here" link inside this card.
+    if (own) { card._openLog = s.onOpenLog; }
     return el("div", { class: "kit-failed" }, [statusFrame(card, "problem"), lastGood]);
   }
 
@@ -3050,7 +3137,7 @@
 
   root.SaropaKit = {
     guard: guard, guardTick: guardTick, listen: listen, showError: showError,
-    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, showAnchor: showAnchor,
+    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, aid: aid, anchor: anchor, showAnchor: showAnchor,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

@@ -96,7 +96,7 @@
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       : openButton(row, state, ctx);
     // Waiting and nothing-to-do are neutral info; a blocked row is a warning.
-    return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : "")), fix);
+    return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : ""), { ref: kit.enc(row.folder || row.name) }), fix);
   }
 
   /** The row's result line after a refused click: the tool's words, Try Again, and Open Log when one was written. */
@@ -198,9 +198,12 @@
           el("div", { class: "projects-line" }, [el("strong", { text: p.name }),
             p.protected ? el("span", { class: "kit-muted" }, [kit.icon("lock"), el("span", { text: t("projects.dev.protected") })])
               : kit.status({ level: p.approved ? "ok" : "neutral", word: t(p.approved ? "projects.dev.approved" : "projects.dev.not_approved") }).node]),
-          el("code", { class: "kit-path", text: p.path })]);
+          el("code", { class: "kit-path", text: p.path }),
+          // The row's own link to that project's Languages page (the sentence below points to it).
+          el("p", { class: "kit-muted" }, [el("span", { text: t("projects.dev.row_link", { ref: kit.enc(p.path || p.name) }) })])]);
       })) : el("p", { class: "kit-muted", text: t("projects.dev.none") }),
-      el("p", { class: "kit-muted", text: t("projects.dev.where") })]);
+      // With no row there is nothing for the sentence to point to.
+      list.length ? el("p", { class: "kit-muted", text: t("projects.dev.where") }) : null]);
   }
 
   /**
