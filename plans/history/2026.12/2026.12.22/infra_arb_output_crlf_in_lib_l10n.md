@@ -1,6 +1,6 @@
 # BUG: Locale ARB files in lib/l10n are written with CRLF line endings; contacts commit takes over 3 minutes
 
-**Status: Fixed (hub side). The pre-commit hook slowness is not verifiable from this repo.**
+**Status: Closed** (hub side fixed in cddf73a7; the pre-commit hook slowness is not verifiable from this repo)
 
 Created: 2026-12-22
 Area: Tooling
@@ -76,10 +76,11 @@ Not verifiable from this repo: the 3-minute pre-commit hook. It is the consumer'
 ## Tests Added
 
 - `scripts/.shared/i18n/tests/test_arb_lf_endings.py` (6 tests, pass).
+- `scripts/.shared/hub/tests/test_adapters_render.py` `RoundTripTests.test_every_fixture`: pinned that ARB renders a CRLF+BOM file as LF+BOM (other formats keep CRLF).
 
 ## Commits
 
-- fix: write ARB files with LF only and flag CRLF ARB files (hash in git log for this subject)
+- cddf73a7 fix: write ARB files with LF only and flag CRLF ARB files
 
 ---
 
@@ -87,3 +88,25 @@ Not verifiable from this repo: the 3-minute pre-commit hook. It is the consumer'
 
 - Consumer project and target path: `d:\src\contacts`, `lib/l10n` and `assets/l10n`
 - OS: Windows 11
+
+---
+
+## Finish Report (2026-12-22)
+
+Scope: A (Python code and tests). Reviewed commit cddf73a7 only.
+
+### Review
+
+- Render normalization is safe for string values: a JSON string cannot hold a raw CR byte, so the CRLF-to-LF replace on bytes only touches line breaks. The escape text `\r\n` inside a value is backslash characters and is not changed. No correctness defect found.
+- The `arb.crlf_line_endings` check reads bytes and tests for CR LF; the same argument gives no false positives. It applies only where `l10n.yaml` exists, so a project without that file is not checked (a miss, not a false positive). Test fixture folders are skipped.
+- `json_io.write_json` has one caller, `generate_locales.py` (the tool's own package and runtime JSON); none relied on CRLF.
+- The `health.json` hunk holds more than the CRLF check. Only `health.fix.arb.crlf_line_endings` and `health.title.arb.crlf_line_endings` belong to it. The other changed lines are plain tab names turned into `(tab:...)` links: `health.settings.manifest_not_listed`, `health.fix.required_keys.fell_back`, `health.fix.setup.resource_in_vendored_folder`, `health.fix.setup.languages_not_listed`, `health.fix.setup.language_file_missing`.
+
+### Tests
+
+- 27 test files matching the touched symbols ran, one isolated process each. 26 passed. `test_adapters_render` failed: `RoundTripTests.test_every_fixture` expected the ARB renderer to keep a CRLF+BOM file unchanged. The assertion now pins the new behavior (ARB gives LF+BOM, other formats unchanged); the file then passed (20 tests).
+- `scripts/build.py check`: PASS (8 of 8 static guards).
+
+### Tracking
+
+- Status set to Closed; root cause and commit hash filled in. No references to `bugs/infra_arb_output_crlf_in_lib_l10n.md` remain.

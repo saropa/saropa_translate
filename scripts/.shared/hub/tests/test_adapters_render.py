@@ -80,7 +80,11 @@ class RoundTripTests(unittest.TestCase):
                 original = path.read_bytes()
                 self.assertEqual(module.render(original, {}), original, f"{name}: {path.name}")
                 variant = crlf_bom(original.decode("utf-8"))
-                self.assertEqual(module.render(variant, {}), variant, f"{name}: {path.name} CRLF+BOM")
+                # ARB is the one format whose consumers require LF (bug infra_arb_output_crlf_in_lib_l10n):
+                # its renderer repairs CRLF to LF on every render and keeps the BOM; the others keep the
+                # file's own line ending byte for byte.
+                expected = variant.replace(b"\r\n", b"\n") if name == "arb" else variant
+                self.assertEqual(module.render(variant, {}), expected, f"{name}: {path.name} CRLF+BOM")
                 count += 1
         self.assertGreaterEqual(count, 20)
 
