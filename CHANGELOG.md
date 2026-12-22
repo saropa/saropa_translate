@@ -48,6 +48,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Fixed
 - Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
+- Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
 
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
 - The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
