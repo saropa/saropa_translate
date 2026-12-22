@@ -92,6 +92,9 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` links now open in the extension (the manifest activates on `onUri`, and the handler serves both paths).
 - Check failures no longer show an exit code ("its command failed" with the log linked), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
 - Fullwidth check and repair: fullwidth letters and digits now get their ASCII fix (no finding without a fix), and a fullwidth colon between digits (`10：30`) maps to `:` with no space; the key scan also reads `_t(` calls
+- "The Saropa Translate tool files are not on this PC." on Review, a paused run's bar and a refused Start Ollama now has a Choose Tool Folder button in the same card (it opens the folder picker; nothing is installed).
+- The Activity memory-database repair lines now name the file (`tm.sqlite`), say the service changed nothing, and say to put a good copy back in the folder it was in, instead of pointing at the data folder (the database can live in another folder).
+- A failed command's JSON `what` line no longer prints "exit code" in English ("'x' did not finish."); the number stays in `exit_code`, and the check log line reads "stopped with an error (code N)".
 
 ### Updated
 
@@ -100,6 +103,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
 - File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
 - Copy Path is now an icon-only button on every screen, including the Problems report paths that still showed a text label; its name moved into the tooltip and screen-reader label, and the check or cross icon still says whether the path was copied.
+- The run bar's buttons (Open Log, Show in Activity, the fix) and the folder-opener line on Translate are now quiet buttons like the rows, not gray boxed buttons.
 
 ### Internal
 
@@ -114,6 +118,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
 - The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
 - The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
+- `style.guards` now fails a screen file that builds its own Copy Path control (twin classes, the icon-only helper, a text label) instead of using `kit.button({ copyPath: true })` or `kit.fixButton({ isPath: true })`; `screens.kit` pins the check and cross swap of the newest-repair-log Copy Path on Overview and Problems; `screens.host` pins the missing-tool fix and its link-markup assertion was brought in line with the code.
 
 ---
 
