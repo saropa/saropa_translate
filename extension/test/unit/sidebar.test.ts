@@ -195,7 +195,8 @@ describe("section gear and overflow menus", () => {
     assert.doesNotMatch(src, /runItem|detailItem|revealRun|"idle"/);
     // Show It and What Is Running open Activity.
     assert.match(EXTENSION_TS, /register\(SHOW_RUN_COMMAND, \(runId\?: unknown\) => this\.showRun\(runId\)\)/);
-    assert.match(EXTENSION_TS, /private showRunning\(\): void \{\n    this\.openScreen\("activity"\);/);
+    // \r?\n: a Windows checkout of extension.ts has CRLF line ends, which the bare \n never matched.
+    assert.match(EXTENSION_TS, /private showRunning\(\): void \{\r?\n    this\.openScreen\("activity"\);/);
   });
 
   it("switching and listing projects are gone; locating the tool hides when it is bundled", () => {
