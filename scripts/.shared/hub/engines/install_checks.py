@@ -216,7 +216,7 @@ class Steps:
 
 def _record(model: str, engine: str, name: str, rows: list[dict], steps: Steps, ran_at: datetime, log: str | None,
             headline: str, waiting: list[str]) -> dict:
-    """The result record the Engine screen shows (shape: see the module doc and ``docs/ENGINES_CLI.md``)."""
+    """The result record the Engine screen shows (shape: see the module doc and ``docs/CLI_REFERENCE.md``)."""
     state = worst(rows)
     fixes = [r["fix"] for r in rows if r["state"] in (ATTENTION, PROBLEM) and r["fix"]]
     return {"schema": SCHEMA, "tag": model, "engine": engine, "name": name, "state": state, "headline": headline,

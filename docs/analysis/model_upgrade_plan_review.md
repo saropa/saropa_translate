@@ -18,7 +18,7 @@ Not accepted as written. The direction (run `@llama.cpp` models without dependin
 
 | Plan says | What the code does |
 |---|---|
-| `make-default` refuses non-Ollama models and the restriction must be lifted (Seam 3) | It does not refuse `@llama.cpp` tags. The refusal fires only when the model registry lists the tag (`cli/engines.py:772`). A llama.cpp id is not found (`models/model_registry.py:62-73`), so it is stored as `local:<tag>` with license tier `unclear`, and `models/model_pick.py:139-153` hands it to the Ollama-only picker. `docs/ENGINES_CLI.md:371` says it is refused. This is a defect, the reverse of the plan's statement. |
+| `make-default` refuses non-Ollama models and the restriction must be lifted (Seam 3) | It does not refuse `@llama.cpp` tags. The refusal fires only when the model registry lists the tag (`cli/engines.py:772`). A llama.cpp id is not found (`models/model_registry.py:62-73`), so it is stored as `local:<tag>` with license tier `unclear`, and `models/model_pick.py:139-153` hands it to the Ollama-only picker. `docs/CLI_REFERENCE.md:371` says it is refused. This is a defect, the reverse of the plan's statement. |
 | Qwen 4 needs `presence_penalty: 0.0`, no `reasoning_effort`, thinking off, an explicit port and `-ot` | `presence_penalty` and `reasoning_effort` are never sent. `enable_thinking` is false (`engines/llamacpp/backend.py:455`). Host `127.0.0.1` and port `11480` are passed (`launch.py:47`, `server.py:36`). `-ot <ngram>=CPU` is passed (`launch.py:43-45`). Only a `min_build` change and `--cache-ram` would be new. |
 | `--load-mode mmap` must be added | Deliberately not passed, because mmap is the default (`launch.py:25-27`). |
 | `min_build` is `server.min_build` | It is a per-model field in `models/llamacpp_models.json:12`. |
@@ -114,7 +114,7 @@ The proposed `MODEL_PROFILES` block also needs the two Index-Translate correctio
 
 ## 5. Proposed sequence instead
 
-1. **Fix the defect:** `make-default` refuses `@llama.cpp` tags, matching `docs/ENGINES_CLI.md`, with one focused test.
+1. **Fix the defect:** `make-default` refuses `@llama.cpp` tags, matching `docs/CLI_REFERENCE.md`, with one focused test.
 2. **Owner ruling:** whether Hy-MT3-7B joins round 1.
 3. **Run round 1** on the existing bench adapters, on the owner's "run it", with Hebrew, German and Japanese. No hub changes are needed to learn which model wins.
 4. **Only if a llama.cpp model wins:** build dense support (the ten items above), then allow it in `make-default` and Go back.

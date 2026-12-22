@@ -4,7 +4,7 @@ Setup > Engine gained an "Ollama logs and downloads" card that shows the sizes o
 
 ## What changed
 
-- Commit a2b690d9: `hub/engines/data_move.py` (plan, verified copy, backup, junction, rollback, journal recovery, undo, delete copy), `hub/engines/data_clean.py` (scan and clean by file name), `hub/cli/_engines_data.py`, commands `engines ollama-data` and `engines ollama-data-move`, `extension/src/screens/tabs/enginesData.ts`, the card in `dashboard/js/screens/tabs/engines.js`, strings, `docs/ENGINES_CLI.md`, CHANGELOG.
+- Commit a2b690d9: `hub/engines/data_move.py` (plan, verified copy, backup, junction, rollback, journal recovery, undo, delete copy), `hub/engines/data_clean.py` (scan and clean by file name), `hub/cli/_engines_data.py`, commands `engines ollama-data` and `engines ollama-data-move`, `extension/src/screens/tabs/enginesData.ts`, the card in `dashboard/js/screens/tabs/engines.js`, strings, `docs/CLI_REFERENCE.md`, CHANGELOG.
 - Commit 2b360071: `ctx = stepped(ctx)` added to `applyDefault` and `applyGoBack` in `extension/src/screens/tabs/engines.ts`.
 - Finish pass: added `test_interrupted_undo_is_recovered_both_ways` to `scripts/.shared/hub/tests/test_engines_data.py` (killed undo before the swap is rolled back with the junction kept; killed after the swap is finished); bug file `move_logs_to_another_folder.md` given a title, Status: Closed, Root Cause and Changes Made.
 

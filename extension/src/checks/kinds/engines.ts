@@ -1,6 +1,6 @@
 /*
  * Check kind "engines": the engine and model status, `translate.py engines status --format json`
- * (docs/ENGINES_CLI.md, which wins over the guessed contract shape), plus the online version lookup.
+ * (docs/CLI_REFERENCE.md, which wins over the guessed contract shape), plus the online version lookup.
  *
  * Owner rulings this kind follows:
  *   - Checks run by themselves in the background: `engines status` only reads a running Ollama on this
@@ -20,7 +20,7 @@
  */
 import { CheckContext, CheckDefinition, CheckFailed, EnginesStatus } from "../types";
 
-// ---- the CLI documents (docs/ENGINES_CLI.md), only the fields the screens read ----------------
+// ---- the CLI documents (docs/CLI_REFERENCE.md), only the fields the screens read ----------------
 
 /** One step of the Ollama commands: the line shown (with Copy) and what the button runs. */
 export interface CliCommand {
@@ -294,7 +294,7 @@ export interface EnginesData extends EnginesStatus {
   /** Texts made by an older model, after a default change; null when not counted. */
   oldStrings: CliOldStrings | null;
   /**
-   * The hub's own llama.cpp runner (`llamacpp status`, docs/ENGINES_CLI.md): a model larger than the card that
+   * The hub's own llama.cpp runner (`llamacpp status`, docs/CLI_REFERENCE.md): a model larger than the card that
    * runs split across card, memory and disk. Null when the status gave nothing (an older tool); never fails the check.
    */
   llamacpp?: CliLlama | null;
@@ -321,7 +321,7 @@ export interface CliLlamaQuant {
   download_verified?: boolean;
 }
 
-/** `translate.py llamacpp status --format json` (docs/ENGINES_CLI.md), only the fields the Engine tab reads. */
+/** `translate.py llamacpp status --format json` (docs/CLI_REFERENCE.md), only the fields the Engine tab reads. */
 export interface CliLlama {
   model: string;
   name: string;
@@ -378,7 +378,7 @@ export interface CliFolder {
   files?: number | null;
 }
 
-/** The `program` object of `llamacpp status` (docs/ENGINES_CLI.md). */
+/** The `program` object of `llamacpp status` (docs/CLI_REFERENCE.md). */
 export interface CliLlamaProgram {
   /** The folder llama-server is in; the target when it is not installed. */
   folder: string;
@@ -480,7 +480,7 @@ export async function runEngines(ctx: CheckContext): Promise<EnginesData> {
   if (onlineOn) {
     ctx.step?.({ id: "engines_online", index: 2, total: 4 });
     const online = await ctx.cli(ONLINE_ARGS);
-    // A failed lookup is kept apart: the local status above stays current (ENGINES_CLI.md "offline").
+    // A failed lookup is kept apart: the local status above stays current (CLI_REFERENCE.md "offline").
     if (online.reason === "exit" && online.code === 0 && hasSchema(online.json, "engines-online.v1")) {
       onlineResult = online.json as CliOnline;
     } else {

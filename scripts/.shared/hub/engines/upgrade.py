@@ -325,7 +325,7 @@ def build_status(*, models: list[dict], meta: dict, local: LocalOllama, disk: It
                  previous: dict | None, engine_model: str | None, selection: dict | None,
                  trials: Mapping[str, dict], now: datetime, warn_days: int = DEFAULT_WARN_DAYS,
                  quality: Callable[[str, str], dict] | None = None) -> dict:
-    """The Engines status as JSON-ready data (shape: ``docs/ENGINES_CLI.md``); pure."""
+    """The Engines status as JSON-ready data (shape: ``docs/CLI_REFERENCE.md``); pure."""
     installed = installed_index(local, disk)
     def_model, def_version = model_registry.find_version(models, default.tag)
     default_family = (def_model or {}).get("family")

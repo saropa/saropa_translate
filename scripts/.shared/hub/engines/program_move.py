@@ -11,7 +11,7 @@ What a move does, after the person's confirmation click (``engines ollama-move -
 6. Start Ollama from the new folder and check it answers, lists the same models and runs from there.
 7. Only then point the user PATH and the Startup shortcut at the new folder (the installer leaves both on the old one).
 
-Installer facts this relies on (official sources; docs/ENGINES_CLI.md lists them with links and what is unverified):
+Installer facts this relies on (official sources; docs/CLI_REFERENCE.md lists them with links and what is unverified):
 
 * Inno Setup, per user (``PrivilegesRequired=lowest``); ``/DIR`` is documented in Ollama's docs/windows.md.
 * A reinstall does not uninstall the old copy; ``[InstallDelete]`` touches only the NEW folder's ``lib\\ollama``.

@@ -207,7 +207,7 @@ One model: `qwen4-35b-a3b@llama.cpp`, five quants.
 | Measured store, vendor kept apart, "not tested" when empty | `hub/models/model_quality.py` (status `measured`, `vendor-only`, `not tested`; ruling items 1-4 at `:11-21`) |
 | Records: good, awkward, wrong, hard_fail_after_retry rates; ICU-break and leak counts; median seconds; each with test id, date, numerator and denominator, domain, judge, source, optional `notes` | `model_quality.py:44-64`; `report.py:quality_records` |
 | Headline: newest measured test's all-language good rate, else wrong rate | `model_quality.py:_headline` |
-| Engines status: `default.quality`, `default.replacement_quality` (`quality_summary`) | `docs/ENGINES_CLI.md:52`; `hub/engines/upgrade.py:371` |
+| Engines status: `default.quality`, `default.replacement_quality` (`quality_summary`) | `docs/CLI_REFERENCE.md:52`; `hub/engines/upgrade.py:371` |
 | Model row numbers `brokenPct`, `goodPct`, `wrongPct`, `sample`, `testDate`; gray "not tested", never 0 | `extension/src/screens/tabs/engines.ts:205-228,593`; `dashboard/js/screens/tabs/engines.js:482,877`; `dashboard/strings.en.json:256-264` |
 | Compare Models results table: Translated wrongly, Good meaning, Texts, Result | `dashboard/strings/benchmark.en.json` (`benchmark.table.*`) |
 | R24 rule | Only measured numbers, each with test, date, sample size, domain; vendor labeled "vendor"; no result is "not tested"; the owner's 80% and 70% are illustrative |
