@@ -44,6 +44,14 @@ def main(argv: list[str] | None = None) -> int:
     if not (run_dir / "results.jsonl").is_file():
         sys.stderr.write(f"bench_blind_export: no results.jsonl in {run_dir}\n")
         return 2
+    # Check the run has something to judge BEFORE creating the output folder, so a useless run leaves no empty
+    # sheet folder behind for the owner to open.
+    try:
+        blind.check_judgeable(run_dir, {r["id"]: r for r in testset.load(args.set)})
+    except blind.NothingToJudge as exc:
+        # Plain words with the fix; the dashboard shows this text in the card where the owner pressed the button.
+        sys.stderr.write(t(exc.key, **exc.params) + "\n")
+        return 3
     out = paths.require_out_dir(args.out, "bench_blind_export")
     # Indeterminate steps: the export reads and writes in one call.
     progress(t("bench.progress.read"), step="read")
