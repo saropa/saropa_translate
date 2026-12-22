@@ -75,6 +75,7 @@ Models now carry a check rating out of 10 per language, Compare Models judges a 
 
 ### Internal
 
+- The sidebar's Translate section now lists Activity after Translate, the order of the Translate screen's tabs; the sidebar rows are sorted by `SECTION_TABS`, the one source of tab order.
 - The graphics card lock writes a holder record (`gpu_holder.json` in the helper's folder: process, start time, kind of work, job, project, since) when a helper job or a benchmark takes it and removes it on release; a record whose process is gone is ignored and cleaned, and a release Windows refuses keeps the record because the lock is still held; the helper's job-start paths are covered by tests that make each one raise.
 - Wait lines every 60 seconds with numbers, the limit and what ends the wait, in the benchmark's wait for the graphics card ("[waited 3 min 0 s of 15 min 0 s; gives up at 2:39 PM; ends when that job finishes or yields]") and in the helper's waits (one line in the helper's log when a wait starts, one a minute after), each naming the holder of the card from its holder record or saying none is recorded; the status `daemon.wait` block gains a plain-words `text`.
 - Run logs and the llama.cpp install log use the 12-hour clock for the times a person reads ("2:06:51 PM"); header and footer stamps and every machine log keep ISO.

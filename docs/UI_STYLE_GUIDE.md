@@ -17,7 +17,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Four sidebar sections, translation first**: Translate (Translate, Review, Commit), Check (Problems, Reports,
+1. **Four sidebar sections, translation first**: Translate (Translate, Activity, Review, Commit), Check (Problems, Reports,
    Logs; the Issues record is Problems' History view), Setup (Languages, After Translating, Project Settings), This PC
    (Engine, Models, Projects, Background Helper, PC Settings). Tab ids: `projectSettings`, `helper`, `settings`;
    Models is `benchmark`. Translate's first tab is the home: the Translate button or the steps that block it, the
@@ -39,7 +39,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    - plain information, never a warning: the Projects entry's count of registered projects (tool-wide, shown with no folder open);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
      sentence in the tooltip; the click opens the home, where the fix button is;
-   - the **Activity** entry at the top of the Translate section, which opens Translate > Activity (the one
+   - the **Activity** entry right after Translate in the Translate section (the same order as the screen's tabs), which opens Translate > Activity (the one
      place for every job's progress and controls, 4). Its icon spins while any job of this project runs; it
      carries no count, percent or job name.
    - one view badge, plain information (never a warning, so no fix is attached): the problem count on Check (VS

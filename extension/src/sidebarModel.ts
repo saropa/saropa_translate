@@ -17,7 +17,7 @@
  */
 import type { RepairsData } from "./checks/kinds/repairs";
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
-import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SectionId, TabId, TAB_IDS } from "./screens/protocol";
+import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SECTION_TABS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
 import { setupLevel, STATUS_ICONS, StatusLevel } from "./screens/status";
 import { TabGate } from "./screens/tab";
 import { Translate } from "./types";
@@ -47,12 +47,12 @@ export interface Section {
  * options survive the rename. The screens' own order (protocol.SECTION_IDS) is a contract and is not changed here.
  */
 export function sections(t: Translate): Section[] {
-  return [
+  const built: Section[] = [
     // The view id is protocol's RUN_VIEW, so the focus command of Show It and Resume names the same view.
     { id: "run", view: RUN_VIEW, title: t("Translate"), entries: [
-      // Activity plan section 3: the top row opens the one list of what runs, waits and finished today.
-      { tab: "activity", icon: "history", label: t("Activity") },
       { tab: "translate", icon: "globe", label: t("Translate") },
+      // Activity plan section 3: the row after the home opens the one list of what runs, waits and finished today.
+      { tab: "activity", icon: "history", label: t("Activity") },
       { tab: "review", icon: "checklist", label: t("Review") },
       // The last stage of a translation: see and save the changed files in Git (UI plan 9.1). Its number is the
       // translation files waiting for a commit (UX redesign 7.1, "Commit 3"). W10 (owner decision D4): the
@@ -92,6 +92,17 @@ export function sections(t: Translate): Section[] {
       { tab: "settings", icon: "settings-gear", label: t("PC Settings") },
     ] },
   ];
+  // One order for both surfaces: protocol.SECTION_TABS is the single source of truth for the tab order of a section, so
+  // the sidebar rows follow the screen's tabs (Translate home first, then Activity). Before this, Activity sat first in
+  // the sidebar and second on the screen. A row whose tab is not listed (none today) sorts last, keeping its written order.
+  return built.map((section) => {
+    const order = SECTION_TABS[section.id];
+    const rank = (tab: TabId): number => {
+      const i = order.indexOf(tab);
+      return i < 0 ? order.length : i;
+    };
+    return { ...section, entries: [...section.entries].sort((a, b) => rank(a.tab) - rank(b.tab)) };
+  });
 }
 
 /** The context value of the Translate row while nothing blocks a run: its inline play icon (owner decision D5). */

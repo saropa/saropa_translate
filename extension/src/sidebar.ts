@@ -2,7 +2,7 @@
  * The activity-bar sidebar: three tree views (Translate, Check, Setup; W4) drawn from sidebarModel.sidebarState, the
  * problem-count badge on Check, and each section's gear (options as checkboxes).
  *
- * Activity plan surface 2: the Translate section no longer draws run rows, a run badge or an idle line. Its first row
+ * Activity plan surface 2: the Translate section no longer draws run rows, a run badge or an idle line. Its second row (after the Translate home, protocol.SECTION_TABS order)
  * is Activity, the one list of what runs and waits, which spins while anything runs. The Translate row carries a play
  * icon only while nothing blocks a run; while something does, it says the first step in a few words.
  *

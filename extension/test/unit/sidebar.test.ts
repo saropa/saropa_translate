@@ -16,7 +16,7 @@ import { devCheckout, repoRoot } from "../../src/paths";
 import { loadFixtures } from "../../src/screens/fixtures";
 import { DirEntry, currentFolder, hasTranslationFiles, newestLog, registeredName, samePath, toolRecord } from "../../src/project";
 import { CheckKind, CheckResult } from "../../src/checks/types";
-import { GEAR_OPTIONS, HIDDEN_TABS, SECTION_IDS, TAB_IDS as ALL_TAB_IDS, TabId } from "../../src/screens/protocol";
+import { GEAR_OPTIONS, HIDDEN_TABS, SECTION_IDS, SECTION_TABS, TAB_IDS as ALL_TAB_IDS, TabId } from "../../src/screens/protocol";
 
 // The Issues record is the History filter of Problems: it has no sidebar row, so the rows are every tab but the hidden ones.
 const TAB_IDS = ALL_TAB_IDS.filter((id) => !HIDDEN_TABS.includes(id));
@@ -92,13 +92,21 @@ describe("setup severity", () => {
 });
 
 describe("sections (R36)", () => {
+  // The sidebar rows follow protocol.SECTION_TABS (the screens' tab order), so the two surfaces cannot drift apart again.
+  it("every sidebar section lists its rows in the screen's tab order", () => {
+    for (const s of sections(t)) {
+      const shown = s.entries.map((e) => e.tab);
+      assert.deepEqual(shown, SECTION_TABS[s.id].filter((id) => shown.includes(id)));
+    }
+  });
+
   it("Translate, Check, then Setup (W4); Models is the Setup row right after Engine (W4 engine/model split)", () => {
     const s = sections(t);
     // W4 (owner decision D2): the daily task first, the one-time setup last.
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup", "This PC"]);
     // Languages is the project's own setup (UI plan 4.3a). Owner ruling (engine/model split): Models (the former
     // Compare Models) is the row right after Engine. W10 (D4): Finish is named Commit.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Activity", "Translate", "Review", "Commit", "Website"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Activity", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
       ["Problems", "Reports", "Logs", "For Translators"], ["Languages", "After Translating", "Project Settings"],
       // W11: "This PC", the same for every project; Models right after Engine (owner ruling).
