@@ -206,19 +206,42 @@
 
   // ---------------------------------------------------------------- the sizes of one model
 
-  /** A size's plain name with its exact name small beside it (style guide 3.3: the file code is only the tooltip's detail). */
+  /**
+   * A size's exact name with its quality as a bracketed suffix, e.g. "UD-IQ4_XS (Best)". Fix: the row used to carry a
+   * separate "Best quality" label line besides the code; the suffix says the same in one place (each fact once). The
+   * suffix word comes from the strings (one source), so it stays translation-ready.
+   */
+  function sizeCode(quant, quality, ctx) {
+    return ctx.t("benchmark.size.code", { quant: quant, level: ctx.t("benchmark.size.level." + quality) });
+  }
+
+  /**
+   * The memory warning of a size that is not the chosen one: one inline marker, no box around it. All the detail and
+   * the fix (what to do about it) are in its tooltip, so the row stays one line (style guide 7.11: warning with its fix).
+   */
+  function slowMarker(s, ctx) {
+    const known = typeof s.needGb === "number" && typeof s.freeGb === "number";
+    const tip = known ? ctx.t("benchmark.size.slow_tip", { need: gb(s.needGb), free: gb(s.freeGb) }) : ctx.t("benchmark.size.slow_tip_plain");
+    // role img + aria-label: a screen reader reads the same sentence the tooltip shows; the emoji is the single marker.
+    return el("span", { class: "bench-size-warn", role: "img", title: tip, "aria-label": tip, text: "\u26A0\uFE0F" });
+  }
+
+  /** A size's name (code with quality suffix), download size, memory pill and, when memory is short now, the warning marker. */
   function sizeName(s, ctx) {
     return el("span", { class: "bench-model-cells" }, [
-      el("span", { class: "bench-model-name", text: ctx.t("benchmark.size.level." + s.quality) }),
-      el("span", { class: "kit-muted bench-model-tag", text: s.quant, title: ctx.t("benchmark.size.code_why") }),
+      el("span", { class: "bench-model-name", text: sizeCode(s.quant, s.quality, ctx), title: ctx.t("benchmark.size.code_why") }),
       el("span", { class: "bench-model-size", text: ctx.t("benchmark.size.download", { size: gb(s.downloadGb) }) }),
-      // Memory is plain information here: closing apps clears it and the model still runs, so it is no warning.
-      typeof s.needGb === "number" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.need", { need: gb(s.needGb) }) }) : null,
-      s.slowNow && !s.chosen ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.slow_now") }) : null]);
+      // Memory is plain information here (a pill, not a sentence): closing apps clears it and the model still runs.
+      typeof s.needGb === "number" ? el("span", { class: "kit-pill", text: ctx.t("benchmark.size.memory_pill", { need: gb(s.needGb) }) }) : null,
+      // The chosen size has its own warning line (with Check Again) below the row, so it gets no second marker here.
+      s.slowNow && !s.chosen ? slowMarker(s, ctx) : null]);
   }
 
   /** Where a size stands, in one phrase: the chosen one says whether it is on this PC. */
   function sizeState(s, ctx) {
+    // Fix: "Not downloaded" stood beside the Download button that already says it; status text stays only where it adds
+    // information (Chosen, On this PC, a chosen size that is missing).
+    if (!s.chosen && s.state !== "downloaded" && s.get === "download") { return null; }
     const key = s.chosen ? (s.state === "downloaded" ? "chosen" : "chosen_missing") : s.state === "downloaded" ? "on_pc" : "not_pc";
     return el("span", { class: "kit-muted", text: ctx.t("benchmark.size.state." + key) });
   }
@@ -251,7 +274,7 @@
     }
     if (s.usePc) {
       // The value the button acts on is in its label, so it never reads as an orphan control.
-      out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: ctx.t("benchmark.size.level." + s.usePc.quality) + ", "
+      out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: sizeCode(s.usePc.quant, s.usePc.quality, ctx) + ", "
         + gb(s.usePc.downloadGb) + " GB" }), locked, function () { ctx.op("useSize", { id: m.id + "@" + s.usePc.quant, at: s.id }); }));
     }
     return out;

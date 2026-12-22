@@ -349,10 +349,17 @@ describe("benchmark screen: sizes and the verdict", () => {
   it("each size is a sub-row with its plain name, exact name, download size, memory as plain information and a Compare tick", () => {
     const s = show(withSizes([size("UD-IQ2_XXS", "low", { slowNow: true, canUse: true })]));
     const row = rowText(s, "UD-IQ2_XXS");
-    assert.match(row.textContent, /Lower quality/);
+    // The quality is a suffix of the exact name; no separate label line and no "needs about" sentence.
+    assert.match(row.textContent, /UD-IQ2_XXS \(Lower\)/);
+    assert.doesNotMatch(row.textContent, /Lower quality/);
     assert.match(row.textContent, /23\.4 GB download/);
-    assert.match(row.textContent, /needs about 22\.1 GB of memory/);
-    assert.match(row.textContent, /slower while memory is short/);
+    assert.match(row.textContent, /22\.1 GB memory/);
+    assert.doesNotMatch(row.textContent, /needs about/);
+    // One inline warning marker whose tooltip holds the detail and the fix; no sentence in the row.
+    const marker = row.findAll((e) => e.classList.contains("bench-size-warn"));
+    assert.equal(marker.length, 1);
+    assert.match(String(marker[0].getAttribute("title")), /pick a smaller size/);
+    assert.doesNotMatch(row.textContent, /slower while memory is short/);
     // A size that is not the chosen one shows memory as plain information: no warning mark, no Check Again.
     assert.equal(row.findAll((e) => e.classList.contains("kit-status")).length, 0);
     assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Check Again").length, 0);
@@ -381,11 +388,19 @@ describe("benchmark screen: sizes and the verdict", () => {
     assert.equal(row.findAll((e) => e.tagName === "input").length, 0, "a size that is not here has no tick");
     row.findAll((e) => e.tagName === "button" && e.textContent === "Download")[0].click();
     assert.deepEqual(s.last(), op("download", { id: "Q4@UD-IQ4_XS" }));
-    row.findAll((e) => e.tagName === "button" && e.textContent === "Use the size on this PC (Lower quality, 23.4 GB)")[0].click();
+    row.findAll((e) => e.tagName === "button" && e.textContent === "Use the size on this PC (UD-IQ2_XXS (Lower), 23.4 GB)")[0].click();
     assert.deepEqual(s.last(), op("useSize", { id: "Q4@UD-IQ2_XXS", at: "Q4@UD-IQ4_XS" }));
     // The model's own row keeps no second Download for the same file.
     const model = rowOf(s, "Qwen 4");
     assert.equal(model.findAll((e) => e.tagName === "button" && e.textContent === "Download").length, 1);
+  });
+
+  it("a size not on this PC with a Download button has no redundant 'Not downloaded' text", () => {
+    const s = show(withSizes([size("UD-IQ4_XS", "best", { state: "not_downloaded", canTick: false, canUse: false, get: "download" })]));
+    const row = rowText(s, "UD-IQ4_XS");
+    assert.match(row.textContent, /UD-IQ4_XS \(Best\)/);
+    assert.doesNotMatch(row.textContent, /Not downloaded/);
+    assert.equal(row.findAll((e) => e.tagName === "button" && e.textContent === "Download").length, 1);
   });
 
   it("sizes too big for this PC sit in one folded section with a count pill", () => {
