@@ -112,7 +112,8 @@
     });
     const p = step.python;
     return [
-      el("label", { class: "lang-field" }, [el("span", { text: t("after.python") }), pick]),
+      // The target of "[the Python list](here:python-STEP)" in the step's status line.
+      el("label", { class: "lang-field", dataset: { anchor: "python-" + kit.aid(step.name) } }, [el("span", { text: t("after.python") }), pick]),
       !p.ok ? el("p", { class: "lang-note", role: "status" }, [kit.status({ level: "attention", compact: true }).node,
         el("span", { text: p.problem_text || t("after.python_problem") })]) : null,
       step.requiresPython ? el("p", { class: "kit-muted", text: t("after.python_needs", { requires: step.requiresPython }) }) : null
@@ -189,7 +190,7 @@
     if (step.changed) { words.push(t("after.changed")); }
     else if (!step.enabled) { words.push(t("after.not_allowed")); }
     else { words.push(t(step.auto ? (step.when === "before" ? "after.state_on_before" : "after.state_on") : "after.state_off")); }
-    if (bad) { words.push(t("after.python_bad")); }
+    if (bad) { words.push(t("after.python_bad", { ref: kit.aid(step.name) })); }
     // Bug fixed: a step that was NOT enabled and whose last run failed showed the attention marker but its fix (Allow
     // Step) was only inside the Details fold. Allow Step now sits beside the warning for that case too. A bad Python
     // keeps its fix in the Python list, which the Details fold opens by itself; the words here say where it is.
@@ -352,7 +353,8 @@
     });
     return el("div", { class: "after-presets" }, [
       el("p", { class: "kit-muted", text: t(suggested ? "after.preset_about_found" : "after.preset_about") }),
-      el("div", { class: "lang-field-row" }, [el("label", { class: "lang-field" }, [el("span", { text: t("after.preset_pick") }), pick]), go]),
+      // The target of "[the list below](here:after-preset-pick)" in the line above.
+      el("div", { class: "lang-field-row", dataset: { anchor: "after-preset-pick" } }, [el("label", { class: "lang-field" }, [el("span", { text: t("after.preset_pick") }), pick]), go]),
       el("p", { class: "kit-muted", text: t("after.preset_off") })
     ]);
   }

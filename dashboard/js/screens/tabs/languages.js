@@ -288,6 +288,8 @@
     const add = state.config ? p.addLanguage(state, ctx, rows.length === 0 && !state.confirm) : null;
     // Fix (7.11): before the settings were read the card warned "No language is chosen" with no Add button.
     // It warns only when Add is there to clear it; until then it says the list is not read, as plain text.
+    // The target of "[Add](here:lang-add)" in the empty-list line.
+    if (add && add.setAttribute) { add.setAttribute("data-anchor", "lang-add"); }
     const empty = state.config ? t("languages.list.none") : t("languages.list.unread");
     return card(t("languages.list.title"), rows.length || !add ? null : "attention", [
       rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))

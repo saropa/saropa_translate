@@ -929,7 +929,7 @@
         return [d.about ? el("p", { class: "is-next", text: d.about }) : null,
           where ? el("p", { class: "kit-muted is-next", text: t(where) }) : null,
           // The rule's own sentence from the tool; the general one covers a tool too old to send it.
-          el("p", { class: "is-next", text: d.fix || t("issues.next.settings") }),
+          el("p", { class: "is-next", text: d.fix || t("issues.next.settings", { ref: d.number }) }),
           d.codes ? el("p", { class: "is-next" }, [el("span", { text: t("issues.codes") }), el("code", { class: "is-line", text: d.codes })]) : null];
       }
       let words = "issues.next.problems";
@@ -1090,7 +1090,8 @@
         explain(d),
         ignoredLine(d),
         approvalOf(d),
-        el("div", { class: "kit-actions" }, [fixes, close, unignore, ignore]),
+        // The target of "[the file listed below](here:issue-fix-N)" in this issue's explanation.
+        el("div", { class: "kit-actions", dataset: { anchor: "issue-fix-" + d.number } }, [fixes, close, unignore, ignore]),
         ignoreForm(d, busy),
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),
