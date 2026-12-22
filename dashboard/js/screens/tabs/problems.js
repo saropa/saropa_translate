@@ -397,6 +397,8 @@
       // The Missing view: one line per language with Translate These, texts folded under each.
       parts.missing = el("section", { class: "pr-missing", "aria-label": t("problems.kind.missing"), hidden: true });
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
+      // The target of "[the totals above](here:pr-chips)" in the overlap line.
+      kit.anchor(parts.chips.node, "pr-chips");
       parts.search = el("input", { type: "search", class: "pr-search", placeholder: t("problems.search.placeholder"),
         "aria-label": t("problems.search.label") });
       kit.listen(parts.search, "input", "problems mount: parts.search input", function () {
@@ -1704,7 +1706,7 @@
       // warning below always carries its fix (open the file, then Try Again) in this same card.
       const skipped = found && Array.isArray(found.skipped) ? found.skipped : [];
       if (skipped.length) {
-        children.push(el("p", { class: "kit-muted pr-plurals-skipped", text: tp("problems.plurals.skipped", skipped.length) }));
+        children.push(el("p", { class: "kit-muted pr-plurals-skipped", text: tp("problems.plurals.skipped", skipped.length, { seconds: skipped[0].seconds }) }));
         skipped.forEach(function (row) {
           const line = [el("code", { class: "kit-path", text: row.file })];
           if (row.ref) {
@@ -1712,9 +1714,12 @@
               ariaLabel: t("problems.brief.open_file_aria", { file: row.file }), onClick: function () { ctx.openRef(row.ref); } }));
           }
           // The key may be empty when the time ran out before any text started: then only the time is said.
-          line.push(el("span", { class: "kit-muted", text: row.key
-            ? t("problems.plurals.skipped_row", { key: row.key, seconds: row.seconds })
-            : t("problems.plurals.skipped_row_none", { seconds: row.seconds }) }));
+          // A file never started (earlier stuck files hit the cap) says so; its fix is the same: open it, then Try Again.
+          line.push(el("span", { class: "kit-muted", text: row.notStarted
+            ? t("problems.plurals.skipped_row_not_started")
+            : row.key
+              ? t("problems.plurals.skipped_row", { key: row.key, seconds: row.seconds })
+              : t("problems.plurals.skipped_row_none", { seconds: row.seconds }) }));
           children.push(el("div", { class: "pr-plurals-skipped-row" }, line));
         });
         children.push(el("div", { class: "kit-actions" }, retryButton()));

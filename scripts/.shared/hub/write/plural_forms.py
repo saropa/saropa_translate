@@ -79,7 +79,14 @@ Edit = tuple[int, int, str]
 # Seconds one language file may take. Why: one file whose text takes very long used to hold the whole check until its
 # own limit (10 minutes) and hid every other file's answer. The slowest real file of a 33-file project reads in about a
 # second, so 30 s only ever stops a file that is stuck, and the others are still checked.
+# This is the ONE place the bound is set. It is deliberately not a user setting: nobody can judge it, and the hub
+# decides it. The card and the console say it in words from this value.
 FILE_BUDGET_S = 30.0
+
+# Abandoned workers one scan may leave running. Why: an abandoned worker keeps running (a thread cannot be killed) and
+# a stuck text may spin the CPU, so a project where every file hangs would leak one busy thread per file. After this
+# many, the scan stops starting files and reports the rest as not checked, with the same fix (open file, Try Again).
+MAX_ABANDONED = 3
 
 
 class FileTooSlow(Exception):
@@ -97,6 +104,8 @@ class SkippedFile:
         done: texts finished before it.
         total: texts in the file.
         seconds: the time the file was given.
+        not_started: True when the file was never read because earlier files left too many stuck workers running
+            (``MAX_ABANDONED``); ``key`` is then empty and ``done`` is 0.
     """
 
     path: str
@@ -105,6 +114,7 @@ class SkippedFile:
     done: int
     total: int
     seconds: float
+    not_started: bool = False
 
 
 class _FileClock:
@@ -172,7 +182,10 @@ def _run_bounded(work: Callable[[_FileClock, TextProgress | None], FileFix | Non
             # Still running past its budget: abandon it. Its late result and progress are ignored from here on.
             state["abandoned"] = True
     if outcome is None:
-        raise FileTooSlow(*state["last"])
+        slow = FileTooSlow(*state["last"])
+        # Marks a worker left running (as opposed to one that stopped itself at a check between texts).
+        slow.abandoned = True
+        raise slow
     kind, value = outcome
     if kind == "err":
         raise value
@@ -637,7 +650,7 @@ def _file_fix(project: ProjectRef, ref, source, english: dict[str, str], clock: 
 
 def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: TextProgress | None = None,
          skipped: list[SkippedFile] | None = None, budget: float | None = None,
-         clock: Callable[[], float] = time.monotonic,
+         clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] | None = None,
          wait: Callable[[threading.Event, float], bool] = lambda event, seconds: event.wait(seconds)) -> list[FileFix]:
     """Every language file with texts to fix or left for a hand edit, in path order; writes nothing.
 
@@ -645,7 +658,8 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
     A file that passes *budget* seconds is left out and added to *skipped* (when given), and the scan goes on with
     the next file: one slow file must not take the time of all the others. Without *skipped* a slow file is still
     left out, so a caller that does not care keeps working. *wait* is how the scan waits for a file's worker (tests
-    pass a fake so no real time is spent).
+    pass a fake so no real time is spent). *log* hears one line per abandoned worker (file, seconds, text) so a
+    leaked thread is visible in the run's log; after ``MAX_ABANDONED`` of them no further file is started.
     """
     # Read at call time (not as a default) so a caller or test can change FILE_BUDGET_S for one run.
     budget = FILE_BUDGET_S if budget is None else budget
@@ -653,7 +667,13 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
     out = []
     # Each English file is read once, however many languages it serves.
     sources: dict[str, dict[str, str]] = {}
+    abandoned = 0
     for done, (ref, source) in enumerate(targets):
+        # Cap on leaked workers: stop starting files that could leave another one running, and say so per file.
+        if budget > 0 and abandoned >= MAX_ABANDONED:
+            if skipped is not None:
+                skipped.append(SkippedFile(ref.path, ref.locale, "", 0, 0, float(budget), not_started=True))
+            continue
         if progress:
             progress(done, len(targets), ref.path)
         path = source.path if source is not None else ""
@@ -671,6 +691,12 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
             # Fix: a text that never returns used to hold the whole check; the file is flagged with the text it
             # stopped in and the others are still read. args are (key, done, total); empty when no text had started.
             key, texts_done, total = slow.args if len(slow.args) == 3 else ("", 0, 0)
+            # Only a worker that never answered is still running; a cooperative stop (check between texts) ended it.
+            if getattr(slow, "abandoned", False):
+                abandoned += 1
+                if log:
+                    log(f"plural forms: gave up on {ref.path} after {float(budget):g} s in text {key or '(none yet)'}; "
+                        f"its worker thread is left running ({abandoned} of {MAX_ABANDONED} allowed)")
             if skipped is not None:
                 skipped.append(SkippedFile(ref.path, ref.locale, str(key), int(texts_done), int(total), float(budget)))
             continue
@@ -717,7 +743,8 @@ class Result:
     skipped: tuple[SkippedFile, ...] = ()
 
 
-def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None) -> Result:
+def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None,
+          log: Callable[[str], None] | None = None) -> Result:
     """Remove the extra forms from every language file, each backed up first and written in one step.
 
     The files are read again here, so nothing is written from an older
@@ -727,7 +754,7 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
     if is_read_only(project.root):
         raise PermissionError(f"{project.name} is read only (protected)")
     skipped: list[SkippedFile] = []
-    fixes = scan(project, progress, skipped=skipped)
+    fixes = scan(project, progress, skipped=skipped, log=log)
     # A file listed only for its hand edits has nothing to write.
     todo = [fix for fix in fixes if fix.values]
     if not todo:

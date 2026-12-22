@@ -581,7 +581,7 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
   // A file the scan gave up on stays in the card with its fix (open it, then Try Again): a warning without its fix is
   // never drawn, and hiding the file would make "nothing to fix" read as "all files checked".
   const skipped = (Array.isArray(found?.skipped_files) ? found!.skipped_files! : []).map((s) => ({
-    file: String(s.resource), locale: String(s.locale || ""), key: String(s.key || ""), seconds: Math.round(Number(s.seconds) || 0),
+    file: String(s.resource), locale: String(s.locale || ""), key: String(s.key || ""), seconds: Math.round(Number(s.seconds) || 0), notStarted: s.not_started === true,
     ref: ctx.project?.folder ? ctx.ref(path.join(ctx.project.folder, ...String(s.resource).split("/"))) : null,
   }));
   // Nothing to fix, nothing left for a hand edit and nothing skipped.

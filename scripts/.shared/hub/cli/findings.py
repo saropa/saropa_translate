@@ -55,6 +55,8 @@ from hub.memory._common import StringId
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
 from hub.settings import paths, registry
+from hub.write import file_undo
+from hub.write.backup import BackupError, default_root
 
 from . import _common
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
@@ -249,6 +251,24 @@ def run_dismiss(args) -> int:
             chosen = [(k.label, k.check) for k in labels.findings_of(judged, kind=kind, check=check, locales=locales)
                       if wanted is None or (k.label.resource, k.label.key, k.label.locale) in wanted]
         done: list[tuple[StringId, str, str]] = []
+        backup_run = None
+        # Keep All (a whole kind) first copies protected.jsonl into a run backup, the same whole-file backup and Undo
+        # the manifest write and handover use (``restore <project> --run ID --apply``). No copy, no write (invariant 4).
+        # The per-text Undo (unaccept by check id) keeps working; this one also covers a damaged or edited file.
+        if accepting and kind is not None and chosen:
+            try:
+                backup_root = Path(args.backup_root) if getattr(args, "backup_root", None) else default_root()
+                try:
+                    # The store lives inside the project, or in the tool's own folder for a read-only project.
+                    relative = [store.path.resolve().relative_to(Path(found.folder).resolve()).as_posix()]
+                    outside = None
+                except ValueError:
+                    relative, outside = [], {"protected": store.path}
+                run = file_undo.start(backup_root, found.name, Path(found.folder), relative, "keep-all", outside)
+            except (BackupError, OSError) as exc:
+                _common.err(t("cli.findings.accept.error.backup", error=str(exc)))
+                return _common.FAILED
+            backup_run = run.run_id
         # One append per check id: accept_many/unaccept_many take one id, and re-reading the file per text would be slow.
         for each in sorted({c for _x, c in chosen}):
             pairs = [(x.sid, x.value) for x, c in chosen if c == each]
@@ -257,6 +277,14 @@ def run_dismiss(args) -> int:
             else:
                 moved = store.unaccept_many(pairs, each, "owner")
             done += [(sid, value, each) for sid, value in moved]
+        if backup_run is not None:
+            try:
+                # Records what the run left, so the restore refuses when a later change owns the file.
+                file_undo.finish(run)
+            except BackupError as exc:
+                # The keep itself is written and its per-text Undo works; only the whole-file Undo is unavailable.
+                _common.err(t("cli.findings.accept.error.no_undo", error=str(exc)))
+                backup_run = None
     except (catalogs.ReadError, StoreReadError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return _common.FAILED
@@ -266,7 +294,7 @@ def run_dismiss(args) -> int:
         # ``check`` stays the one id of an old-check or Undo run (null for a whole kind); each item names its own id
         # (additive to dismiss.v1) so a mixed Undo takes each record back with the id it was made with.
         _common.print_json({"schema": "dismiss.v1", "action": args.action, "check": check, "kind": kind,
-                            "count": len(done),
+                            "count": len(done), "backup_run": backup_run,
                             "stored": "tool" if labels.is_protected_project(found.folder) else "project",
                             "items": [{"resource": sid.resource, "key": sid.key, "locale": sid.locale, "check": each}
                                       for sid, _value, each in done],

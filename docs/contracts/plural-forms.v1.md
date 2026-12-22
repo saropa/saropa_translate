@@ -39,7 +39,7 @@ Exit code: `0` done; `1` a file could not be read or written, or the project may
 | `left` | number | Texts with a pair the fix leaves for a hand edit |
 | `left_files` | list of `{resource, locale, count, keys}` | One row per language file with such texts; `keys` lists at most 50 |
 
-| `skipped_files` | list of `{resource, locale, key, done, total, seconds}` | Files left unread because they took longer than `seconds` (30); `key` is the text it stopped in, `done` of `total` texts were finished. The other files are still counted |
+| `skipped_files` | list of `{resource, locale, key, done, total, seconds, not_started}` | Files left unread because they took longer than `seconds` (30); `not_started` is true for a file never read because three earlier files were left stuck (then `key` is empty, `done` 0); `key` is the text it stopped in, `done` of `total` texts were finished. The other files are still counted |
 
 `values`, `more`, `left`, `left_files` and `skipped_files` were added later in v1; a reader must accept a document
 without them.
