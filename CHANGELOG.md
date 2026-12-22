@@ -41,6 +41,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Added
 
+- **Try {count} Texts** on Translate (in This run) and on Models translates 5 or 20 texts in every language of the project and reports per language whether it works, with the next step; nothing is saved, and the checks find broken output, not wrong meaning (command: `try <project>`).
 - Command line: `daemon jobs` (list, show, pause, resume, cancel, kill, set-priority, run-now, reorder, cancel-stuck, cancel-idle, resume-line), `daemon logs` (list, show a job's log, helper record) and `daemon proposals` (list, accept, reject) drive the running helper headless with `--json`, stable exit codes and no prompts; actions that end a job or proposal for good need `--yes`.
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.

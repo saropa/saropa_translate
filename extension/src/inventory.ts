@@ -433,6 +433,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   control("engines.pull", "benchmark", { also: ["translate"] }),
   // The trial is under Advanced on Setup > Compare Models; Engine's upgrade card opens it there.
   control("engines.trial", "benchmark"),
+  // "Try {count} Texts": on Models and in Translate's "This run". Nothing is saved.
+  control("try", "benchmark", { also: ["translate"] }),
   // Also the forward step of Compare Models' results, "Use This Model".
   // W3: the Translate tab's blocked steps offer Use {model} and Use {model} Instead in place.
   control("engines.make_default", "benchmark", { also: ["translate", "settings"] }),

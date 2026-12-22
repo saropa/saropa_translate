@@ -1318,6 +1318,26 @@
       }
     },
     {
+      "name": "dashboard_try",
+      "adapter": "web_json",
+      "source": "dashboard/strings/try.en.json",
+      "pattern": "dashboard/strings/try.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
       "name": "dashboard",
       "adapter": "web_json",
       "source": "dashboard/strings.en.json",

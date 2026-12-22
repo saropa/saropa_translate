@@ -886,6 +886,24 @@
     Array.prototype.forEach.call(view.preview.querySelectorAll("input.translate-pick"), function (box) { box.disabled = busy(); });
   }
 
+  /**
+   * "Try {count} Texts" beside Preview Texts. Redrawn only when its data or the lock changed, so an open list of
+   * texts and the keyboard's place survive the frame's progress updates.
+   */
+  function drawTry() {
+    const signature = JSON.stringify([state.tryTexts, busy()]);
+    if (view.trySignature === signature) { return; }
+    view.trySignature = signature;
+    const card = root.SaropaTryTexts.card(state.tryTexts, ctx, busy(), "translate");
+    view.tryTexts.replaceChildren();
+    if (card) { view.tryTexts.appendChild(card); }
+  }
+
+  /** Hold or free the card's run controls as a run starts or ends, without rebuilding it (style guide 7.16). */
+  function lockTry() {
+    Array.prototype.forEach.call(view.tryTexts.querySelectorAll("[data-lock]"), function (node) { node.disabled = busy(); });
+  }
+
   /** The sentence of a finished run. */
   function resultText(result) {
     const numbers = { left: kit.number(result.left) };
@@ -2018,6 +2036,7 @@
     drawStricter();
     drawActions();
     drawPreview();
+    drawTry();
     drawResult();
     drawPanel();
     drawHolding();
@@ -2037,7 +2056,7 @@
       ctx = context;
       view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
         regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: [] };
-      ["whole", "failure", "holding", "headline", "readiness", "steps", "summary", "stricter", "result", "engine", "preview", "confirm", "regional", "differences", "textList"].forEach(function (name) {
+      ["whole", "failure", "holding", "headline", "readiness", "steps", "summary", "stricter", "result", "engine", "preview", "tryTexts", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
       view.placeConfirm = kit.confirmPlacer(function () { return view.holder; }, function () { return view.confirm; }, null);
@@ -2079,7 +2098,7 @@
       // first draw it says the count is still being made, so the header never shows without a pill.
       view.runFold = kit.fold({ id: "translate.run", title: t("translate.summary.title"), titleClass: "translate-title",
         fact: t("translate.fact.counting"),
-        class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.engine] });
+        class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.tryTexts, view.engine] });
       // The translation's run bar (progress, Stop, failure) and its question open here, under Translate. Fix:
       // the slot sat inside the actions box, which is hidden with nothing counted, hiding the run with it.
       view.runSlot = kit.runSlot("translate");
@@ -2127,6 +2146,7 @@
       // (style guide 7.16), so the buttons are switched in place.
       syncReadyRestart();
       lockPreview();
+      lockTry();
       // The per-language rows and Open Last Log follow the run's progress.
       drawPanelLive();
       // Fix (review): this frame update re-enabled Allow Changes while its own click was still being

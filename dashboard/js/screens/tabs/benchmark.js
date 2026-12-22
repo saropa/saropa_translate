@@ -507,6 +507,7 @@
     parts = {
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
+      tryTexts: el("div", { class: "kit-card bench-card" }),
       setup: el("div", { class: "kit-card bench-card", dataset: { anchor: "bench-setup" } }),
       // The verdict on the sizes compared; empty (and hidden) until a compare that fixed a size has results.
       verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
@@ -518,7 +519,7 @@
     openedAdvanced = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
-    holder.replaceChildren(parts.problem, parts.confirm, parts.setup, parts.verdict, parts.results, advanced.node);
+    holder.replaceChildren(parts.problem, parts.confirm, parts.tryTexts, parts.setup, parts.verdict, parts.results, advanced.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -1116,6 +1117,9 @@
         { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })),
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
+    // "Try {count} Texts" leads the tab: does the chosen model work, before which one is better.
+    parts.tryTexts.hidden = !state.tryTexts;
+    redraw("tryTexts", [state.tryTexts, locked], function () { return root.SaropaTryTexts.card(state.tryTexts, ctx, locked, "benchmark"); });
     drawSetup(state, ctx, locked);
     drawVerdict(state, ctx, locked);
     drawResults(state, ctx, locked);

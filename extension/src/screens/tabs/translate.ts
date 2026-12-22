@@ -69,6 +69,7 @@ import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 import { pinLog } from "../../pathLinks";
+import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
@@ -301,6 +302,8 @@ export interface TranslateState {
   total: number;
   selected: { texts: number; languages: number };
   // `key` is the text's ID (sent back when its box is ticked); `picked` is whether its box is ticked.
+  /** The "Try {count} Texts" card (tryTexts.ts); null when it does not apply. */
+  tryTexts: object | null;
   preview: { open: boolean; rows: { language: string; text: string; english: string; key: string; picked: boolean }[]; more: number };
   /**
    * What narrows the next run: how many texts are ticked in the preview. Fix (UI plan 4.8, item 16): the
@@ -1191,6 +1194,7 @@ export function translateState(ctx: TabContext): TranslateState {
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
     preview: previewRows(ctx, rows),
+    tryTexts: tryView(ctx),
     run: { picked: pickedKeys(ctx).size },
     modelLine: modelLineOf(ctx, rows),
     changedFiles: changedFiles(ctx),
@@ -2614,6 +2618,8 @@ export const controller: TabController = {
   controls: [
     { fn: "run.dry_run", label: "Preview Texts", gate: "read" },
     { fn: "run.real", label: "Translate Texts", gate: "model" },
+    // A few texts in every language, nothing saved (tryTexts.ts).
+    { fn: "try", label: "Try Texts", gate: "model" },
     { fn: "variants", label: "Create Regional Varieties", gate: "write" },
     // WS27 Design 8a: the Regional differences card fills itself from this read-only command.
     { fn: "variety_preview", label: "Regional differences", gate: "auto" },
@@ -2736,10 +2742,15 @@ export const controller: TabController = {
         }
         return args.startsWith("approval") ? "approval" : null;
       default:
-        return null;
+        // "Try {count} Texts" (tryTexts.ts) has its own card.
+        return tryAnchor(op);
     }
   },
   handle: async (op, args, ctx) => {
+    if (isTryOp(op)) {
+      tryHandle(op, args, ctx, "translate");
+      return;
+    }
     const item = (args as { item?: unknown } | null)?.item;
     if (op === "translateOnly" || op === "translateLanguage" || (op === "menu" && item === "translate_missing")) {
       // W9: Translate Only {language} of a table row, sent as an op only when the button had no one-click token (the
@@ -2871,6 +2882,12 @@ export const controller: TabController = {
     }
   },
   confirm: async (_confirmId, ctx) => {
+    // "Try {count} Texts" writes nothing, so no approval is asked; only its own click carries its data.
+    const tried = ctx.confirmData();
+    if (ctx.clicked && isTryPending(tried)) {
+      await tryConfirm(tried, ctx);
+      return;
+    }
     const data = ctx.confirmData() as ConfirmData | null;
     // Only a redeemed click carries data; anything else runs nothing.
     if (!ctx.clicked || !data) {

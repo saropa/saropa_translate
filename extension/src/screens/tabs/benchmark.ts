@@ -46,6 +46,7 @@ import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downlo
   modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
+import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 import { controller as enginesController, MODEL_CONTROLS } from "./engines";
 import { handleLlamaOp, isLlamaPending, isLlamaTag, llamaOutcome, llamaStatus, llamaUseArgs, releaseLlamaModel, runLlamaPending,
   sizeQuality } from "./enginesLlamacpp";
@@ -169,6 +170,14 @@ export function languageOf(picked: string, offered: readonly string[]): string {
 /** The language of the current choices. */
 function language(ctx: TabContext, data: BenchData, sel: Selection): string {
   return languageOf(sel.language, languagesFor(ctx, data, sel).map((l) => l.code));
+}
+
+/** Choose this project's texts in one language, the choices Compare then runs with. */
+function compareLanguage(ctx: TabContext, locale: string): void {
+  const selection = selectionOf(ctx);
+  selection.textsFrom = "project";
+  selection.language = locale;
+  say(ctx, null);
 }
 
 /** The contestants that will run with the current choices. */
@@ -1023,6 +1032,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "restore", label: "Undo", gate: "write" },
       { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
       { fn: "engines.trial", label: "Try on 20 Texts", gate: "model" },
+      // A few texts in every language, nothing saved (tryTexts.ts).
+      { fn: "try", label: "Try Texts", gate: "model" },
       { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Results Again", gate: "write" },
@@ -1039,7 +1050,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // The Engine view rides along as `engine` (W4): the screen draws the moved sections from it. It is built with this
     // tab's context, so the memory the moved ops write (a dismissed upgrade, the default-changed Undo, a refused
     // download's lookup) is the memory this state reads back.
-    state: (ctx) => ({ ...(view(ctx) as Record<string, unknown>), engine: engineView(ctx) }),
+    state: (ctx) => ({ ...(view(ctx) as Record<string, unknown>), engine: engineView(ctx), tryTexts: tryView(ctx) }),
     count: () => null,
 
     /** The card that owns each button, so its run bar, failure and question open beside the clicked button. */
@@ -1073,13 +1084,20 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         case "useDefault":
           return useCard(a.at);
         default:
-          return trialAnchor(op, args, ctx);
+          // "Try {count} Texts" (tryTexts.ts) has its own card.
+          return tryAnchor(op) ?? trialAnchor(op, args, ctx);
       }
     },
 
     /** Engine's upgrade card hands over the model to try (`{ trial: tag }`): Advanced opens with it chosen and ticked. */
     focus(args, ctx) {
       const tag = (args as { trial?: unknown } | null)?.trial;
+      // A row of "Try {count} Texts" on Translate hands over its language: this project's texts in that language.
+      const tried = (args as { language?: unknown } | null)?.language;
+      if (typeof tried === "string" && projectName(ctx)) {
+        compareLanguage(ctx, tried);
+        return;
+      }
       if (typeof tag !== "string") {
         return;
       }
@@ -1104,6 +1122,19 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
       // The ops below hand ctx to helpers that run: one click is one action, so a Stop ends all of it (steps.ts).
       ctx = stepped(ctx);
+      // "Try {count} Texts" works without the comparison's results too. A row's "Compare Models" is this tab's own:
+      // it chooses the project's texts in that language, so the Compare button above is one click from the answer.
+      if (op === "tryNext" && (args as { step?: unknown } | null)?.step === "models") {
+        const locale = (args as { locale?: unknown }).locale;
+        if (typeof locale === "string" && projectLanguages(ctx).some((l) => l.locale === locale)) {
+          compareLanguage(ctx, locale);
+          return;
+        }
+      }
+      if (isTryOp(op)) {
+        tryHandle(op, args, ctx, "benchmark");
+        return;
+      }
       // The trial and the use of project translations work without the comparison's results.
       if (op.startsWith("trial") && (await trialHandle(op, args, ctx))) {
         return;
@@ -1190,6 +1221,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // click, so the card says that now.
     repeat(request, ctx) {
       // A blocked run of a moved Engine section asks its question again through the Engine controller.
+      // The try asks nothing and writes nothing: its blocked run is asked again as it was.
+      if (isTryPending(request.data)) {
+        ctx.askConfirm(request);
+        return;
+      }
       if (!ownsPending(request.data)) {
         enginesController.repeat?.(request, ctx, { failedAt: "" });
         return;
@@ -1209,11 +1245,16 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       // A confirmed click can start several runs (one per compared model), so a Stop ends all of it (steps.ts).
       // A question of a moved Engine section (a download of a listed model, Remove, Check This Model, the speed test)
       // is answered by the Engine controller; only this tab's own kinds are handled below.
-      if (!ownsPending(ctx.confirmData())) {
+      if (!ownsPending(ctx.confirmData()) && !isTryPending(ctx.confirmData())) {
         await enginesController.confirm?.(_confirmId, ctx);
         return;
       }
       ctx = stepped(ctx);
+      const tried = ctx.confirmData();
+      if (isTryPending(tried)) {
+        await tryConfirm(tried, ctx);
+        return;
+      }
       const pending = ctx.confirmData() as Pending | TrialPending | DownloadPending | null;
       // The Undo of used translations, the two model runs of benchmarkTrial.ts and a llama.cpp step work without
       // the comparison's results, so they are answered before that data is asked for.

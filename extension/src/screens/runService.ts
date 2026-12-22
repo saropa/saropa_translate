@@ -396,6 +396,9 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
       return "compare";
     case "bench_speed":
       return "speed_test";
+    case "try":
+      // "Try {count} Texts": the helper lists it as a trial (sample work that writes nothing, stop only).
+      return "trial";
     case "engines":
       // Both model runs of "engines" (trial, check-model) are listed as a trial: the daemon has no kind of its own for
       // the install checks, and a trial is the closest (a model loaded for sample work).
@@ -409,7 +412,7 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
 
 /** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
 export function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
-  const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" ? args[1] : undefined;
+  const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" || args[0] === "try" ? args[1] : undefined;
   const found = named !== undefined ? (named && !named.startsWith("-") ? named : null)
     : (() => { const at = args.indexOf("--project"); return at >= 0 && at + 1 < args.length ? args[at + 1] : null; })();
   // Fix: the steps before and after translation name the project by its FOLDER (`after_run <folder> run-auto`), and
@@ -656,6 +659,7 @@ export function isPausable(request: Pick<RunRequest, "script" | "args">): boolea
  *   bench_run, bench_speed             Compare Models and its speed test;
  *   engines trial                      a new model tried on sample texts;
  *   engines check-model                the install checks of one downloaded model (queued as a "trial" job);
+ *   try                                a few texts in every language, nothing saved;
  *   semantic_check                     the meaning check (an embedding model).
  * Not model runs: downloads, removals and starting Ollama (no model does work), previews that count only (--dry-run).
  */
@@ -683,6 +687,7 @@ export function isModelRun(request: Pick<RunRequest, "script" | "args">): boolea
       // could not even reach its question. Only a run without --dry-run loads a model, as for run and translate above.
       return !options.includes("--dry-run");
     case "semantic_check":
+    case "try":
       return true;
     case "engines":
       // Check This Model (Setup > Engine > Model checks) loads the model like a trial does, so it is one model run too.

@@ -1185,3 +1185,14 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
 
 /* A part of the screen a "[words](here:id)" link brought the person to: a short highlight so the eye finds it. */
 .kit-anchor-flash { outline: 2px solid var(--screen-link); outline-offset: 2px; transition: outline-color 0.4s; }
+
+/* "Try {count} Texts" (js/screens/tryTexts.js), on Translate and Models: flat rows, no boxes of their own. */
+.try-card { margin: 12px 0; }
+.try-title { margin: 0 0 4px; font-size: inherit; }
+.try-sizes { display: flex; gap: 12px; border: 0; margin: 0 0 8px; padding: 0; }
+.try-sizes legend { float: left; margin-right: 12px; padding: 0; }
+.try-rows, .try-texts { list-style: none; margin: 0; padding: 0; }
+.try-row { padding: 6px 0; }
+.try-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.try-row p { margin: 2px 0 0; }
+.try-texts li { padding: 4px 0; }
