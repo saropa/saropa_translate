@@ -96,7 +96,7 @@
     const runShow = kit.button({ label: t("kit.run.show_activity"), kind: "link", busyOnClick: false, onClick: function () {
       if (o.onFix) { o.onFix({ label: t("kit.run.show_activity"), tab: "activity" }); }
     } });
-    const runOpenLog = kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {
+    const runOpenLog = kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {
       if (current && current.run && o.onOpenLog) { o.onOpenLog(current.run.id); }
     } });
     const runDismiss = kit.iconButton("close", t("kit.run.dismiss"), function () {

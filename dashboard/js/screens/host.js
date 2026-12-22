@@ -87,6 +87,17 @@
       warn("refused message for tab " + JSON.stringify(msg.tab));
       return false;
     }
+    // Copy Path (kit.withCopyPath): the opener's handler runs in copy mode. Its open message becomes the same message
+    // with copy:true (the extension puts the path on the clipboard instead of opening it); any other message is
+    // dropped, so the Copy Path twin of a button can never do anything but copy what that button opens.
+    if (kit.copying()) {
+      if (msg.type !== "openRef" && msg.type !== "openLog" && msg.type !== "command") {
+        warn("refused " + msg.type + " during Copy Path");
+        return false;
+      }
+      msg = Object.assign({}, msg, { copy: true });
+      kit.copySent();
+    }
     const channel = api();
     if (!channel) {
       warn("no VS Code channel");

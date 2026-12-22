@@ -100,7 +100,7 @@
       return button;
     };
     const open = function (ref, key) {
-      return ref ? kit.button({ label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
+      return ref ? kit.button({ copyPath: true, label: t(key), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
     };
     const rated = result.rows.some(function (r) { return r.wrong !== null; });
     // Density limit: the table and the judging-sheet and report buttons sit in one labeled expander, so a finished

@@ -135,7 +135,7 @@
       logPath(error.log),
       // The fix sits beside the log: Count Again is the header's refresh, so no sentence points at an icon.
       el("div", { class: "kit-actions" }, [kit.fixButton(cause.action, ctx), countAgain(),
-        error.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+        error.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
           busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
   }
 
@@ -629,7 +629,7 @@
       ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
         el("span", { class: "translate-grow", text: state.approvalError }),
         // A failed approval change keeps its log reachable (the run bar is gone by now).
-        state.approvalLogRef ? kit.button({ label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
+        state.approvalLogRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
@@ -1052,7 +1052,7 @@
       retryHint,
       view.review || finish || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.review,
         finish, recount, download, measure,
-        r.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+        r.logRef ? kit.button({ copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null,
       view.undoInResult ? kit.undoLine(state.panel.undo, ctx) : null
     ]));
@@ -1113,7 +1113,7 @@
     if (!note) { return null; }
     return el("div", { role: "status" }, [
       el("p", { class: note.level === "problem" ? "" : "kit-muted", text: note.line }),
-      note.logRef ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+      note.logRef ? el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
         busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); } })) : null
     ]);
   }
@@ -1134,7 +1134,7 @@
         fact: t("translate.regional.preview_none"), children: el("div", { class: "kit-stack" }, [
           el("p", { class: "kit-muted", text: p.note }),
           // A failed dry run links its log, so the cause can be read without any command text in the sentence.
-          p.logRef ? kit.button({ label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+          p.logRef ? kit.button({ copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
             busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null]) }).node;
     }
     return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
@@ -1172,7 +1172,7 @@
         el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
         // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
         el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
-          ? kit.button({ label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
+          ? kit.button({ copyPath: true, label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
           : el("code", { class: "kit-path", text: folder })),
         // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
         folderPreview(r, folder),
@@ -1401,7 +1401,7 @@
       // The failed part keeps its own line, path and Open Log; the other parts still show.
       view.differences.appendChild(card("differences", title, "problem", undefined, [
         el("p", { text: t("translate.diff.failed") }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }), logPath(p.log),
-        el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file",
+        el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
           busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null])], false, t("translate.fact.failed")));
       return;
     }
@@ -1573,7 +1573,7 @@
         kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }), el("span", { text: h.line.text })]));
       const logRef = h.line.logRef;
       if (logRef) {
-        parts.push(el("div", { class: "kit-actions" }, kit.button({ label: t("kit.run.open_log"), kind: "secondary",
+        parts.push(el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary",
           icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(logRef); } })));
       }
     }
@@ -2080,7 +2080,7 @@
       // Open Last Log follow it.
       view.panelUndo = el("div", { class: "translate-panel-undo", hidden: true });
       view.panelLog = el("div", { class: "kit-actions translate-panel-log", hidden: true }, [
-        kit.button({ label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
+        kit.button({ copyPath: true, label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openLastLog"); } })]);
       view.panel = el("section", { class: "translate-panel", "aria-label": t("translate.panel.label") }, [
         kit.runSlot("panel"), view.result, view.panelUndo, view.panelLog]);

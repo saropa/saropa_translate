@@ -1466,7 +1466,7 @@
           // The button that clears the line (UX redesign W6: Show It opens the model run this action waits for).
           n.fix ? kit.fixButton(n.fix, ctx) : null,
           // A failed approval change keeps its log reachable (the run bar is gone by now).
-          n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(n.logRef); } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
@@ -1501,7 +1501,7 @@
         kit.button({ label: u.busy ? t("kit.undo.undoing") : t("problems.notice.undo"), kind: "secondary", busyOnClick: false,
           disabled: Boolean(u.busy), onClick: function () { ctx.op("undo", { id: u.id }); } }),
         // A failed Undo keeps its log one click away.
-        u.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        u.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(u.logRef); } }) : null,
         kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss", { id: u.id }); })
       ]), u.tone);
@@ -1818,7 +1818,7 @@
         children.push(el("div", { class: "pr-line", role: "status" }, [
           kit.status({ level: "problem", compact: true }).node,
           el("span", { class: "pr-text", text: t("problems.failed.failed_line", { reason: f.error || "" }) }),
-          f.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          f.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(f.logRef); } }) : null,
           // Fix (every problem fixable): a report that could not be made had Open Log only; a new check makes it again.
           retryButton()]));
@@ -1845,7 +1845,7 @@
         // Gray, not blue: failed texts are broken rows, so the tab's one blue button is already its fix (style guide 5.2).
         children.push(el("div", { class: "kit-actions" }, [
           kit.button({ label: t("problems.failed.copy"), icon: "copy", onClick: function () { ctx.op("copyFailed"); } }),
-          kit.button({ label: t("problems.failed.open"), icon: "go-to-file", busyOnClick: false,
+          kit.button({ copyPath: true, label: t("problems.failed.open"), icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(f.latest.mdRef); } }),
           kit.button({ label: t("problems.failed.paste"), icon: "clippy", onClick: function () { ctx.op("pasteFixes"); } }),
           kit.button({ label: t("problems.failed.import"), icon: "cloud-download", title: t("problems.failed.import_tip"),
@@ -1880,7 +1880,7 @@
         const rows = f.past.map(function (r) {
           return el("div", { class: "pr-line" }, [kit.relTime(r.at), " ",
             el("span", { class: "kit-muted", text: tp("problems.failed.past_row", r.items) }),
-            kit.button({ label: t("problems.failed.open_past"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            kit.button({ copyPath: true, label: t("problems.failed.open_past"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
               ariaLabel: t("problems.failed.open_past_aria", { time: r.at }),
               onClick: function () { ctx.openRef(r.mdRef); } })]);
         });
@@ -1924,7 +1924,7 @@
       if (h.state === "failed" || h.error) {
         children.push(el("div", { class: "pr-line", role: "status" }, [
           el("span", { class: "pr-text", text: t("problems.brief.list_failed", { reason: h.error || "" }) }),
-          h.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(h.logRef); } }) : null,
           kit.button({ label: t("problems.brief.refresh"), kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]));
       }
@@ -2127,13 +2127,13 @@
       if (n.path) {
         kids.push(el("code", { class: "kit-path", text: n.path }));
         if (n.ref) {
-          kids.push(kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          kids.push(kit.button({ copyPath: true, label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             ariaLabel: t("problems.brief.open_file_aria", { file: n.path }), onClick: function () { ctx.openRef(n.ref); } }));
         }
         kids.push(kit.fixButton({ label: t("problems.copy_path"), copy: n.path }, {}));
       }
       if (n.logRef) {
-        kids.push(kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
+        kids.push(kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
       }
       // Every warning and error has its fix in the same line (style guide 7.11).
       // A flow's own line (Fix This Language) sends its language instead of a brief's key and has no close button.
@@ -2154,7 +2154,7 @@
       out.push(el("p", { class: "kit-muted" }, [kit.relTime(b.madeAt, "problems.brief.made")]));
       out.push(el("div", { class: "kit-actions" }, [
         kit.button({ label: t("problems.brief.copy"), icon: "copy", onClick: function () { ctx.op("copyBrief", { card: card.key }); } }),
-        kit.button({ label: t("problems.brief.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(b.mdRef); } }),
+        kit.button({ copyPath: true, label: t("problems.brief.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(b.mdRef); } }),
         // Inside Fix This Language the flow's own Check Result checks every brief and says the sentence once.
         guided ? null : kit.button({ label: t("problems.brief.check"), icon: "checklist", title: t("problems.brief.check_tip"),
           onClick: function () { ctx.op("checkBrief", { card: card.key }); } })]));
@@ -2166,7 +2166,7 @@
         const rows = b.files.map(function (f) {
           return el("div", { class: "pr-line pr-path" }, [el("code", { class: "kit-path", text: f.path }),
             el("span", { class: "kit-muted", text: tp("problems.brief.files_row", f.items) }),
-            kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            kit.button({ copyPath: true, label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
               ariaLabel: t("problems.brief.open_file_aria", { file: f.file }), onClick: function () { ctx.openRef(f.ref); } })]);
         });
         out.push(kit.fold({ id: "fold.problems.brief.files." + card.key, title: t("problems.brief.files"), count: b.files.length,
@@ -2192,13 +2192,13 @@
         return kit.button({ label: t("problems.brief.undo"), icon: "discard", title: t("problems.brief.undo_tip"), onClick: function () { ctx.op("undoBrief", { card: card.key }); } });
       }
       if (action.id === "open_file" && action.ref) {
-        return kit.button({ label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        return kit.button({ copyPath: true, label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           ariaLabel: t("problems.brief.open_file_aria", { file: action.path || "" }), onClick: function () { ctx.openRef(action.ref); } });
       }
       // open_folder: the fix of a warning about a deleted file (its path is the nearest folder that still exists). The
       // same open-by-token path as Open File; the extension shows a folder in the system file manager.
       if (action.id === "open_folder" && action.ref) {
-        return kit.button({ label: t("problems.brief.open_folder"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+        return kit.button({ copyPath: true, label: t("problems.brief.open_folder"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
           ariaLabel: t("problems.brief.open_folder_aria", { folder: action.path || "" }), onClick: function () { ctx.openRef(action.ref); } });
       }
       if (action.id === "check_meaning" && r && r.counts.fixed) {
@@ -2322,7 +2322,7 @@
             { language: f.language, line: where ? where.line : "", column: where ? where.column : "" }) }));
         }
         kids.push(el("div", { class: "pr-line pr-path" }, [el("code", { class: "kit-path", text: f.file }),
-          f.ref ? kit.button({ label: t("problems.broken.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          f.ref ? kit.button({ copyPath: true, label: t("problems.broken.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             ariaLabel: t("problems.broken.open_aria", { file: f.file }), onClick: function () { ctx.openRef(f.ref); } }) : null]));
         if (f.kind !== "conflict") {
           // No fix exists for a grammar error: the card says so and where to look (style guide 7.11, a sentence instead).
@@ -2504,7 +2504,7 @@
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
           kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadAll", { retry: true }); } }),
-          all.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          all.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(all.logRef); } }) : null
         ]), "attention"));
       }
@@ -2521,7 +2521,7 @@
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
           kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadLanguage", { locale: failed.locale, retry: true }); } }),
-          failed.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          failed.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.openRef(failed.logRef); } }) : null
         ]), "attention"));
       }
@@ -3662,7 +3662,7 @@
         parts.actions.appendChild(el("p", { class: "kit-muted", text: t("kit.state.nothing") }));
         // With nothing left there is no Repairs needed card, and the last repair's log must stay reachable.
         if (!((state.repairs && state.repairs.cards) || []).length) {
-          parts.actions.appendChild(kit.button({ label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output",
+          parts.actions.appendChild(kit.button({ copyPath: true, label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output",
             busyOnClick: false, onClick: function () { ctx.command("saropaTranslate.openLastRepairLog"); } }));
         }
         return;
@@ -3803,7 +3803,7 @@
           })));
         out.push(el("div", { class: "pr-export-result", role: "status" }, [
           el("span", { class: "pr-notice-text", text: done.text }),
-          kit.button({ label: t("problems.export.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(done.ref); } }),
+          kit.button({ copyPath: true, label: t("problems.export.open"), icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(done.ref); } }),
           done.path ? kit.fixButton({ label: t("problems.copy_path"), copy: done.path }, {}) : null,
           origins,
           kit.button({ label: t("problems.export.import"), icon: "cloud-download", onClick: function () { ctx.op("importCorrections", { origin: exportOrigin }); } }),

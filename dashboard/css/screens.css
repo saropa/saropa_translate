@@ -1167,3 +1167,7 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
   outline: 2px solid var(--screen-focus);
   outline-offset: 1px;
 }
+
+/* Copy Path sits beside its opener (kit.withCopyPath); display: contents lets both buttons share the parent's own row and gap. */
+.kit-copy-pair { display: contents; }
+.kit-copy-pair[hidden] { display: none; }

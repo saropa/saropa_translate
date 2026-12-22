@@ -2831,6 +2831,15 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     ctx.refresh();
     return;
+  } else if (op === "copyHelperLogs") {
+    // Copy Path beside the background card's Open Log Folder: the same folder, from the idle service, on the clipboard.
+    const folder = ctx.idleRuns?.view().logFolder;
+    const copied = folder && ctx.copyText ? await ctx.copyText(folder) : false;
+    // The redraw replaces the button, so the outcome is said in the card's line, with what to do when it failed.
+    memoryOf(ctx).notice = copied ? ctx.t("Path copied.")
+      : ctx.t("The log folder path could not be copied. It is made when the helper first starts: turn on Translate when the PC is idle, then press Copy Path again.");
+    ctx.refresh();
+    return;
   } else if (op === "idleRetry") {
     // Try Again (or Check Again): start or restart the helper and ask it for jobs again. The card shows the
     // busy state and then the new answer, so the click is never silent.

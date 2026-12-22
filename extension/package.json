@@ -217,6 +217,16 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.copyToolLogsPath",
+        "title": "%command.copyToolLogsPath%",
+        "category": "%command.category%"
+      },
+      {
+        "command": "saropaTranslate.copyLogsPath",
+        "title": "%command.copyLogsPath%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.openDataFolder",
         "title": "%command.openDataFolder%",
         "category": "%command.category%"
@@ -535,6 +545,10 @@
           "when": "false"
         },
         {
+          "command": "saropaTranslate.copyToolLogsPath",
+          "when": "false"
+        },
+        {
           "command": "saropaTranslate.openInBrowser",
           "when": "saropaTranslate.translationFeatures"
         },
@@ -599,19 +613,24 @@
           "group": "1_actions@2"
         },
         {
-          "command": "saropaTranslate.openDataFolder",
+          "command": "saropaTranslate.copyToolLogsPath",
           "when": "view == saropaTranslate.setup",
           "group": "1_actions@3"
         },
         {
+          "command": "saropaTranslate.openDataFolder",
+          "when": "view == saropaTranslate.setup",
+          "group": "1_actions@4"
+        },
+        {
           "command": "saropaTranslate.chooseRepoFolder",
           "when": "view == saropaTranslate.setup && !saropaTranslate.toolBundled",
-          "group": "1_actions@4"
+          "group": "1_actions@5"
         },
         {
           "command": "saropaTranslate.getStarted",
           "when": "view == saropaTranslate.setup",
-          "group": "1_actions@5"
+          "group": "1_actions@6"
         },
         {
           "command": "saropaTranslate.refreshAudit",
@@ -627,6 +646,11 @@
           "command": "saropaTranslate.openLogs",
           "when": "view == saropaTranslate.audit",
           "group": "1_actions@3"
+        },
+        {
+          "command": "saropaTranslate.copyLogsPath",
+          "when": "view == saropaTranslate.audit",
+          "group": "1_actions@4"
         },
         {
           "command": "saropaTranslate.refreshRun",

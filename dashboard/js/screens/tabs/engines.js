@@ -526,7 +526,7 @@
     const fixes = [actionButton(ctx, view, k.retry)];
     // The log is offered only when one was written.
     if (k.logRef) {
-      fixes.push(kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      fixes.push(kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(k.logRef); } }));
     }
     return el("div", { class: "engines-baseline engines-too-old", role: "group", "aria-label": title }, [
@@ -1204,7 +1204,7 @@
       // tone (not a color of its own) so kit.settleMarkers sees it and keeps one marker for the whole framed part.
       s.warn ? el("p", { class: "engines-blobs-warn", role: "alert" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: " " + blobsSay(ctx, s.warn) })]) : null,
       out ? el("div", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
-        out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        out.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(out.logRef); } }) : null,
         out.actions.length ? el("span", { class: "kit-actions" }, out.actions.map(function (a) { return blobsButton(ctx, a); })) : null,
         // The generic retry line offers the log only when this row has one.
@@ -1232,7 +1232,7 @@
     if (age) { children.push(el("p", { class: "kit-muted engines-scan-age", text: age })); }
     if (b.outcome) {
       children.push(el("p", { class: "engines-blobs-outcome", role: b.outcome.ok ? "status" : "alert" }, [el("span", { text: b.outcome.text }),
-        b.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        b.outcome.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(b.outcome.logRef); } }) : null]));
     }
     // Undo Move sits right under the Move's verdict, in this same card: one secondary button that confirms in place
@@ -1410,7 +1410,7 @@
     // A failed Set Up in the card where it was clicked: what failed (the tool's words), what to do, and its log.
     const failure = v.failure ? el("div", { class: "engines-llamastatus-fact", dataset: { level: "problem" } }, [
       el("p", { role: "alert", text: ctx.t("engines.llamastatus.failed", { why: v.failure.text }) }),
-      v.failure.logRef ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
+      v.failure.logRef ? el("div", { class: "kit-actions" }, [kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
         busyOnClick: false, onClick: function () { ctx.openRef(v.failure.logRef); } })]) : null,
       // The log's full path is linked by the kit like every other path on the screen.
       v.failure.logPath ? el("p", { class: "kit-muted", text: ctx.t("engines.llamacpp.log", { path: v.failure.logPath }) }) : null]) : null;
@@ -1443,7 +1443,7 @@
     // Activity plan surface 12: a llama.cpp install or download at work is shown by its run line and on Activity.
     if (v.outcome) {
       body.push(el("p", { role: v.outcome.ok ? "status" : "alert" }, [el("span", { text: v.outcome.text }),
-        v.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        v.outcome.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(v.outcome.logRef); } }) : null]));
       // The log's full path, after a success too: "no log" was reported while one had been written unseen.
       if (v.outcome.logPath) { body.push(muted(ctx.t("engines.llamacpp.log", { path: v.outcome.logPath }))); }
@@ -1613,7 +1613,7 @@
     const buttons = [kit.button({ label: ctx.t(c.button.label), kind: "secondary", onClick: function () { ctx.op(c.button.op, c.button.args); } })];
     // The log is offered only when the run wrote one.
     if (c.logRef) {
-      buttons.push(kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      buttons.push(kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(c.logRef); } }));
     }
     kids.push(el("div", { class: "kit-actions" }, buttons));
@@ -1649,7 +1649,7 @@
     }
     if (p.outcome) {
       children.push(el("p", { role: p.outcome.ok ? "status" : "alert" }, [el("span", { text: p.outcome.text }),
-        p.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        p.outcome.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(p.outcome.logRef); } }) : null]));
       if (p.outcome.fixes.length) {
         children.push(el("div", { class: "kit-actions" }, p.outcome.fixes.map(function (b) { return programButton(ctx, b); })));
@@ -1732,7 +1732,7 @@
     }
     if (d.outcome) {
       children.push(el("p", { role: d.outcome.ok ? "status" : "alert" }, [el("span", { text: d.outcome.text }),
-        d.outcome.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        d.outcome.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(d.outcome.logRef); } }) : null]));
       // Undo Move and Finish Recovery already stand in the card, so a fix never repeats them.
       children.push(row(d.outcome.fixes));
@@ -1842,9 +1842,9 @@
    * redesign 5.2): the callers passed the blue "action" kind, so the Engine tab showed up to four blue buttons beside
    * its headline's primary; every caller passes "secondary" now.
    */
-  function closedButton(label, kind, act) {
+  function closedButton(label, kind, act, copyPath) {
     return function (open) {
-      return kit.button({ label: label, kind: kind, busyOnClick: false, onClick: function () { open(); act(); } });
+      return kit.button({ label: label, kind: kind, busyOnClick: false, copyPath: Boolean(copyPath), onClick: function () { open(); act(); } });
     };
   }
 
@@ -1897,7 +1897,7 @@
     if (b) {
       control = closedButton(ctx.t(b.label, b.params || {}), "secondary", function () { ctx.op(b.op, llamaArgs(b)); });
     } else if (!w && log) {
-      control = closedButton(ctx.t("kit.run.open_log"), "secondary", function () { ctx.openRef(log); });
+      control = closedButton(ctx.t("kit.run.open_log"), "secondary", function () { ctx.openRef(log); }, true);
     }
     // The warning's own card is on screen only while the larger model's expander is open; closed (a choice the person
     // made), the sentence and its button must stay under the Models header or the header's mark has no reason.
@@ -2205,7 +2205,7 @@
           : el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.export.button"), kind: "secondary", icon: "export", busyOnClick: true,
             onClick: function () { ctx.op("exportSettings", null); } })]),
         out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
-          out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          out.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(out.logRef); } }) : null]) : null,
         slot("exportSettings")].filter(Boolean);
     }
@@ -2232,7 +2232,7 @@
           })) : null,
         // What the last step did, right on the row: the result sentence, its log, and Undo for a reversible change.
         out ? el("p", { class: "engines-blobs-outcome", role: out.ok ? "status" : "alert" }, [el("span", { text: out.text }),
-          out.logRef ? kit.button({ label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          out.logRef ? kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(out.logRef); } }) : null]) : null,
         r.undo && !r.busy ? el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t(r.undo.label), kind: "secondary",
           onClick: function () { ctx.op(r.undo.op, r.undo.args || null); } })]) : null].filter(Boolean));

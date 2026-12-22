@@ -107,7 +107,7 @@
     // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
     const retry = n.retry ? kit.button({ label: t("projects.retry"), icon: "refresh", kind: "secondary", busyOnClick: false,
       disabled: Boolean(state.busy), onClick: function () { ctx.op(n.retry.op, n.retry.args); } }) : null;
-    const log = n.logRef ? kit.button({ label: t("projects.open_log"), icon: "go-to-file", busyOnClick: false,
+    const log = n.logRef ? kit.button({ copyPath: true, label: t("projects.open_log"), icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(n.logRef); } }) : null;
     return noteLine("attention", words, [retry, log]);
   }

@@ -65,6 +65,8 @@
   "command.refreshRun": "Refresh translation runs",
   "command.openToolLogs": "Open log folder",
   "command.openLogs": "Open log folder",
+  "command.copyToolLogsPath": "Copy log folder path",
+  "command.copyLogsPath": "Copy log folder path",
   "command.openDataFolder": "Open the tool's data folder",
   "command.openReport": "Open report in browser",
   "command.openLastLog": "Open last log",

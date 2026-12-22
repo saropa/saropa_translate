@@ -105,6 +105,18 @@ describe("errorReport", () => {
     assert.deepEqual(h.opened, [h.logFile]);
   });
 
+  it("Copy Path sits after Open Log and copies the same file, only when the sink can copy", async () => {
+    const copied: string[] = [];
+    const h = harness({ copyPath: (f) => { copied.push(f); } });
+    reportError("a", new Error("one"));
+    assert.deepEqual(h.toasts[0].labels, ["Show Output", "Open Log", "Copy Path"]);
+    h.toasts[0].click("Copy Path");
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(copied, [h.logFile]);
+    // Nothing opened: Copy Path is not Open Log.
+    assert.deepEqual(h.opened, []);
+  });
+
   it("never throws: failing sinks, hostile errors, unconfigured state", () => {
     harness({ channel: () => { throw new Error("channel down"); }, toast: () => { throw new Error("toast down"); },
       logFile: () => { throw new Error("no folder"); } });

@@ -51,10 +51,11 @@ interface Shown {
 
 /**
  * Why the last click changed less than asked: "gone" (the chosen log is not in the list any more: removed or moved),
- * "folder_failed" (the system refused to show the folder). Shown in the viewer's own card with what to do.
+ * "folder_failed" (the system refused to show the folder), "copied" (Copy Path worked: the click's own visible outcome,
+ * since the redraw replaces the button), "copy_failed" (the clipboard refused). Shown in the viewer's own card with what to do.
  */
 interface Note {
-  code: "gone" | "folder_failed";
+  code: "gone" | "folder_failed" | "copied" | "copy_failed";
 }
 
 /** One row as the screen draws it. */
@@ -274,6 +275,21 @@ async function openFolder(ctx: TabContext): Promise<void> {
   }
 }
 
+/**
+ * Copy Path beside Open Folder: the chosen log's folder path on the clipboard. A refused clipboard leaves the same
+ * "folder_failed" note's kind of line (the tab says what failed) so the click is never silent.
+ */
+async function copyFolderPath(ctx: TabContext): Promise<void> {
+  const shown = ctx.memory.shown as Shown | undefined;
+  ctx.memory.note = undefined;
+  if (!shown || !ctx.copyText) {
+    ctx.log?.("logs: Copy Path with no log chosen or no clipboard; the tab is drawn again");
+    return;
+  }
+  // The redraw that follows every op replaces the button, so the outcome is a line in the card either way.
+  ctx.memory.note = { code: (await ctx.copyText(path.dirname(shown.path))) ? "copied" : "copy_failed" } satisfies Note;
+}
+
 /** The Logs tab controller. */
 export const controller: TabController = {
   id: "logs",
@@ -303,6 +319,9 @@ export const controller: TabController = {
         // A fresh list from disk; the chosen log stays, and its new lines are read too.
         ctx.memory.note = undefined;
         tail(ctx);
+        break;
+      case "copyFolder":
+        await copyFolderPath(ctx);
         break;
       case "openFolder":
         await openFolder(ctx);

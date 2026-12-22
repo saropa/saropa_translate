@@ -67,7 +67,7 @@
 
   /** The Open Log button of a failed change, or null. */
   function logButton(ref, ctx) {
-    return ref ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+    return ref ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(ref); } }) : null;
   }
 

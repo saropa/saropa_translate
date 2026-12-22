@@ -94,6 +94,8 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
   const spawn = new FakeSpawn();
   const panels = new FakePanels();
   const opened: string[] = [];
+  // What Copy Path put on the clipboard.
+  const copied: string[] = [];
   const commands: string[] = [];
   const logs: { root: string; text: string }[] = [];
   const outcomes: RunOutcome[] = [];
@@ -123,11 +125,11 @@ function rig(opts: { ownerGo?: boolean; fixtures?: ReturnType<typeof loadFixture
       lookup: { request: () => Promise.reject(new ServiceNotBuilt("lookup")), dispose: () => undefined } }),
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: false,
     options: () => ({ "run.confirmWrites": false }), strings: () => ({ "kit.title": "Saropa Translate" }), lang: "en",
-    openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
+    openFile: (file, line) => { opened.push(`${file}:${line ?? ""}`); }, copyText: (text) => { copied.push(text); }, executeCommand: (c, ...args) => { commands.push([c, ...args.map((x) => String(x))].join(" ")); },
     newId, fixtures: opts.fixtures || null, log: opts.log || (() => undefined), outdated: opts.outdated, writesEnded: opts.writesEnded,
     controllers: (tab) => (tab === "problems" ? custom : controllerOf(tab)),
   });
-  return { host, panels, spawn, timers, scheduler, runs, opened, commands, logs, outcomes, checkRuns, custom };
+  return { host, panels, spawn, timers, scheduler, runs, opened, copied, commands, logs, outcomes, checkRuns, custom };
 }
 
 /** Messages of one type a panel got. */
@@ -600,6 +602,25 @@ describe("screen host", () => {
     // A click that throws is reported in its card, not in the header.
     await p.send({ type: "op", tab: "problems", op: "boom", args: null });
     assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-boom");
+  });
+
+  it("Copy Path: an openRef with copy puts the file's path on the clipboard and opens nothing; an unknown token says so", async () => {
+    const r = rig();
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const token = r.host.refs.issue("C:\\x.arb", 7);
+    // A forged copy flag (anything but true) is the plain open.
+    await p.send({ type: "openRef", ref: token, copy: "yes" });
+    assert.deepEqual(r.opened, ["C:\\x.arb:7"]);
+    assert.deepEqual(r.copied, []);
+    await p.send({ type: "openRef", ref: token, copy: true });
+    // The path alone: no line number, and no second open.
+    assert.deepEqual(r.copied, ["C:\\x.arb"]);
+    assert.deepEqual(r.opened, ["C:\\x.arb:7"]);
+    // A token that is not issued copies nothing and is said in the screen, never silent.
+    await p.send({ type: "openRef", ref: "unknown", copy: true });
+    assert.deepEqual(r.copied, ["C:\\x.arb"]);
   });
 
   it("cancel closes the bar; openRef opens only issued tokens; services answer by id", async () => {

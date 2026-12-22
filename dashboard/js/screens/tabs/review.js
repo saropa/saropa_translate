@@ -467,7 +467,7 @@
 
     /** Open Log beside a failed read, so the reason can be seen in full. */
     function logButton(ref) {
-      return kit.button({ label: t("review.notice.log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      return kit.button({ copyPath: true, label: t("review.notice.log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(ref); } });
     }
 
@@ -686,7 +686,7 @@
           p.singularList.appendChild(el("li", { class: "review-restore-item" }, [
             el("span", { class: "review-id", text: where }),
             // Arrow-right marks a link that opens elsewhere (style guard: a link is a toggle or a navigation link).
-            need.file ? kit.button({ label: need.fileName, kind: "link", icon: "arrow-right", busyOnClick: false,
+            need.file ? kit.button({ copyPath: true, label: need.fileName, kind: "link", icon: "arrow-right", busyOnClick: false,
               onClick: function () { ctx.openRef(need.file); } }) : el("span", { class: "kit-muted", text: need.fileName })]));
         });
       }
@@ -939,7 +939,7 @@
         const refs = state.oldGeneratorRefs || [];
         kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator") })].concat(
           files.map(function (file, i) {
-            return refs[i] ? kit.button({ label: file, kind: "link", icon: "arrow-right", busyOnClick: false,
+            return refs[i] ? kit.button({ copyPath: true, label: file, kind: "link", icon: "arrow-right", busyOnClick: false,
               onClick: function () { ctx.openRef(refs[i]); } })
               : el("code", { class: "kit-path", text: file });
           })));
@@ -986,7 +986,7 @@
       kit.append(p.notice, [kit.status({ level: n.tone }).node, el("span", { class: "review-notice-text", text: n.text }),
         // The button that clears the line (UX redesign W6: Show It opens the model run a Redo waits for).
         n.fix ? kit.fixButton(n.fix, ctx) : null,
-        n.ref ? kit.button({ label: n.refLabel || t("review.notice.open"), kind: "secondary", busyOnClick: false, icon: "go-to-file",
+        n.ref ? kit.button({ copyPath: true, label: n.refLabel || t("review.notice.open"), kind: "secondary", busyOnClick: false, icon: "go-to-file",
           onClick: function () { ctx.openRef(n.ref); } }) : null,
         kit.iconButton("close", t("review.notice.dismiss"), function () { ctx.op("dismissNotice", null); })]);
     }

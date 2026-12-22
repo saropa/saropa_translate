@@ -484,15 +484,19 @@ export type FromScreen =
   /** The run bar's Keep Going: take back a pending Pause After This Language. */
   | { type: "keepGoing"; runId: string }
   | { type: "resume"; runId: string }
-  /** `anchor`: the run slot of the clicked control's card, where "nothing opened" is said. */
-  | { type: "openLog"; runId: string; anchor?: string }
-  | { type: "openRef"; ref: string; anchor?: string }
+  /**
+   * `anchor`: the run slot of the clicked control's card, where "nothing opened" is said. `copy`: the same click from
+   * the sibling Copy Path button: the file's absolute path goes on the clipboard instead of the file being opened,
+   * so every opener has one copy twin and no second token or message type.
+   */
+  | { type: "openLog"; runId: string; anchor?: string; copy?: true }
+  | { type: "openRef"; ref: string; anchor?: string; copy?: true }
   | { type: "op"; tab: TabId; op: string; args: unknown }
   | { type: "confirm"; tab: TabId; confirmId: string }
   | { type: "cancelConfirm"; tab: TabId; confirmId: string }
   | { type: "service"; id: string | number; name: ServiceName; request: unknown }
   /** args: only for saropaTranslate.openScreen (see commandArgs); empty for every other command. */
-  | { type: "command"; command: string; args: unknown[] }
+  | { type: "command"; command: string; args: unknown[]; copy?: true }
   /** Additive to C-B: the user opened or closed a section; the extension keeps the choice. */
   | { type: "fold"; id: string; open: boolean }
   /**
@@ -517,6 +521,16 @@ export const OPEN_LAST_LOG_COMMAND = "saropaTranslate.openLastLog";
 
 /** The newest log of a repair run, in an editor tab (Problems' Repairs needed card). */
 export const OPEN_LAST_REPAIR_LOG_COMMAND = "saropaTranslate.openLastRepairLog";
+
+/** Copy Path twins of the two "open the newest log" commands: the same log, its path on the clipboard. Host-run only, not in SCREEN_COMMANDS. */
+export const COPY_LAST_LOG_COMMAND = "saropaTranslate.copyLastLogPath";
+export const COPY_LAST_REPAIR_LOG_COMMAND = "saropaTranslate.copyLastRepairLogPath";
+
+/** The command that copies what an opener command opens; an opener not listed has no copy twin. */
+export const COPY_TWIN_COMMANDS: Readonly<Record<string, string>> = {
+  [OPEN_LAST_LOG_COMMAND]: COPY_LAST_LOG_COMMAND,
+  [OPEN_LAST_REPAIR_LOG_COMMAND]: COPY_LAST_REPAIR_LOG_COMMAND
+};
 
 /**
  * VS Code commands a screen may run by name. Only commands that open something or change nothing in
@@ -643,12 +657,13 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
     case "openLog": {
       const runId = id(m.runId);
       const anchor = id(m.anchor);
-      return runId ? { type: "openLog", runId, ...(anchor ? { anchor } : {}) } : null;
+      // Only the literal true counts as a copy request; anything else is the plain open.
+      return runId ? { type: "openLog", runId, ...(anchor ? { anchor } : {}), ...(m.copy === true ? { copy: true as const } : {}) } : null;
     }
     case "openRef": {
       const ref = id(m.ref);
       const anchor = id(m.anchor);
-      return ref ? { type: "openRef", ref, ...(anchor ? { anchor } : {}) } : null;
+      return ref ? { type: "openRef", ref, ...(anchor ? { anchor } : {}), ...(m.copy === true ? { copy: true as const } : {}) } : null;
     }
     case "op": {
       const op = id(m.op);
@@ -676,7 +691,8 @@ export function parseFromScreen(raw: unknown): FromScreen | null {
         return null;
       }
       const args = commandArgs(m.command, m.args);
-      return args ? { type: "command", command: m.command, args } : null;
+      // `copy`: the Copy Path twin of an opener command (see COPY_TWIN_COMMANDS); only the literal true counts.
+      return args ? { type: "command", command: m.command, args, ...(m.copy === true ? { copy: true as const } : {}) } : null;
     }
     case "fold":
       // Only a bounded text id and a real boolean are stored.

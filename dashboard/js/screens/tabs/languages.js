@@ -232,7 +232,7 @@
    * is where the log it named stays reachable.
    */
   function logButton(ref, ctx) {
-    return ref ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+    return ref ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(ref); } }) : null;
   }
 
@@ -534,7 +534,7 @@
         // The open-file link only opens the file in the editor (navigation, nothing runs), so it carries the arrow-right mark the
         // link-kind guard requires; the go-to-file icon made it read as a standalone choice.
         r.invalid.length ? el("ul", { class: "lang-list" }, r.invalid.map(function (bad) {
-          return el("li", {}, [el("span", { text: bad.why }), kit.button({ label: t("languages.format.open_file"), kind: "link", icon: "arrow-right",
+          return el("li", {}, [el("span", { text: bad.why }), kit.button({ copyPath: true, label: t("languages.format.open_file"), kind: "link", icon: "arrow-right",
             busyOnClick: false, onClick: function () { ctx.openRef(bad.ref); } })]);
         })) : null,
         r.more ? el("p", { class: "kit-muted", text: t("languages.format.more", { count: kit.number(r.more) }) }) : null,

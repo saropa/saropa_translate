@@ -635,7 +635,7 @@
       // A saved default is reversible: Undo restores the choice it replaced (gray, the tab keeps one blue button).
       result.undo ? kit.button({ label: t("settings.setup.undo"), kind: "secondary", icon: "discard",
         onClick: function () { context.op("undoDefault", { id: result.id }); } }) : null,
-      result.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      result.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(result.logRef); } }) : null,
       kit.iconButton("close", t("settings.setup.dismiss"), function () { context.op("dismissFix", { id: result.id }); })
     ]);
@@ -801,7 +801,7 @@
       const chosen = f.chosen >= 0 && f.choices[f.chosen] ? f.choices[f.chosen].folder : null;
       const token = chosen ? kit.pathToken(chosen) : null;
       if (!token) { return select; }
-      return el("span", { class: "set-row" }, [select, kit.button({ label: t("settings.folders.open"), kind: "secondary", icon: "folder-opened",
+      return el("span", { class: "set-row" }, [select, kit.button({ copyPath: true, label: t("settings.folders.open"), kind: "secondary", icon: "folder-opened",
         busyOnClick: false, onClick: function () { context.openRef(token); } })]);
     },
 
@@ -1118,10 +1118,10 @@
       h.changeTool ? kit.button({ label: t("settings.idle.change_tool"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
         onClick: function () { context.command("saropaTranslate.chooseRepoFolder"); } }) : null,
       // What went wrong in detail is only in the log, one click away.
-      h.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(h.logRef); } }) : null,
       h.openFolder ? kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary", icon: "folder-opened",
-        busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
+        copyPath: function () { context.op("copyHelperLogs"); }, busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
     ].filter(Boolean);
     if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
     // A Stop that did not work says so here, under its button, with what to do.
@@ -1190,7 +1190,7 @@
       // The tool's reason for a refused click, right under the button that caused it, with its log.
       a.refusal ? el("p", { class: "set-notice", role: "alert" }, [kit.status({ level: "problem", compact: true }).node,
         el("span", { text: a.refusal.line }),
-        a.refusal.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        a.refusal.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
           onClick: function () { context.openRef(a.refusal.logRef); } }) : null]) : null,
       // A click that changed nothing (an out-of-date screen) is said here, as plain information.
       a.note ? el("p", { class: "kit-muted", role: "status", text: a.note }) : null]);
@@ -1855,7 +1855,7 @@
         // control here clears, so it carries the neutral marker. Notices that need an act name it in words.
         [kit.status({ level: "neutral", compact: true }).node, el("span", { text: state.notice }),
           // A failed save's log: its run bar stepped aside once it ended (resultInTab).
-          state.noticeLog ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          state.noticeLog ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { context.openRef(state.noticeLog); } }) : null]));
     }
     // The run bar of a row-less save (anchor "save") stands under the notice.

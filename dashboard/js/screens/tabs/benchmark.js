@@ -76,9 +76,10 @@
   }
 
   /** A gray button with a focus key, so a redraw keeps the keyboard on it. */
-  function act(key, label, locked, onClick) {
-    const button = kit.button({ label: label, kind: "secondary", busyOnClick: false, disabled: locked, onClick: onClick });
-    button.dataset.key = key;
+  function act(key, label, locked, onClick, copyPath) {
+    const button = kit.button({ label: label, kind: "secondary", busyOnClick: false, disabled: locked, copyPath: Boolean(copyPath), onClick: onClick });
+    // With a Copy Path twin the result is a wrapper; the focus key belongs on the opener, its first child.
+    (button.classList.contains("kit-copy-pair") ? button.children[0] : button).dataset.key = key;
     return button;
   }
 
@@ -113,7 +114,7 @@
       mark ? kit.status({ level: mark, compact: true }).node : null,
       el("span", { text: ctx.t(note.key, params) }),
       note.fix ? openTab(ctx, "note-fix", note.fix) : null,
-      ref ? act("note-report", ctx.t("benchmark.open.report"), false, function () { ctx.openRef(ref); }) : null]);
+      ref ? act("note-report", ctx.t("benchmark.open.report"), false, function () { ctx.openRef(ref); }, true) : null]);
   }
 
   // ---------------------------------------------------------------- the models
@@ -924,7 +925,7 @@
     const result = state.result;
     const tool = function (op) { return act("tool-" + op, t("benchmark.action." + op), locked, function () { ctx.op(op); }); };
     const open = function (ref, key) {
-      return ref ? act(key, t(key), false, function () { ctx.openRef(ref); }) : null;
+      return ref ? act(key, t(key), false, function () { ctx.openRef(ref); }, true) : null;
     };
     return part(t("benchmark.tools.title"), [
       el("p", { class: "kit-muted", text: t("benchmark.tools.intro") }),

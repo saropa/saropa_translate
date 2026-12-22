@@ -30,7 +30,7 @@ import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, sta
 import type { ProcessInfo } from "../running";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
-  sectionOf, sidebarRun } from "./protocol";
+  sectionOf, sidebarRun, COPY_TWIN_COMMANDS } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
@@ -98,6 +98,8 @@ export interface ScreenHostDeps {
   strings(): Record<string, string>;
   lang: string;
   openFile(file: string, line?: number): void | Promise<void>;
+  /** Put text on the clipboard (Copy Path beside every Open Log); absent in a host with no clipboard. */
+  copyText?(text: string): void | PromiseLike<void>;
   executeCommand(command: string, ...args: unknown[]): void | PromiseLike<unknown>;
   newId(): string;
   fixtures: Fixtures | null;
@@ -768,6 +770,22 @@ export class ScreenHost {
     return found.length ? { links: Object.fromEntries(found.map((l) => [l.text, this.refs.issue(l.file)])) } : {};
   }
 
+  /**
+   * Copy Path: the absolute path of a file or folder on the clipboard. The button already shows "Copied"; a clipboard
+   * that refuses is the exception, said in the clicked control's card (never silent) with what to do.
+   */
+  private async copyPathOf(screen: Screen, file: string, anchor: string | null): Promise<void> {
+    try {
+      if (!this.deps.copyText) {
+        throw new Error("no clipboard in this host");
+      }
+      await this.deps.copyText(file);
+    } catch (err) {
+      this.deps.log(`screen ${screen.section}: copy path failed: ${String((err as Error)?.message || err)}`);
+      this.reportGone(screen, this.deps.t("The path could not be copied. Open the file instead and copy its path from the editor tab."), anchor);
+    }
+  }
+
   private async dispatch(screen: Screen, m: FromScreen): Promise<void> {
     switch (m.type) {
       case "ready":
@@ -806,7 +824,8 @@ export class ScreenHost {
       case "openLog": {
         const log = this.deps.runs.logOf(m.runId);
         if (log) {
-          await this.deps.openFile(log);
+          // Copy Path beside Open Log: same log, its path on the clipboard instead of an editor tab.
+          await (m.copy ? this.copyPathOf(screen, log, m.anchor ?? null) : this.deps.openFile(log));
           return;
         }
         // Fix: the screen no longer offers Open Log on a row whose log file is gone (activity.ts logGone), so this is
@@ -822,7 +841,8 @@ export class ScreenHost {
       case "openRef": {
         const ref = this.refs.resolve(m.ref);
         if (ref) {
-          await this.deps.openFile(ref.file, ref.line);
+          // Copy Path beside the opener: the same file's path on the clipboard (the line number is not part of it).
+          await (m.copy ? this.copyPathOf(screen, ref.file, m.anchor ?? null) : this.deps.openFile(ref.file, ref.line));
           return;
         }
         // Fix: an unknown token (the screen was drawn before the extension restarted, or a forged message) opened
@@ -954,6 +974,17 @@ export class ScreenHost {
         return;
       }
       case "command":
+        if (m.copy) {
+          // Copy Path beside an opener command: its twin command copies the path the opener would open. An opener
+          // with no twin is said in the card (never a silent click).
+          const twin = COPY_TWIN_COMMANDS[m.command];
+          if (twin) {
+            await this.deps.executeCommand(twin);
+          } else {
+            this.reportGone(screen, this.deps.t("This item has no path to copy."), null);
+          }
+          return;
+        }
         // args were checked by parseFromScreen: openScreen's target and focus, else none.
         await this.deps.executeCommand(m.command, ...m.args);
         return;
@@ -1520,6 +1551,8 @@ export class ScreenHost {
       setDataFolder: this.deps.setDataFolder ? (folder) => this.deps.setDataFolder!(folder) : undefined,
       // Only offered when the host can open folders, so a tab never draws an Open Folder button that does nothing.
       revealFolder: this.deps.revealFolder ? (path) => this.deps.revealFolder!(path) : undefined,
+      // Copy Path beside an Open Folder button: resolves false when the clipboard refused, so the tab can say so.
+      copyText: this.deps.copyText ? async (text) => { try { await this.deps.copyText!(text); return true; } catch (err) { this.deps.log(`copy path failed: ${String((err as Error)?.message || err)}`); return false; } } : undefined,
       // Export Settings' toast (Copy Path, Copy JSON); absent when the host has none.
       exportedFile: this.deps.exportedFile ? (file) => this.deps.exportedFile!(file) : undefined,
       // Setup > Projects' Open: the controller hands only a folder the tool listed.

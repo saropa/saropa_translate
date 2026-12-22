@@ -433,7 +433,57 @@
         runClick("button " + (s.label || s.title || "unnamed"), node, s.onClick, event);
       }
     });
-    return node;
+    // An opener (Open Log, Open Report, Open File) marked copyPath gets its Copy Path twin right beside it.
+    return s.copyPath && typeof s.onClick === "function" ? withCopyPath(node, s) : node;
+  }
+
+  // The Copy Path click in progress, or null. While set, host.js turns the opener's one open message into the same
+  // message with copy:true and drops any other message, so the twin can only ever copy what its opener opens.
+  let copyRun = null;
+
+  /** True while a Copy Path click runs its opener's handler (host.js send asks this). */
+  function copying() {
+    return copyRun !== null;
+  }
+
+  /** Called by host.js when it turned the opener's message into a copy request. */
+  function copySent() {
+    if (copyRun) { copyRun.sent = true; }
+  }
+
+  /** How long "Copied" stays on a Copy Path button before it reads Copy Path again. */
+  const COPIED_MS = 1500;
+
+  /**
+   * Put a Copy Path button beside an opener (the one source of this action: every Open Log, Open Report and Open File
+   * button passes copyPath: true). The twin runs the opener's own handler in copy mode, so it copies exactly what
+   * the opener would open, never a second path of its own (copyPath may instead be a function that sends the opener's
+   * own copy op, for an opener that is an op, not a token). The twin says "Copied" on itself for a moment (or "Not
+   * copied" when the opener sent nothing to copy), so the click is never silent; a refused clipboard is said in the
+   * card by the extension. The wrapper uses display: contents so both buttons sit in the parent's own row.
+   */
+  function withCopyPath(node, s) {
+    const twin = button({ label: t("kit.copy_path"), kind: s.kind === "link" ? "link" : "secondary", icon: "copy", busyOnClick: false,
+      title: t("kit.copy_path.title"), onClick: function (event) {
+        // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
+        // (the redraw after an op replaces this button, so a label change here would not be seen).
+        if (typeof s.copyPath === "function") {
+          s.copyPath(event);
+          return;
+        }
+        const run = { sent: false };
+        copyRun = run;
+        try {
+          s.onClick(event);
+        } finally {
+          // Cleared even when the handler threw, so a later real open is never turned into a copy.
+          copyRun = null;
+        }
+        const label = twin.querySelectorAll(".btn-label")[0];
+        label.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
+        root.setTimeout(function () { label.textContent = t("kit.copy_path"); }, COPIED_MS);
+      } });
+    return el("span", { class: "kit-copy-pair" }, [node, twin]);
   }
 
   /**
@@ -1534,7 +1584,7 @@
       : (neutral ? icon("info") : icon("warning", { tone: "warn" })));
     const note = el("span", { class: names("kit-note", "kit-note-" + tone), role: bad ? "alert" : "status" }, [
       mark, el("span", { class: "kit-note-text", text: o.line || "" }),
-      o.logRef && s.onOpenLog ? button({ label: s.openLog || "", kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      o.logRef && s.onOpenLog ? button({ copyPath: true, label: s.openLog || "", kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { s.onOpenLog(o.logRef); } }) : null,
       s.dismiss ? iconButton("close", s.dismiss.label, s.dismiss.onClick) : null]);
     // The css fade does not run under reduced motion, so a green note also removes itself after the
@@ -2351,7 +2401,7 @@
     // A failed Undo keeps its log one click away; its sentence already says what to do.
     // Fix (style guide 5.2): Open Log was drawn as a link, a look kept for inline show/hide toggles only; it is
     // the gray button with the file icon, as on every other run line.
-    const log = view.logRef ? button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+    const log = view.logRef ? button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(view.logRef); } }) : null;
     return el("div", { class: "kit-undo", role: "status" }, [
       el("p", { class: "kit-undo-text" }, [mark, el("span", { text: view.text })]),
@@ -2388,7 +2438,7 @@
         // The button that clears the cause comes first.
         s.fixButton || null,
         // Open Log first: it is the tab's primary after a failed check.
-        s.onOpenLog ? button({ label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null,
+        s.onOpenLog ? button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file", onClick: s.onOpenLog, busyOnClick: false }) : null,
         s.retry ? button({ label: s.retry.label, icon: "refresh", onClick: s.retry.onClick, busyOnClick: false }) : null]) : null
     ]);
     const lastGood = s.lastGood && s.lastGood.node ? el("div", { class: "kit-last-good" }, [
@@ -2874,7 +2924,7 @@
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,
-    icon: icon, spinner: spinner, button: button, primary: primary, iconButton: iconButton, explain: explain,
+    icon: icon, spinner: spinner, button: button, copying: copying, copySent: copySent, primary: primary, iconButton: iconButton, explain: explain,
     setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, optimisticUnchanged: optimisticUnchanged, settleOptimistic: settleOptimistic,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
     groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,

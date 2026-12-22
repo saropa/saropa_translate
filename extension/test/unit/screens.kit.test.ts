@@ -130,6 +130,42 @@ describe("screen boot and contract C-B", () => {
   });
 });
 
+describe("Copy Path beside an opener", () => {
+  it("a button marked copyPath comes with a Copy Path twin whose click sends the opener's own message with copy: true", () => {
+    const l = audit();
+    l.posted.length = 0;
+    const pair = l.kit.button({ label: "Open Log", copyPath: true, onClick: () => (l.win.SaropaScreen as { send(m: object): void }).send({ type: "openRef", ref: "tok1" }) });
+    l.screen.appendChild(pair);
+    assert.equal(buttonsNamed(pair, "Open Log").length, 1);
+    const twin = buttonsNamed(pair, "Copy Path")[0];
+    assert.ok(twin, "no Copy Path button next to Open Log");
+    twin.click();
+    const sent = l.posted.filter((m) => m.type === "openRef");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].ref, "tok1");
+    assert.equal(sent[0].copy, true);
+    // The click says so on the button itself, then goes back.
+    assert.equal(twin.textContent, "Copied");
+    l.win.advance(2000);
+    assert.equal(twin.textContent, "Copy Path");
+    // The opener still opens: no copy flag.
+    buttonsNamed(pair, "Open Log")[0].click();
+    const opens = l.posted.filter((m) => m.type === "openRef");
+    assert.equal(opens[1].copy, undefined);
+  });
+
+  it("the twin drops any message but the opener's open, so it can never do the opener's other work", () => {
+    const l = audit();
+    l.posted.length = 0;
+    const pair = l.kit.button({ label: "Open Log", copyPath: true, onClick: () => (l.win.SaropaScreen as { send(m: object): void }).send({ type: "op", tab: "issues", op: "write", args: null }) });
+    l.screen.appendChild(pair);
+    const twin = buttonsNamed(pair, "Copy Path")[0];
+    twin.click();
+    assert.equal(l.posted.filter((m) => m.type === "op").length, 0);
+    assert.equal(twin.textContent, "Not copied");
+  });
+});
+
 describe("header", () => {
   it("says Saropa Translate, the section, the project and how fresh the data is", () => {
     const l = audit();

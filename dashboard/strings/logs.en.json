@@ -22,6 +22,8 @@
   "logs.tab.failed_fix": "The last lines show what failed. Fix that cause, then run it again.",
   "logs.tab.ended_note": "No result was recorded. Engine logs never record one; for a translation, the last lines show how far it got.",
   "logs.tab.gone": "That log is gone (removed or moved). Pick one from the list below.",
+  "logs.tab.copied": "Path copied.",
+  "logs.tab.copy_failed": "The path could not be copied. Choose Open in Editor, then copy the path from the editor tab.",
   "logs.tab.folder_failed": "The folder could not be opened. Choose Open in Editor to read the log.",
   "logs.tab.text_label": "Text of {name}",
   "logs.tab.running_elsewhere": "This run is still writing its log; this is the log as it stood when opened.",

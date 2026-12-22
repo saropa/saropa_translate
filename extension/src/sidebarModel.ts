@@ -617,13 +617,13 @@ export function tabOfPage(id: unknown): TabId | null {
 export const OVERFLOW_ACTIONS: Readonly<Record<SectionId, readonly string[]>> = {
   // chooseRepoFolder is shown only while the tool does not come inside the extension (package.json `when`).
   // Get Started is the first stage's guide, so it lives in Setup's menu (plan 4.1), last as the optional item.
-  setup: ["refreshSetup", "openToolLogs", "openDataFolder", "chooseRepoFolder", "getStarted"],
+  setup: ["refreshSetup", "openToolLogs", "copyToolLogsPath", "openDataFolder", "chooseRepoFolder", "getStarted"],
   // W4 (UX redesign 7.1): Stop, Pause and Resume left this menu, where they were listed whether or not anything ran;
   // they are icons on each run row now (view/item/context) and stay in the Command Palette. Pause After This Language
   // and Keep Going are icons on the run row too (the page's run bar that held them moved into the sidebar); Open Last
   // Log stays on the home's run panel. All of them stay in the Command Palette.
   run: ["refreshRun"],
-  audit: ["refreshAudit", "openReport", "openLogs"],
+  audit: ["refreshAudit", "openReport", "openLogs", "copyLogsPath"],
   // W11: This PC's own menu: refresh its status. The tool logs and data folder stay in the Setup menu.
   pc: ["refreshPc"],
 };

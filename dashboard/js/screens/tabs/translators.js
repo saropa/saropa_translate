@@ -282,7 +282,7 @@
       const error = (state.errors || {})[row.id] || null;
       return el("li", { class: "tr-row", dataset: { id: row.id } }, [
         el("div", { class: "tr-row-head" }, [tick, el("code", { class: "pr-id", text: row.key }),
-          row.file ? kit.button({ label: row.file.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          row.file ? kit.button({ copyPath: true, label: row.file.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(row.file.ref); } }) : null]),
         el("p", { class: "tr-line" }, [el("span", { class: "kit-muted", text: t("problems.row.english") + " " }),
           el("bdi", { lang: "en", text: row.english })]),
@@ -404,7 +404,7 @@
         el("span", { class: "pr-notice-text", text: u.text }),
         kit.button({ label: u.busy ? t("kit.undo.undoing") : t("problems.notice.undo"), kind: "secondary", busyOnClick: false,
           disabled: Boolean(u.busy), onClick: function () { ctx.op("undo", { id: u.id }); } }),
-        u.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        u.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(u.logRef); } }) : null,
         kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss", { id: u.id }); })]), u.tone);
     }
@@ -421,7 +421,7 @@
             ctx.confirm(n.approveToken);
           } }) : null,
         n.fix ? kit.fixButton(n.fix, ctx) : null,
-        n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.openRef(n.logRef); } }) : null,
         kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })]), n.tone);
     }

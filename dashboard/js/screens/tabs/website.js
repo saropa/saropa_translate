@@ -76,7 +76,7 @@
 
   /** Open Log, when a failure left one. */
   function logButton(ref, ctx) {
-    return ref ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
+    return ref ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(ref); } }) : null;
   }
 
   /** The open question's bar, in the card that asked it (the confirm names its card in `anchor`). */

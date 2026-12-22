@@ -79,7 +79,7 @@
     return el("p", { class: "reports-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
       el("span", { text: fixWords ? text + " " + fixWords : text }),
-      n.logRef && ctx ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+      n.logRef && ctx ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.openRef(n.logRef); } }) : null
     ]);
   }
@@ -362,7 +362,8 @@
     const failedCheck = f.outcome === "check_failed";
     const title = failedCheck ? t("reports.files.check_failed") : f.label || t("reports.files.type." + f.type);
     const web = f.type === "web";
-    const open = kit.button({ label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "secondary",
+    // A web page opens in the browser (no file path), so only a file row gets Copy Path.
+    const open = kit.button({ copyPath: !web, label: t(web ? "reports.files.open_browser" : "reports.files.open"), kind: "secondary",
       ariaLabel: t("reports.files.open_name", { name: f.name }), busyOnClick: web,
       onClick: function () { if (web) { ctx.op("browse", { id: f.id }); } else { ctx.openRef(f.ref); } } });
     // kit-row: Open is drawn as a text action, since list rows carry no boxed buttons (style guide 5.2).

@@ -151,7 +151,7 @@
 
   /** Open Settings File, or Open Settings Copy when that copy is the damaged one: opens the file the line names. */
   function settingsFileButton(s, ctx) {
-    return kit.button({ label: t(s.copyDamaged ? "finish.settings.open_copy" : "finish.settings.open_file"), icon: "go-to-file",
+    return kit.button({ copyPath: true, label: t(s.copyDamaged ? "finish.settings.open_copy" : "finish.settings.open_file"), icon: "go-to-file",
       kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.openRef(s.ref); } });
   }
@@ -342,7 +342,7 @@
 
   /** Open Log for a result that wrote one; null without a log. */
   function logButton(ref, ctx) {
-    return ref ? kit.button({ label: t("kit.run.open_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
+    return ref ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.openRef(ref); } }) : null;
   }
 

@@ -75,7 +75,7 @@ import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
-  tabOfLink } from "./screens/protocol";
+  tabOfLink, COPY_LAST_LOG_COMMAND, COPY_LAST_REPAIR_LOG_COMMAND } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { QueuedJob, RunQueue, RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -326,6 +326,7 @@ class Extension {
         : vscode.window.showErrorMessage(text, ...labels)),
       showOutput: () => this.channel.show(true),
       openLog: (file) => void safe("extension open errors log", () => this.openFile(file)),
+      copyPath: (file) => void safe("extension copy errors log path", () => this.copyPath(file)),
     }) });
     this.client = new DaemonClient(() => readSession(sessionFile(this.data())));
     this.limiter = new ToastLimiter(this.limits(), () => Date.now(), t);
@@ -593,7 +594,7 @@ class Extension {
       outdated: (fresh) => (fresh ? this.checkOutdated() : this.outdated),
       options: () => this.gearOptions(), strings: () => this.screenStrings(), lang: vscode.env.language,
       flags: () => this.config().get<Record<string, string>>("flags", {}),
-      openFile: (file, line) => this.openFile(file, line), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
+      openFile: (file, line) => this.openFile(file, line), copyText: (text) => vscode.env.clipboard.writeText(text), executeCommand: (command, ...args) => vscode.commands.executeCommand(command, ...args),
       newId, fixtures, log: (line) => this.log.appendLine(line),
       // Open or closed sections are the user's choice for every project, kept across restarts.
       folds: {
@@ -1467,7 +1468,9 @@ class Extension {
     if (run.phase === "failed" && run.log) {
       const file = run.log;
       // `void`: a notice action returns nothing, and openFile catches and logs its own errors.
-      actions.unshift({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) });
+      // Copy Path sits right after Open Log (index 1): the same log, its path on the clipboard.
+      actions.unshift({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) },
+        { label: t("Copy Path"), run: () => void safe("extension copy log path from notice", () => this.copyPath(file)) });
     }
     // Fix (owner report 2026-12-04): "Do not show again" on a failed run's notice silenced every later
     // failure too. Only a successful run's notice offers it; the sidebar gear turns it back on.
@@ -1493,7 +1496,8 @@ class Extension {
     // A failed run's full output is in its own log; offered beside the jump, never instead of it.
     if (run.log) {
       const file = run.log;
-      actions.push({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) });
+      actions.push({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) },
+        { label: t("Copy Path"), run: () => void safe("extension copy log path from notice", () => this.copyPath(file)) });
     }
     this.notices.offer({ text: runEndedText(run, t), severity: "hard", actions });
   }
@@ -1668,8 +1672,11 @@ class Extension {
     return path.join(this.logRootFor(about), LOG_FOLDER);
   }
 
-  /** Show a log folder in the file manager. Nothing is created in a project just to be opened. */
-  private async openLogFolder(about: string): Promise<void> {
+  /**
+   * Show a log folder in the file manager; with `copy`, its path goes on the clipboard instead (Copy Path beside Open
+   * Log Folder). Nothing is created in a project just to be opened or copied.
+   */
+  private async openLogFolder(about: string, copy = false): Promise<void> {
     const folder = this.logFolder(about);
     if (!fs.existsSync(folder)) {
       const none = t("No log has been written yet.");
@@ -1681,7 +1688,7 @@ class Extension {
       }
       return;
     }
-    await vscode.env.openExternal(vscode.Uri.file(folder));
+    await (copy ? this.copyPath(folder) : vscode.env.openExternal(vscode.Uri.file(folder)));
   }
 
   /** Every log of the project's and the tool's reports folders, their date folders included. */
@@ -1700,8 +1707,8 @@ class Extension {
       }));
   }
 
-  /** The newest log of a repair run, in an editor tab. */
-  private async openLastRepairLog(): Promise<void> {
+  /** The newest log of a repair run, in an editor tab; with `copy`, its path on the clipboard instead (Copy Path). */
+  private async openLastRepairLog(copy = false): Promise<void> {
     const log = logsNewestFirst(this.allLogs()).find((file) => {
       try {
         const handle = fs.openSync(file, "r");
@@ -1721,17 +1728,17 @@ class Extension {
       void safe("extension openLastRepairLog", () => vscode.window.showInformationMessage(t("No repair log has been written yet.")));
       return;
     }
-    await this.openFile(log);
+    await (copy ? this.copyPath(log) : this.openFile(log));
   }
 
-  /** The newest log of the project's and the tool's reports folders, in an editor tab. */
-  private async openLastLog(): Promise<void> {
+  /** The newest log of the project's and the tool's reports folders, in an editor tab; with `copy`, its path on the clipboard (Copy Path). */
+  private async openLastLog(copy = false): Promise<void> {
     const log = newestLog(this.allLogs());
     if (!log) {
       void safe("extension openLastLog", () => vscode.window.showInformationMessage(t("No log has been written yet.")));
       return;
     }
-    await this.openFile(log);
+    await (copy ? this.copyPath(log) : this.openFile(log));
   }
 
   /** The tool's own data folder, in the file manager. */
@@ -1813,13 +1820,17 @@ class Extension {
     // A crash names itself in plain words (what, why, what to do); anything else shows the tool's last line.
     const last = crash ? crashSentence(crash) : lastLine(problem);
     const open = t("Open Log");
+    const copy = t("Copy Path");
     // What failed and why, then what to do; the Open Log button holds the whole output.
     const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
     // The notice and its button callback are trapped: a failing opener reports instead of vanishing.
     void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${crash?.todo || t("Open the log for the cause, then write the report again.")}`,
-      this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
+      this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
       if (choice === open && file) {
         void safe("extension openReport", () => this.openFile(file));
+      } else if (choice === copy && file) {
+        // Copy Path: the same log's path on the clipboard.
+        void safe("extension openReport copy path", () => this.copyPath(file));
       }
     }));
   }
@@ -2237,9 +2248,15 @@ class Extension {
     register("saropaTranslate.refreshRun", () => this.refreshSection("run"));
     register("saropaTranslate.openToolLogs", () => this.openLogFolder("engines"));
     register("saropaTranslate.openLogs", () => this.openLogFolder("translate"));
+    // Copy Path twins of the two Open Log Folder menu items: the same folder, its path on the clipboard.
+    register("saropaTranslate.copyToolLogsPath", () => this.openLogFolder("engines", true));
+    register("saropaTranslate.copyLogsPath", () => this.openLogFolder("translate", true));
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
+    // Copy Path twins of the two "open the newest log" buttons (screenPanel COPY_TWIN_COMMANDS): run by the host, never named by a screen.
+    register(COPY_LAST_LOG_COMMAND, () => this.openLastLog(true));
+    register(COPY_LAST_REPAIR_LOG_COMMAND, () => this.openLastRepairLog(true));
     register("saropaTranslate.openCaptureLog", () => this.openCaptureLog());
     register("saropaTranslate.openLastRepairLog", () => this.openLastRepairLog());
     register("saropaTranslate.getStarted", () => this.getStarted());
@@ -2795,7 +2812,7 @@ class Extension {
     // A failed helper job's toast leads with its own log (owner: "no toasts even pointing to logs").
     const log = toast.log;
     this.notices.offer({ text: toast.text, severity: toast.severity, actions: [
-      ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }] : []),
+      ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }, { label: t("Copy Path"), run: () => this.copyPath(log) }] : []),
       { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
       // Wrapped: a settings write that fails (read-only settings file) reports instead of leaving the click silent.
@@ -3131,10 +3148,14 @@ class Extension {
         ? t("The translation setup could not be checked: {reason}", { reason: last })
         : t("The translation setup could not be checked.");
       const open = t("Open Log");
+      const copy = t("Copy Path");
       void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${crash?.todo || t("Open the log for the cause, then check the setup again.")}`,
-        this.projectFolder()), ...(file ? [open] : [])).then((choice) => {
+        this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
         if (choice === open && file) {
           void safe("extension checkSetup", () => this.openFile(file));
+        } else if (choice === copy && file) {
+          // Copy Path: the same log's path on the clipboard.
+          void safe("extension checkSetup copy path", () => this.copyPath(file));
         }
       }));
       return null;
@@ -3248,14 +3269,18 @@ class Extension {
     }
     const again = t("Try Again");
     const openLog = t("Open Log");
+    const copyLog = t("Copy Path");
     const choice = await vscode.window.showErrorMessage(
       t("The background helper did not start, so nothing changed. It needs Python to start."),
-      ...(result.log ? [again, openLog] : [again]));
+      ...(result.log ? [again, openLog, copyLog] : [again]));
     if (choice === again) {
       return this.helperUp();
     }
     if (choice === openLog && result.log) {
       await this.openFile(result.log);
+    } else if (choice === copyLog && result.log) {
+      // Copy Path: the same log's path on the clipboard.
+      await this.copyPath(result.log);
     }
     return false;
   }

@@ -142,7 +142,7 @@
         return el("li", { class: "kit-row" }, [
           // A navigation link (style guide 5.2): it only opens a log in the editor, so it carries the arrow-right mark
           // and no busy state, which is how the link-kind guard tells it from a standalone choice.
-          kit.button({ label: l.label, kind: "link", icon: "arrow-right", busyOnClick: false,
+          kit.button({ copyPath: true, label: l.label, kind: "link", icon: "arrow-right", busyOnClick: false,
             title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); } }),
           when ? el("span", { class: "kit-muted", text: when }) : null
         ]);
@@ -182,6 +182,8 @@
             // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
             // tooltip says beforehand what it ends and what happens to the text in flight.
             return kit.button({ label: controlLabel(control), kind: "secondary", busyOnClick: control !== "openLog",
+              // Open Log on a row gets its Copy Path twin (the run's log path); the row's other controls do not.
+              copyPath: control === "openLog",
               title: control === "forceStop" ? t("activity.tab.control.forceStop.hint") : undefined,
               onClick: function () { act(item, control, ctx); } });
           }));
@@ -286,7 +288,7 @@
     if (parts.logRef !== log.ref) {
       parts.logRef = log.ref;
       parts.logTitle.textContent = log.label;
-      parts.logActions.replaceChildren(kit.button({ label: t("activity.tab.open_log"), kind: "secondary", busyOnClick: false,
+      parts.logActions.replaceChildren(kit.button({ copyPath: true, label: t("activity.tab.open_log"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.openRef(log.ref); } }));
     }
     parts.logCut.hidden = !log.cut;

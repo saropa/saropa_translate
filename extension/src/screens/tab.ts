@@ -254,6 +254,11 @@ export interface TabContext {
    */
   revealFolder?(path: string): Promise<boolean>;
   /**
+   * Additive: put text on the clipboard (Copy Path beside an Open Folder button). Resolves true when it was copied, false
+   * when the clipboard refused. Optional like revealFolder: a host or test without one leaves the Copy Path button out.
+   */
+  copyText?(text: string): Promise<boolean>;
+  /**
    * Additive: tell the host a file was just written for the person (Engine tab, Export Settings), so it raises a toast
    * with the file's path and two buttons, Copy Path and Copy JSON. Fire and forget: never blocks the click, and the tab
    * already says the same in its own card. Optional so test contexts and older hosts may leave it out.

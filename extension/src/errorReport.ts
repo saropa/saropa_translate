@@ -113,6 +113,8 @@ export interface ErrorSinks {
   showOutput(): void;
   /** Opens the log file in an editor. */
   openLog(file: string): void;
+  /** Puts the log file's path on the clipboard (Copy Path beside Open Log); absent: the notification offers no Copy Path. */
+  copyPath?(file: string): void;
   /** Identical repeats inside this many milliseconds are counted, not shown again. */
   repeatWindowMs?: number;
 }
@@ -421,7 +423,10 @@ function notify(s: ErrorSinks, e: ReportedError, severity: "error" | "warning", 
   const t = s.t;
   const showOutput = t("Show Output");
   const openLog = t("Open Log");
-  const labels = [showOutput, ...(e.logFile ? [openLog] : []), ...(e.fix ? [e.fix.label] : [])];
+  const copyPath = t("Copy Path");
+  // Copy Path only where there is a log to point to and a sink that can copy, so the button is never a dead end.
+  const copyOffered = Boolean(e.logFile && s.copyPath);
+  const labels = [showOutput, ...(e.logFile ? [openLog] : []), ...(copyOffered ? [copyPath] : []), ...(e.fix ? [e.fix.label] : [])];
   // A failure that came back after the window says so, so a long-running problem reads as one, not as new.
   const text = suppressed > 0 ? t("{text} It happened {count} more times since the last notice.", { text: e.text, count: suppressed }) : e.text;
   const shown = safeCall(() => s.toast(severity, text, labels));
@@ -435,6 +440,11 @@ function notify(s: ErrorSinks, e: ReportedError, severity: "error" | "warning", 
     } else if (picked === openLog && e.logFile) {
       const file = e.logFile;
       safeCall(() => s.openLog(file));
+    } else if (picked === copyPath && e.logFile && s.copyPath) {
+      // The same file Open Log opens, its path on the clipboard.
+      const file = e.logFile;
+      const copy = s.copyPath;
+      safeCall(() => copy(file));
     } else if (picked && e.fix && picked === e.fix.label) {
       const fix = e.fix;
       safeCall(() => fix.run());

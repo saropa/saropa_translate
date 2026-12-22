@@ -122,10 +122,10 @@
       el("span", { class: "ov-result-text", text: result.line }),
       // The button that clears the line's cause (Start Ollama, Open Review) sits on the line itself.
       kit.fixButton(result.action, ctx),
-      result.ref ? kit.button({ label: t("overview.result.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      result.ref ? kit.button({ copyPath: true, label: t("overview.result.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(result.ref); } }) : null,
       // The language file the line is about (a file left with git conflict markers): its own link, beside its fix.
-      result.fileRef ? kit.button({ label: t("overview.result.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+      result.fileRef ? kit.button({ copyPath: true, label: t("overview.result.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { ctx.openRef(result.fileRef); } }) : null,
       kit.iconButton("close", t("overview.result.dismiss"), function () {
         // The line fades at once, so the click is seen before the extension answers.
@@ -328,7 +328,7 @@
       return el("div", { class: "ov-app-stale ov-app-unreadable" }, [
         el("span", { text: u.file ? t("overview.app.file_unreadable", { name: u.name, file: u.file })
           : t("overview.app.set_unreadable", { name: u.name }) }),
-        u.ref ? kit.button({ label: t("overview.app.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        u.ref ? kit.button({ copyPath: true, label: t("overview.app.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(u.ref); } }) : kit.fixButton({ label: t("overview.app.open"), tab: "languages" }, ctx)]);
     });
   }
@@ -468,7 +468,7 @@
           c.app.replaceChildren.apply(c.app, appLines(app, state, ctx));
           // The newest repair log, also after a restart; hidden while a result line offers this run's own log.
           if (!(data.result && data.result.ref)) {
-            buttons.push(kit.button({ label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output", busyOnClick: false,
+            buttons.push(kit.button({ copyPath: true, label: t("overview.card.repairs.last_log"), kind: "secondary", icon: "output", busyOnClick: false,
               onClick: function () { ctx.command("saropaTranslate.openLastRepairLog"); } }));
           }
         } else {
@@ -1163,7 +1163,7 @@
       // The evidence opens at its line when the tool named a file that is on disk (findings surfacing item 4);
       // an older tool's note stays plain text, and a file that is gone says so instead of a dead link.
       const label = n.ref
-        ? kit.button({ label: n.evidence, kind: "link", icon: "arrow-right", busyOnClick: false,
+        ? kit.button({ copyPath: true, label: n.evidence, kind: "link", icon: "arrow-right", busyOnClick: false,
           ariaLabel: t("overview.notes.open_aria", { place: n.evidence }), onClick: function () { ctx.openRef(n.ref); } })
         : el("code", { class: "kit-path", text: n.evidence, title: n.detail });
       return el("li", { class: "ov-source-item" }, [label,

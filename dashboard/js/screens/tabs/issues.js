@@ -167,7 +167,7 @@
     // Fix: a failed change said "The log says why" with no way to the log (the run bar hides when the run
     // ends). The note carries the log's token: with one, Open Log is drawn; without one, no log is mentioned.
     const retry = n.code === "failed" && !n.logRef ? "issues.result.failed_fix_nolog" : RETRY[n.code];
-    const log = n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+    const log = n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(n.logRef); } }) : null;
     // A failure always says how to clear it (RETRY).
     return el("p", { class: "is-note", role: "status" }, [
@@ -968,7 +968,7 @@
     function fixButtons(d, busy) {
       const next = d.next;
       const open = function (ref, label, kind) {
-        return kit.button({ label: t(label), icon: "go-to-file", kind: kind, busyOnClick: false, onClick: function () { ctx.openRef(ref); } });
+        return kit.button({ copyPath: true, label: t(label), icon: "go-to-file", kind: kind, busyOnClick: false, onClick: function () { ctx.openRef(ref); } });
       };
       const act = function (label, icon, op, args) {
         return kit.button({ label: label, icon: icon, kind: "secondary", disabled: busy, busyOnClick: false,
@@ -1124,7 +1124,7 @@
       const list = d.samples.length ? el("ul", { class: "is-list" }, d.samples.map(function (s) {
         // Fix: the place was dead text beside a bare "Open" button. The place itself opens the file now; one
         // without a token (nothing to open) stays plain text.
-        const place = s.ref ? kit.button({ label: s.label, kind: "link", icon: "arrow-right", busyOnClick: false,
+        const place = s.ref ? kit.button({ copyPath: true, label: s.label, kind: "link", icon: "arrow-right", busyOnClick: false,
           ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } })
           : el("code", { class: "is-path", text: s.label });
         return el("li", { class: "is-sample" }, [place,
@@ -1265,7 +1265,7 @@
           qa.scope === "all" ? el("span", { class: "kit-muted", text: r.project }) : null,
           el("span", { class: "is-tag", text: t("issues.dev.state." + (r.qa === "closed" || r.qa === "reopened" ? r.qa : "open")) }),
           kit.status({ level: levelOfReport(r), compact: true, word: t("issues.dev.tool." + (REPORT_LEVELS[r.tool] ? r.tool : "no_check")) }).node,
-          kit.button({ label: t("issues.dev.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          kit.button({ copyPath: true, label: t("issues.dev.open"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(r.ref); } })]);
       }));
       return kit.fold({ id: "issues.dev", title: qa.scope === "all" ? t("issues.dev.title_all") : t("issues.dev.title"),

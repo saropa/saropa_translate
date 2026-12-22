@@ -697,6 +697,16 @@ export async function handleAfterRun(op: string, args: unknown, ctx: TabContext)
     ctx.refresh();
     return true;
   }
+  if (op === "afterCopyLogs") {
+    // Copy Path beside Open Log Folder: the same folder (from the tool's answer, never the screen) on the clipboard.
+    const logs = dataOf(ctx)?.list.log_folder;
+    const copied = logs && ctx.copyText ? await ctx.copyText(logs) : false;
+    // The redraw replaces the button, so the outcome is a line in the section either way; a refusal ends with what to do.
+    setNote(ctx, GENERAL, copied ? { level: "ok", line: ctx.t("Path copied.") }
+      : { level: "attention", line: ctx.t("The log folder path could not be copied. It is made by the first step that runs: run a step, then press Copy Path again.") });
+    ctx.refresh();
+    return true;
+  }
   if (op === "afterAddPreset") {
     const preset = dataOf(ctx)?.presets.find((p) => p.id === a.id);
     if (!preset) {

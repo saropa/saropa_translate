@@ -53,7 +53,7 @@
   function note(n, ctx) {
     if (!n) { return null; }
     return el("p", { class: "lang-note", role: "status" }, [kit.status({ level: n.level, compact: true }).node, el("span", { text: n.line }),
-      n.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+      n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
         onClick: function () { ctx.openRef(n.logRef); } }) : null]);
   }
 
@@ -144,7 +144,8 @@
         onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } });
     // Secondary, not a link: a text link may only be an inline show/hide toggle or a navigation step (style guide 5.2,
     // enforced by style.guards). These actions run something, so they stay visible as secondary buttons inside the fold.
-    const text = function (label, onClick) { return kit.button({ label: label, kind: "secondary", disabled: asking, busyOnClick: false, onClick: onClick }); };
+    // `copy`: the button opens a file, so it gets a Copy Path twin.
+    const text = function (label, onClick, copy) { return kit.button({ label: label, kind: "secondary", disabled: asking, busyOnClick: false, copyPath: Boolean(copy), onClick: onClick }); };
     const last = step.last;
     const long = step.note && step.note.trim() !== step.about ? step.note : null;
     const pythonBad = Boolean(step.python && !step.python.ok);
@@ -155,7 +156,7 @@
       // (style guide 2.9 scope areas). Drawn only when a control of that group is on screen.
       el("div", { class: "kit-actions" }, [step.enabled || main ? el("span", { class: "kit-muted after-scope", text: t("after.scope") }) : null, main,
         step.enabled ? text(t("after.disallow"), function () { ctx.op("afterDisallow", { name: step.name }); }) : null,
-        last ? text(t("kit.run.open_log"), function () { ctx.openRef(last.logRef); }) : null,
+        last ? text(t("kit.run.open_log"), function () { ctx.openRef(last.logRef); }, true) : null,
         text(t("after.edit_short"), function () { ctx.op("afterEdit", { name: step.name }); }),
         text(t("after.remove_short"), function () { ctx.op("afterRemove", { name: step.name }); })]),
       // A step that runs only when clicked has no switch; the "when" line below says so.
@@ -222,7 +223,7 @@
   function autoLines(a, ctx) {
     const l = a.auto.last;
     if (!l || l.outcome === "done" || a.auto.waiting) { return null; }
-    const log = l.logRef ? kit.button({ label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+    const log = l.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.openRef(l.logRef); } }) : null;
     const head = l.outcome === "git_failed" ? t("after.auto_git_failed")
       : l.outcome === "refused" ? t("after.auto_refused")
@@ -452,6 +453,7 @@
         // The folder is text only unless this window can open it; then Open Log Folder shows it. Secondary, not a link: it
         // opens a folder rather than toggling or navigating a tab, which is all a link may do (style guide 5.2).
         a.canOpenLogs ? [" ", kit.button({ label: t("after.open_logs"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
+          copyPath: function () { ctx.op("afterCopyLogs"); },
           onClick: function () { ctx.op("afterOpenLogs"); } })] : null]) : null,
       appFilesPart(state, ctx)
     ] }) : null;
