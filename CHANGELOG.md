@@ -45,6 +45,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Fixed
 
+- The Problems window no longer floods with about 20,000 false "wrong script" findings: Greek, Bulgarian and Tamil were checked as Latin-script languages, so every correct text was flagged; they are now judged by their own script. Each file also lists at most 25 entries (most severe first) with identical entries merged, and the rest become one entry that names the causes by rule and points to the Problems screen to review and fix them together.
 - The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (tsc, vsce, jest, npm run/publish and similar) count, Claude Code and language servers are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
 - Finished jobs in Activity no longer print a detail line that only repeats the status chip (such as "finished" under Done); real detail like a failure's cause still shows.
