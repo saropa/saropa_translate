@@ -1700,11 +1700,30 @@
       if (found && found.left) {
         children.push(el("p", { class: "kit-muted pr-plurals-left", text: tp("problems.plurals.left", found.left) }));
       }
+      // Files the scan gave up on: each names its file (clickable), the text it stopped in and what to do, so the
+      // warning below always carries its fix (open the file, then Try Again) in this same card.
+      const skipped = found && Array.isArray(found.skipped) ? found.skipped : [];
+      if (skipped.length) {
+        children.push(el("p", { class: "kit-muted pr-plurals-skipped", text: tp("problems.plurals.skipped", skipped.length) }));
+        skipped.forEach(function (row) {
+          const line = [el("code", { class: "kit-path", text: row.file })];
+          if (row.ref) {
+            line.push(kit.button({ copyPath: true, label: t("problems.brief.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+              ariaLabel: t("problems.brief.open_file_aria", { file: row.file }), onClick: function () { ctx.openRef(row.ref); } }));
+          }
+          // The key may be empty when the time ran out before any text started: then only the time is said.
+          line.push(el("span", { class: "kit-muted", text: row.key
+            ? t("problems.plurals.skipped_row", { key: row.key, seconds: row.seconds })
+            : t("problems.plurals.skipped_row_none", { seconds: row.seconds }) }));
+          children.push(el("div", { class: "pr-plurals-skipped-row" }, line));
+        });
+        children.push(el("div", { class: "kit-actions" }, retryButton()));
+      }
       // The question, the run bar and the result line appear here, under the button.
       children.push(kit.runSlot("plurals"));
       const card = el("section", { class: "kit-card pr-plurals" }, children);
-      // Attention only while there is something this card's button clears.
-      parts.plurals.appendChild(fixable && !found.readOnly ? kit.statusFrame(card, "warn") : card);
+      // Attention only while there is something this card's button or its Open File and Try Again clear.
+      parts.plurals.appendChild((fixable && !found.readOnly) || skipped.length ? kit.statusFrame(card, "warn") : card);
     }
 
     /** The note typed beside each long text, kept by row so a redraw (a result arriving) does not empty a box. */

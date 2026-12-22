@@ -480,7 +480,7 @@ describe("Problems actions", () => {
     const noModel = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: null }] });
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, noModel.ctx);
     assert.equal(noModel.confirms.length, 0);
-    assert.match(noModel.state().notice!.text, /Choose one on This PC > Models, then use Translate Again\.$/);
+    assert.match(noModel.state().notice!.text, /Choose one on \[This PC > Models\]\(tab:benchmark\), then use Translate Again\.$/);
     // Sent: the question names the model the dry run will use.
     const send = dry({ schema: "run-dry.v1", requests: [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", model: "qwen3.5:9b" }] });
     await controller.handle("retry", { id: "p-07a8a3536d3d47fe" }, send.ctx);
@@ -1570,7 +1570,7 @@ describe("Problems export for AI and import", () => {
       const n = r.state().notice!;
       // A warning with its fix: where the run is listed and can be undone by hand (style guide 7.11).
       assert.equal(n.tone, "warn");
-      assert.equal(n.text, `Import stopped. What it wrote could not be read: The backups folder could not be read. Open Review, Restore From Backup, to see and undo run ${r.runs[1].args[6]}.`);
+      assert.equal(n.text, `Import stopped. What it wrote could not be read: The backups folder could not be read. Open [Review](tab:review), Restore From Backup, to see and undo run ${r.runs[1].args[6]}.`);
       assert.ok(n.logRef);
     } finally {
       Object.assign(reviewHooks, saved);
@@ -1590,10 +1590,10 @@ describe("Problems export for AI and import", () => {
       // A backup with no recorded text: the stop may have come between a file write and its record.
       let s = await line((req) => wrote(req, []));
       assert.equal(s.notice!.tone, "warn");
-      assert.match(s.notice!.text, /^Import stopped\. What it wrote could not be read: The backup was made, but no written text was recorded\. Open Review/);
+      assert.match(s.notice!.text, /^Import stopped\. What it wrote could not be read: The backup was made, but no written text was recorded\. Open \[Review\]/);
       // The look stopped by the person too: said as such, not as a failure without a reason.
       s = await line((req) => (req.args[0] === "restore" ? STOP : null));
-      assert.match(s.notice!.text, /could not be read: Reading it was stopped too\. Open Review/);
+      assert.match(s.notice!.text, /could not be read: Reading it was stopped too\. Open \[Review\]/);
       // An AI import's Undo leaves protected texts alone, so a protected text alone offers no Undo.
       s = await line((req) => wrote(req, [{ resource: "lib/l10n/app_de.arb", key: "greetingName", locale: "de", status: "protected" }]));
       assert.equal(s.undos.length, 0);
@@ -1944,7 +1944,7 @@ describe("Problems walk fixes", () => {
     const footer = ids.find((id) => r.state().rows.some((x) => x.id === id && x.key === "oldFooter"))!;
     assert.ok(footer, "the refused text stays listed");
     assert.ok(!r.state().rows.some((x) => ids.includes(x.id) && x.key === "oldBanner"), "the removed text leaves the list");
-    assert.match(r.state().errors[footer], /locked\. Unlock it on Review, then remove it again\./);
+    assert.match(r.state().errors[footer], /locked\. Unlock it on \[Review\]\(tab:review\), then remove it again\./);
     const undo = r.state().undos[0];
     assert.match(undo.text, /^1 unused text removed/);
     assert.match(undo.text, /oldFooter was not removed; its row says why\./);

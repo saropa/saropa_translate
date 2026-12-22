@@ -74,6 +74,11 @@ export interface PluralForms {
   files: { resource: string; locale: string; texts: number; values?: PluralChange[]; more?: number }[];
   /** Texts with two forms in one slot that the fix leaves for a hand edit (absent from an older tool). */
   left?: number;
+  /**
+   * Language files the scan gave up on because one text took longer than `seconds` (absent from an older tool). `key` is
+   * the text it stopped in ("" when none had started); the other files were still checked.
+   */
+  skipped_files?: { resource: string; locale: string; key: string; done: number; total: number; seconds: number }[];
 }
 
 /** bad-translations.v1 (`bad_translations --check --project PATH --json`). */

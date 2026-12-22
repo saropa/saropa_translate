@@ -39,7 +39,9 @@ Exit code: `0` done; `1` a file could not be read or written, or the project may
 | `left` | number | Texts with a pair the fix leaves for a hand edit |
 | `left_files` | list of `{resource, locale, count, keys}` | One row per language file with such texts; `keys` lists at most 50 |
 
-`values`, `more`, `left` and `left_files` were added later in v1; a reader must accept a document
+| `skipped_files` | list of `{resource, locale, key, done, total, seconds}` | Files left unread because they took longer than `seconds` (30); `key` is the text it stopped in, `done` of `total` texts were finished. The other files are still counted |
+
+`values`, `more`, `left`, `left_files` and `skipped_files` were added later in v1; a reader must accept a document
 without them.
 
 Without `--json` the console lists every change in full, before and after, then the files with texts
@@ -55,4 +57,5 @@ left for a hand edit and what to do with them.
 | `failed` | list of `{resource, reason}` | Files not written |
 | `refused` | string or null | Why the project may not be written; then nothing was written |
 | `backup` | string or null | Absolute path of the backup folder; null when nothing was written |
+| `skipped_files` | list | As in `plural-forms.v1`: files not read because they took too long (absent from an older tool) |
 | `backup_run` | string or null | The whole-file run Undo restores (`restore <project> --run ID --apply`); it refuses when a written file changed since. Null when nothing was written or the record of what the apply left could not be kept (no Undo then) |

@@ -578,15 +578,21 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
   const found = data?.plurals;
   const left = Math.max(0, Number(found?.left) || 0);
   const readOnly = approvalState(ctx) === "read_only";
-  // Nothing to fix and nothing left for a hand edit.
-  if (!found || (!found.texts && !left)) {
+  // A file the scan gave up on stays in the card with its fix (open it, then Try Again): a warning without its fix is
+  // never drawn, and hiding the file would make "nothing to fix" read as "all files checked".
+  const skipped = (Array.isArray(found?.skipped_files) ? found!.skipped_files! : []).map((s) => ({
+    file: String(s.resource), locale: String(s.locale || ""), key: String(s.key || ""), seconds: Math.round(Number(s.seconds) || 0),
+    ref: ctx.project?.folder ? ctx.ref(path.join(ctx.project.folder, ...String(s.resource).split("/"))) : null,
+  }));
+  // Nothing to fix, nothing left for a hand edit and nothing skipped.
+  if (!found || (!found.texts && !left && !skipped.length)) {
     return null;
   }
   // The fixable counts are from before the fix that just ran (a newer check replaces them). Fix (review): the
   // whole card went, with the sentence on the texts left for a hand edit, which the fix does not touch; that
   // sentence stays until the newer check.
   if (mem.pluralsDoneAt !== null && result?.at === mem.pluralsDoneAt) {
-    return left ? { texts: 0, files: [], left, readOnly } : null;
+    return left || skipped.length ? { texts: 0, files: [], left, readOnly, skipped } : null;
   }
   // Each change before and after, so the person sees what the button does before pressing it. The tool
   // already bounds the list; an older tool sends no `values`, and the card then shows the counts alone.
@@ -597,7 +603,7 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
     const more = listed ? Math.max(0, Number(f.more) || f.texts - changes.length) : 0;
     return { file: f.resource, locale: f.locale, texts: f.texts, changes, more };
   });
-  return { texts: found.texts, files, left, readOnly };
+  return { texts: found.texts, files, left, readOnly, skipped };
 }
 
 /** Remove the doubled plural forms (the tool reads the files again), then say what changed in the card. */

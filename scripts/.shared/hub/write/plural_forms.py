@@ -33,7 +33,10 @@ refuses a read-only project itself as well.
 """
 from __future__ import annotations
 
+import ctypes
 import json
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -69,8 +72,92 @@ ADAPTER = "arb"
 ENGINE_NAME = "plural_forms"
 # Called with (files done, files in all, file path) while the files are read or written.
 Progress = Callable[[int, int, str], None]
+# Called with (texts done in this file, texts in this file, file path, key of the text about to be read), before each text.
+TextProgress = Callable[[int, int, str, str], None]
 # One change to a message: replace characters start..end with the new text ("" removes them).
 Edit = tuple[int, int, str]
+
+# Seconds one language file may take. Why: one file whose text takes very long used to hold the whole check until its
+# own limit (10 minutes) and hid every other file's answer. The slowest real file of a 33-file project reads in about a
+# second, so 30 s only ever stops a file that is stuck, and the others are still checked.
+FILE_BUDGET_S = 30.0
+
+
+class FileTooSlow(Exception):
+    """Raised inside a file's read when it passes ``FILE_BUDGET_S``; ``scan`` turns it into a ``SkippedFile``."""
+
+
+@dataclass(frozen=True)
+class SkippedFile:
+    """A language file the scan gave up on because it took too long, so the card can say which file and which text.
+
+    Fields:
+        path: the file's project-relative path.
+        locale: its language.
+        key: the text being read when the time ran out ("" when none had started).
+        done: texts finished before it.
+        total: texts in the file.
+        seconds: the time the file was given.
+    """
+
+    path: str
+    locale: str
+    key: str
+    done: int
+    total: int
+    seconds: float
+
+
+class _FileClock:
+    """The time bound of one file: a check between texts, and an interrupt for a text that never returns.
+
+    Why both: the check between texts is exact and free, but a single text stuck inside a parse never reaches it.
+    The timer therefore also raises ``FileTooSlow`` inside the scanning thread (pure-Python loops are interrupted at
+    their next step; a call stuck inside C code is interrupted when it returns).
+    """
+
+    def __init__(self, budget: float, clock: Callable[[], float]) -> None:
+        self.budget = budget
+        self._clock = clock
+        self._start = clock()
+        self._lock = threading.Lock()
+        self._live = True
+        self._fired = False
+        self._thread_id = threading.get_ident()
+        # A budget of 0 or less means no bound (a caller that wants the old behavior).
+        self._timer = threading.Timer(budget, self._fire) if budget > 0 else None
+        if self._timer is not None:
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _fire(self) -> None:
+        """Timer thread: raise ``FileTooSlow`` in the scanning thread, but only while its file is still being read."""
+        with self._lock:
+            if self._live:
+                self._fired = True
+                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self._thread_id), ctypes.py_object(FileTooSlow))
+
+    def check(self) -> None:
+        """Between two texts: stop at once when the time is used up (needs no timer thread to have run)."""
+        if self.budget > 0 and self._clock() - self._start > self.budget:
+            # Disarm the timer first: otherwise it could raise a second FileTooSlow while this one is being handled.
+            with self._lock:
+                self._live = False
+            raise FileTooSlow()
+
+    def close(self) -> None:
+        """Stop the bound. A timer that fired just as the file finished has its exception delivered here, not later."""
+        with self._lock:
+            self._live = False
+        if self._timer is not None:
+            self._timer.cancel()
+        if self._fired:
+            # The pending exception is delivered within a few steps; absorbing it here keeps it out of the caller.
+            try:
+                for _ in range(10_000):
+                    pass
+            except FileTooSlow:
+                pass
 
 
 class ScanError(RuntimeError):
@@ -460,8 +547,13 @@ def _english(project: ProjectRef, source) -> dict[str, str]:
         return {}
 
 
-def _file_fix(project: ProjectRef, ref, source, english: dict[str, str]) -> FileFix | None:
-    """The fix of one language file, or None when it has nothing to remove and nothing left for a hand edit."""
+def _file_fix(project: ProjectRef, ref, source, english: dict[str, str], clock: _FileClock | None = None,
+              on_text: TextProgress | None = None) -> FileFix | None:
+    """The fix of one language file, or None when it has nothing to remove and nothing left for a hand edit.
+
+    *clock* bounds the time (raises ``FileTooSlow``) and *on_text* hears each text before it is read; the exception
+    carries the key and counts it stopped at (``args``) so the caller can name the text.
+    """
     path = Path(project.root) / ref.path
     # A language that has no file yet has nothing to fix.
     if not path.is_file():
@@ -477,9 +569,20 @@ def _file_fix(project: ProjectRef, ref, source, english: dict[str, str]) -> File
         # the left list, the fast pass and the position-aware pass below. Fix (review): it was computed up to
         # five times per text.
         # By key: the same translated text can have different English, which decides what may change.
-        ranges_of = {k: extra_ranges(v, ref.locale, english.get(k)) for k, v in texts}
+        ranges_of = {}
+        for done, (k, v) in enumerate(texts):
+            # Before the text, so a stall is named by the text it is stuck in, not the one before it.
+            if on_text:
+                on_text(done, len(texts), ref.path, k)
+            try:
+                if clock:
+                    clock.check()
+                ranges_of[k] = extra_ranges(v, ref.locale, english.get(k))
+            except FileTooSlow:
+                # Name the stuck text for the card; the caller catches this and moves on to the next file.
+                raise FileTooSlow(k, done, len(texts)) from None
         # Listed so the card can say how many stay for a hand edit, and the Problems rows stay theirs.
-        left = tuple(k for k, v in texts if left_for_hand(v, ref.locale, ranges_of[k]))
+        left = tuple(k for k, v in texts if left_for_hand(v, ref.locale, ranges_of[k]))  # cheap: reuses ranges_of
         if not any(ranges_of.values()):
             # Nothing to write; the file is still listed when it has texts left for a hand edit.
             return FileFix(ref, source, original, original, (), left) if left else None
@@ -513,11 +616,18 @@ def _file_fix(project: ProjectRef, ref, source, english: dict[str, str]) -> File
     return FileFix(ref, source, original, (doc.bom + text).encode("utf-8"), tuple(values), left)
 
 
-def scan(project: ProjectRef, progress: Progress | None = None) -> list[FileFix]:
+def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: TextProgress | None = None,
+         skipped: list[SkippedFile] | None = None, budget: float | None = None,
+         clock: Callable[[], float] = time.monotonic) -> list[FileFix]:
     """Every language file with texts to fix or left for a hand edit, in path order; writes nothing.
 
     A file with only texts left (``values`` empty) is never written by ``apply``.
+    A file that passes *budget* seconds is left out and added to *skipped* (when given), and the scan goes on with
+    the next file: one slow file must not take the time of all the others. Without *skipped* a slow file is still
+    left out, so a caller that does not care keeps working.
     """
+    # Read at call time (not as a default) so a caller or test can change FILE_BUDGET_S for one run.
+    budget = FILE_BUDGET_S if budget is None else budget
     targets = sorted(_targets(project), key=lambda pair: pair[0].path)
     out = []
     # Each English file is read once, however many languages it serves.
@@ -528,7 +638,18 @@ def scan(project: ProjectRef, progress: Progress | None = None) -> list[FileFix]
         path = source.path if source is not None else ""
         if path not in sources:
             sources[path] = _english(project, source)
-        found = _file_fix(project, ref, source, sources[path])
+        bound = _FileClock(budget, clock)
+        try:
+            found = _file_fix(project, ref, source, sources[path], bound, on_text)
+        except FileTooSlow as slow:
+            # Fix: a text that never returns used to hold the whole check; the file is flagged with the text it
+            # stopped in and the others are still read. args are (key, done, total); empty when no text had started.
+            key, texts_done, total = slow.args if len(slow.args) == 3 else ("", 0, 0)
+            if skipped is not None:
+                skipped.append(SkippedFile(ref.path, ref.locale, str(key), int(texts_done), int(total), float(budget)))
+            continue
+        finally:
+            bound.close()
         if found:
             out.append(found)
     return out
@@ -568,6 +689,8 @@ class Result:
     # The whole-file run Undo restores (``restore --run``); None when nothing was written or the record of what
     # the apply left could not be kept (then no Undo is offered: it could not tell a later change apart).
     backup_run: str | None = None
+    # Files the fix did not read because they took too long: they are left as they are.
+    skipped: tuple[SkippedFile, ...] = ()
 
 
 def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None) -> Result:
@@ -579,11 +702,12 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
     # Never into a read-only project, whatever the caller checked.
     if is_read_only(project.root):
         raise PermissionError(f"{project.name} is read only (protected)")
-    fixes = scan(project, progress)
+    skipped: list[SkippedFile] = []
+    fixes = scan(project, progress, skipped=skipped)
     # A file listed only for its hand edits has nothing to write.
     todo = [fix for fix in fixes if fix.values]
     if not todo:
-        return Result((), (), None)
+        return Result((), (), None, skipped=tuple(skipped))
     # Fix (plan 9.8, undo not confirm): the files were backed up one by one with no record of what the apply
     # left, so restore refused the run and the screen had to ask first. A whole-file run (file_undo) backs up
     # every file before the first write and records what each one holds after, so Undo puts the files back and
@@ -592,7 +716,7 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
         run = file_undo.start(Path(backup_root), project.name, Path(project.root), [f.ref.path for f in todo], RUN_PREFIX)
     except BackupError as exc:
         # Invariant 4: no backup, no write. Every file says why.
-        return Result((), tuple((f.ref.path, str(exc)) for f in todo), None)
+        return Result((), tuple((f.ref.path, str(exc)) for f in todo), None, skipped=tuple(skipped))
     run_id = run.run_id
     written: list[FileFix] = []
     failed: list[tuple[str, str]] = []
@@ -617,7 +741,7 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
             continue
         written.append(fix)
     if not written:
-        return Result((), tuple(failed), None)
+        return Result((), tuple(failed), None, skipped=tuple(skipped))
     backup_run: str | None = run_id
     try:
         # Only the written files are recorded: a file that failed was not changed, and Undo leaves it alone.
@@ -625,4 +749,4 @@ def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = No
     except BackupError:
         # The files are written and backed up, but without the record Undo could overwrite a later save.
         backup_run = None
-    return Result(tuple(written), tuple(failed), str(run.backup.folder.resolve()), backup_run)
+    return Result(tuple(written), tuple(failed), str(run.backup.folder.resolve()), backup_run, tuple(skipped))

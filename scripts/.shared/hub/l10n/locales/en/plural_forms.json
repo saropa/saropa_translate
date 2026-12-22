@@ -6,6 +6,8 @@
   "plural_forms.opt.json": "print the result as JSON",
   "plural_forms.opt.backup_root": "folder for the backup instead of the default",
   "plural_forms.progress.read": "Reading {file}",
+  "plural_forms.progress.text": "Reading {file}, text {name}: {done} of {total} texts ({percent}%), {seconds} s",
+  "plural_forms.skipped.row": "{file}: skipped, text {name} took longer than {seconds} seconds. The other files were checked.",
   "plural_forms.row": "{file}: {count} texts",
   "plural_forms.preview.summary": "Texts to change: {texts}. Files: {files}.",
   "plural_forms.preview.key": "  {name}",

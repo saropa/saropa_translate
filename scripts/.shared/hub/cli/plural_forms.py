@@ -17,6 +17,7 @@ Documents: ``docs/contracts/plural-forms.v1.md``.
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 
 from hub import project_config
@@ -53,9 +54,47 @@ def _say(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
-def _progress(done: int, total: int, item: str) -> None:
-    """One progress line (contract C-A) while the language files are read."""
-    _common.progress(t("plural_forms.progress.read", file=item), done, total, item, step="plural_forms_read")
+# Shortest time between two per-text progress lines: a project has tens of thousands of texts, and a line for each
+# would cost more than the work. Half a second keeps the status line moving and names a stall within that window.
+TEXT_PROGRESS_EVERY_S = 0.5
+
+
+class _Reporter:
+    """Progress of one scan: a line per file, and a throttled line per text with done of total, percent and elapsed.
+
+    Why one object: the per-text line carries the file counts of the line before it (so the bar the screen draws
+    stays on files while the words say which text), and the elapsed time counts from the start of the scan.
+    """
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self._clock = clock
+        self._start = clock()
+        self._last = float("-inf")
+        self._file = (0, 0)
+
+    def file(self, done: int, total: int, item: str) -> None:
+        """One progress line (contract C-A) while the language files are read."""
+        self._file = (done, total)
+        # A new file always speaks, so a stall at its first text still names the file.
+        self._last = float("-inf")
+        _common.progress(t("plural_forms.progress.read", file=item), done, total, item, step="plural_forms_read")
+
+    def text(self, done: int, total: int, item: str, key: str) -> None:
+        """One line for the text about to be read, at most one per ``TEXT_PROGRESS_EVERY_S``."""
+        now = self._clock()
+        if now - self._last < TEXT_PROGRESS_EVERY_S:
+            return
+        self._last = now
+        percent = int(100 * done / total) if total else 0
+        label = t("plural_forms.progress.text", file=item, name=key, done=done, total=total, percent=percent,
+                  seconds=int(now - self._start))
+        _common.progress(label, self._file[0], self._file[1], item, step="plural_forms_text", key=key)
+
+
+def _skipped_rows(skipped) -> list[dict]:
+    """``skipped_files`` of the documents: the file, its language, the text it stopped in and the time it was given."""
+    return [{"resource": s.path, "locale": s.locale, "key": s.key, "done": s.done, "total": s.total,
+             "seconds": s.seconds} for s in skipped]
 
 
 def _files(fixes) -> list[dict]:
@@ -114,14 +153,16 @@ def run(args) -> int:
 
 def _preview(args, project: ProjectRef) -> int:
     """plural-forms.v1: what would change; writes nothing."""
-    fixes = engine.scan(project, _progress)
+    reporter = _Reporter()
+    skipped: list = []
+    fixes = engine.scan(project, reporter.file, on_text=reporter.text, skipped=skipped)
     files = _preview_files(fixes)
     texts = sum(f["texts"] for f in files)
     left_files = _left_files(fixes)
     left = sum(f["count"] for f in left_files)
     if args.json:
         _common.print_json({"schema": PREVIEW_SCHEMA, "texts": texts, "files": files, "left": left,
-                            "left_files": left_files})
+                            "left_files": left_files, "skipped_files": _skipped_rows(skipped)})
         return _common.OK
     # The console shows every change in full, before and after: a person reads it before --apply.
     for fix in fixes:
@@ -135,6 +176,8 @@ def _preview(args, project: ProjectRef) -> int:
             _say(t("plural_forms.preview.after", text=after))
     for row in left_files:
         _say(t("plural_forms.preview.left_row", file=row["resource"], count=row["count"], keys=", ".join(row["keys"])))
+    for row in skipped:
+        _say(t("plural_forms.skipped.row", file=row.path, name=row.key, seconds=int(row.seconds)))
     _say(t("plural_forms.preview.summary", texts=texts, files=len(files)))
     # Only when some are left: the plain sentence of what to do with them.
     if left:
@@ -157,19 +200,22 @@ def _apply(args, target, project: ProjectRef) -> int:
     except BackupError as exc:
         _common.err(t("plural_forms.error.backup", error=str(exc)))
         return _common.USAGE
-    result = engine.apply(project, Path(backup_root), _progress)
+    result = engine.apply(project, Path(backup_root), _Reporter().file)
     files = _files(result.written)
     texts = sum(f["texts"] for f in files)
     failed = [{"resource": path, "reason": reason} for path, reason in result.failed]
     if args.json:
         # backup_run: the run the screen's Undo restores (restore --run); null when there is nothing to undo.
         _common.print_json({"schema": APPLY_SCHEMA, "texts": texts, "files": files, "failed": failed, "refused": None,
-                            "backup": result.backup, "backup_run": result.backup_run})
+                            "backup": result.backup, "backup_run": result.backup_run,
+                            "skipped_files": _skipped_rows(result.skipped)})
     else:
         for row in files:
             _say(t("plural_forms.row", file=row["resource"], count=row["texts"]))
         for row in failed:
             _say(t("plural_forms.apply.failed_row", file=row["resource"], reason=row["reason"]))
+        for row in result.skipped:
+            _say(t("plural_forms.skipped.row", file=row.path, name=row.key, seconds=int(row.seconds)))
         _say(t("plural_forms.apply.summary", texts=texts, files=len(files)))
         # The backup is where the files can be put back from; only when something was written.
         if result.backup:

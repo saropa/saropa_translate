@@ -51,6 +51,8 @@
 /* The doubled plural form card: its heading and file list sit tight, long paths wrap at 380 px. */
 .pr-plurals-title, .pr-plurals p { margin: 0; }
 .pr-plurals-title { font-size: var(--text-body); font-weight: 600; }
+/* One skipped file: its path, Open File and the text it stopped in share one wrapping row, so a narrow panel never clips a button. */
+.pr-plurals-skipped-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
 .pr-plurals-files { display: grid; gap: 4px; margin: 0; overflow-wrap: anywhere; }
 /* Each change: the key, then before and after as label and text; long texts wrap at 380 px. No box of its
    own (one container per card): rows are set apart by spacing and a thin rule only. */

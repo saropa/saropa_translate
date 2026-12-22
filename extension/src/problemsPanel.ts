@@ -22,7 +22,7 @@
 import * as path from "path";
 
 import { CheckResult, ProjectCheck } from "./checks/types";
-import { DIAGNOSTIC_SOURCE, RULE_FILE_ROLLUP, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
+import { DIAGNOSTIC_SOURCE, RULE_FILE_ROLLUP, RULE_HELD_ENTRIES, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
 import { kindLabel } from "./envelope";
 import { FindingFixTarget, fixTitle, isFixableRule } from "./services/findingFix";
 import { listedProblems } from "./screens/tabs/problemsModel";
@@ -321,6 +321,54 @@ function addRemainder(out: PanelEntry[], doc: ProjectCheck, choices: PanelChoice
     rule: RULE_MORE_PROBLEMS, code: REMAINDER_CODE, tags: [], target: { command: PAGE_LINK, args: { page: "problems", project } } });
 }
 
+/** The held-age entry's internal id (one per redraw at most); its shown rule is RULE_HELD_ENTRIES. */
+export const HELD_CODE = "saropa.held";
+
+/**
+ * The age of a check in plain words ("less than a minute", "12 minutes", "3 hours", "2 days"); null when *at* is not
+ * a time. One unit only: a person judging whether the entries are still current needs the order of magnitude.
+ */
+export function ageWords(at: string, now: number, t: Translate): string | null {
+  const then = Date.parse(at);
+  // An unreadable time must never print "NaN minutes": the caller words the entry without an age.
+  if (Number.isNaN(then)) {
+    return null;
+  }
+  const minutes = Math.max(0, Math.floor((now - then) / 60_000));
+  if (minutes < 1) {
+    return t("less than a minute");
+  }
+  if (minutes < 60) {
+    return minutes === 1 ? t("1 minute") : t("{count} minutes", { count: minutes });
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours === 1 ? t("1 hour") : t("{count} hours", { count: hours });
+  }
+  const days = Math.floor(hours / 24);
+  return days === 1 ? t("1 day") : t("{count} days", { count: days });
+}
+
+/**
+ * The entry that tells the person the other entries are held: from the check made at *at*, while the newest check did
+ * not finish. It sits on the project's English file and its quick fix opens the Problems screen, where Try Again is.
+ * Null when the document has no English file to put it on.
+ */
+export function heldEntry(doc: ProjectCheck, at: string, now: number, project: string, t: Translate): PanelEntry | null {
+  const english = doc.source?.files?.[0]?.resource;
+  if (!english) {
+    return null;
+  }
+  const age = ageWords(at, now, t);
+  // The clock time beside the age: the age is true when the entry is drawn, the time stays true afterwards.
+  const time = age === null ? null : new Date(Date.parse(at)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const text = age === null || time === null
+    ? t("These problems are from an earlier check. The newest check did not finish, so they may be out of date. Open the Problems screen and press Try Again.")
+    : t("These problems are from the check at {time}, {age} ago. The newest check did not finish, so they may be out of date. Open the Problems screen and press Try Again.", { time, age });
+  return { file: forward(english), line: 1, severity: "information", message: withRule(RULE_HELD_ENTRIES, text),
+    rule: RULE_HELD_ENTRIES, code: HELD_CODE, tags: [], target: { command: PAGE_LINK, args: { page: "problems", project } } };
+}
+
 /** The entries grouped by absolute file, the shape a DiagnosticCollection takes. */
 export function byFile(entries: readonly PanelEntry[], folder: string): Map<string, PanelEntry[]> {
   const map = new Map<string, PanelEntry[]>();
@@ -366,7 +414,9 @@ export class PanelController {
   /** The fix-on-the-line target per place, for the newest entries (same key as byPlace). */
   private fixByPlace = new Map<string, FindingFixTarget>();
 
-  constructor(private readonly sink: PanelSink, private readonly choices: () => PanelChoices, private readonly t: Translate) {}
+  /** *now* is the clock, a parameter so a test can fix the age it expects. */
+  constructor(private readonly sink: PanelSink, private readonly choices: () => PanelChoices, private readonly t: Translate,
+              private readonly now: () => number = Date.now) {}
 
   /** A check finished. Only the project check feeds the panel; *folder* is the project it ran for. */
   onResult(result: CheckResult, folder: string | null): void {
@@ -402,10 +452,6 @@ export class PanelController {
         }
         return;
       }
-      // The held entries already are those rows: nothing to redraw (a hiccup never flickers the panel).
-      if (source.at === this.heldAt) {
-        return;
-      }
     }
     if (!source || !source.data) {
       return;
@@ -418,6 +464,14 @@ export class PanelController {
     // Remembered so a later failure can tell whether the held entries are the ones the tab shows.
     this.heldAt = source.at;
     const entries = panelEntries(doc, choices, folder, this.t);
+    // Fix: entries kept from an earlier check looked current, so a stopped check hid that they were old. Redrawn on
+    // every failure (not only the first) so the age in the note moves with the failures that keep arriving.
+    if (!result.ok) {
+      const held = heldEntry(doc, source.at, this.now(), folder, this.t);
+      if (held) {
+        entries.push(held);
+      }
+    }
     this.targets = new Map(entries.map((e) => [e.code, e.target]));
     this.byPlace = new Map(entries.map((e) => [placeKey(e.line, e.message), e.target]));
     this.fixByPlace = new Map(entries.filter((e) => !!e.fix).map((e) => [placeKey(e.line, e.message), e.fix!]));

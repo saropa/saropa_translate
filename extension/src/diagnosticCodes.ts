@@ -36,6 +36,8 @@ export const RULE_BY_KIND: Record<ProblemKind, string> = {
 export const RULE_UNKNOWN_KIND = "translation_problem";
 /** The one entry that says more problems exist than the panel lists. */
 export const RULE_MORE_PROBLEMS = "more_problems_not_listed";
+/** The one entry that says the listed problems are from an earlier check because the newest one did not finish. */
+export const RULE_HELD_ENTRIES = "problems_from_earlier_check";
 /** The one entry per file that says the file has more problems than the panel lists (per-file cap, problemsPanel.ts). */
 export const RULE_FILE_ROLLUP = "more_problems_in_file";
 /** A damaged project settings file (the editor mark of settingsMarks.ts). */

@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { RULE_FILE_ROLLUP, ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
 import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PER_FILE_CAP, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
-  byFile, panelEntries, readChoices } from "../../src/problemsPanel";
+  ageWords, byFile, heldEntry, panelEntries, readChoices } from "../../src/problemsPanel";
 import { buildRows, listedProblems } from "../../src/screens/tabs/problemsModel";
 import { FIXTURES, t } from "./helpers";
 
@@ -218,14 +218,16 @@ describe("problems panel: controller", () => {
   /** A failed result that carries the ok result "x" as its last good one (what the scheduler really stores). */
   const failedAfterOk: CheckResult = { ...failed, lastGood: { at: "x", data: doc() } };
 
-  it("a failed result keeps the entries it shares with the tab's last good rows; other kinds are ignored", () => {
+  it("a failed result keeps the entries it shares with the tab's last good rows and adds the age note; other kinds are ignored", () => {
     const { c, calls } = make();
     c.onResult(ok(), FOLDER);
-    const before = calls.length;
     c.onResult(failedAfterOk, FOLDER);
+    const before = calls.length;
     c.onResult({ kind: "prereq", at: "z", ok: true, data: {}, lastGood: null } as CheckResult, FOLDER);
-    assert.equal(calls.length, before, "nothing cleared or replaced");
+    assert.equal(calls.length, before, "another kind changes nothing");
+    assert.equal(calls.at(-1)!.kind, "replace", "redrawn with the note, never cleared");
     assert.ok(c.targetOf("p-0000000000000001"), "the quick fix still works on the kept entries");
+    assert.ok(c.targetOf("saropa.held"), "the age note is there");
   });
 
   it("a failed result with no last good rows clears the entries, so the panel never shows more than the tab", () => {
@@ -316,3 +318,56 @@ describe("problems panel: fix on the line", () => {
   });
 });
 
+
+describe("problems panel: age of held entries", () => {
+  const NOW = Date.parse("2026-12-21T20:00:00Z");
+  const minutesAgo = (n: number): string => new Date(NOW - n * 60_000).toISOString();
+
+  it("says the age in one plain unit, singular and plural", () => {
+    assert.equal(ageWords(minutesAgo(0), NOW, t), "less than a minute");
+    assert.equal(ageWords(minutesAgo(1), NOW, t), "1 minute");
+    assert.equal(ageWords(minutesAgo(12), NOW, t), "12 minutes");
+    assert.equal(ageWords(minutesAgo(60), NOW, t), "1 hour");
+    assert.equal(ageWords(minutesAgo(180), NOW, t), "3 hours");
+    assert.equal(ageWords(minutesAgo(24 * 60), NOW, t), "1 day");
+    assert.equal(ageWords(minutesAgo(3 * 24 * 60), NOW, t), "3 days");
+    // A clock that is behind the check never prints a negative age.
+    assert.equal(ageWords(minutesAgo(-5), NOW, t), "less than a minute");
+    assert.equal(ageWords("x", NOW, t), null);
+  });
+
+  it("the note names the check time and age, sits on the English file, and opens the Problems screen", () => {
+    const entry = heldEntry(doc(), minutesAgo(12), NOW, FOLDER, t)!;
+    assert.equal(entry.rule, "problems_from_earlier_check");
+    assert.equal(entry.severity, "information");
+    assert.match(entry.message, /^\[problems_from_earlier_check\] These problems are from the check at .+, 12 minutes ago\./);
+    assert.match(entry.message, /Try Again/);
+    assert.equal(entry.target.command, PAGE_LINK);
+    assert.equal(entry.file, doc().source!.files![0].resource);
+  });
+
+  it("an unreadable check time still gets a note, without an age", () => {
+    const entry = heldEntry(doc(), "x", NOW, FOLDER, t)!;
+    assert.match(entry.message, /from an earlier check\./);
+    assert.ok(!/NaN/.test(entry.message));
+  });
+
+  it("a fresh ok result carries no note; a failure keeping its rows does, and each failure redraws it", () => {
+    const calls: string[][] = [];
+    const sink = { replace: (files: Map<string, PanelEntry[]>) => { calls.push([...files.values()].flat().map((e) => e.code)); }, clear: () => { calls.push([]); } };
+    let clock = NOW;
+    const c = new PanelController(sink, () => DEFAULT_CHOICES, t, () => clock);
+    c.onResult({ kind: "project", at: minutesAgo(5), ok: true, data: doc(), lastGood: null }, FOLDER);
+    assert.ok(!calls.at(-1)!.includes("saropa.held"));
+    const failure: CheckResult = { kind: "project", at: "y", ok: false, data: null, lastGood: { at: minutesAgo(5), data: doc() }, error: { line: "boom" } };
+    c.onResult(failure, FOLDER);
+    assert.ok(calls.at(-1)!.includes("saropa.held"));
+    const count = calls.length;
+    clock += 10 * 60_000;
+    c.onResult(failure, FOLDER);
+    assert.equal(calls.length, count + 1, "the age moves, so the next failure redraws");
+    // The next good check removes the note.
+    c.onResult({ kind: "project", at: minutesAgo(-1), ok: true, data: doc(), lastGood: null }, FOLDER);
+    assert.ok(!calls.at(-1)!.includes("saropa.held"));
+  });
+});
