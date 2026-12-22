@@ -226,6 +226,9 @@ def _serve_logged(root: Path, args) -> int:
         return ALREADY_RUNNING
     print(t("daemon.cli.serving", port=svc.port))
     print(t("daemon.cli.link", url=url))
+    # --json: the helper is up, so the one document goes out now (serve runs until stopped; waiting for its exit
+    # would leave a caller with nothing). The exit code is the final result; a no-op without --json.
+    envelope.emit_early("daemon serve", status="started", pid=os.getpid(), port=svc.port)
     # The browser gets the one-time link; the token itself is never on screen.
     if not args.no_browser:
         webbrowser.open(url)

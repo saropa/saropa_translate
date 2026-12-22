@@ -16,10 +16,13 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import contextlib  # noqa: E402
+import os  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub import cli, envelope  # noqa: E402
 
@@ -232,3 +235,43 @@ class CliBehaviorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FileDescriptorGuardTests(unittest.TestCase):
+    """stdout carries exactly one document even when something writes to file descriptor 1."""
+
+    def _run(self, body: str) -> subprocess.CompletedProcess:
+        """Run ``run_json`` in a fresh interpreter (the only way to see real fd 1) with *body* as the command."""
+        code = (
+            "import sys, os, subprocess\n"
+            f"sys.path.insert(0, {str(_SHARED)!r})\n"
+            "from hub import envelope\n"
+            f"def run():\n{body}\n"
+            "sys.exit(envelope.run_json('t', run))\n"
+        )
+        # _hub_env bans processes process-wide; this test needs a real child, and only runs this interpreter.
+        with mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN):
+            return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True,
+                                  encoding="utf-8", timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+
+    def test_child_and_raw_fd_writes_do_not_reach_stdout(self) -> None:
+        """A child process and an os.write(1) inside the command land on stderr; stdout is one JSON document."""
+        proc = self._run(
+            "    subprocess.run([sys.executable, '-c', 'print(\"child noise\")'])\n"
+            "    os.write(1, b'raw noise\\n')\n"
+            "    envelope.add_data(x=1)\n"
+            "    return 0\n")
+        doc = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, doc["ok"], doc["data"]), (0, True, {"x": 1}))
+        self.assertIn("child noise", proc.stderr)
+        self.assertIn("raw noise", proc.stderr)
+
+    def test_early_envelope_is_the_only_document(self) -> None:
+        """emit_early prints at once and run_json adds no second document, whatever the exit code."""
+        proc = self._run(
+            "    envelope.emit_early('t', status='started', pid=7)\n"
+            "    print('later human text')\n"
+            "    return 3\n")
+        doc = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, doc["ok"], doc["data"]["status"]), (3, True, "started"))
+        self.assertIn("later human text", proc.stderr)

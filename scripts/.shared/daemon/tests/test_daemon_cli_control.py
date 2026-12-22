@@ -148,6 +148,32 @@ class LogTests(unittest.TestCase):
         self.assertTrue(doc["truncated"])
         self.assertTrue(Path(doc["path"]).is_absolute())
 
+    def test_tail_keeps_a_line_that_straddles_a_chunk_boundary(self):
+        # Lines of 1000 bytes with a 4-line tail over a small read limit: a chunk edge falls inside a line.
+        big = self.dir / "big.log"
+        # Bytes, so Windows does not turn each newline into two bytes and shift the 1000-byte line grid.
+        big.write_bytes("".join(f"{i:04d}" + "x" * 995 + "\n" for i in range(300)).encode("utf-8"))
+        lines, _cut = cc.tail_lines(big, 4)
+        self.assertEqual([ln[:4] for ln in lines], ["0296", "0297", "0298", "0299"])
+        self.assertTrue(all(len(ln) == 999 for ln in lines))
+        # A whole file larger than the read limit: the first kept line must still be whole.
+        old = cc.TAIL_BYTES
+        cc.TAIL_BYTES = 10 * 1000 + 500
+        try:
+            lines, cut = cc.tail_lines(big, 100)
+        finally:
+            cc.TAIL_BYTES = old
+        self.assertTrue(cut)
+        self.assertTrue(all(len(ln) == 999 for ln in lines))
+        self.assertEqual(lines[-1][:4], "0299")
+        # Read starts exactly on a line start: that line is kept, not dropped as "partial".
+        cc.TAIL_BYTES = 10 * 1000
+        try:
+            lines, _ = cc.tail_lines(big, 100)
+        finally:
+            cc.TAIL_BYTES = old
+        self.assertEqual(len(lines), 10)
+
     def test_follow_prints_appended_lines_then_stops(self):
         helper = FakeHelper(jobs=[{**JOB, "log": str(self.log)}])
         args = cmd_daemon._parser().parse_args(["logs", "show", "j1", "--lines", "1", "--follow"])

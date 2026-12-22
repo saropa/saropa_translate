@@ -33,6 +33,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -67,6 +68,9 @@ WHY_LINES = 3
 
 # Data a command contributes while it runs under ``run_json`` (see ``add_data``); None outside it.
 _SINK: dict | None = None
+# The real stdout writer of the running command and whether its one document is already out (``emit_early``).
+_REAL_OUT = None
+_EARLY_DONE = False
 
 
 def _t(key: str, **fields: object) -> str:
@@ -152,18 +156,66 @@ def emit(doc: Mapping, stream=None) -> None:
     print(dumps(doc), file=stream or sys.stdout)
 
 
+def emit_early(command: str, **fields: object) -> bool:
+    """Print the command's one envelope NOW, for a command that keeps running (``daemon serve``).
+
+    Why: a long-running command would otherwise print nothing until it exits, so a caller waiting for the
+    document would hang for the life of the helper. The early document is the command's ONLY stdout document:
+    ``run_json`` then prints no second one, and the exit code carries the final result (the reason for a
+    failure after this point is on stderr). Returns False outside ``run_json`` or when already emitted.
+    """
+    global _EARLY_DONE  # noqa: PLW0603 - per-run flag, reset by run_json
+    if _SINK is None or _REAL_OUT is None or _EARLY_DONE:
+        return False
+    print(dumps(success(command, {**_SINK, **fields})), file=_REAL_OUT, flush=True)
+    _EARLY_DONE = True
+    return True
+
+
+def _open_real_stdout():
+    """Move the real stdout aside at the file-descriptor level; returns ``(writer, restore)``.
+
+    Why: swapping ``sys.stdout`` leaves fd 1 alone, so a child process or C-level write lands beside the
+    envelope. Duplicating fd 1 to a private handle and pointing fd 1 at stderr sends all of that to stderr,
+    and the private handle is the only way to reach the real stdout until ``restore`` runs.
+    """
+    sys.stdout.flush()
+    saved = os.dup(1)
+    os.dup2(2, 1)
+    writer = open(saved, "w", encoding="utf-8", newline="\n", closefd=False)  # noqa: SIM115 - closed by restore
+
+    def restore() -> None:
+        """Flush what was written, put fd 1 back and release the private duplicate."""
+        writer.flush()
+        os.dup2(saved, 1)
+        writer.close()
+        os.close(saved)
+
+    return writer, restore
+
+
 def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
     """Run *run* with its human text on stderr, then print ONE envelope on stdout; returns the exit code.
 
     Why: a consumer parses stdout whole, so nothing else may reach it. stdout is pointed at stderr for the
-    call, and the document goes to the real stdout (*out*, for tests) afterwards. A command that fails with a
-    message on stderr (the hub's convention) gets that message as the ``why``; one that raises gets the
-    exception, so no failure leaves stdout empty.
+    call at BOTH levels (``sys.stdout`` and file descriptor 1, so a child process cannot write beside the
+    document), and the document goes to the real stdout (*out*, for tests) afterwards. A command that fails
+    with a message on stderr (the hub's convention) gets that message as the ``why``; one that raises gets
+    the exception, so no failure leaves stdout empty. A command that called ``emit_early`` has already printed
+    its one document, so none is printed at the end.
     """
-    global _SINK  # noqa: PLW0603 - the sink is per run, restored below
-    real_out = out or sys.stdout
+    global _SINK, _REAL_OUT, _EARLY_DONE  # noqa: PLW0603 - per-run state, restored below
+    restore = None
+    if out is None and sys.stdout is sys.__stdout__:
+        # Production: guard fd 1 itself. Skipped when a caller already swapped sys.stdout (a test capturing
+        # output), since fd 1 is then not where this process's stdout goes.
+        real_out, restore = _open_real_stdout()
+    else:
+        real_out = out or sys.stdout
     tee = _Tee(sys.stderr)
     previous, _SINK = _SINK, {}
+    previous_out, previous_early = _REAL_OUT, _EARLY_DONE
+    _REAL_OUT, _EARLY_DONE = real_out, False
     code: int = EXIT_OK
     crash: BaseException | None = None
     try:
@@ -178,9 +230,13 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
             except Exception as exc:  # noqa: BLE001 - the envelope reports it; a JSON consumer must not get a traceback alone
                 code, crash = EXIT_FAILED, exc
         data = dict(_SINK)
+        early = _EARLY_DONE
     finally:
-        _SINK = previous
-    if code == EXIT_OK:
+        _SINK, _REAL_OUT, _EARLY_DONE = previous, previous_out, previous_early
+    if early:
+        # The one document is already out; a second would break "exactly one JSON document".
+        doc = None
+    elif code == EXIT_OK:
         doc = success(command, data)
     else:
         lines = tee.lines()
@@ -189,7 +245,13 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
         # Whatever the command managed to collect before it failed is still useful to the caller.
         if data:
             doc["data"] = data
-    print(dumps(doc), file=real_out)
+    try:
+        if doc is not None:
+            print(dumps(doc), file=real_out, flush=True)
+    finally:
+        # fd 1 is restored even if the print failed, so the process never keeps stdout pointed at stderr.
+        if restore is not None:
+            restore()
     return code
 
 
