@@ -46,6 +46,30 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 - The "ARB files with CRLF line endings" finding now has a Normalize Line Endings button on the Issues screen: one click rewrites every CRLF ARB file it counts with LF (byte order mark and all other bytes kept), keeps a backup, shows Undo in the same card, and reports the file count with a link to each file.
 - Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
+- Extension opens message link targets through the URI handler.
+- Dashboard messages link to the tab, log or file they name.
+- Shared link marker module and en catalogs so messages carry clickable targets.
+- One-click Normalize Line Endings fix for the ARB CRLF finding.
+- Publish.py installs extension node_modules itself when missing or stale.
+- Publish.py installs extension node_modules itself when missing or stale.
+- One --json envelope and exit-code table for every subcommand.
+- Daemon jobs, logs and proposals commands drive the running helper headless.
+- Run the fast static guards in the pre-commit hook and build.py check.
+- Explain a stopped check once, keep Problems tab and panel in step, add Keep All for a rule code.
+- Make the Copy Path pair one joined control with an icon-only twin.
+- Add Copy Path beside every Open Log, Open File and Open Folder action.
+- Quiet row buttons, Activity row layout and no repeated status detail.
+- Runs send Index-Translate-9B and Hy-MT models the format they were rated in, from one shared profile.
+- Show check ratings n/10 on Models, Engine and Compare Models, with the paired comparison, windows and Add Ratings to Models.
+- Model rows carry the measured check rating, quality-import and quality-undo answer in JSON, the report names each model's window.
+- Check ratings n/10 per model and language with a paired comparison against the default.
+- Quality store accepts the check rating metric with a null value under 40 strings.
+- Bench_rescore applies the whitespace and line-break repair to stored answers.
+- List every kind of log, end each terminal command with its log path, use the 12-hour clock in logs.
+- Job rows and run logs give reasons with numbers; held line and parked strings name what happened.
+- Wait lines every minute with numbers, the limit, the holder and what ends the wait.
+- Name who holds the graphics card lock and stop the helper leaking it.
+- Repair edge whitespace and line-break form on every engine answer before validation.
 
 ### Fixed
 - Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
@@ -102,6 +126,58 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The background helper now waits for builds it missed (webpack's command line, `npm publish --tag dev`, `npm run build -w`, `jest -w 4`, tools started after `node --require`) and no longer waits for watchers it took for builds (`jest --watchAll`, `npm run watch:ts`, `run dev:server`, `esbuild --watch=forever`).
 - The Review notice "Runs are off while the screens show sample data" now says what to do and where: close the window and open the editor again without the `SAROPA_SCREEN_FIXTURE` environment variable (sample mode has no in-app switch, so no button can clear it). The paused bar and the run bar use the same sentence.
 - `engines --help` shows a sentence for `data-root` instead of the raw key `engines.data_root.help`
+- Keep --json stdout to one document when stdout is closed, absent or buffered.
+- Unit-only texts, pending echo acceptances and the short-text echo rule.
+- Judge node builds by tool and package, and read watch flags per tool.
+- Key scan reads _t( calls and data-root has a help sentence.
+- Sample-data refusal says what to do and where.
+- Closing fixes for plain error words, missing-tool fix button, quiet run bar and Copy Path guards.
+- --json keeps stdout to exactly one JSON document.
+- Copy Path is icon-only in Problems report cards too, with a guard against text labels.
+- Fullwidth letters and digits get their ASCII fix.
+- Busy-build and PC-in-use waits no longer end early or show the wrong time.
+- Identical-English acceptance needs the two-ask rule for short real words.
+- Pre-commit guards work from a linked worktree.
+- Whole-file ARB line-ending preview shows no line number; pin write gate and writesLocales.
+- Write ARB files with LF only and flag CRLF ARB files.
+- Quiet buttons for row openers and adjacent links, a next step for every warning, Copy Path tests.
+- Models tab groups a model as Downloaded only when a size is on disk, and size rows show code with quality suffix, memory pill and one warning marker.
+- Quiet buttons for row openers and adjacent links, a next step for every warning, Copy Path tests.
+- Cap leaked plural scan workers, back up protected.jsonl before Keep All, and test the Problems screen model.
+- Show the Make Default notice in the card of the click on Models.
+- Static guards judge staged content, stage repairs as their own hunk, and self-heal renamed commands, config positions and new contract fixtures.
+- Static guards judge staged content, stage repairs as their own hunk, and self-heal renamed commands, config positions and new contract fixtures.
+- Compare's request count is no longer refused as a second model run.
+- A model on the Models tab can be chosen from its row, and the smaller-model lines link there.
+- Show the rating on the larger model's card on the Models tab.
+- Models tab Go Back says what it goes back from and why.
+- Judging sheets refuse runs with nothing to judge.
+- Make the plural scan's per-file time bound race-free, clear the brand stamp on in-process writes.
+- Copy Path reports only a real copy, keeps its check for a full window and names its file.
+- Every message that points elsewhere links to that place.
+- Bound the plural scan per file, report per-text progress, show the age of held Problems panel entries.
+- Stop the helper admission gates blocking jobs for ever.
+- Stop unrelated node.exe processes blocking the helper queue.
+- Replace fullwidth punctuation in non-CJK translations with a rule repair.
+- Stop the brand-list stat storm that slowed the plural scan on busy disks.
+- Accept valid identical answers instead of parking nearly every string.
+- Explain a failed project check in its own card and log enough to debug every failed child.
+- Stop the Problems window flood: judge Greek, Bulgarian and Tamil by their own script and cap each file's entries.
+- Pick and offer models by the card memory a load can really get, not the card total.
+- Pre-commit locale-garbage check scans only the staged catalogs.
+- Run heavy project checks one at a time, back off after a timeout, and show progress in the unused scan.
+- Run heavy project checks one at a time, back off after a timeout, and show progress in the unused scan.
+- Stop sending --i-said-run-it to engine trial jobs.
+- Drop helper responses quietly when the dashboard client disconnects.
+- List Activity after Translate in the sidebar, matching the screen tabs.
+- Guard Add Ratings to Models as a stepped action; align stale tests with current behavior.
+- Status bar item shows only its icon in every state.
+- GPU holder cleanup never deletes a new holder's record, status beat reads the queue under its lock.
+- Stamp profiled models' prompt version and share the edge-space line between hub and benchmark.
+- Report the real count of answers that passed before the automatic repair, and two helper error paths.
+- An installed default with no memory figure in the model list shows current, not unknown.
+- Name the real cause when a terminal command could not queue its job.
+- Keep status.json current during a run and say how old it is in daemon status.
 
 ### Updated
 
@@ -111,6 +187,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
 - Copy Path is now an icon-only button on every screen, including the Problems report paths that still showed a text label; its name moved into the tooltip and screen-reader label, and the check or cross icon still says whether the path was copied.
 - The run bar's buttons (Open Log, Show in Activity, the fix) and the folder-opener line on Translate are now quiet buttons like the rows, not gray boxed buttons.
+- V0.13.0.
+- Import round 1 check ratings for qwen3.5:9b, Index-Translate-9B and Hy-MT3-7B.
 
 ### Internal
 
