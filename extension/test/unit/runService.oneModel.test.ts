@@ -70,6 +70,11 @@ describe("one model run at a time (W6)", () => {
     assert.ok(model(["variants", PROJECT, "--adapt", "--language", "en"]));
     assert.ok(model(["bench_run", "--size", "s"]));
     assert.ok(model(["bench_speed", "--locale", "de"]));
+    // Compare's request count is a preview that loads no model: it must never be refused as a second model run.
+    assert.ok(!model(["bench_run", "--size", "small", "--candidates", "A", "--dry-run"]), "a Compare count runs no model");
+    assert.ok(!model(["bench_speed", "--locale", "de", "--dry-run"]), "a speed test preview runs no model");
+    // After "--" a look-alike value does not turn a real comparison into a count.
+    assert.ok(model(["bench_run", "--size", "small", "--", "--dry-run"]));
     assert.ok(model(["engines", "trial", "--new", "qwen"]));
     assert.ok(model(["semantic_check", "--project", PROJECT]));
     assert.ok(!model(["run", PROJECT, "--dry-run", "--json"]), "a count runs no model");
@@ -102,6 +107,20 @@ describe("one model run at a time (W6)", () => {
     assert.deepEqual(bar.fix, { label: "Show It", tab: "activity" });
     assert.equal(bar.anchor, "bench");
     assert.ok(changes.some((c) => c.section === "pc" && c.run.fix?.tab === "activity"));
+  });
+
+  it("Compare's request count starts beside a running model run, so the Compare click reaches its question", async () => {
+    // Bug: `bench_run --dry-run` (the count Compare takes before it asks) counted as a model run, so a translation or
+    // another comparison running anywhere refused it and the click ended in "could not be counted".
+    const { s, spawn } = service();
+    void s.start(TRANSLATE);
+    assert.equal(spawn.calls.length, 1);
+    void s.start({ ...BENCH, args: ["bench_run", "--size", "small", "--candidates", "A", "--dry-run"], ownerGo: false, click: false, anchor: "setup" });
+    assert.equal(spawn.calls.length, 2, "the count started: it loads no model");
+    // The real comparison is still one model run at a time.
+    const real = await s.start(BENCH);
+    assert.equal(real.reason, "busy");
+    assert.equal(real.cause?.code, "model_busy");
   });
 
   it("a tab that draws its own refusal (ownRefusal, ownFix) gets the cause in the outcome and nothing on the run bar", async () => {
