@@ -57,6 +57,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - A stopped project check now says what failed, why and what to do (no more translation-run wording or "Press the button again"), the Failed texts and AI brief cards show their own reason once instead of "could not be made: <same sentence>", and Open Log, Copy Path and Try Again stay together on one row.
 - The Problems tab and the VS Code Problems panel now list the same findings after a failed check (both show the last good rows, or both are empty) and the card says the rows are from an earlier check.
 - The plural-forms scan of a big project (contacts, 33 files) no longer spends most of its time asking the disk for the brand list on every one of 28,000 texts; it asks once a second, so the scan is about 2.4 times faster and no longer stalls behind busy disks until the check limit.
+- Fullwidth punctuation (the CJK comma, brackets and full stop) in non-CJK translations is now found by the new `script.fullwidth_punct` check and replaced with the ordinary marks and spacing by the `normalize_fullwidth_punct` rule repair, with backup and Undo like the other rule repairs; it cleared the 18 values in the Bengali, Bulgarian, Greek and Hindi catalogs that blocked the commit hook.
 
 ### Updated
 
