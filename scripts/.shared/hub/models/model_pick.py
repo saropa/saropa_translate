@@ -194,17 +194,24 @@ def pick(models: list[dict], meta: dict, *, vram_gb: float | None, selection: di
     # no-GPU default. One literal (the tag) in the registry; its need is the assumed size, so the answer is
     # that model unless a newer family has a version needing no more (then the rule picks that one).
     source = SOURCE_CARD
+    # The size the rule fits against; the card's own total stays in vram_gb for the notes.
+    usable = vram_gb
     if vram_gb is None or vram_gb <= 0:
         assumed = known.get(str(meta.get("no_gpu_default") or ""))
         # A registry without a usable no-GPU default is a registry defect: raise rather than guess.
         if assumed is None or assumed.need_gb is None:
             raise ValueError("registry no_gpu_default names no runnable model with a known need")
-        vram_gb, source = assumed.need_gb, SOURCE_NO_GPU
+        vram_gb = usable = assumed.need_gb
+        source = SOURCE_NO_GPU
         note = "no NVIDIA GPU detected — using the registry's assumed no-GPU card size"
     else:
         note = None
+        # Fix: the rule compared a model's need with the card's TOTAL memory, but the load needs it free
+        # (plus headroom) and the desktop holds part of it, so a model the PC could not load was picked.
+        # Only a real card reading is reduced; the no-GPU size above is already a model's own need.
+        usable = model_choice.usable_gb(vram_gb)
     # 3. The newest generation that fits, its largest version (one rule, shared with the upgrade check).
-    best = model_choice.best(models, vram_gb)
+    best = model_choice.best(models, usable)
     if best is not None:
         row = known[best.tag]
         return Pick(row.tag, row.stamp, row.pull_size,

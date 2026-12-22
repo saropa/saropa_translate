@@ -216,7 +216,8 @@ def _best_replacement(models: list[dict], rows: list[dict], card: Card, default_
     the offer and the pick cannot disagree. Models the rule cannot hold (no cache stamp, such as
     qwen3.6) keep the old rule.
     """
-    top = model_choice.best(models, card.total_gb)
+    # Same usable memory as the pick (desktop share and load headroom), so offer and pick agree with the load gate.
+    top = model_choice.best(models, model_choice.usable_gb(card.total_gb))
     rankable = {c.tag.lower() for c in model_choice.candidates(models)}
     fitting = [r for r in rows if r["relation"] == REL_NEWER and r["fits"]
                # Unrankable rows pass; rankable rows must be the pick itself.

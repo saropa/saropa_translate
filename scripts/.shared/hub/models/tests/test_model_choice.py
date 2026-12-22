@@ -64,6 +64,35 @@ class RuleTests(unittest.TestCase):
         self.assertIsNone(model_choice.smallest([]))
 
 
+class UsableMemoryTests(unittest.TestCase):
+    """The pick fits a model to the memory the load can really get, not the card's total."""
+
+    def test_literals_match_their_owners(self):
+        """One truth: the headroom is the load gate's, the desktop share is the llama.cpp planner's."""
+        from hub.engines import ollama
+        from hub.engines.llamacpp import fit
+        self.assertEqual(model_choice.LOAD_HEADROOM_GB, ollama.VRAM_HEADROOM / ollama.GIB)
+        self.assertEqual(model_choice.DESKTOP_RESERVE_GB, fit.DESKTOP_RESERVE_GB)
+
+    def test_usable_is_total_minus_desktop_and_headroom(self):
+        """8 GiB gives 6.5; unknown stays unknown; a tiny card gives 0, never negative."""
+        self.assertEqual(model_choice.usable_gb(8.0), 6.5)
+        self.assertIsNone(model_choice.usable_gb(None))
+        self.assertEqual(model_choice.usable_gb(1.0), 0.0)
+
+    def test_a_model_the_load_would_refuse_is_not_picked(self):
+        """A 6.7 GB need on an 8 GB card passes the total but not the free memory: the pick takes the smaller one."""
+        models = [model("old", "old", [], version("old:mid", 6.7), version("old:small", 3.6))]
+        self.assertEqual(model_choice.best(models, 8.0).tag, "old:mid")
+        self.assertEqual(model_pick.pick(models, {}, vram_gb=8.0).tag, "old:small")
+        self.assertEqual(model_pick.pick(models, {}, vram_gb=10.0).tag, "old:mid")
+
+    def test_no_card_size_is_not_reduced(self):
+        """The no-GPU size is a model's own need, so the default model is still chosen without a card."""
+        meta = {"no_gpu_default": "new:mid"}
+        self.assertEqual(model_pick.pick(MODELS, meta, vram_gb=None).tag, "new:mid")
+
+
 class PickTests(unittest.TestCase):
     """The pick applies the rule, and the no-card case applies it with the default's assumed size."""
 
@@ -100,7 +129,7 @@ class TrackedRegistryTests(unittest.TestCase):
     def test_pick_by_card_size(self):
         """0 and unreadable give the registry's no-GPU default; the rest follow the rule."""
         models, meta = model_pick.load()
-        table = ((None, "qwen3.5:9b"), (0.0, "qwen3.5:9b"), (4.0, "qwen3.5:4b"), (6.0, "qwen3.5:9b"),
+        table = ((None, "qwen3.5:9b"), (0.0, "qwen3.5:9b"), (4.0, "qwen3.5:4b"), (6.0, "qwen3.5:4b"), (7.0, "qwen3.5:9b"),
                  (8.0, "qwen3.5:9b"), (12.0, "qwen3.5:9b"), (16.0, "qwen3.5:9b"), (24.0, "qwen3.5:9b"))
         for gb, expected in table:
             with self.subTest(gb=gb):

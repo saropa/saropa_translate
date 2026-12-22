@@ -20,6 +20,25 @@ except ImportError:  # pragma: no cover - flat import path
 # The engine whose tags the old pipeline can run.
 OLLAMA = "ollama"
 
+# What the card cannot give a model on a PC in use, in GiB. The load gate (``engines.ollama.vram_refusal``)
+# compares a model's need plus ``VRAM_HEADROOM`` (0.5 GiB) with the card's FREE memory, and the desktop
+# alone holds about 1 GiB of it (``fit.DESKTOP_RESERVE_GB``, the llama.cpp planner's figure). A pick made
+# against the card's TOTAL memory recommended models (a 6.7 GB need on an 8 GB card) that the load then
+# refused as too big. Tests pin both literals to their owners so there is one truth.
+DESKTOP_RESERVE_GB = 1.0
+LOAD_HEADROOM_GB = 0.5
+
+
+def usable_gb(total_gb: float | None) -> float | None:
+    """The card memory a model can really be given: total minus the desktop's share and the load headroom.
+
+    None stays None (no card read claims nothing); a tiny card gives 0, which fits nothing, so the caller
+    falls back to the smallest model.
+    """
+    if total_gb is None:
+        return None
+    return max(0.0, total_gb - DESKTOP_RESERVE_GB - LOAD_HEADROOM_GB)
+
 
 @dataclass(frozen=True)
 class Candidate:
