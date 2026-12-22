@@ -35,12 +35,13 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.13.1] - Unreleased
+## [0.14.0] - Unreleased
 
-Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-13-1)
+Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
 
 ### Fixed
 
+- The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (tsc, vsce, jest, npm run/publish and similar) count, Claude Code and language servers are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
 - Finished jobs in Activity no longer print a detail line that only repeats the status chip (such as "finished" under Done); real detail like a failure's cause still shows.
 - The Done, Failed and other status chips in Activity rows now sit on the same center line as the title and "Started by" words instead of raised like a superscript.
@@ -54,6 +55,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 - The style guard now expects the row rule to use the foreground color and toolbar hover (not the link color), and style guide 5.2 documents the quiet button tier and the links-versus-quiet-buttons rules.
 - Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
+- Project checks no longer hit the 10-minute limit over and over: the project, failed-texts, handover and review checks now run one at a time instead of up to nine together, a check that times out waits 5 minutes (doubling to an hour) before focus, timers or file changes start it again while Refresh still runs it at once, its failure card says what failed, why and what to do with the log to open, the unused-text scan counts repeated places in constant time, and it prints a progress line per resource so a stall shows where it is.
 
 ---
 

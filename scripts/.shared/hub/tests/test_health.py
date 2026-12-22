@@ -24,6 +24,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import contextlib  # noqa: E402
 import hashlib  # noqa: E402
 import io  # noqa: E402
+import itertools  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import tempfile  # noqa: E402
@@ -357,7 +358,12 @@ class EnglishOnlyUnusedTests(_Base):
         code, out, err = self.cli(str(self.project), "--json", env={"SAROPA_PROGRESS": "json"})
         self.assertEqual(code, 0, err)
         steps = [json.loads(line[len(PREFIX):])["step"] for line in err.splitlines() if line.startswith(PREFIX)]
-        self.assertEqual(steps, ["detect", "unused"])
+        # The unused scan reports once per resource and at its end (health timeouts: a stall must name where it is), so
+        # consecutive lines of the one step are folded here; the step order is what this test pins.
+        self.assertEqual([k for k, _ in itertools.groupby(steps)], ["detect", "unused"])
+        # Every unused line after the first announcement carries a count the screen can show.
+        counted = [json.loads(line[len(PREFIX):]) for line in err.splitlines() if line.startswith(PREFIX)]
+        self.assertTrue(any(r["step"] == "unused" and r.get("total") for r in counted))
 
     def test_text_output_lists_and_says_what_to_do(self):
         """The text summary names the count, each text with its place, and the hand edit as next step."""
@@ -562,7 +568,9 @@ class ProgressTests(_Base):
         json.loads(out)
         records = [json.loads(line[len(PREFIX):]) for line in err.splitlines() if line.startswith(PREFIX)]
         steps = [r["step"] for r in records]
-        self.assertEqual(steps, ["detect", "read_source", "read_locale", "read_locale", "unused", "save", "save"])
+        # The unused scan's per-resource lines are folded into its one step (see the English-only test).
+        self.assertEqual([k for k, _ in itertools.groupby(steps)],
+                         ["detect", "read_source", "read_locale", "unused", "save"])
         self.assertEqual(records[2]["label"], "Reading German")
         self.assertEqual((records[3]["done"], records[3]["total"], records[3]["item"]), (2, 2, "fr"))
         self.assertNotIn("total", records[4])

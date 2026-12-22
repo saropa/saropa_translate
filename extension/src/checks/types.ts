@@ -171,6 +171,12 @@ export interface CheckDefinition<T = unknown> {
   /** True when the kind reads the project and cannot run with no folder open. */
   needsFolder?: boolean;
   /**
+   * True when the kind reads the project's whole translation history and code (tens to hundreds of megabytes
+   * on a large project). Heavy kinds run one at a time: several of them at once each load the same large files
+   * and starved each other until all hit the ten-minute limit (see Scheduler.request).
+   */
+  heavy?: boolean;
+  /**
    * True for data that holds for the whole PC and says nothing about the open project: other windows then
    * use it while it is within maxAgeMs instead of running the check again. Absent: never shared.
    */

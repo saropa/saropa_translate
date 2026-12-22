@@ -75,6 +75,8 @@ export async function runFailed(ctx: CheckContext): Promise<FailedReport> {
 export const kind: CheckDefinition<FailedReport> = {
   kind: "failed",
   needsFolder: true,
+  // Reads the project's level history; runs alone (see CheckDefinition.heavy).
+  heavy: true,
   run: runFailed,
   triggers: { startup: true, after: ["project"] },
 };

@@ -111,4 +111,6 @@ export const kind: CheckDefinition<ProjectCheck> = {
   run: (ctx) => runProject(ctx),
   triggers: { startup: true, files: TRANSLATION_FILES },
   needsFolder: true,
+  // Reads every catalog and all code; runs alone (see CheckDefinition.heavy).
+  heavy: true,
 };

@@ -136,6 +136,21 @@ class Aborted extends Error {
 export const FAILED_RETRY_MS = 5 * 60 * 1000;
 
 /**
+ * First wait after a check ended in a timeout before any automatic trigger (focus, the repeat timer, a file change,
+ * `after`, a rerun) may start it again. Fix (health timeouts, 124 in one log): a timed-out command was queued again
+ * by the next window focus and every ten minutes, so the same hang filled the evening and every rerun slowed the
+ * other checks. Each further timeout in a row doubles the wait, up to BACKOFF_MAX_MS. Refresh ignores it.
+ */
+export const BACKOFF_BASE_MS = 5 * 60 * 1000;
+/** The longest wait after repeated timeouts: an hour, so a recovered PC is noticed within the hour. */
+export const BACKOFF_MAX_MS = 60 * 60 * 1000;
+
+/** The wait after the *streak*-th timeout in a row (1 = the first): 5, 10, 20, 40 minutes, then an hour. */
+export function backoffMs(streak: number): number {
+  return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, streak - 1));
+}
+
+/**
  * Why a failed check command failed: what the tool named, else a start failure or the time limit,
  * else its own last error line as an unknown cause. Undefined when it said nothing at all.
  */
@@ -151,6 +166,15 @@ export function checkCause(r: CliResult): Cause | undefined {
   }
   const line = reasonLine(r.stderr.split("\n"));
   return line ? { code: "unknown", facts: { detail: line } } : undefined;
+}
+
+/**
+ * The failure line of a check whose command hit the time limit. It says what failed, why and what to do: the card
+ * shows it with the log (Open Log), so the person has the next step without a command name or a path in the words.
+ */
+export function timeoutLine(kind: CheckKind, waitMinutes: number): string {
+  return t("{name} took longer than {minutes} minutes and was stopped. Nothing was changed. It reads the whole project, so a busy PC or a very large history file makes it slow. It runs again by itself in {wait} minutes; press Refresh to run it now, or open the log to see the step it stopped in.",
+    { name: checkName(kind, t), minutes: String(Math.round(CHECK_TIMEOUT_MS / 60000)), wait: String(waitMinutes) });
 }
 
 /** How many of a failed command's last stderr lines are logged, and the longest one kept. */
@@ -407,6 +431,13 @@ export class Scheduler {
    * reran the project check, and every check after it, on each tab switch.
    */
   private readonly changedAt = new Map<CheckKind, number>();
+  /**
+   * Heavy kinds that asked to run while another heavy kind ran, with the reason of their request; they start one at
+   * a time as the running one ends (see request).
+   */
+  private readonly heavyWaiting = new Map<CheckKind, string>();
+  /** Kinds whose last run timed out: how many in a row, and the time (ms) before which automatic triggers are ignored. */
+  private readonly timeouts = new Map<CheckKind, { streak: number; until: number }>();
   readonly watch: FileWatch;
 
   constructor(private readonly deps: SchedulerDeps) {
@@ -533,6 +564,12 @@ export class Scheduler {
       this.rerun.add(kind);
       return;
     }
+    // After a timeout only Refresh runs the kind at once; every automatic trigger waits for the back-off to end, so
+    // the same command is not started again on each focus and timer turn.
+    if (reason !== "refresh" && this.inBackoff(kind)) {
+      this.deps.log?.(`check ${kind}: not started (${reason}), waiting after a timeout`);
+      return;
+    }
     if (kind !== "prereq") {
       const pre = this.get("prereq");
       if (!prereqReady(pre)) {
@@ -548,6 +585,18 @@ export class Scheduler {
       if (def.needsFolder && !data.folder.open) {
         return;
       }
+    }
+    // Fix (health timeouts): a heavy kind reads the project's whole history and code, and up to nine children of that
+    // kind started together at start-up, each loading the same large files, until all of them hit the time limit.
+    // A heavy kind now waits while another heavy kind runs and starts when it ends (startNextHeavy).
+    if (def.heavy) {
+      const other = [...this.running].find((k) => k !== kind && this.defs.get(k)?.heavy);
+      if (other) {
+        this.heavyWaiting.set(kind, reason);
+        this.deps.log?.(`check ${kind}: waiting for ${other} to finish (${reason})`);
+        return;
+      }
+      this.heavyWaiting.delete(kind);
     }
     // A machine-wide kind runs in one window at a time: while another window holds the lock, this one
     // waits for that window's shared result instead of running a second copy.
@@ -622,6 +671,32 @@ export class Scheduler {
     }
   }
 
+  /** True while a timeout's back-off holds: automatic triggers must not start the kind. */
+  private inBackoff(kind: CheckKind): boolean {
+    const entry = this.timeouts.get(kind);
+    return !!entry && this.deps.now().getTime() < entry.until;
+  }
+
+  /** Record a timeout of *kind* and return the wait, in minutes, before an automatic trigger may run it again. */
+  private noteTimeout(kind: CheckKind): number {
+    const streak = (this.timeouts.get(kind)?.streak ?? 0) + 1;
+    const wait = backoffMs(streak);
+    this.timeouts.set(kind, { streak, until: this.deps.now().getTime() + wait });
+    return Math.round(wait / 60000);
+  }
+
+  /** Start the heavy kinds that waited, one at a time: the next one begins when no heavy kind runs. */
+  private startNextHeavy(): void {
+    for (const [kind, reason] of [...this.heavyWaiting]) {
+      // A heavy kind already runs (the one just started, or another window's trigger): the rest keep waiting.
+      if ([...this.running].some((k) => this.defs.get(k)?.heavy)) {
+        return;
+      }
+      this.heavyWaiting.delete(kind);
+      this.request(kind, reason);
+    }
+  }
+
   /**
    * Stale means: no result, a change since the result to a file the kind watches, older than the
    * kind's maxAgeMs, or a failed result older than FAILED_RETRY_MS.
@@ -635,6 +710,10 @@ export class Scheduler {
     const result = this.get(kind);
     if (!def || !result) {
       return true;
+    }
+    // A kind that just timed out is not due again until its back-off ends, whatever its files did meanwhile.
+    if (this.inBackoff(kind)) {
+      return false;
     }
     const at = Date.parse(result.at);
     // Compared with the run's start, not its end: a file changed while the run was under way may not
@@ -739,6 +818,9 @@ export class Scheduler {
     this.results.clear();
     this.rerun.clear();
     this.waiting.clear();
+    // A back-off and a heavy queue belong to the old folder's data.
+    this.heavyWaiting.clear();
+    this.timeouts.clear();
     this.current.clear();
     this.running.clear();
     this.began.clear();
@@ -1005,6 +1087,8 @@ export class Scheduler {
         // The watchdog: the run outlived its limit (a hang, or the PC slept). The failure card says what, why and what to do.
         const line = t("{name} did not finish and was ended after {minutes} minutes. The PC may have gone to sleep or a step stopped answering. Press Refresh to try again.",
           { name: checkName(kind, t), minutes: String(Math.round(limit / 60000)) });
+        // A run ended by the watchdog counts as a timeout: the same back-off applies, so it is not started again at once.
+        this.noteTimeout(kind);
         const log = this.deps.failureLog?.(kind, `${line}\n\nEnded by the watchdog at ${this.deps.now().toISOString()}.`);
         const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
@@ -1012,15 +1096,23 @@ export class Scheduler {
         this.deps.mark?.(`check ${kind} failed`);
       } else if (!(err instanceof NotBuiltError)) {
         const raw = String((err as Error)?.message || err).split("\n")[0];
+        // The last command of the run hit the time limit: say so in words that name what failed, why and what to do,
+        // and start the back-off so the same command is not run again by the next focus. Any other failure ends a streak.
+        const timedOut = cause?.code === "timeout";
+        const waitMinutes = timedOut ? this.noteTimeout(kind) : (this.timeouts.delete(kind), 0);
         // Only a CheckFailed message is written for people; any other error is code wording, which
         // goes to the failure log (inside `output`) and the developer console, not the screen.
-        const line = err instanceof CheckFailed ? raw : "The check did not finish.";
+        const line = timedOut ? timeoutLine(kind, waitMinutes) : err instanceof CheckFailed ? raw : "The check did not finish.";
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
-        const log = this.deps.failureLog?.(kind, `${line}\n\n${output}`);
+        // The last progress line says where a check that did not answer stopped, so the log shows more than "timeout".
+        const reached = this.current.get(kind);
+        const where = timedOut && reached ? `Last step reached: ${reached.label}${reached.done !== undefined ? ` (${reached.done} of ${reached.total ?? "?"})` : ""}\n\n` : "";
+        const log = this.deps.failureLog?.(kind, `${line}\n\n${where}${output}`);
         // The start time goes with the data: a reader must know whether the run saw something that happened since.
         const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
-          error: { line, ...(log ? { log } : {}), ...(cause ? { cause } : {}) } };
+          // A timeout carries no cause: the generic "run passed its time limit" card wording is for translation runs.
+          error: { line, ...(log ? { log } : {}), ...(cause && !timedOut ? { cause } : {}) } };
         // A failure that still produced something (settings notes beside a load error) keeps it, so a
         // screen can show it with the error instead of only the older last good result.
         if (err instanceof CheckFailed && err.partial !== undefined) {
@@ -1038,6 +1130,8 @@ export class Scheduler {
     }
     // The whole check's end, with its time; a failure was said above.
     if (result?.ok) {
+      // A good run ends any streak of timeouts.
+      this.timeouts.delete(kind);
       const seconds = ((this.deps.now().getTime() - Date.parse(startedAt)) / 1000).toFixed(1);
       this.deps.log?.(`check ${kind}: finished in ${seconds} s`);
       this.deps.mark?.(`check ${kind} finished`);
@@ -1072,6 +1166,8 @@ export class Scheduler {
     if (this.rerun.delete(kind)) {
       this.request(kind, "rerun after trigger during run");
     }
+    // This run's slot is free: the heavy kind that waited for it may start.
+    this.startNextHeavy();
   }
 
   /** Kinds that follow a success: those listing it in `after`, and those waiting for the prerequisite. */

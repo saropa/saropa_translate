@@ -174,6 +174,8 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
 export const kind: CheckDefinition<ReviewCheck> = {
   kind: "review",
   needsFolder: true,
+  // Reads the project's level history (levels list, preview, redo attention); runs alone (see CheckDefinition.heavy).
+  heavy: true,
   run,
   triggers: {
     // English-changed and old-engine detection follow every project check (plan 4A.1).
