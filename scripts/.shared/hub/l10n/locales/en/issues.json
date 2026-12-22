@@ -85,6 +85,7 @@
   "issues.summary.changes": "Opened {opened}, reopened {reopened}, closed {closed}, still open {updated}.",
   "issues.summary.done": "Issue #{number}: {status}.",
   "issues.summary.fix_line": "{file}:{line}: {after}",
+  "issues.summary.fix_file": "{file}: {after}",
   "issues.summary.fixed": "Changed {count} lines. Backup: {backup}",
   "issues.summary.error": "{line} ({detail})",
   "issues.setup.point": "Point Resource at {folder}",

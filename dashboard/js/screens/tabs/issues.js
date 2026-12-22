@@ -178,6 +178,11 @@
       retry ? el("span", { text: t(retry) }) : null, log, action || null].concat(changedFiles(ctx, n)));
   }
 
+  /** Where a planned change lands: "file:line", or the file alone for a whole-file change (line null), which has no single line. */
+  function changeWhere(change) {
+    return change.line === null || change.line === undefined ? change.file : change.file + ":" + change.line;
+  }
+
   /** One link per file a finished fix changed (each opens the file); nothing for a note without any. */
   function changedFiles(ctx, n) {
     // The ref token is the extension's; the label is the project-relative path the person recognizes.
@@ -359,7 +364,7 @@
         })) : null;
       const lines = state.pending === "fix" && state.fixPreview ? el("ul", { class: "is-list is-fix-preview" },
         state.fixPreview.changes.map(function (change) {
-          return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: change.file + ":" + change.line }),
+          return el("li", { class: "is-sample" }, [el("code", { class: "is-path", text: changeWhere(change) }),
             el("code", { class: "is-line", text: change.after })]);
         })) : null;
       const all = state.pending === "fixAll" && state.allPreview ? allPreviewList() : null;
@@ -719,7 +724,7 @@
           el("span", { class: "is-row-title", text: item.title }),
           item.status === "planned" ? null : el("span", { class: "is-tag", text: t("issues.all.status.skipped") }),
           item.changes.map(function (change) {
-            return [el("code", { class: "is-path", text: change.file + ":" + change.line }), el("code", { class: "is-line", text: change.after })];
+            return [el("code", { class: "is-path", text: changeWhere(change) }), el("code", { class: "is-line", text: change.after })];
           }),
           item.settings_files.map(function (file) { return el("span", { text: t("issues.all.settings_file", { file: file }) }); }),
           item.reason ? el("span", { text: item.reason }) : null]);

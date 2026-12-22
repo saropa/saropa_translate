@@ -35,6 +35,11 @@ UNDECLARED = "requirements.translation_package_undeclared"
 PT_VARIANT = "locales.pt_without_variant"
 ARB_CRLF = "arb.crlf_line_endings"
 
+# The fixes that rewrite translation (ARB) files. The extension declares every language written for a run of
+# one of these (issuesModel.ts TRANSLATION_FILE_FIXES); test_arb_crlf_fix pins that both lists agree, so a new
+# translation-writing fix cannot skip the declaration.
+TRANSLATION_FILE_FIXES: frozenset[str] = frozenset({ARB_CRLF})
+
 # The choices of each rule that needs one; a rule with a single fix has the one id "apply".
 CHOICES: dict[str, tuple[str, ...]] = {TMP_IGNORED: ("apply",), UNDECLARED: ("apply",), PT_VARIANT: ("br", "pt"),
                                        ARB_CRLF: ("apply",)}
@@ -244,7 +249,9 @@ def _plan_arb_crlf(root: Path, evidence: list[str], plan: Plan) -> Plan:
         if fixed == raw:
             continue
         plan.writes[rel] = fixed
-        plan.changes.append({"file": rel, "line": 1, "before": None, "after": t("issues.fix.arb_crlf_after")})
+        # A line-ending change touches every line, so it has no single line to name: line None makes the preview
+        # show the file alone instead of a misleading "file:1" (the screens and the CLI omit the number).
+        plan.changes.append({"file": rel, "line": None, "before": None, "after": t("issues.fix.arb_crlf_after")})
     if plan.writes:
         plan.done = t("issues.done.arb_crlf", count=len(plan.writes))
         plan.done_files = tuple(plan.writes)

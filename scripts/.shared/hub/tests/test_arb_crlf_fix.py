@@ -20,16 +20,24 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 import contextlib  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
 import tempfile  # noqa: E402
 from argparse import Namespace  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
+from hub import cli  # noqa: E402
 from hub.adapters import arb  # noqa: E402
 from hub.cli import issues as cli_issues  # noqa: E402
 from hub.configcheck import files, rules_catalogs  # noqa: E402
-from hub.issues import setting_fixes  # noqa: E402
+from hub.issues import setting_fixes, sync  # noqa: E402
 from hub.l10n import t  # noqa: E402
+from hub.settings import register  # noqa: E402
 from hub.write import file_undo  # noqa: E402
+
+# The repository root (this file is scripts/.shared/hub/tests/...), for the screens' source files.
+_REPO = Path(__file__).resolve().parents[4]
 
 # A CRLF catalog with a byte order mark, one without, and one already on LF.
 _BOM_CRLF = b'\xef\xbb\xbf{\r\n  "@@locale": "de",\r\n  "hi": "Hallo"\r\n}\r\n'
@@ -119,6 +127,105 @@ class ApplyTests(_Base):
         self.assertIsNone(done.refused)
         self.assertEqual((self.project / "lib/l10n/app_de.arb").read_bytes(), _BOM_CRLF)
         self.assertEqual((self.project / "lib/l10n/app_fr.arb").read_bytes(), _CRLF)
+
+
+class WholeFileChangeTests(_Base):
+    """A line-ending rewrite touches every line, so its preview change names the file with no line number."""
+
+    def test_preview_change_has_no_line_number(self):
+        """The change row carries line None, so the screens show the file alone, never "file:1"."""
+        self.put("lib/l10n/app_fr.arb", _CRLF)
+        made = setting_fixes.plan(self.project, setting_fixes.ARB_CRLF, "apply")
+        self.assertEqual([(c["file"], c["line"]) for c in made.changes], [("lib/l10n/app_fr.arb", None)])
+
+    def test_screens_omit_the_line_for_a_whole_file_change(self):
+        """The dashboard's changeWhere helper returns the bare file for a null line (the extension reuses that code)."""
+        js = (_REPO / "dashboard/js/screens/tabs/issues.js").read_text(encoding="utf-8")
+        # Both preview lists (one fix, Fix All) go through the helper; none builds "file:line" by hand.
+        self.assertEqual(js.count("text: changeWhere(change)"), 2)
+        self.assertNotIn('change.file + ":" + change.line })', js)
+
+    def test_cli_text_prints_the_file_without_a_line(self):
+        """The command-line form of a whole-file change reads "file: after", not "file:None: after"."""
+        out = io.StringIO()
+        args = Namespace(json=False, apply=False, number=1, choice="apply")
+        change = {"file": "lib/l10n/app_fr.arb", "line": None, "before": None, "after": "LF line endings"}
+        with contextlib.redirect_stdout(out):
+            cli_issues._fix_doc(self.project, args, changes=[change])
+        self.assertEqual(out.getvalue().strip(), "lib/l10n/app_fr.arb: LF line endings")
+
+
+class WriteGateTests(_Base):
+    """The real write gate (no mock) stands between the fix button and the catalogs."""
+
+    def _listed(self, hub: Path) -> None:
+        """One open ARB line-ending issue on record for the project (the fix reads the issue's rule)."""
+        note = {"rule_id": setting_fixes.ARB_CRLF, "severity": "low", "evidence": "lib/l10n/app_fr.arb"}
+        doc = {"schema": "project-check.v1", "state": "ok", "project": {"folder": str(self.project)},
+               "problems": [], "problems_truncated": False, "settings_notes": [note],
+               "totals": {"unused": 0, "unused_pending": False}, "unused": [],
+               "extra_keys": {"count": 0, "items": []}, "saved_translations": {"checked": 0, "found": 0}}
+        sync.sync(hub, self.project, doc, at="2026-12-01T10:00:00Z")
+
+    def _apply(self, hub: Path, target: str) -> tuple[int, dict]:
+        """``issues fix <target> 1 --apply --json`` through the real command and gate."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--ui-locale", "en", "--settings-dir", str(hub), "issues", "fix", target, "1",
+                             "--backup-root", str(self.backups), "--json", "--apply"])
+        return code, json.loads(out.getvalue())
+
+    def test_unregistered_and_protected_projects_are_never_written(self):
+        """A folder given by path (not registered) and an approved project in a protected folder both refuse
+        before apply, and the CRLF bytes stay exactly as they were."""
+        hub = Path(self._tmp.name) / "hub"
+        hub.mkdir()
+        self.put("lib/l10n/app_fr.arb", _CRLF)
+        self._listed(hub)
+        # Not registered: the fix is refused with the gate's own reason.
+        code, doc = self._apply(hub, str(self.project))
+        self.assertEqual((code, doc["applied"], bool(doc["reason"])), (1, False, True))
+        self.assertEqual((self.project / "lib/l10n/app_fr.arb").read_bytes(), _CRLF)
+        # Registered and approved, but inside a protected folder (the saropa_lints rule): still refused.
+        register.add(hub, self.project, "app", hub_config=True)
+        register.set_approval(hub, "app", True)
+        with mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_PROTECTED": str(self.project)}):
+            code, doc = self._apply(hub, "app")
+        self.assertEqual((code, doc["applied"]), (1, False))
+        self.assertEqual((self.project / "lib/l10n/app_fr.arb").read_bytes(), _CRLF)
+        # Control: the same project, registered and approved and not protected, is written.
+        code, doc = self._apply(hub, "app")
+        self.assertEqual((code, doc["applied"]), (0, True))
+        self.assertNotIn(b"\r", (self.project / "lib/l10n/app_fr.arb").read_bytes())
+
+
+class WritesLocalesPinTests(_Base):
+    """The extension declares every language written for the translation-writing fixes; both sides must agree."""
+
+    def test_every_translation_writing_fix_is_declared_by_the_extension(self):
+        """setting_fixes.TRANSLATION_FILE_FIXES equals the set parsed from issuesModel.ts, so neither side drifts."""
+        ts = (_REPO / "extension/src/screens/tabs/issuesModel.ts").read_text(encoding="utf-8")
+        found = re.search(r"TRANSLATION_FILE_FIXES[^=]*=\s*new Set\(\[(.*?)\]\)", ts, re.S)
+        self.assertIsNotNone(found, "TRANSLATION_FILE_FIXES not found in issuesModel.ts")
+        declared = set(re.findall(r'"([^"]+)"', found.group(1)))
+        self.assertEqual(declared, set(setting_fixes.TRANSLATION_FILE_FIXES))
+
+    def test_declared_fixes_exist_and_really_write_arb_files(self):
+        """Each declared rule is a known fix, and the ARB fix writes .arb files only."""
+        self.assertTrue(setting_fixes.TRANSLATION_FILE_FIXES <= set(setting_fixes.CHOICES))
+        self.put("lib/l10n/app_fr.arb", _CRLF)
+        made = setting_fixes.plan(self.project, setting_fixes.ARB_CRLF, "apply")
+        self.assertTrue(made.writes and all(rel.endswith(".arb") for rel in made.writes))
+
+    def test_every_other_fix_writes_no_arb_file(self):
+        """The undeclared fixes are exactly the rest of CHOICES, and their writers name no .arb file."""
+        others = set(setting_fixes.CHOICES) - set(setting_fixes.TRANSLATION_FILE_FIXES)
+        self.assertEqual(others, {setting_fixes.TMP_IGNORED, setting_fixes.UNDECLARED, setting_fixes.PT_VARIANT})
+        # Their targets are fixed in code: ignore files, requirements.txt and the file holding the label.
+        src = (_REPO / "scripts/.shared/hub/issues/setting_fixes.py").read_text(encoding="utf-8")
+        for fn in ("_plan_tmp", "_plan_requirements", "_plan_pt"):
+            body = src.split(f"def {fn}", 1)[1].split("\ndef ", 1)[0]
+            self.assertNotIn(".arb", body, fn)
 
 
 class DocumentTests(_Base):

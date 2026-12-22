@@ -164,7 +164,7 @@ export interface IssuesFix {
   ok: boolean;
   reason: string | null;
   applied: boolean;
-  changes: { file: string; line: number; before: string | null; after: string }[];
+  changes: { file: string; line: number | null; before: string | null; after: string }[];
   /** A preview's fingerprint of the planned files, sent back with the apply; absent from an older tool. */
   digest?: string | null;
   /** A step the write leaves to a person, as the tool words it; null when the fix is complete. */

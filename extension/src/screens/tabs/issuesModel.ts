@@ -169,7 +169,7 @@ export interface IssuesState {
   /** True when this build can run translations. */
   translation: boolean;
   /** The lines the open fix question would change. */
-  fixPreview: { number: number; changes: { file: string; line: number; after: string }[] } | null;
+  fixPreview: { number: number; changes: { file: string; line: number | null; after: string }[] } | null;
   /**
    * The shared Undo (plan 6b and 9.8) of the newest file fix: the issue whose card shows it, and the line
    * (screens/undo.ts). Null when no fix of this tab can be taken back or its result is gone.

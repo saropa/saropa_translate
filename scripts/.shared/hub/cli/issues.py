@@ -376,7 +376,9 @@ def _fix_doc(folder: Path, args, *, reason: str | None = None, changes: list[dic
         _print_json(doc)
     elif reason is None:
         for change in doc["changes"]:
-            print(t("issues.summary.fix_line", file=change["file"], line=change["line"], after=change["after"]))
+            # A whole-file change (line None) prints the file without a line number.
+            key = "issues.summary.fix_line" if change["line"] is not None else "issues.summary.fix_file"
+            print(t(key, file=change["file"], line=change["line"], after=change["after"]))
         if doc["applied"]:
             print(t("issues.summary.fixed", count=len(doc["changes"]), backup=backup))
         # A step the write leaves to the person is said with the result, not only by the next check.
