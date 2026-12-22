@@ -50,6 +50,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 ### Fixed
 - Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
 - Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
+- A `--json` command whose output is piped to a program that has already closed, or that runs with no output at all, now ends without an error dump and with an exit code that tells the result, and stray buffered text no longer lands on stdout beside the JSON document.
 
 - The Models tab no longer lists a llama.cpp model that is not downloaded under "Downloaded" (it counted as downloaded whenever the program was ready; now at least one size must be on disk), and each size row reads "UD-IQ4_XS (Best)" with a "18.8 GB memory" pill, a single warning marker whose tooltip says what to do when memory is short, and no "Not downloaded" text beside its Download button.
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.

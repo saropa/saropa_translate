@@ -19,7 +19,9 @@ never lose or rename one.
 Exit codes (stable; the one table, reused by ``daemon/cli_control.py``):
 
 * 0 ``EXIT_OK``: done.
-* 1 ``EXIT_FAILED``: the command ran and refused, or hit an error.
+* 1 ``EXIT_FAILED``: the command ran and refused, or hit an error; also a command that succeeded but whose
+  document could not be written because the reader of stdout had gone (a command that had already failed keeps
+  its own code). A process started with no stdout at all is not a failure: its code is the command's result.
 * 2 ``EXIT_USAGE``: the command line was wrong (argparse exits 2 as well).
 * 3 ``EXIT_ALREADY_RUNNING``: ``daemon serve`` found another helper holding the lock.
 * 4 ``EXIT_NOT_RUNNING``: no background helper answers.
@@ -71,6 +73,8 @@ _SINK: dict | None = None
 # The real stdout writer of the running command and whether its one document is already out (``emit_early``).
 _REAL_OUT = None
 _EARLY_DONE = False
+# True when that early document could not be written (the reader had gone), so the exit code must say so.
+_EARLY_LOST = False
 
 
 def _t(key: str, **fields: object) -> str:
@@ -124,7 +128,8 @@ class _Tee(io.TextIOBase):
 
     def __init__(self, real) -> None:
         """Wrap the real stderr; text still reaches it unchanged."""
-        self.real = real
+        # A process started without a stderr has None here; keep the text for the envelope instead of crashing.
+        self.real = real if real is not None else io.StringIO()
         self.kept: list[str] = []
 
     def write(self, text: str) -> int:
@@ -162,14 +167,93 @@ def emit_early(command: str, **fields: object) -> bool:
     Why: a long-running command would otherwise print nothing until it exits, so a caller waiting for the
     document would hang for the life of the helper. The early document is the command's ONLY stdout document:
     ``run_json`` then prints no second one, and the exit code carries the final result (the reason for a
-    failure after this point is on stderr). Returns False outside ``run_json`` or when already emitted.
+    failure after this point is on stderr). Returns False outside ``run_json``, when already emitted, or when
+    the reader has gone. It never raises for that last case: the command goes on (a helper keeps serving and
+    still shuts down cleanly) and ``run_json`` turns a success into ``EXIT_FAILED``.
     """
-    global _EARLY_DONE  # noqa: PLW0603 - per-run flag, reset by run_json
+    global _EARLY_DONE, _EARLY_LOST  # noqa: PLW0603 - per-run flags, reset by run_json
     if _SINK is None or _REAL_OUT is None or _EARLY_DONE:
         return False
-    print(dumps(success(command, {**_SINK, **fields})), file=_REAL_OUT, flush=True)
+    _EARLY_LOST = not _write_document(_REAL_OUT, success(command, {**_SINK, **fields}))
+    # Done even when lost: a second attempt at the end would only fail the same way.
     _EARLY_DONE = True
+    return not _EARLY_LOST
+
+
+class _FdWriter(io.TextIOBase):
+    """Unbuffered text writer on a file descriptor; with None it discards (there is no stdout to write to).
+
+    Why unbuffered: a buffered writer keeps the text after a failed write, then fails again on every flush and
+    once more when it is finalized, which skips the cleanup and prints a traceback.
+    """
+
+    def __init__(self, fd: int | None, log=None) -> None:
+        """Write to *fd*, which the caller owns and closes; *log* (a run log) gets a copy."""
+        self.fd, self.log = fd, log
+
+    def write(self, text: str) -> int:
+        """Write all of *text* as UTF-8; raises OSError when the reader has gone."""
+        # First, so the log holds the document even when nobody is left to read it.
+        if self.log is not None:
+            self.log.write(text)
+        if self.fd is not None:
+            data = text.encode("utf-8")
+            # os.write may take only part of a large document into a pipe, so loop until it is all out.
+            while data:
+                data = data[os.write(self.fd, data):]
+        return len(text)
+
+
+def _write_document(stream, doc: Mapping) -> bool:
+    """Print *doc* on *stream*; False when the reader has gone and the document was lost."""
+    try:
+        print(dumps(doc), file=stream, flush=True)
+    except OSError:
+        # A closed pipe is BrokenPipeError on POSIX and often plain OSError (EINVAL) on Windows.
+        return False
+    except ValueError:
+        # A stream the caller closed means there is no stdout, not a failure; any other ValueError is a defect.
+        if not getattr(stream, "closed", False):
+            raise
     return True
+
+
+def _drain(stream, fd: int) -> None:
+    """Flush *stream* to wherever *fd* points now; if that reader has gone, throw the buffered text away.
+
+    Why throw it away: text left in the buffer makes Python's flush at exit fail, which prints "Exception
+    ignored" and replaces the exit code with 120.
+    """
+    # Nothing to flush when the process has no such stream, or a caller closed it.
+    if stream is None or getattr(stream, "closed", False):
+        return
+    try:
+        stream.flush()
+        return
+    except OSError:
+        pass
+    # The only way to empty a Python buffer is to let it write somewhere: the null device, for this one flush.
+    saved = os.dup(fd)
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, fd)
+        stream.flush()
+    finally:
+        os.dup2(saved, fd)
+        os.close(saved)
+        os.close(null)
+
+
+def _point_stdout_at_stderr() -> None:
+    """Make fd 1 a copy of fd 2, or of the null device when the process has no stderr either."""
+    try:
+        os.dup2(2, 1)
+    except OSError:
+        null = os.open(os.devnull, os.O_WRONLY)
+        # With fd 1 free the null device may already have landed on it; closing it then would undo the point.
+        if null != 1:
+            os.dup2(null, 1)
+            os.close(null)
 
 
 def _open_real_stdout():
@@ -178,20 +262,64 @@ def _open_real_stdout():
     Why: swapping ``sys.stdout`` leaves fd 1 alone, so a child process or C-level write lands beside the
     envelope. Duplicating fd 1 to a private handle and pointing fd 1 at stderr sends all of that to stderr,
     and the private handle is the only way to reach the real stdout until ``restore`` runs.
+
+    A process may have no stdout (started with fd 1 closed, or without a console): the command still runs
+    with fd 1 occupied, so no file it opens can take that number, and the writer discards the document.
     """
-    sys.stdout.flush()
-    saved = os.dup(1)
-    os.dup2(2, 1)
-    writer = open(saved, "w", encoding="utf-8", newline="\n", closefd=False)  # noqa: SIM115 - closed by restore
+    try:
+        saved = os.dup(1)
+    except OSError:
+        saved = None
+    # No sys.__stdout__ means fd 1 was not open at start: whatever holds it now is some other file, so the
+    # document must not be written into it.
+    # Writing to the descriptor bypasses the terminal's log wrapper (entry_log), so hand its log the copy.
+    writer = _FdWriter(saved if sys.__stdout__ is not None else None, getattr(sys.stdout, "run_log", None))
 
     def restore() -> None:
-        """Flush what was written, put fd 1 back and release the private duplicate."""
-        writer.flush()
-        os.dup2(saved, 1)
-        writer.close()
-        os.close(saved)
+        """Empty the std buffers while fd 1 still points away, then put it back and release the duplicate."""
+        try:
+            # Text written through sys.__stdout__ during the command must leave before fd 1 is real again,
+            # or it would follow the document.
+            _drain(sys.__stdout__, 1)
+            _drain(sys.__stderr__, 2)
+        finally:
+            if saved is None:
+                # fd 1 was closed when we came in; leave it that way.
+                os.close(1)
+            else:
+                os.dup2(saved, 1)
+                os.close(saved)
 
+    try:
+        _point_stdout_at_stderr()
+        # After the redirect on purpose: text already buffered goes to stderr, not ahead of the document.
+        _drain(sys.__stdout__, 1)
+    except BaseException:
+        restore()
+        raise
     return writer, restore
+
+
+def _guards_stdout(out) -> bool:
+    """True when the document belongs on this process's own stdout, so fd 1 has to be guarded.
+
+    ``translate.py`` wraps ``sys.stdout`` (run log, crash tracking) around every command, so identity with
+    ``sys.__stdout__`` is not enough: a wrapper still answers ``fileno()`` 1. False when a caller passed *out* or
+    swapped in a stream of its own (a test capturing output): fd 1 is then not where the output goes.
+    ``sys.stdout`` set to None still counts as our own.
+    """
+    if out is not None:
+        return False
+    if sys.stdout is None or sys.stdout is sys.__stdout__:
+        return True
+    try:
+        return sys.stdout.fileno() == 1
+    except AttributeError:
+        # A wrapper around no stream at all: the process started without a stdout.
+        return sys.__stdout__ is None
+    except (OSError, ValueError):
+        # A capture stream with no descriptor (StringIO raises UnsupportedOperation, both of these).
+        return False
 
 
 def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
@@ -204,18 +332,27 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
     the exception, so no failure leaves stdout empty. A command that called ``emit_early`` has already printed
     its one document, so none is printed at the end.
     """
-    global _SINK, _REAL_OUT, _EARLY_DONE  # noqa: PLW0603 - per-run state, restored below
     restore = None
-    if out is None and sys.stdout is sys.__stdout__:
-        # Production: guard fd 1 itself. Skipped when a caller already swapped sys.stdout (a test capturing
-        # output), since fd 1 is then not where this process's stdout goes.
+    if _guards_stdout(out):
+        # Production: guard fd 1 itself.
         real_out, restore = _open_real_stdout()
     else:
         real_out = out or sys.stdout
+    # One try around everything after the redirect, so fd 1 is restored on every path out.
+    try:
+        return _run_and_report(command, run, real_out)
+    finally:
+        if restore is not None:
+            restore()
+
+
+def _run_and_report(command: str, run: Callable[[], int | None], real_out) -> int:
+    """The body of ``run_json``: run the command, write its one document to *real_out*, return the exit code."""
+    global _SINK, _REAL_OUT, _EARLY_DONE, _EARLY_LOST  # noqa: PLW0603 - per-run state, restored below
     tee = _Tee(sys.stderr)
     previous, _SINK = _SINK, {}
-    previous_out, previous_early = _REAL_OUT, _EARLY_DONE
-    _REAL_OUT, _EARLY_DONE = real_out, False
+    previous_out, previous_early, previous_lost = _REAL_OUT, _EARLY_DONE, _EARLY_LOST
+    _REAL_OUT, _EARLY_DONE, _EARLY_LOST = real_out, False, False
     code: int = EXIT_OK
     crash: BaseException | None = None
     try:
@@ -230,9 +367,9 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
             except Exception as exc:  # noqa: BLE001 - the envelope reports it; a JSON consumer must not get a traceback alone
                 code, crash = EXIT_FAILED, exc
         data = dict(_SINK)
-        early = _EARLY_DONE
+        early, lost = _EARLY_DONE, _EARLY_LOST
     finally:
-        _SINK, _REAL_OUT, _EARLY_DONE = previous, previous_out, previous_early
+        _SINK, _REAL_OUT, _EARLY_DONE, _EARLY_LOST = previous, previous_out, previous_early, previous_lost
     if early:
         # The one document is already out; a second would break "exactly one JSON document".
         doc = None
@@ -247,13 +384,11 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
         # Whatever the command managed to collect before it failed is still useful to the caller.
         if data:
             doc["data"] = data
-    try:
-        if doc is not None:
-            print(dumps(doc), file=real_out, flush=True)
-    finally:
-        # fd 1 is restored even if the print failed, so the process never keeps stdout pointed at stderr.
-        if restore is not None:
-            restore()
+    if doc is not None:
+        lost = not _write_document(real_out, doc)
+    # A caller that never got the document must not read success; a failure keeps its more precise code.
+    if lost and code == EXIT_OK:
+        code = EXIT_FAILED
     return code
 
 
@@ -283,5 +418,14 @@ def usage_failure(command: str, code: int, detail: str, *, out=None) -> int:
     """The envelope for a command line argparse rejected (argparse already printed its usage on stderr)."""
     doc = failure(command, code or EXIT_USAGE, _t("envelope.what_usage", command=command or "translate.py"),
                   detail, fix_for(EXIT_USAGE))
-    print(dumps(doc), file=out or sys.stdout)
+    restore = None
+    # Same guard as run_json: a closed or absent stdout must not turn a usage error into a traceback.
+    if _guards_stdout(out):
+        out, restore = _open_real_stdout()
+    try:
+        # The code is already nonzero (usage), so a lost document changes nothing.
+        _write_document(out or sys.stdout, doc)
+    finally:
+        if restore is not None:
+            restore()
     return int(doc["exit_code"])

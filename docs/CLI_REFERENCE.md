@@ -27,14 +27,14 @@ Companion sources: `scripts/README.md` (one row per command), `docs/analysis/cli
 
 ## Global `--json` and the `saropa-cli.v1` envelope
 
-Every hub subcommand and every `daemon` command takes `--json`: exactly one JSON document on stdout, all text for people on stderr. Exceptions: `lookup` and `mcp` (stdout is a protocol stream). Not covered by the switch: the `translate.py` rows that run i18n, benchmark and keys scripts outside the hub parser (`bench_speed` and `bench_report` have their own `--json`; others **unverified**). The guard is `scripts/.shared/hub/tests/test_cli_json.py`, which walks the real parser trees.
+Every hub subcommand and every `daemon` command takes `--json`: exactly one JSON document on stdout, all text for people on stderr. Exceptions: `lookup` and `mcp` take no `--json` because their stdout is a protocol stream (passing it is a usage error: the usage envelope, exit 2). Not covered by the switch: the `translate.py` rows that run i18n, benchmark and keys scripts outside the hub parser (`bench_speed` and `bench_report` have their own `--json`; others **unverified**). The guard is `scripts/.shared/hub/tests/test_cli_json.py`, which walks the real parser trees.
 
 ```jsonc
 {
   "schema": "saropa-cli.v1",
-  "ok": true,                      // false on any nonzero exit
+  "ok": true,                      // false on any nonzero exit (but see `daemon serve` below)
   "command": "daemon jobs list",   // the command words; a rejected command line names only the group ("daemon")
-  "exit_code": 0,                  // same value the process exits with
+  "exit_code": 0,                  // same value the process exits with (same exception)
   "data": { /* command result; null on failure (a failed command may still carry partial data) */ },
   "error": null                    // on failure: {"what", "why", "fix", "paths": [absolute paths]}
 }
@@ -45,6 +45,10 @@ Rules:
 - A command that had its own `--json` shape before the envelope keeps it (the extension parses those; `daemon status --json` is a pinned contract). A legacy shape may gain `ok` and `command`, never lose or rename a field.
 - `--format` commands accept `--json` as `--format json`. The remaining commands run wrapped: their stdout text moves to stderr and `data` carries what they reported through `envelope.add_data`.
 - The daemon group also copies its result fields to the top level of the document (`jobs` beside `data.jobs`) and writes the fix sentence twice on failure (`error.fix` and the older `error.todo`).
+- Wrapped commands (including `daemon serve|open|signals|stop`) and the usage envelope also guard file descriptor 1: output of child processes, raw writes and text left in Python's buffer go to stderr, under `translate.py`'s run log too (the log keeps a copy of the document).
+- Reader of stdout gone (`... --json | head -0`), for those same guarded documents: no traceback; a command that succeeded exits 1, one that failed keeps its code. No stdout at all (closed or absent at start): the command runs, nothing is written, the exit code is the command's result.
+- Commands that print their own JSON (legacy shapes, `--format json`, `daemon status`, `daemon jobs|logs|proposals`) are not covered by the two rules above.
+- `daemon serve --json` prints its one document as soon as the helper is up, while it keeps running: `"ok": true, "exit_code": 0, "data": {"status": "started", "pid": ..., "port": ...}`. No second document follows; the process exit code is the final result and a later failure is explained on stderr. A serve that never starts (another helper holds the lock) prints the ordinary failure envelope (exit 3).
 - A bad command line with `--json` still yields one envelope (exit 2, `why` = argparse's `error:` line). `--help` exits 0 as before.
 - Ctrl+C under `--json` gives exit 130.
 
@@ -55,7 +59,7 @@ One table for every command (`hub/envelope.py`, `EXIT_CODES`):
 | Code | Name | Meaning |
 |---|---|---|
 | 0 | `EXIT_OK` | done |
-| 1 | `EXIT_FAILED` | the command ran and refused or hit an error |
+| 1 | `EXIT_FAILED` | the command ran and refused or hit an error, or succeeded but its document could not be written (reader gone) |
 | 2 | `EXIT_USAGE` | the command line was wrong (argparse exits 2 too) |
 | 3 | `EXIT_ALREADY_RUNNING` | `daemon serve` found another helper holding the lock |
 | 4 | `EXIT_NOT_RUNNING` | no background helper answers (not running, too slow, replaced meanwhile, session file unreadable) |
