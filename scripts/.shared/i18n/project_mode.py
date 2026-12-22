@@ -109,28 +109,35 @@ def open_project(arg: str, settings_dir: str | None = None) -> Project:
     return Project(config.name, root, config, entry)
 
 
-def locale_files(project: Project, locales: Iterable[str] | None = None) -> Iterator[LocaleFile]:
+def locale_files(project: Project, locales: Iterable[str] | None = None,
+                 paths: Iterable[str] | None = None) -> Iterator[LocaleFile]:
     """Every configured language file, read through its format adapter.
 
     The language list comes from the config, never from a folder listing, so
     a missing file is reported (all keys missing) instead of skipped.
-    *locales* narrows by tag, case-insensitively.
+    *locales* narrows by tag, case-insensitively. *paths* narrows to files whose project-relative
+    path is listed (forward slashes): the pre-commit hook passes only the staged catalogs so a
+    problem in a file the commit does not touch never blocks it. An empty list selects nothing.
     """
     wanted = {x.lower() for x in locales} if locales else None
+    # Normalize to the adapter's form: forward slashes, no leading "./".
+    only = {p.replace("\\", "/").removeprefix("./") for p in paths} if paths is not None else None
     for resource in project.config.resources:
         try:
-            yield from _resource_files(project.root, resource, wanted)
+            yield from _resource_files(project.root, resource, wanted, only)
         except (base.AdapterError, KeyError, OSError) as exc:
             # Unreadable is never "nothing found".
             raise ProjectError(f"{resource.name}: {exc}") from exc
 
 
-def _resource_files(root: Path, resource, wanted: set[str] | None) -> Iterator[LocaleFile]:
-    """The language files of one resource."""
+def _resource_files(root: Path, resource, wanted: set[str] | None,
+                    only: set[str] | None = None) -> Iterator[LocaleFile]:
+    """The language files of one resource (only those in *only* when it is given)."""
     adapter = adapters.get(resource.adapter)
     refs = adapter.discover(root, resource.cfg)
     sources = [r for r in refs if r.is_source]
-    targets = [r for r in refs if not r.is_source and (wanted is None or r.locale.lower() in wanted)]
+    targets = [r for r in refs if not r.is_source and (wanted is None or r.locale.lower() in wanted)
+              and (only is None or r.path in only)]
     for ref in targets:
         read: list[list[base.Entry]] = []
         missing = False

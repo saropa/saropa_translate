@@ -68,12 +68,19 @@ fi
 # does, over this repository as a hub project. locale_catalog_check.py holds the catalog helpers
 # (missing keys, stale entries) that generate_locales.py audits with; importing it here fails the
 # commit when a change breaks them. Both live in scripts/.shared/i18n.
-if echo "$all_files" | grep -qE '(^|/)(l10n|strings|locales)/|bundle\.l10n.*\.json$|package\.nls.*\.json$'; then
-  $PY scripts/.shared/i18n/check_locale_garbage.py --project .
+# Scope: ONLY the catalogs staged in this commit are scanned (--files), never the whole repo. Why: a
+# repo-wide scan let an old finding in a catalog the commit never touched (for example a fullwidth
+# comma in another language) block every unrelated commit. Existing findings are the hub's repair
+# pipeline's job (normalize_fullwidth_punct), not a commit gate on files nobody changed.
+locale_files=$(echo "$all_files" | grep -E '(^|/)(l10n|strings|locales)/.*\.json$|bundle\.l10n.*\.json$|package\.nls.*\.json$')
+if [ -n "$locale_files" ]; then
+  # xargs batches paths (Windows command-line limit); NUL delimiters keep spaces intact.
+  # shellcheck disable=SC2086
+  printf '%s\n' "$locale_files" | tr '\n' '\0' | xargs -0 $PY scripts/.shared/i18n/check_locale_garbage.py --project . --files
   lg_status=$?
   if [ "$lg_status" -ne 0 ]; then
     echo ""
-    echo "Commit blocked: a locale catalog holds leaked prompt text, a loop, or the wrong script (see above)."
+    echo "Commit blocked: a staged locale catalog holds leaked prompt text, a loop, or the wrong script (see above)."
     exit "$lg_status"
   fi
   (cd scripts/.shared/i18n && $PY -c "import locale_catalog_check")

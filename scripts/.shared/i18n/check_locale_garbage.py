@@ -319,13 +319,13 @@ def scan_extension(ext: Path, locales: list[str] | None = None) -> list[tuple[st
     return rows
 
 
-def scan_project(project, locales: list[str] | None = None) -> dict:
-    """The ``locale-garbage.v1`` document of one hub project (read only)."""
+def scan_project(project, locales: list[str] | None = None, paths: list[str] | None = None) -> dict:
+    """The ``locale-garbage.v1`` document of one hub project (read only); *paths* limits it to those files."""
     import project_mode  # lazy: the old target mode must not need the hub
 
     findings: list[dict] = []
     checked = found = 0
-    for item in project_mode.locale_files(project, locales):
+    for item in project_mode.locale_files(project, locales, paths):
         language = project_mode.base_language(item.ref.locale)
         for entry in item.entries:
             # A missing value is the missing-key check's concern.
@@ -341,12 +341,12 @@ def scan_project(project, locales: list[str] | None = None) -> dict:
             "findings": findings, "findings_truncated": found > len(findings)}
 
 
-def run_project(args, locales: list[str] | None) -> int:
+def run_project(args, locales: list[str] | None, paths: list[str] | None = None) -> int:
     """``--project``: scan a hub project and print the findings; writes nothing."""
     import project_mode  # lazy, as above
 
     try:
-        doc = scan_project(project_mode.open_project(args.project, args.settings_dir), locales)
+        doc = scan_project(project_mode.open_project(args.project, args.settings_dir), locales, paths)
     except (project_mode.ProjectError, OSError, ValueError) as exc:
         return project_mode.fail(f"check_locale_garbage: {exc}")
     if args.json:
@@ -366,6 +366,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--project", help="check a project: its folder or registered name")
     ap.add_argument("--settings-dir", help="the tool's data folder (for --project)")
     ap.add_argument("--json", action="store_true", help="print the result as JSON (with --project)")
+    # Why: the pre-commit hook must judge only what the commit changes; a bad string in an
+    # untouched catalog is the hub's repair job, never a reason to block an unrelated commit.
+    ap.add_argument("--files", nargs="+", metavar="PATH",
+                    help="with --project: check only these catalog files (project-relative paths)")
     ap.add_argument("--locales", default="", help="comma-separated subset (default: all)")
     args = ap.parse_args(argv)
     # Findings echo non-Latin text; a cp1252 console would crash on it, which
@@ -377,9 +381,11 @@ def main(argv: list[str] | None = None) -> int:
         # Two different things to check: refuse rather than silently pick one.
         if args.root:
             ap.error("use --project or --root, not both")
-        return run_project(args, locales)
+        return run_project(args, locales, args.files)
     if args.json:
         ap.error("--json needs --project")
+    if args.files:
+        ap.error("--files needs --project")
     # Refuse an unset or protected target before reading anything.
     root = target_paths.require_target("check_locale_garbage", args.root or str(EXT))
     rows = scan_extension(root, locales)
