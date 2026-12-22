@@ -362,6 +362,23 @@ describe("engines screen: models, upgrade and engines", () => {
     assert.equal(byClass(l.screen, "kit-confirm").length, 0);
   });
 
+  // Regression: the notice of a Make Default clicked on a model-table row was drawn only at the top of the page.
+  it("a make default notice of a table row's click is drawn in the table's card, not at the top", () => {
+    const change = { version: "Qwen 3.5, 9B", anchor: "table",
+      undo: { op: "undoDefault", args: { tag: "qwen3:8b" }, label: "engines.default_changed.undo", params: { version: "Qwen 3, 8B" }, gate: "write" },
+      dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" } };
+    const l = showingModels("trial", { defaultChange: change });
+    const notes = byClass(l.screen, "engines-default-changed");
+    assert.equal(notes.length, 1, "said once");
+    assert.ok(notes[0].textContent.includes("Default is now Qwen 3.5, 9B"));
+    // Its parent chain holds the table part, not the top "changed" part.
+    let inTop = false;
+    for (let at: any = notes[0]; at; at = at.parentNode) {
+      if (String(at.className || "").includes("engines-part-changed")) { inTop = true; }
+    }
+    assert.equal(inTop, false);
+  });
+
   it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
     const card = byClass(showingModels("download").screen, "engines-upgrade")[0];
     const classes = String(card.className || card.getAttribute?.("class") || "");

@@ -618,6 +618,20 @@ describe("engines actions", () => {
     assert.notEqual(c.runs[1].ownerGo, true);
   });
 
+  // Regression: Use This Model / Make Default on a Models-tab row showed its notice only in the top part of the page,
+  // far from the row, so the click looked like it did nothing. The notice now remembers the card of the click.
+  it("the make default notice names the card the click was made in, so the screen draws it there", async () => {
+    const c = context("trial");
+    c.ctx.anchor = "table";
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);
+    assert.equal((controller.state(c.ctx) as EnginesView).defaultChange?.anchor, "table");
+    // A click with no known card (or one outside the cards that can hold it) falls back to the table, never to nothing.
+    const d = context("trial");
+    d.ctx.anchor = "somewhere-else";
+    await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, d.ctx);
+    assert.equal((controller.state(d.ctx) as EnginesView).defaultChange?.anchor, "table");
+  });
+
   it("the make default notice clears on Dismiss and on the next change; a failed save leaves none", async () => {
     const c = context("trial");
     await controller.handle("makeDefault", { tag: "qwen3.5:9b" }, c.ctx);

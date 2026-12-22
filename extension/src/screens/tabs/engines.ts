@@ -326,6 +326,8 @@ export interface DefaultChange {
   undo: ViewAction | null;
   /** Dismiss the notice (clears the Undo too). */
   dismiss: ViewAction;
+  /** The card the click was made in, so the screen draws the notice there; null: the top part of the page. */
+  anchor?: DefaultCard | null;
 }
 
 /** The cards a default change can be clicked in: every download card, and the follow-up section (Go Back). */
@@ -366,6 +368,12 @@ interface DefaultChangeMemory {
    * saved by an older build: then the Undo is offered as before.
    */
   tag?: string;
+  /**
+   * The card the click was made in. Fix: the success notice was always drawn in the top part of the page, so a click
+   * on a row of the model table, far below, showed nothing next to the button and read as "does nothing". The notice
+   * now opens in the card of the click. Absent in memory saved by an older build: then the top part is used.
+   */
+  anchor?: DefaultCard;
 }
 
 /** The result line under Read Model Licenses: the two counts, or the words of a refused start. */
@@ -1430,7 +1438,8 @@ async function finishDefaultChange(ctx: TabContext, saved: RunOutcome, llamaInUs
     ctx.memory[LLAMA_KEPT] = { anchor, reason: released.message || released.summary, log: released.log, change } satisfies LlamaKeptMemory;
     return;
   }
-  ctx.memory[DEFAULT_CHANGE] = change;
+  // The notice remembers the card of the click (read above, before the second run) so it opens beside the button.
+  ctx.memory[DEFAULT_CHANGE] = { ...change, anchor };
 }
 
 /** Try Again of that failure: only the second half runs again, since the default is already saved. */
@@ -1615,6 +1624,7 @@ function defaultChangeView(ctx: TabContext): DefaultChange | null {
     undo: current && m.previousTag && m.previousVersion
       ? { op: "undoDefault", args: { tag: m.previousTag }, label: "engines.default_changed.undo", params: { version: m.previousVersion }, gate: "write" } : null,
     dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" },
+    anchor: m.anchor ?? null,
   };
 }
 
