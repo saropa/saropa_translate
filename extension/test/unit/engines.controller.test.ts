@@ -338,6 +338,8 @@ describe("engines view: models and the upgrade", () => {
   it("after a default change: Go Back, Remove the old model (ends Go Back), and the old-text count", () => {
     const f = view("changed").followUps!;
     assert.equal(f.goBack?.op, "goBack");
+    // The sentence above the button names both models, so Go Back is never a bare "go back to X".
+    assert.ok(f.goBackWhy && f.goBackWhy.current && f.goBackWhy.previous, "Go Back explains what it goes back from");
     assert.equal(f.remove[0].action.args?.tag, "qwen3:8b");
     assert.equal(f.remove[0].endsGoBack, true);
     assert.equal(f.oldTexts, 1234);

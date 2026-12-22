@@ -638,6 +638,12 @@
           // Fix: with no target the command opened Check > Overview, not Review.
           onClick: function () { ctx.command("saropaTranslate.openScreen", "review"); } })]));
     }
+    // Fix: the Go Back button said only "Go Back to X". This sentence says what is the default now, why a way back
+    // exists (a Make Default replaced the earlier model) and what the one button does, in the same card.
+    if (f.goBack && f.goBackWhy) {
+      parts.push(el("p", { class: "engines-go-back-why", text: ctx.t(f.goBackWhy.auto ? "engines.follow.go_back_why_auto" : "engines.follow.go_back_why",
+        { current: f.goBackWhy.current, previous: f.goBackWhy.previous }) }));
+    }
     const actions = [];
     if (f.goBack) { actions.push(actionButton(ctx, view, f.goBack)); }
     f.remove.forEach(function (r) {

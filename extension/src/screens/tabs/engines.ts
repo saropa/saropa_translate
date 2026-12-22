@@ -297,6 +297,12 @@ export interface OllamaTooOld {
 
 /** After a default change: go back, remove the old model, find texts made by the old one. */
 export interface FollowUps {
+  /**
+   * Plain sentence facts for the Go Back button: the model that is the default now, the one Go Back returns to and
+   * whether that one was the automatic pick. Null when no Go Back is offered. Fix: the button read "Go Back to X"
+   * with no word on what it went back from or why.
+   */
+  goBackWhy: { current: string; previous: string; auto: boolean } | null;
   goBack: ViewAction | null;
   remove: { action: ViewAction; endsGoBack: boolean }[];
   oldTexts: number | null;
@@ -909,6 +915,9 @@ function followUps(data: EnginesData): FollowUps | null {
   const prev = cli.rollback?.previous?.version || null;
   const goBack = cli.rollback?.available && prev
     ? { op: "goBack", label: "engines.action.go_back", params: { version: versionOf(cli, prev) }, gate: "write" as const } : null;
+  // The explanation names both models; auto is true when the remembered default was the tool's own automatic pick.
+  const goBackWhy = goBack && prev
+    ? { current: versionOf(cli, cli.default.tag), previous: versionOf(cli, prev), auto: cli.rollback?.previous?.auto === true } : null;
   const remove = (cli.removable || []).map((r) => ({
     // "from" tells the anchor this click came from the follow-up section; a model row's menu sends none.
     action: { op: "remove", args: { tag: r.tag, from: "follow" }, label: r.frees_text ? "engines.action.remove_frees" : "engines.action.remove",
@@ -920,7 +929,7 @@ function followUps(data: EnginesData): FollowUps | null {
   if (!goBack && !remove.length && !oldTexts) {
     return null;
   }
-  return { goBack, remove, oldTexts };
+  return { goBackWhy, goBack, remove, oldTexts };
 }
 
 /** The model fields of a row with no model of its own. */

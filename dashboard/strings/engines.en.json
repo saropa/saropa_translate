@@ -171,6 +171,8 @@
   "engines.follow.old_texts.one": "{count} text was made by an older model.",
   "engines.follow.old_texts.other": "{count} texts were made by an older model.",
   "engines.follow.open_review": "Open Review",
+  "engines.follow.go_back_why": "The default model was changed from {previous} to {current} by Make Default. If {current} gives worse results, Go Back to {previous} makes it the default again.",
+  "engines.follow.go_back_why_auto": "The default model was changed from {previous}, the automatic pick for this PC's graphics card, to {current} by Make Default. Go Back makes the automatic pick the default again.",
   "engines.follow.ends_go_back": "Go Back is no longer offered after this.",
   "engines.engines.title": "Online engines and service keys",
   "engines.folderrow.ollama_models": "Ollama model folder",
