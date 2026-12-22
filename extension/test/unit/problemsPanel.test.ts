@@ -215,14 +215,40 @@ describe("problems panel: controller", () => {
     assert.equal(ruleOfNote(""), "settings_note");
   });
 
-  it("a failed result keeps the entries; other kinds are ignored", () => {
+  /** A failed result that carries the ok result "x" as its last good one (what the scheduler really stores). */
+  const failedAfterOk: CheckResult = { ...failed, lastGood: { at: "x", data: doc() } };
+
+  it("a failed result keeps the entries it shares with the tab's last good rows; other kinds are ignored", () => {
     const { c, calls } = make();
     c.onResult(ok(), FOLDER);
     const before = calls.length;
-    c.onResult(failed, FOLDER);
+    c.onResult(failedAfterOk, FOLDER);
     c.onResult({ kind: "prereq", at: "z", ok: true, data: {}, lastGood: null } as CheckResult, FOLDER);
     assert.equal(calls.length, before, "nothing cleared or replaced");
     assert.ok(c.targetOf("p-0000000000000001"), "the quick fix still works on the kept entries");
+  });
+
+  it("a failed result with no last good rows clears the entries, so the panel never shows more than the tab", () => {
+    const { c, calls } = make();
+    c.onResult(ok(), FOLDER);
+    c.onResult(failed, FOLDER);
+    assert.equal(calls.at(-1)!.kind, "clear");
+    assert.equal(c.targetOf("p-0000000000000001"), null, "no quick fix on cleared entries");
+  });
+
+  it("a failed result alone (nothing held) lists nothing", () => {
+    const { c, calls } = make();
+    c.onResult(failed, FOLDER);
+    // The first result for a folder clears once (new folder); nothing is ever listed.
+    assert.ok(!calls.some((x) => x.kind === "replace"));
+  });
+
+  it("a failed result whose last good rows are not the held ones lists those rows, as the tab does", () => {
+    const { c, calls } = make();
+    // At start-up the stored result is the failure itself, with the earlier good check beside it.
+    c.onResult(failedAfterOk, FOLDER);
+    assert.equal(calls.at(-1)!.kind, "replace");
+    assert.ok(c.targetOf("p-0000000000000001"));
   });
 
   it("a folder change clears; a refresh of the same folder keeps", () => {

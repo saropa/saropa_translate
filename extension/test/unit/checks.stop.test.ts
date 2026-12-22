@@ -96,8 +96,10 @@ describe("the wall-clock watchdog", () => {
     assert.ok(r.events.includes("history:null"), "screens are told the run ended");
     const res = r.s.get("history")!;
     assert.equal(res.ok, false);
-    assert.match(res.error!.line, /Progress over time did not finish/);
-    assert.match(res.error!.line, /Press Refresh to try again/);
+    // The check's own timeout wording (what, why, when it reruns, what to do), not a translation-run cause card.
+    assert.match(res.error!.line, /Progress over time took longer than/);
+    assert.match(res.error!.line, /press Refresh/);
+    assert.equal(res.error!.cause, undefined, "no run-style timeout cause on a stopped check");
     assert.equal(r.killed.length, 1, "the hung child was ended");
   });
 

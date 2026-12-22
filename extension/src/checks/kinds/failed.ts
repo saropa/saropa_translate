@@ -11,7 +11,9 @@
  * It runs at start-up and after every project check, which follows every ended run, so a report is ready on
  * Check > Problems (the Failed translations card) after each run and check without a click.
  */
-import { CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { t } from "../../errorReport";
+import { failureLine } from "../failureReason";
+import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
 
 /** One saved report (failed-report-result.v1 `reports[]`), newest first. */
 export interface FailedReportFile {
@@ -53,10 +55,13 @@ export interface FailedReport {
 }
 
 /** Read the answer; anything not failed-report-result.v1 is a failure with one plain line. */
-export function parseFailed(json: unknown, stderr: string): FailedReport {
+export function parseFailed(json: unknown, stderr: string, out?: CliResult): FailedReport {
   const doc = json as FailedReport | null;
   if (!doc || doc.schema !== "failed-report-result.v1" || !doc.counts || !Array.isArray(doc.reports) || !Array.isArray(doc.preview)) {
-    throw new CheckFailed("The failed translations report could not be made.", stderr);
+    // Fix: one fixed sentence hid whether the command timed out, crashed or answered with something else. With the
+    // command's result at hand the line names the cause (timeout, crash, no answer) and the fix; the card shows it alone.
+    const subject = t("The failed translations report");
+    throw new CheckFailed(out ? failureLine(out, subject) : t("The failed translations report could not be made."), stderr);
   }
   return { ...doc, unread: Array.isArray(doc.unread) ? doc.unread : [] };
 }
@@ -68,7 +73,7 @@ export async function runFailed(ctx: CheckContext): Promise<FailedReport> {
     throw new CheckFailed("No folder is open.");
   }
   const out = await ctx.cli(["failed_report", ctx.project.folder, "--json"]);
-  return parseFailed(out.json, out.stderr);
+  return parseFailed(out.json, out.stderr, out);
 }
 
 // Start-up and after every project check: a run's end asks for that check, so the report follows every run.

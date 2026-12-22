@@ -62,6 +62,8 @@
 
   // The group id of the short-label warnings (severity and kind, as the check counts them).
   const LABEL_GROUP = "warning:short_label";
+  // The kinds Keep All covers (the extension's KEEP_ALL_KINDS): english_left_untranslated, unreadable_text, short_label_suspicious.
+  const KEEP_KINDS = ["english_left", "garbage", "short_label"];
   // Texts listed per step in one language of the Missing view. Fix: the Missing kind drew every listed
   // text (up to 500) as a full card inside one list group, so a project with thousands of untranslated
   // texts built tens of thousands of nodes and closing the group froze the screen. Now a language's
@@ -1797,6 +1799,30 @@
     }
 
     /**
+     * One failure line of a card: the reason sentence, then Open Log, Copy Path and Try Again as ONE wrapping group.
+     * Fix: the line was a 3-column grid with four children, so the Open Log pair wrapped onto its own row; here the
+     * actions share a flex-wrap cell and move together. `reason` is the check's own sentence (what, why, what to do);
+     * `unknownKey` words a failure that gave none. A failure with no log says so and what to do, never a bare gap.
+     */
+    function failureLine(reason, unknownKey, logRef, withStatus) {
+      const actions = [];
+      if (logRef) {
+        actions.push(kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(logRef); } }));
+      }
+      actions.push(retryButton());
+      const body = [el("span", { class: "pr-text", text: reason || t(unknownKey) })];
+      // No log was written: the line says where the next failure's log appears, instead of leaving the reader to look.
+      if (!logRef) {
+        body.push(el("span", { class: "pr-text kit-muted", text: t("problems.failed.no_log") }));
+      }
+      return el("div", { class: "pr-line pr-line-failure", role: "status" }, [
+        withStatus ? kit.status({ level: "problem", compact: true }).node : null,
+        el("div", { class: "pr-line-reason" }, body),
+        el("div", { class: "pr-line-actions" }, actions)]);
+    }
+
+    /**
      * Failed translations (owner, 2026-12-13: "an easy way ... to see reports (automatically created) that I can give to
      * an AI (etc) for manual translation & fixing"). The report is made by itself after every check; the card says how
      * many texts failed, shows the first few, and hands the report over: Copy for AI (the blue step when texts failed and
@@ -1815,13 +1841,9 @@
       if (!show) { return; }
       const children = [];
       if (f.state === "failed") {
-        children.push(el("div", { class: "pr-line", role: "status" }, [
-          kit.status({ level: "problem", compact: true }).node,
-          el("span", { class: "pr-text", text: t("problems.failed.failed_line", { reason: f.error || "" }) }),
-          f.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            onClick: function () { ctx.openRef(f.logRef); } }) : null,
-          // Fix (every problem fixable): a report that could not be made had Open Log only; a new check makes it again.
-          retryButton()]));
+        // Fix: the reason is the check's own sentence (what, why, what to do) and stands alone; it used to sit inside
+        // "could not be made: {reason}", which said the same thing twice.
+        children.push(failureLine(f.error, "problems.failed.reason_unknown", f.logRef, true));
       }
       if (f.items > 0) {
         children.push(el("p", { text: tp("problems.failed.text", f.items, { languages: kit.number(f.languages) }) }));
@@ -1922,11 +1944,8 @@
       if (!show) { return; }
       const children = [];
       if (h.state === "failed" || h.error) {
-        children.push(el("div", { class: "pr-line", role: "status" }, [
-          el("span", { class: "pr-text", text: t("problems.brief.list_failed", { reason: h.error || "" }) }),
-          h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            onClick: function () { ctx.openRef(h.logRef); } }) : null,
-          kit.button({ label: t("problems.brief.refresh"), kind: "secondary", icon: "refresh", onClick: function () { ctx.send({ type: "refresh" }); } })]));
+        // Fix: the reason stands alone (see drawFailed); Try Again is the same refresh as before, named like the other cards.
+        children.push(failureLine(h.error, "problems.brief.reason_unknown", h.logRef, false));
       }
       if (moved) {
         children.push(el("p", { class: "kit-muted", text: tp("problems.guided.moved", moved) }));
@@ -2582,7 +2601,7 @@
           tone: g.kind === MAYBE_USED || g.severity === "broken" ? null : SEVERITY_TONES[g.severity],
           count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count),
           // History open keeps the per-row Fix of a filtered view; otherwise each cause carries its own one button.
-          fix: view.history ? groupFix(mine) : null, action: view.history ? null : causeButton(g), rows: mine.map(toRow) };
+          fix: view.history ? groupFix(mine) : null, action: view.history ? null : [causeButton(g), keepButton(g)], rows: mine.map(toRow) };
         // Fix: a cause the check counted but whose texts were not listed yet (a big project's list is cut) vanished, so
         // 3,847 broken texts were not on the screen at all. A group with a count stays, also while its rows load.
       }).filter(function (g) { return g.rows.length || g.count; });
@@ -2602,6 +2621,20 @@
       }
       return kit.button({ label: t("problems.cause.hand_over"), kind: "secondary", icon: "export", title: t("problems.cause.hand_over_tip"),
         onClick: function () { ctx.op("export", { filters: { severity: g.severity, kind: g.kind } }); } });
+    }
+
+    /**
+     * Keep All for a rule code (english_left_untranslated, unreadable_text, short_label_suspicious): keeps every text of the
+     * group as it is, or with a language chosen only that language's, through the same "It's Fine" records as the row button.
+     * It runs on the click and the result line offers Undo (no question). Null when changes are off, for another kind, or
+     * while a search narrows the list (the action covers the whole kind, not the matches).
+     */
+    function keepButton(g) {
+      if (writeOff() || view.search || KEEP_KINDS.indexOf(g.kind) < 0) { return null; }
+      const label = view.locale ? t("problems.keep.language", { language: languageName(view.locale) })
+        : tp("problems.keep.group", g.count, { count: kit.number(g.count) });
+      return kit.button({ label: label, kind: "secondary", icon: "check", title: t("problems.keep.tip"),
+        onClick: function () { ctx.op("keepKind", { kind: g.kind, locale: view.locale || null }); } });
     }
 
     /**
@@ -2674,8 +2707,9 @@
       // Fix: the button was left out while any question was open; it stays now (a click replaces the question).
       const action = wide ? kit.button({ label: tp("problems.labels.dismiss", group.count), icon: "check",
         onClick: function () { ctx.op("dismissLabels"); } }) : null;
+      // Narrowed to one language, Keep All offers that language's labels (the all-languages button above is not shown).
       return { id: group.id, title: t("problems.kind.short_label"), detail: t("problems.meaning.short_label"), tone: "warn",
-        count: count, action: action, rows: mine.map(toRow) };
+        count: count, action: [action, wide ? null : keepButton(group)], rows: mine.map(toRow) };
     }
 
     /**

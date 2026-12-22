@@ -126,3 +126,39 @@ def baseline_items(root: Path, config, hub: Path) -> list:
     judged = catalogs.read(root, config, previous={}, incremental=False)
     drop_dismissed(judged, root, hub)
     return [Item(x.resource, x.key, x.locale, x.value, _Finding()) for x in of(judged)]
+
+
+@dataclass(frozen=True)
+class Kept:
+    """One validator finding of a judged text, as the bulk "keep as is" records it: the text and the check."""
+
+    label: Label
+    check: str
+
+
+def findings_of(judged: catalogs.Catalogs, *, kind: str | None = None, check: str | None = None,
+                locales: frozenset[str] = frozenset()) -> list[Kept]:
+    """Every validator finding of *kind* (or of the one *check*), once per (text, check), optionally for some languages.
+
+    Why: the short-label and outdated warnings have a check id of their own (``OWN_CHECKS``), but the other
+    kinds (english_left, garbage) are validator findings with many check ids. "Keep as is" for a whole rule code
+    must accept each text's own check ids, because ``drop_dismissed`` removes a finding only when its own id is
+    accepted for that exact text. *check* is the Undo's way in: it names the one id a record was made with.
+    Findings with no value (a missing text has none) are skipped: there is no exact text to keep.
+    """
+    found: dict[tuple[StringId, str], Kept] = {}
+    for pair in judged.pairs:
+        # A language filter keeps the action inside the language whose card the person clicked.
+        if locales and pair.locale not in locales:
+            continue
+        for item in pair.result["findings"]:
+            if not item.get("value"):
+                continue
+            # The kind is worked out from the check and its span, exactly as the project check groups its rows.
+            if check is not None and item["check_id"] != check:
+                continue
+            if kind is not None and K.kind_of(item["check_id"], item.get("span_kind")) != kind:
+                continue
+            label = Label(pair.path, item["key"], pair.locale, item["value"])
+            found.setdefault((label.sid, item["check_id"]), Kept(label, item["check_id"]))
+    return list(found.values())

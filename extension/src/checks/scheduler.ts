@@ -334,7 +334,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
         reportError("check output not json", err, { quiet: true, severity: "warning", command: [file, ...args].join(" "),
           exitCode: code, stderrTail: stdout.slice(0, 1000),
           what: t("A check printed an answer that could not be read."),
-          todo: t("Open the log to see what it printed.") });
+          todo: t("Open [the log](log:last) to see what it printed.") });
       }
       // A check command that crashed prints the hub's crash envelope (hub/crash.py, exit code 70) instead of its answer; its
       // plain what and why become the cause when no cause line named one, so the card reads words, not a traceback tail.
@@ -358,7 +358,7 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
             ...(diag.lastStep ? { lastStep: diag.lastStep } : {}), stderrTail: diag.stderrLines.join("\n") || stderr, severity: "warning",
             what: t("A check command did not finish."),
             why: reason === "timeout" ? t("It did not answer within {minutes} minutes and was stopped.", { minutes: String(Math.round(o.timeoutMs / 60000)) }) : undefined,
-            todo: t("Open the log to see the command, the step it stopped in and its last output.") });
+            todo: t("Open [the log](log:last) to see the command, the step it stopped in and its last output.") });
       }
       resolve({ code, stdout, stderr, json, reason, diag, ...(cause ? { cause } : {}) });
     };
@@ -1196,9 +1196,9 @@ export class Scheduler {
         // Fix: a non-CheckFailed error said only "The check did not finish." with no reason; it now names the exit code of
         // the command that failed (or the internal error) and the next step, so the card is never a dead end.
         const generic = lastDiag && typeof lastDiag.exitCode === "number"
-          ? t("{name} did not finish: its command ended with exit code {code}. Open the log to see the command and its last output, then press Refresh to run it again.",
+          ? t("{name} did not finish: its command ended with exit code {code}. Open [the log](log:last) to see the command and its last output, then press Refresh to run it again.",
             { name: checkName(kind, t), code: String(lastDiag.exitCode) })
-          : t("{name} did not finish because of an internal error. Open the log for the details, then press Refresh to run it again.", { name: checkName(kind, t) });
+          : t("{name} did not finish because of an internal error. Open [the log](log:last) for the details, then press Refresh to run it again.", { name: checkName(kind, t) });
         const line = timedOut ? timeoutLine(kind, waitMinutes) : err instanceof CheckFailed ? raw : generic;
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
         // The last progress line says where a check that did not answer stopped, so the log shows more than "timeout".

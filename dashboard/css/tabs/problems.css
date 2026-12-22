@@ -117,6 +117,16 @@
   gap: 8px;
   align-items: baseline;
 }
+/* A failure line: status icon, the reason, and ONE actions group (Open Log, Copy Path, Try Again). The 3-column grid
+   above put the Open Log pair on its own row; flex-wrap lets the whole group drop below the reason together. */
+.pr-line.pr-line-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pr-line-failure .pr-line-reason { flex: 1 1 24ch; min-width: 0; display: grid; gap: 2px; }
+.pr-line-failure .pr-line-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pr-label { color: var(--screen-muted); font-size: var(--text-small); }
 .pr-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* The changed part of a value, before and after a safe fix. */

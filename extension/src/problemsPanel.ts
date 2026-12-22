@@ -354,6 +354,8 @@ export interface PanelSink {
  */
 export class PanelController {
   private folder: string | null = null;
+  /** The `at` of the result whose entries are listed now; null while none are. Decides if a failure changes the list. */
+  private heldAt: string | null = null;
   /** The quick fix's target per entry code, for the newest entries. */
   private targets = new Map<string, ShowTarget>();
   /**
@@ -383,15 +385,38 @@ export class PanelController {
       this.clear();
       return;
     }
-    // A failed check keeps the last good entries (the panel never empties on a hiccup); no folder lists nothing.
-    if (!result.ok || !result.data || !folder) {
+    // No folder lists nothing.
+    if (!folder) {
       return;
     }
-    const doc = result.data as ProjectCheck;
+    // Fix (bugs/check_problems_tab_timeout.md section 3): a failed check kept whatever entries the panel held, while the
+    // Problems tab drew the scheduler's last good rows, so the two could disagree (thousands of entries here, an empty
+    // tab there). A failed result now lists exactly what the tab draws: its last good data. When the scheduler holds
+    // none, the held entries belong to a result nobody can show or explain, so they go instead of posing as current.
+    const source: { at: string; data: unknown } | null = result.ok ? result : result.lastGood;
+    if (!result.ok) {
+      if (!source) {
+        // The tab has no rows to show; the panel must not show older ones. The card there says why and how to retry.
+        if (this.heldAt !== null) {
+          this.clear();
+        }
+        return;
+      }
+      // The held entries already are those rows: nothing to redraw (a hiccup never flickers the panel).
+      if (source.at === this.heldAt) {
+        return;
+      }
+    }
+    if (!source || !source.data) {
+      return;
+    }
+    const doc = source.data as ProjectCheck;
     // Early states (no files, only English) still carry settings notes and unused texts; a failed document is never listed.
     if (doc.state === "failed") {
       return;
     }
+    // Remembered so a later failure can tell whether the held entries are the ones the tab shows.
+    this.heldAt = source.at;
     const entries = panelEntries(doc, choices, folder, this.t);
     this.targets = new Map(entries.map((e) => [e.code, e.target]));
     this.byPlace = new Map(entries.map((e) => [placeKey(e.line, e.message), e.target]));
@@ -434,6 +459,8 @@ export class PanelController {
   }
 
   private clear(): void {
+    // Nothing is listed any more, so no result's entries are held.
+    this.heldAt = null;
     this.targets.clear();
     this.byPlace.clear();
     this.fixByPlace.clear();

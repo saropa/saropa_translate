@@ -299,6 +299,30 @@ describe("Problems view model", () => {
     assert.equal(doc.error!.line, "A translation file cannot be read.");
   });
 
+  it("a failed check with last good rows says the rows are from an earlier check, and what to do, without the save-file advice", () => {
+    const good = fixture<ProjectCheck>("project-check.ok.json");
+    const failed: CheckResult<ProjectCheck> = { kind: "project", at: LATER, ok: false, data: null, lastGood: { at: AT, data: good },
+      error: { line: "The project check took longer than 10 minutes and was stopped.", log: "D:\\my_app\\reports\\x.log" } };
+    const s = rig({ checks: { project: failed } }).state();
+    assert.equal(s.stale, true);
+    assert.match(s.error!.fix!, /earlier check/);
+    assert.match(s.error!.fix!, /Try Again/);
+    assert.doesNotMatch(s.error!.fix!, /Save the translation file/);
+    assert.equal(s.error!.cause, undefined, "a check timeout carries no translation-run cause card");
+  });
+
+  it("a failed check with no earlier good result shows no rows, not stale, and a fix that names Try Again", () => {
+    const failed: CheckResult<ProjectCheck> = { kind: "project", at: LATER, ok: false, data: null, lastGood: null,
+      error: { line: "The project check took longer than 10 minutes and was stopped." } };
+    const s = rig({ checks: { project: failed } }).state();
+    assert.equal(s.status, "failed");
+    assert.equal(s.stale, false);
+    assert.equal(s.rows.length, 0);
+    assert.match(s.error!.fix!, /Try Again/);
+    assert.doesNotMatch(s.error!.fix!, /Save the translation file/);
+    assert.equal(s.error!.logRef, null, "no log: the card says so itself");
+  });
+
   it("counts broken texts, and warnings too when the gear option says so, with the matching status", () => {
     const r = rig();
     assert.equal(controller.count(r.ctx), 9);
@@ -1009,6 +1033,24 @@ describe("Problems: suspicious short labels", () => {
     assert.equal(r.runs.length, 1);
     assert.deepEqual(r.runs[0].args.slice(0, 3), ["findings", "accept", "--all"]);
     assert.equal(r.state().undos.length, 1);
+  });
+
+  // Keep All for a rule code: one run on the click (no question), scoped to a language, Undo per check id.
+  it("Keep All runs once with --kind and --locale, offers Undo, and ignores a kind it does not cover", async () => {
+    const r = rig({ checks: checks(), outcome: () => ({ json: { schema: "dismiss.v1", check: null, kind: "english_left",
+      items: [{ resource: "lib/l10n/app_de.arb", key: "ok", locale: "de", check: "english.leftover" },
+        { resource: "lib/l10n/app_de.arb", key: "go", locale: "de", check: "english.bracketed" }] } }) });
+    await controller.handle("keepKind", { kind: "english_left", locale: "de" }, r.ctx);
+    assert.equal(r.confirms.length, 0);
+    assert.equal(r.runs.length, 1);
+    assert.deepEqual(r.runs[0].args.slice(0, 7), ["findings", "accept", "--all", "--kind", "english_left", "--locale", "de"]);
+    assert.equal(r.state().undos.length, 1);
+    // Undo takes each check id back with its own run.
+    await controller.handle("undo", {}, r.ctx);
+    assert.deepEqual(r.runs.slice(1).map((x) => x.args[x.args.indexOf("--check") + 1]).sort(), ["english.bracketed", "english.leftover"]);
+    // A kind the action does not cover is never run.
+    await controller.handle("keepKind", { kind: "plural_broken", locale: null }, r.ctx);
+    assert.equal(r.runs.length, 3);
   });
 });
 

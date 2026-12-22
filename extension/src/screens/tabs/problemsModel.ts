@@ -147,6 +147,19 @@ export function dismissLabelArgs(project: string, selectFile: string | null, rea
     "--format", "json", "--", project];
 }
 
+/** The rule codes' kinds the bulk Keep All covers: english_left_untranslated, unreadable_text, short_label_suspicious. */
+export const KEEP_ALL_KINDS: readonly string[] = ["english_left", "garbage", "short_label"];
+
+/**
+ * `findings accept <project> --all --kind KIND [--locale TAG]`: keep every text of one rule code as it is (dismiss.v1),
+ * in one language or in all. The same "It's Fine" records as the per-row button, so the same Undo takes them back
+ * (`restoreLabelArgs`, one run per check id the result names).
+ */
+export function keepKindArgs(project: string, kind: string, locale: string | null, reason: string): string[] {
+  return ["findings", "accept", "--all", "--kind", kind, ...(locale ? ["--locale", locale] : []), "--reason", reason,
+    "--format", "json", "--", project];
+}
+
 /** `findings unaccept <project> --select FILE`: the undo (named like the accept, for the same reason). */
 export function restoreLabelArgs(project: string, selectFile: string, check: string = OWN_CHECK_KINDS[LABEL_KIND]): string[] {
   return ["findings", "unaccept", "--select", selectFile, "--check", check, "--format", "json", "--", project];
@@ -167,11 +180,12 @@ export function dismissedItems(json: unknown): LabelItem[] {
   if (doc?.schema !== "dismiss.v1" || !Array.isArray(doc.items)) {
     return [];
   }
-  // Every item of one document carries the document's check, so a mixed Undo takes each back with its own.
+  // An item names its own check (a whole-kind keep records several ids); an older document names one for all items.
   const check = typeof doc.check === "string" ? doc.check : OWN_CHECK_KINDS[LABEL_KIND];
   return doc.items.filter((i) => i && typeof i === "object").map((i) => {
     const x = i as Record<string, unknown>;
-    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? ""), check };
+    return { resource: String(x.resource ?? ""), key: String(x.key ?? ""), locale: String(x.locale ?? ""),
+      check: typeof x.check === "string" && x.check ? x.check : check };
   });
 }
 

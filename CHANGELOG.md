@@ -42,6 +42,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 ### Added
 
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has a Copy Path button beside it that puts the same absolute path on the clipboard and says "Copied" on the button (or the card's own line when the click redraws it).
+- Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 
 ### Fixed
 
@@ -53,6 +54,9 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Open Log and the other row controls in Activity now sit on the same line as the title and status, trailing the row, for running, waiting and finished jobs alike; a narrow sidebar wraps them below.
 - A failed project check is now explained in the Files card itself (what failed, why, Open Log, Check Again) instead of pointing at the Translate tab, and failure logs now carry the command, folder, child process id, exit code or signal, duration, last progress step and last 20 stderr lines, with time zones on every stamp, repeats summarized as "x N (first, last)", job logs that keep one progress line every 2 seconds, and the helper's start and end lines naming both process ids.
 - Translate runs no longer park nearly every string whose answer equals the English: invariant texts (`x{multiplier}`, codes) and listed brands are accepted, a word or two in a Latin-script language (Standard, Messenger, Alex Morgan) is accepted when two separate asks return it and is remembered in `echoes.jsonl` so later runs and the write gate do not ask again, sentences and non-Latin languages still park, and a "format" park now names its failing problem in the park row and the job note.
+- A stopped project check now says what failed, why and what to do (no more translation-run wording or "Press the button again"), the Failed texts and AI brief cards show their own reason once instead of "could not be made: <same sentence>", and Open Log, Copy Path and Try Again stay together on one row.
+- The Problems tab and the VS Code Problems panel now list the same findings after a failed check (both show the last good rows, or both are empty) and the card says the rows are from an earlier check.
+- The plural-forms scan of a big project (contacts, 33 files) no longer spends most of its time asking the disk for the brand list on every one of 28,000 texts; it asks once a second, so the scan is about 2.4 times faster and no longer stalls behind busy disks until the check limit.
 
 ### Updated
 
@@ -64,6 +68,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
 - Project checks no longer hit the 10-minute limit over and over: the project, failed-texts, handover and review checks now run one at a time instead of up to nine together, a check that times out waits 5 minutes (doubling to an hour) before focus, timers or file changes start it again while Refresh still runs it at once, its failure card says what failed, why and what to do with the log to open, the unused-text scan counts repeated places in constant time, and it prints a progress line per resource so a stall shows where it is.
 - The automatic model pick and the newer-model offer now fit a model to the card memory a load can really get (total minus the desktop's 1 GB and the 0.5 GB load headroom) instead of the card's total, so a model the load would refuse as too big is no longer recommended
+- A check that hits the watchdog limit now writes the "Last step reached" line to its log, as a single-command timeout does.
+- Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
 
 ---
 

@@ -44,7 +44,7 @@ from hub.write import commit as commit_mod
 from hub.write.backup import BackupError, RunBackup
 from hub.write.commit import ProjectRef, RefusedWrite, commit_value, end_run
 
-from . import (brand_fix, code_token_fix, fixes, gloss_fix, kinds, label_tail_fix, label_verb_fix, overlap_fix,
+from . import (brand_fix, code_token_fix, fixes, fullwidth_fix, gloss_fix, kinds, label_tail_fix, label_verb_fix, overlap_fix,
                placeholder_extra_fix, span_guard)
 
 SCHEMA = "repair.v1"
@@ -291,11 +291,14 @@ _MARKUP_TOKEN_CHECKS = frozenset({"parity.count", "parity.pair_order", "markup.s
 # either collapsed (repeat_fix) or reverted to English (revert.revertable_repeats), never left listed only.
 # Soft checks the rule repairs of the fixability analysis act on: a French label with no infinitive, English kept in
 # brackets, English words kept (a damaged file name) and a wrong-script share (a translated subcommand).
-RULE_SOFT_CHECKS = frozenset({"label.infinitive", "english.bracketed", "english.leftover", "script.wrong"})
+RULE_SOFT_CHECKS = frozenset({"label.infinitive", "english.bracketed", "english.leftover", "script.wrong",
+                              "script.fullwidth_punct"})
 # The checks a row may carry for each soft rule: any other check there means more is wrong than the rule fixes.
 _LABEL_CHECKS = frozenset({"label.infinitive", "length.ratio"})
 _ENGLISH_CHECKS = frozenset({"english.bracketed", "english.leftover", "english.word_kept"})
 _SCRIPT_CHECKS = frozenset({"script.wrong"})
+# The one check the fullwidth-punctuation rule acts on; any other check on the row means more is wrong.
+_FULLWIDTH_CHECKS = frozenset({"script.fullwidth_punct"})
 _BRAND_CHECKS = frozenset({"dnt.count"})
 # The checks a row may carry for the plural-overlap rule: the overlap itself (a keyword removed or turned "=0" leaves
 # a categories note at most); any other check there means more is wrong than the rule fixes.
@@ -309,6 +312,7 @@ RULE_TARGETS: dict[str, str | None] = {
     brand_fix.BRAND_REMOVE: "dnt.count",
     label_verb_fix.LABEL_INFINITIVE: "label.infinitive",
     gloss_fix.REMOVE_GLOSS: "english.bracketed",
+    fullwidth_fix.NORMALIZE_FULLWIDTH: "script.fullwidth_punct",
     code_token_fix.CODE_NAME: None,
     code_token_fix.COMMAND_WORDS: None,
     overlap_fix.REMOVE_OVERLAP: "icu.selector_overlap",
@@ -358,10 +362,19 @@ def candidate(row: Row) -> fixes.Fix:
     # English words kept: a bracketed gloss after a non-Latin phrase, else a code name written with extra letters.
     elif row.kind == kinds.ENGLISH_LEFT and row.checks & RULE_SOFT_CHECKS and row.checks <= _ENGLISH_CHECKS:
         fix = _english_rule(english, value, row)
+    # Fullwidth CJK punctuation in a language that does not write it: swapped for the ordinary marks, no word touched.
+    elif row.kind == kinds.SCRIPT and row.checks <= _FULLWIDTH_CHECKS:
+        fix = fullwidth_fix.fullwidth_fix(english, value, row.ctx)
     # Wrong-script share caused by a translated command word: the English command words go back.
     elif row.kind == kinds.SCRIPT and row.checks <= _SCRIPT_CHECKS:
         fix = code_token_fix.command_words_fix(english, value, row.ctx)
     else:
+        # short_label ("suspicious short label", check label.suspicious) is deliberately left here: its three reasons
+        # (translation over 3x the English length, sentence punctuation, more than 3 words) only say the text is
+        # probably not a label. No mechanical edit fixes that: cutting words or a closing mark would change the
+        # meaning of a text a person may have written on purpose ("Done.", "Really?"), and the rule cannot tell a
+        # wrong sentence from a correct short one. So the only bulk action is "keep as is" (findings accept --kind
+        # short_label, Undo-able); the same holds for english_left/garbage rows no rule above fixes.
         raise fixes.NoFix(fixes.NO_SAFE_FIX)
     if not revalidate(row, fix.after):
         raise fixes.NoFix(fixes.STILL_BROKEN)

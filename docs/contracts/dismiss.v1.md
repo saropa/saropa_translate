@@ -12,3 +12,12 @@ Read by Audit > Problems for the suspicious short label warnings. `accept` needs
 (`.saropa/translate/protected.jsonl`) or `tool` (the tool's data folder, for a read-only project).
 A dismissal holds for the exact translated text; a changed text warns again. Exit codes: 0 done,
 1 unreadable project or store, 2 usage.
+
+## Keep All for a rule code (additive)
+
+`--kind english_left|garbage|short_label` keeps every validator finding of that kind as it is
+(`short_label` is the old `--check label.suspicious`), optionally narrowed with `--locale TAG`
+(repeatable). Each text is recorded with its own check ids, so the document adds `kind` (null
+without `--kind`), sets `check` to null for a whole kind, and names the id on each item:
+`{"resource", "key", "locale", "check": "english.leftover"}`. Undo is `findings unaccept
+--select FILE --check ID`, one run per id (`--check` takes any check id); no translation file changes either way.

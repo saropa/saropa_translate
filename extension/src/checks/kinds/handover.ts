@@ -7,7 +7,9 @@
  * by earlier clicks, so a brief made before a window reload can still be checked and undone). Both are read only:
  * nothing is written into the project and no model runs, so the check may run by itself after every project check.
  */
-import { CheckContext, CheckDefinition, CheckFailed } from "../types";
+import { t } from "../../errorReport";
+import { failureLine } from "../failureReason";
+import { CheckContext, CheckDefinition, CheckFailed, CliResult } from "../types";
 
 /** One brief of the plan (handover-plan.v1 `briefs[]`): one language, one group, one part. */
 export interface PlanBrief {
@@ -66,10 +68,13 @@ export interface HandoverData {
 }
 
 /** Read the plan; anything not handover-plan.v1 is a failure with one plain line. */
-export function parsePlan(json: unknown, stderr: string): HandoverPlan {
+export function parsePlan(json: unknown, stderr: string, out?: CliResult): HandoverPlan {
   const doc = json as HandoverPlan | null;
   if (!doc || doc.schema !== "handover-plan.v1" || !Array.isArray(doc.briefs)) {
-    throw new CheckFailed("The list of texts for an AI tool could not be made.", stderr);
+    // Fix: the fixed sentence hid the cause. With the command's result the line names it (timeout, crash, no answer)
+    // and what to do, and it stands alone: the card no longer frames it in "could not be made: {reason}".
+    const subject = t("The list of texts for an AI tool");
+    throw new CheckFailed(out ? failureLine(out, subject) : t("The list of texts for an AI tool could not be made."), stderr);
   }
   return { ...doc, fixable_by_rule: Number(doc.fixable_by_rule) || 0, items: Number(doc.items) || 0 };
 }
@@ -89,7 +94,7 @@ export async function runHandover(ctx: CheckContext): Promise<HandoverData> {
   // Two commands one after the other; the header names the one that is slow.
   ctx.step?.({ id: "handover_plan", index: 1, total: 2 });
   const planned = await ctx.cli(["handover", ctx.project.folder, "plan", "--json"]);
-  const plan = parsePlan(planned.json, planned.stderr);
+  const plan = parsePlan(planned.json, planned.stderr, planned);
   // The saved briefs are an extra: a failed list leaves the plan standing instead of failing the whole card.
   let saved: SavedBrief[] | null = null;
   try {

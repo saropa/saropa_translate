@@ -324,7 +324,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Ollama failed while it was working."), then(t("Quit Ollama and start it again.")), engines());
     case "ollama_error":
       return made(withDetail(t("Ollama refused the request."), t("Ollama refused the request: {detail}", { detail })),
-        then(t("Check the model on This PC > Models.")), models());
+        then(t("Check the model on [This PC > Models](tab:benchmark).")), models());
     case "ollama_too_old":
       // Ollama refused a model that needs a newer Ollama (hub causes.is_version_refusal). Ollama's own words
       // carry the versions, so they are kept. On Setup > Engine the error's card looks up the newest Ollama by
@@ -349,7 +349,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("{model} was not loaded: free graphics memory could not be read.", { model }),
         then(t("Restart the PC, or reinstall the NVIDIA driver.")));
     case "not_pulled":
-      return made(t("{model} is not downloaded.", { model }), then(t("Download it on This PC > Models.")), models());
+      return made(t("{model} is not downloaded.", { model }), then(t("Download it on [This PC > Models](tab:benchmark).")), models());
     case "not_resident": {
       // Needed against free, when the tool measured them (Compare Models and a run both can).
       const need = typeof f.need_bytes === "number" ? f.need_bytes : null;
@@ -388,7 +388,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const close = short ? (apps ? t("Free {short} GB: close {apps}.", { short, apps }) : t("Free {short} GB by closing other apps.", { short }))
         : t("Close other apps.");
       const fix = smallerSize && smallerNeed
-        ? `${close} ${t("Or choose the {size} GB size on This PC > Models, which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
+        ? `${close} ${t("Or choose the {size} GB size on [This PC > Models](tab:benchmark), which needs {need} GB.", { size: smallerSize, need: smallerNeed })}`
         : close;
       return made(line, then(fix), open("benchmark", t("Choose a Size")));
     }
@@ -396,11 +396,11 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("{model} needs llama.cpp build {min} or newer.", { model, min: String(f.min_build ?? "") }),
         then(t("Install or update llama.cpp on This PC > Engine.")), engines());
     case "llamacpp_no_fit":
-      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on This PC > Models."), models());
+      return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on [This PC > Models](tab:benchmark)."), models());
     case "load_failed":
       return made(t("Ollama could not load {model}.", { model }), then(t("Quit Ollama and start it again.")), engines());
     case "no_model":
-      return made(t("No model is chosen for a language."), then(t("Choose one on This PC > Models.")), models());
+      return made(t("No model is chosen for a language."), then(t("Choose one on [This PC > Models](tab:benchmark).")), models());
     case "owner_go_missing":
       return made(t("The run had no go-ahead, so no model started."), t("Press the button again and answer the question."));
     case "agent_session":
@@ -408,16 +408,16 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Close the editor and open it from the Start menu.")));
     case "changes_not_allowed":
       return made(t("Changes to this project are not allowed yet."),
-        then(t("Press Allow Changes on Setup > Project Settings.")), projectSettings());
+        then(t("Press Allow Changes on [Setup > Project Settings](tab:projectSettings).")), projectSettings());
     case "project_not_registered":
       return made(t("This project is not set up for changes yet."),
-        then(t("Press Allow Changes on Setup > Project Settings.")), projectSettings());
+        then(t("Press Allow Changes on [Setup > Project Settings](tab:projectSettings).")), projectSettings());
     case "project_protected":
       return made(t("This project is protected and is never changed."), t("Open a different project folder to make changes."),
         { label: t("Open Folder"), command: "vscode.openFolder" });
     case "engine_not_allowed":
       return made(t("Online services are not allowed for this project."),
-        then(t("Allow them on the Translate tab, or choose a local model.")), open("translate", t("Open Translate")));
+        then(t("Allow them on the [Translate tab](tab:translate), or choose a local model.")), open("translate", t("Open Translate")));
     case "project_not_found":
       return made(t("The project folder was not found."), then(t("Open the project folder in this window.")),
         { label: t("Open Folder"), command: "vscode.openFolder" });
@@ -428,7 +428,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "file_unreadable":
       return made(file ? t("{file} cannot be read: {detail}", { file, detail })
         : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
-      then(file ? t("Correct that file.") : t("Correct the file named in the log.")), openFile());
+      then(file ? t("Correct that file.") : t("Correct the file named in [the log](log:last).")), openFile());
     case "merge_conflict": {
       // Owner bug report (contacts, run/translate screen): a language skipped for git merge-conflict markers read only
       // "cannot be read" with no fix, though Resolve Conflict exists. Says what is wrong, why the language is left out,
@@ -458,7 +458,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const name = word("key");
       return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
         : t("A translation file lists a text more than once."),
-      t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on Setup > Project Settings, then translate again."),
+      t("Changes to this project are not allowed, so that language is skipped. Press Allow Changes on [Setup > Project Settings](tab:projectSettings), then translate again."),
       projectSettings());
     }
     case "duplicates_fixed": {
@@ -491,7 +491,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       if (invalid) {
         const first = file ? t("{file} fails the check{detail}", { file, detail: raw ? `: ${raw}` : "" }) : t("A translation file fails the check.");
         const several = invalid > 1 ? ` ${t("{count} files fail it in all.", { count: invalid })}` : "";
-        return made(both(`${first}${several}`), t("Correct that place by hand, then check again on Problems."), openFile());
+        return made(both(`${first}${several}`), t("Correct that place by hand, then check again on [Problems](tab:problems)."), openFile());
       }
       if (formatted) {
         return made(done, t("The files before the change are kept as one backup."));
@@ -586,12 +586,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(file ? t("Correct that file.") : t("Save the setting again on This PC > PC Settings.")), openFile() || settings());
     case "tool_records_damaged":
       return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
-        then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in the log.")), openFile());
+        then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in [the log](log:last).")), openFile());
     case "helper_running":
       // Fix (every problem fixable): this was a sentence only, though Stop Background Helper sits on the Background Helper
       // tab. The button takes the person there, where Stop Background Helper and the idle switch are; the stop itself
       // stays a click on that tab, which owns the helper's state.
-      return made(t("Another background helper is already running."), then(t("In This PC > Background Helper, turn off Translate when the PC is idle, then press Stop Background Helper.")),
+      return made(t("Another background helper is already running."), then(t("In [This PC > Background Helper](tab:helper), turn off Translate when the PC is idle, then press Stop Background Helper.")),
         open("helper", t("Open Background Helper")));
     case "gpu_lock_held": {
       // Another GPU job (a Saropa Workspace pin, an old Contacts script, a second tool window) holds the machine-wide lock
@@ -612,12 +612,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         t("Press the button again to finish. Texts already written are kept."));
     case "values_restored":
       return made(t("Some written texts failed the final check and were put back."),
-        t("Open the log to see which, then translate them again."), review());
+        t("Open [the log](log:last) to see which, then translate them again."), review());
     case "writes_refused":
       return made(withDetail(t("Every new text was refused before writing."), t("Every new text was refused before writing: {detail}", { detail })),
         then(t("Clear the reason given.")), review());
     case "all_held":
-      return made(t("Every new text was held back by checks."), t("Review them on the Review tab."), review());
+      return made(t("Every new text was held back by checks."), t("Review them on the [Review tab](tab:review)."), review());
     case "languages_skipped": {
       // A run (or its count) left out languages whose file cannot be read and did the rest (hub cli.run
       // _report_skipped_languages). The first skipped file's error decides the fix: Remove Duplicate Texts for a
@@ -636,7 +636,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // A duplicate the run may not fix (changes not allowed): Allow Changes lets the next run fix and translate it.
       if (reason === "duplicate_keys_not_allowed") {
         return made(t("Not translated: {languages}. Its translation file lists a text more than once, and changes to this project are not allowed.", { languages }),
-          t("Press Allow Changes on Setup > Project Settings, then translate again."), projectSettings());
+          t("Press Allow Changes on [Setup > Project Settings](tab:projectSettings), then translate again."), projectSettings());
       }
       // A duplicate still skipped after a writing run is one whose fix failed (no backup, a held file): the button
       // tries the same fix again on its own.
@@ -653,7 +653,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
           openFile());
       }
       return made(line, file ? (raw ? t("Correct {file}: {detail} Then translate again.", { file, detail }) : t("Correct {file}, then translate again.", { file }))
-        : t("Correct the file named in the log, then translate again."), openFile());
+        : t("Correct the file named in [the log](log:last), then translate again."), openFile());
     }
     case "plural_number_held":
       // Texts the tool no longer sends (hub runner.held_reason): the same request already wrote a fixed number
@@ -663,7 +663,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         ? t("1 text was not sent again: the model put a fixed number in a plural form shown for other numbers too.")
         : t("{count} texts were not sent again: the model put a fixed number in a plural form shown for other numbers too.", { count: typeof f.count === "number" ? f.count : 0 }),
         // The Problems tab lists each held text with Edit and Translate Again, so the fix points there.
-        t("Each one is listed under Problems: edit it by hand, or translate it again."), problems());
+        t("Each one is listed under [Problems](tab:problems): edit it by hand, or translate it again."), problems());
     case "plural_singular_held":
       // Texts the tool no longer sends (hub runner.held_reason, parking.HOLD_SINGULAR_KEPT): the model's answer used
       // the same words for one item as for many over an older text with words of its own, so the older text was
@@ -672,19 +672,19 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         ? t("1 text kept its older wording: the new text used the same words for one item as for many.")
         : t("{count} texts kept their older wording: the new texts used the same words for one item as for many.", { count: typeof f.count === "number" ? f.count : 0 }),
         // The Problems tab lists each one with Accept as Is (one click keeps the new text) and Edit (fix its words).
-        t("Each one is listed under Problems: use Accept as Is there if its words are right."), problems());
+        t("Each one is listed under [Problems](tab:problems): use Accept as Is there if its words are right."), problems());
     case "repeated_words_held":
       // Texts the tool no longer sends (hub runner.held_reason, parking.HOLD_REPEAT): the model's answer repeated
       // words the English does not. Some languages double a word on purpose, so a person decides on Problems.
       return made(f.count === 1
         ? t("1 text was not saved: the model repeated words that the English does not.")
         : t("{count} texts were not saved: the model repeated words that the English does not.", { count: typeof f.count === "number" ? f.count : 0 }),
-        t("Each one is listed under Problems: write it by hand, or use Accept as Is there if it is right."), problems());
+        t("Each one is listed under [Problems](tab:problems): write it by hand, or use Accept as Is there if it is right."), problems());
     case "holding_damaged":
       // The file that holds translated texts until they are saved cannot be used (hub cli.run report_holding_error),
       // so no run starts. The Translate home's card shows the file and moves it aside.
       return made(t("Nothing was translated: the file that holds translated texts until they are saved cannot be read."),
-        t("Press Set Aside and Start Fresh on Translate, then translate again."), open("translate", t("Open Translate")));
+        t("Press Set Aside and Start Fresh on [Translate](tab:translate), then translate again."), open("translate", t("Open Translate")));
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),
@@ -693,7 +693,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
       return made(t("Nothing was checked: there are no projects yet."),
-        then(t("Open a project folder and press Allow Changes on Setup > Project Settings.")), projectSettings());
+        then(t("Open a project folder and press Allow Changes on [Setup > Project Settings](tab:projectSettings).")), projectSettings());
     case "run_cleanup": {
       // Owner decision (2026-12-13): every run that ended well fixes by rule what it can by itself (hub cli.run
       // clean_up_after) and writes what still fails to the hand-over file. The file's full path is in the line and
@@ -710,7 +710,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
           t("Give that file to an AI to fix."), { label: t("Copy Path"), copy: file });
       }
       if (raw) {
-        return made(both(t("The clean-up after the run did not finish: {detail}", { detail })), t("Run the check again on Problems."), problems());
+        return made(both(t("The clean-up after the run did not finish: {detail}", { detail })), t("Run the check again on [Problems](tab:problems)."), problems());
       }
       return made(both(t("Nothing is left failing.")), t("No hand-over is needed."));
     }
@@ -729,7 +729,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       const line = t("{locale}: {written} translated, {held} held back, {failed} failed.", counts);
       const failedFix = t("The reason of each failed text is in the run's log (Open Log on the run).");
       if (counts.held) {
-        const heldFix = t("Texts held back by checks are listed on the Problems page when still missing or held.");
+        const heldFix = t("Texts held back by checks are listed on the [Problems page](tab:problems) when still missing or held.");
         return made(line, counts.failed ? `${heldFix} ${failedFix}` : heldFix, problems());
       }
       return counts.failed ? made(line, failedFix) : made(line, t("Every text of this language was written."));
@@ -754,7 +754,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     default:
       // No known cause: the tool's own error line is the fact; the log is only the backup.
       return made(detail ? t("The run did not finish: {detail}", { detail }) : t("The run did not finish, and gave no reason."),
-        t("Press the button again. If it fails again, open the log."));
+        t("Press the button again. If it fails again, open [the log](log:last)."));
   }
 }
 

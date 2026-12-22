@@ -23,7 +23,15 @@ dismisses the project check's "suspicious short label" warnings, one or all
 of them (``hub.health.labels``); with ``--check text.outdated`` its outdated
 warnings instead (``hub.health.outdated``); ``findings unaccept`` with the same options
 undoes it. A dismissal holds for the exact translated text only. ``--select``
-takes a JSON list of ``{"resource", "key", "locale"}``. ``<folder>`` is a
+takes a JSON list of ``{"resource", "key", "locale"}``.
+
+``--kind english_left|garbage|short_label`` is the bulk "keep as is" for a whole rule code
+(Problems tab: Keep All): it records "It's Fine" (the same ``protected.jsonl`` records
+``set --accept-finding`` writes) for every validator finding of that kind, each text with its own
+check ids, optionally narrowed by ``--locale``. Parking (``hub.translate.parking``) is not used: a
+park is written by a run for a text it did NOT write, and has no record that reverses it, while
+these texts are already in the files and need the reversible keep. ``unaccept --check ID --select
+FILE`` is the Undo (each result item names its ``check``); no translation file changes either way. ``<folder>`` is a
 registered project name or a folder. The records of a read-only project go
 to the tool's data folder, which needs no approval; any other project's
 records are its own file, so they are written only when it is named by its
@@ -43,6 +51,7 @@ from hub.health import catalogs, labels, outdated
 from hub.health import kinds as health_kinds
 from hub.health import project as health_project
 from hub.memory import StoreReadError
+from hub.memory._common import StringId
 from hub.l10n import t
 from hub.project_config._io import JsonFileError
 from hub.settings import paths, registry
@@ -104,8 +113,14 @@ def configure(parser) -> None:
         which.add_argument("--all", dest="every", action="store_true", help=t("cli.findings.accept.opt.all"))
         which.add_argument("--select", metavar="FILE", help=t("cli.findings.accept.opt.select"))
         # The old-check warnings with a check id of their own: short labels and outdated texts.
-        child.add_argument("--check", choices=tuple(health_kinds.OWN_CHECKS.values()), default=health_kinds.LABEL_CHECK,
-                           help=t("cli.findings.accept.opt.check"))
+        # Any check id is allowed: the two own ids pick the old-check warnings, any other id is the validator finding an
+        # Undo takes back (the bulk keep records each text's own ids). None means the short-label default (run_dismiss).
+        child.add_argument("--check", default=None, metavar="ID", help=t("cli.findings.accept.opt.check"))
+        # Bulk "keep as is" for a whole rule code: every validator finding of that kind (english_left, garbage); short_label
+        # is the old default under its kind name. One language or several narrow it (the Problems tab's per-language card).
+        child.add_argument("--kind", choices=(health_kinds.ENGLISH, health_kinds.GARBAGE, health_kinds.SHORT_LABEL),
+                           default=None, help=t("cli.findings.accept.opt.kind"))
+        child.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("cli.findings.accept.opt.locale"))
         child.add_argument("--reason", default=None, help=t("cli.settings.opt.reason"))
         child.add_argument("--format", choices=CLOSE_FORMATS, default="md", help=t("cli.findings.opt.format"))
 
@@ -206,33 +221,55 @@ def run_dismiss(args) -> int:
     except (OSError, ValueError) as exc:
         _common.err(t("cli.levels.error.select", detail=str(exc)))
         return _common.USAGE
+    # The check to record: a kind names the whole rule code (validator findings); short_label is its old-check id.
+    check = args.check
+    kind = args.kind
+    if kind in health_kinds.OWN_CHECKS:
+        check, kind = health_kinds.OWN_CHECKS[kind], None
+    if kind is None and check is None:
+        check = health_kinds.LABEL_CHECK
+    locales = frozenset(args.locale)
     try:
         # The same detection and judging as the project check, so the same texts are meant.
         found = health_project.find(hub, folder)
         if found.config is None:
             _common.err(t("cli.findings.accept.no_config"))
             return _common.USAGE
+        own = next((k for k, c in health_kinds.OWN_CHECKS.items() if c == check), None) if kind is None else None
         # Outdated warnings need the check's record of each translation (health.outdated).
-        kind = next(k for k, check in health_kinds.OWN_CHECKS.items() if check == args.check)
-        history = outdated.load(hub, found.folder) if kind == health_kinds.OUTDATED else None
-        warned = labels.of(catalogs.read(found.folder, found.config, previous={}, incremental=False,
-                                         history=history), kind)
-        chosen = [x for x in warned if wanted is None or (x.resource, x.key, x.locale) in wanted]
+        history = outdated.load(hub, found.folder) if own == health_kinds.OUTDATED else None
+        judged = catalogs.read(found.folder, found.config, previous={}, incremental=False, history=history)
         store = labels.dismissal_store(found.folder, hub)
-        pairs = [(x.sid, x.value) for x in chosen]
-        if accepting:
-            done = store.accept_many(pairs, args.check, args.reason, "owner")
+        if own:
+            warned = labels.of(judged, own)
+            chosen = [(x, check) for x in warned if (wanted is None or (x.resource, x.key, x.locale) in wanted)
+                      and (not locales or x.locale in locales)]
         else:
-            done = store.unaccept_many(pairs, args.check, "owner")
+            # Validator findings: each text keeps its own check ids (kind), or the one id an Undo names (check).
+            chosen = [(k.label, k.check) for k in labels.findings_of(judged, kind=kind, check=check, locales=locales)
+                      if wanted is None or (k.label.resource, k.label.key, k.label.locale) in wanted]
+        done: list[tuple[StringId, str, str]] = []
+        # One append per check id: accept_many/unaccept_many take one id, and re-reading the file per text would be slow.
+        for each in sorted({c for _x, c in chosen}):
+            pairs = [(x.sid, x.value) for x, c in chosen if c == each]
+            if accepting:
+                moved = store.accept_many(pairs, each, args.reason, "owner")
+            else:
+                moved = store.unaccept_many(pairs, each, "owner")
+            done += [(sid, value, each) for sid, value in moved]
     except (catalogs.ReadError, StoreReadError, OSError, ValueError, RuntimeError) as exc:
         _common.err(t("write.config.error", error=str(exc)))
         return _common.FAILED
-    summary = t(f"cli.findings.{args.action}.done", count=len(done))
+    summary = t(f"cli.findings.{args.action}.done" if kind is None else f"cli.findings.{args.action}.done_kind",
+                count=len(done))
     if args.format == "json":
-        _common.print_json({"schema": "dismiss.v1", "action": args.action, "check": args.check, "count": len(done),
+        # ``check`` stays the one id of an old-check or Undo run (null for a whole kind); each item names its own id
+        # (additive to dismiss.v1) so a mixed Undo takes each record back with the id it was made with.
+        _common.print_json({"schema": "dismiss.v1", "action": args.action, "check": check, "kind": kind,
+                            "count": len(done),
                             "stored": "tool" if labels.is_protected_project(found.folder) else "project",
-                            "items": [{"resource": sid.resource, "key": sid.key, "locale": sid.locale}
-                                      for sid, _value in done],
+                            "items": [{"resource": sid.resource, "key": sid.key, "locale": sid.locale, "check": each}
+                                      for sid, _value, each in done],
                             "summary": summary})
     else:
         sys.stdout.write(summary + "\n")

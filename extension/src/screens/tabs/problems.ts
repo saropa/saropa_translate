@@ -21,6 +21,7 @@
  *                          Accept All as Translated); backup, Undo: restore of its run, protected texts included
  *   It's Fine (short label) findings accept --select (Undo: findings unaccept)
  *   Dismiss All            findings accept --all (the short-label group; inline confirm)
+ *   Keep All               findings accept --all --kind KIND [--locale TAG] (Undo: findings unaccept, per check id)
  *   Always Keep in English projconf change --op add-english-only | add-dnt (Undo: the remove op)
  *   Remove Translation     set --remove                             (one click, backup, Undo: restore of its runs)
  *   Remove Unused Text     keyscan remove --json                    (one click with a one-click token, which is the
@@ -93,7 +94,7 @@ import { ControlSpec, TabContext, TabController } from "../tab";
 import { nextStep, plan, stepped, stoppedIn, unstepped } from "../steps";
 import { approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import {
-  BLOWUP_CHECK, FixAllView, checkerWasUpdated, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, canRetranslate, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs,
+  BLOWUP_CHECK, FixAllView, checkerWasUpdated, FocusArgs, LABEL_KIND, LabelItem, OWN_CHECK_KINDS, ProblemsState, RowView, canRetranslate, needsRetranslation, acceptArgs, actionSettings, dismissLabelArgs, dismissedItems, restoreLabelArgs, keepKindArgs, KEEP_ALL_KINDS,
   buildBad, buildGroups, buildHeldRows, buildRows, retryArgs, forgetBadArgs, forgetBadUndoArgs, fileUndoArgs, glossaryValue, hideKnownArgs, identicalAllowedValue,
   meaningArgs, oneLine, parityExceptionValue, parseFocus, pluralApplyArgs, pluralApplyResult, pluralPreviewArgs, pluralPreviewFiles, projconfArgs, removeArgs, removeUnusedArgs, removeUnusedPreviewArgs, removalLocales, uncheckedResources, keptTranslations, keptKeys, removedKeys, repairApplyArgs, revertEnglishArgs,
   RefusedItem, keptItems, recordRunArgs, recordedRun, refusedItems, removalInterrupted, removalPutBack, removalWithoutUndo, removalWritten, runStartedIn, removedCount, removedItems, unusedItemKey, unusedItemsText,
@@ -407,6 +408,8 @@ type Pending =
   | { kind: "hideKnown"; count: number }
   | { kind: "meaning"; locales: string[] }
   | { kind: "dismissLabels" }
+  /** Keep All: every text of one rule code kept as it is, in one language (locale) or all of them (null). */
+  | { kind: "keepKind"; group: string; locale: string | null }
   | { kind: "plurals" }
   /** Import Corrections: the checked temp file, its count and languages, and who wrote the answers. */
   | { kind: "import"; file: string; count: number; locales: string[]; origin: ImportOrigin }
@@ -522,7 +525,7 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
   // listed even before a second language exists, so they are not hidden behind "add a language".
   if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
-    return { title: t("Only English so far"), why: t("Add a language on Setup > Languages; its problems will show here."), action: languages };
+    return { title: t("Only English so far"), why: t("Add a language on [Setup > Languages](tab:languages); its problems will show here."), action: languages };
   }
   return null;
 }
@@ -820,12 +823,19 @@ function problemsBaseState(ctx: TabContext): ProblemsState {
   }
   if (failedLine) {
     const log = result.error?.log || null;
+    const stale = filled.rows.length > 0 || filled.groups.length > 0;
     return {
-      ...filled, status: "failed", stale: filled.rows.length > 0 || filled.groups.length > 0,
+      ...filled, status: "failed", stale,
       checkedAt: result.lastGood?.at || null,
-      // The failure card holds Try Again (item 9), so its fix line names that button.
-      error: { line: failedLine, fix: ctx.t("Save the translation file again, or use Try Again."), log,
-        logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
+      // Fix: the fix line was "Save the translation file again, or use Try Again." for every failure, which is wrong
+      // for a check that timed out or crashed (nothing to save). It now says what the person sees below the card and
+      // what to do; the failure card holds Try Again (item 9), so the line names that button.
+      // Rows below are the last good check's (the same ones the VS Code Problems panel lists), said here and by the label.
+      error: { line: failedLine,
+        fix: stale
+          ? ctx.t("The list below is from an earlier check, so it may be out of date. Press Try Again to check again.")
+          : ctx.t("Nothing was listed because this check did not finish. Press Try Again to check again."),
+        log, logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
     };
   }
   // A language file that cannot be read is something to act on even when no text has a problem.
@@ -1797,7 +1807,7 @@ async function acceptAsTranslated(ctx: TabContext, token: string | null): Promis
       const found = await stoppedWrites(unstepped(ctx), runId);
       if ("unknown" in found) {
         // What was written is not known: the line says where the run can still be seen and undone by hand.
-        setNotice(ctx, "warn", ctx.t("Accept as Translated stopped. What it wrote could not be read: {reason} Open Review, Restore From Backup, to see and undo run {run}.",
+        setNotice(ctx, "warn", ctx.t("Accept as Translated stopped. What it wrote could not be read: {reason} Open [Review](tab:review), Restore From Backup, to see and undo run {run}.",
           { reason: found.unknown, run: runId }), false, found.log);
         return;
       }
@@ -1918,7 +1928,7 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
       const found = await stoppedWrites(unstepped(ctx), runId);
       if ("unknown" in found) {
         // What was written is not known: the line says where the run can still be seen and undone by hand.
-        setNotice(ctx, "warn", ctx.t("Import stopped. What it wrote could not be read: {reason} Open Review, Restore From Backup, to see and undo run {run}.",
+        setNotice(ctx, "warn", ctx.t("Import stopped. What it wrote could not be read: {reason} Open [Review](tab:review), Restore From Backup, to see and undo run {run}.",
           { reason: found.unknown, run: runId }), false, found.log);
         return;
       }
@@ -2136,7 +2146,7 @@ async function doRevert(ctx: TabContext, rows: RowView[], repeats = false): Prom
     // Stopped before the tool answered: nothing is claimed; the list shows what is still wrong.
     setNotice(ctx, outcome.reason === "cancel" ? "neutral" : "bad", outcome.reason === "cancel"
       ? ctx.t("Reverting stopped before it finished. The list shows what is still wrong.")
-      : ctx.t("The revert did not finish. Each row says why; open the log for the details."), false, outcome.log);
+      : ctx.t("The revert did not finish. Each row says why; open [the log](log:last) for the details."), false, outcome.log);
     return;
   }
   if (!written.length) {
@@ -2172,7 +2182,7 @@ function reportFix(ctx: TabContext, writtenRows: RowView[], refused: number, out
   }
   // The tool gave no result: each row carries the reason, so this line only says the run failed.
   if (!answered) {
-    setNotice(ctx, "bad", ctx.t("The repair did not finish. Each row says why; open the log for the details."), false, outcome.log);
+    setNotice(ctx, "bad", ctx.t("The repair did not finish. Each row says why; open [the log](log:last) for the details."), false, outcome.log);
     return;
   }
   if (refused) {
@@ -2553,6 +2563,37 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
 }
 
 /**
+ * Keep All for one rule code (english_left_untranslated, unreadable_text, short_label_suspicious): every text of the
+ * kind is kept as it is through the same "It's Fine" records as the per-row button, so the result line offers the same
+ * Undo. Scoped to one language when *locale* is set. Returns the texts the tool says it kept (each with its check id),
+ * or null when the run failed or was stopped (the card already says so).
+ */
+async function keepKind(ctx: TabContext, kind: string, locale: string | null): Promise<LabelItem[] | null> {
+  const mem = memoryOf(ctx);
+  // The listed rows that leave: the kind's rows in the chosen language (the tool may keep more than the list shows).
+  const ids = problemsState(ctx).rows.filter((r) => r.kind === kind && (!locale || r.locale === locale)).map((r) => r.id);
+  startRows(ctx, mem, ids);
+  const outcome = await ctx.run({ label: ctx.t("Keeping these texts as they are"), script: "translate",
+    args: keepKindArgs(projectArg(ctx), kind, locale, FINE_REASONS.correct), log: "onFailure", item: labelsItem(ctx),
+    // Only the keep records are written (protected.jsonl, or the tool's store): no translation file changes.
+    writesProject: true, writesLocales: [] });
+  // Stopped: no row error and no notice, the run bar says it (steps.ts).
+  const stopped = outcome.reason === "cancel";
+  endRows(ctx, mem, outcome.ok ? ids : [], outcome.ok || stopped ? {} : Object.fromEntries(ids.map((id) => [id, refusal(ctx, outcome)])), ids);
+  if (stopped) {
+    ctx.refresh();
+    return null;
+  }
+  // A failure is said in the clicked card with the tool's reason, never as a top banner.
+  if (!outcome.ok) {
+    setNotice(ctx, "bad", refusal(ctx, outcome));
+    return null;
+  }
+  ctx.refresh();
+  return dismissedItems(outcome.json);
+}
+
+/**
  * The model Translate Again would run for a row, by name and size: a held row names the model whose answer is held;
  * any other row takes its language's model from the run plan (the "flutter" check). Null when neither is known, and
  * the question then says "the model" rather than guessing one.
@@ -2575,7 +2616,7 @@ function retryRefusal(ctx: TabContext, row: RowView, why: "level" | "no_model" |
   const words = { id: row.key, language: languageList(ctx, [row]) };
   // A language with no model: the run would refuse; choosing one clears it, and Translate Again then sends the text.
   if (why === "no_model") {
-    return ctx.t("No model is chosen for {language}. Choose one on This PC > Models, then use Translate Again.", words);
+    return ctx.t("No model is chosen for {language}. Choose one on [This PC > Models](tab:benchmark), then use Translate Again.", words);
   }
   // A text already written and recorded as fine: a run never sends it again, so writing it by hand is the way.
   if (why === "level") {
@@ -3071,7 +3112,7 @@ function notWrittenNotice(ctx: TabContext): void {
  */
 function refusedUnusedLine(ctx: TabContext, item: RefusedItem, language: string): string {
   if (item.codes.includes("blocked")) {
-    return ctx.t("Not removed: its {language} translation is locked. Unlock it on Review, then remove it again.", { language });
+    return ctx.t("Not removed: its {language} translation is locked. Unlock it on [Review](tab:review), then remove it again.", { language });
   }
   return ctx.t("Not removed from {path}: {reason}. Delete its entry from that file by hand.", { path: item.path, reason: item.reason });
 }
@@ -3402,6 +3443,21 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
         setResult(ctx, "ok", labels.length === 1 ? ctx.t("1 text marked as fine.") : ctx.t("{count} texts marked as fine.", { count: labels.length }),
           { kind: "fine", rows: [], labels }, subjectOf(ctx, labels));
       }
+      return;
+    }
+    case "keepKind": {
+      const kept = await keepKind(ctx, data.group, data.locale);
+      // Failed or stopped: the card already said so.
+      if (!kept) {
+        return;
+      }
+      // Nothing recorded means every text of the kind was kept already: say so, with nothing to undo.
+      if (!kept.length) {
+        setNotice(ctx, "ok", ctx.t("Nothing new to keep. These texts are kept as they are already."));
+        return;
+      }
+      setResult(ctx, "ok", kept.length === 1 ? ctx.t("1 text kept as it is.") : ctx.t("{count} texts kept as they are.", { count: kept.length }),
+        { kind: "fine", rows: [], labels: kept }, subjectOf(ctx, kept));
       return;
     }
     case "hideKnown": {
@@ -3863,6 +3919,21 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       await confirmed(ctx, { kind: "dismissLabels" });
       return;
     }
+    case "keepKind": {
+      if (writeBlocked(ctx)) {
+        return;
+      }
+      // Only the three rule codes Keep All covers; any other value from the screen is ignored, never run.
+      const a = record(args);
+      const group = typeof a.kind === "string" ? a.kind : "";
+      if (!KEEP_ALL_KINDS.includes(group)) {
+        return;
+      }
+      // Undo, not confirm (plan 9.8): the keep records can be taken back, so it runs on this click and the
+      // result line offers Undo.
+      await confirmed(ctx, { kind: "keepKind", group, locale: typeof a.locale === "string" && a.locale ? a.locale : null });
+      return;
+    }
     case "hideKnown": {
       if (writeBlocked(ctx)) {
         return;
@@ -4186,6 +4257,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         // One row: its own row; several (a selection): the action bar above the list.
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "dismissLabels":
+      case "keepKind": // Keep All: its run bar, result and Undo open in the action area, as Dismiss All does.
       case "export":
       case "importCorrections":
       case "acceptEnglish": // Accept as Translated: its run bar, result and Undo open in the import's own card, where its buttons are.
