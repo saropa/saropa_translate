@@ -556,7 +556,10 @@
    */
   function causeButtons(row, severity, ctx) {
     return (row.reasons || []).filter(function (c) { return c.severity === severity; }).map(function (c) {
-      return kit.button({ busyOnClick: false, kind: "link",
+      // Fix (style guide 5.2 rule 4): the causes of one line sat side by side as text links that read as one phrase
+      // ("Placeholder changed: 2 Damaged text: 2"). Each is a quiet row button now (the .ov-row rule in buttons.css) with the
+      // arrow-right that says it opens Problems; nothing runs from the click.
+      return kit.button({ busyOnClick: false, icon: "arrow-right",
         label: t("overview.row.cause", { cause: t("problems.kind." + c.kind), count: kit.number(c.count) }),
         ariaLabel: t("overview.row.cause_aria", { cause: t("problems.kind." + c.kind), count: kit.number(c.count), language: row.name }),
         onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: severity, kind: c.kind }); } });
@@ -1163,7 +1166,9 @@
       // The evidence opens at its line when the tool named a file that is on disk (findings surfacing item 4);
       // an older tool's note stays plain text, and a file that is gone says so instead of a dead link.
       const label = n.ref
-        ? kit.button({ copyPath: true, label: n.evidence, kind: "link", icon: "arrow-right", busyOnClick: false,
+        // Fix (style guide 5.2 rules 4 and 5): the opener, its Copy Path twin and Add were three adjacent controls and the
+        // opener was a link; it opens a file in the editor, so it is the default button with go-to-file.
+        ? kit.button({ copyPath: true, label: n.evidence, icon: "go-to-file", busyOnClick: false,
           ariaLabel: t("overview.notes.open_aria", { place: n.evidence }), onClick: function () { ctx.openRef(n.ref); } })
         : el("code", { class: "kit-path", text: n.evidence, title: n.detail });
       return el("li", { class: "ov-source-item" }, [label,

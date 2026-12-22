@@ -150,7 +150,9 @@
 
   /** The next step of a language below the bar: translate it, on Translate with that language chosen. */
   function translateLink(row, ctx) {
-    return kit.button({ label: t("website.gate.translate", { language: row.name }), kind: "link", icon: "arrow-right", busyOnClick: false,
+    // Fix (style guide 5.2 rule 2): it sits in a language row (.web-gate-row, in the quiet-row selector in buttons.css), so it
+    // is a quiet row button with the arrow (it only opens Translate), not a text link.
+    return kit.button({ label: t("website.gate.translate", { language: row.name }), icon: "arrow-right", busyOnClick: false,
       onClick: function () { ctx.op("openTranslate", { locale: row.locale }); } });
   }
 

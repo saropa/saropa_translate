@@ -479,7 +479,8 @@ async function add(ctx: TabContext, args: unknown): Promise<void> {
   } else if (!title) {
     invalid = t("Say in one short line what is wrong.");
   } else if (typeof a.note === "string" && a.note.trim() && !note) {
-    invalid = t("The note is too long.");
+    // Fix (rule 7.11): the line said only that the note was too long, with no act. It now names the act that clears it.
+    invalid = t("The note is too long. Shorten it, then press Save Note again.");
   }
   if (invalid) {
     mem.formNote = { code: "invalid", text: invalid };

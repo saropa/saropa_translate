@@ -125,7 +125,10 @@
     // no button can bring the file back), with the logs that remain one click away. It is built on first need.
     const gone = el("div", { class: "activity-gone", role: "status" });
     gone.hidden = true;
-    const node = el("li", { class: "kit-row activity-row" }, [pick, note, actions, gone]);
+    // Fix (style guide 7.11): a failed row with no log to open showed the red Failed chip and its cause with no next step.
+    // This line says what to do when Open Log is not among its buttons (a row whose log is gone has its own line below).
+    const failedFix = el("p", { class: "kit-muted", role: "status", hidden: true, text: t("activity.tab.failed_fix") });
+    const node = el("li", { class: "kit-row activity-row" }, [pick, note, actions, failedFix, gone]);
     let item = null;
     let controlsKey = null;
     let goneKey = null;
@@ -194,6 +197,7 @@
         pick.setAttribute("aria-pressed", next.id === selectedId ? "true" : "false");
         node.classList.toggle("is-selected", next.id === selectedId);
         drawGone(next);
+        failedFix.hidden = !(next.state === "failed" && !next.logGone && next.actions.indexOf("openLog") < 0);
         const key = next.actions.join(",");
         if (key !== controlsKey) {
           controlsKey = key;
@@ -265,14 +269,25 @@
   // Memory state to status level: working green, starting a spinner, a refusal or stop red, saving stopped amber.
   const MEMORY_LEVELS = { ready: "ok", starting: "checking", refused: "problem", failed: "problem", writes_stopped: "attention" };
 
+  // The memory states whose line is a warning: each needs a next step in the same card (style guide 7.11).
+  const MEMORY_FIX_KEYS = { refused: "activity.tab.memory.fix.refused", writes_stopped: "activity.tab.memory.fix.writes_stopped",
+    failed: "activity.tab.memory.fix.failed" };
+
   /** The translation memory line: its node, and update(line) that changes its words in place (null hides it). */
-  function memorySection() {
+  function memorySection(ctx) {
     const mark = kit.status({ level: "neutral", compact: true });
     const words = el("span", { class: "activity-memory-words" });
     const state = el("p", { class: "activity-memory-state" }, [mark.node, words]);
     const reason = el("p", { class: "kit-muted activity-memory-reason" });
     const queued = el("p", { class: "kit-muted activity-memory-queued" });
-    const node = el("div", { class: "activity-memory", role: "status" }, [state, reason, queued]);
+    // Fix (style guide 7.11): the red and amber memory lines named a state and nothing to do about it. The sentence says
+    // what clears the state, and Open Background Helper is the button to the screen where the helper restarts the service.
+    const fixWords = el("span", {});
+    const fixButton = kit.button({ label: t("projects.idle.open_settings"), icon: "arrow-right", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "helper" }); } });
+    const fix = el("p", { class: "kit-muted" }, [fixWords, fixButton]);
+    fix.hidden = true;
+    const node = el("div", { class: "activity-memory", role: "status" }, [state, reason, queued, fix]);
     node.hidden = true;
     return {
       node: node,
@@ -288,6 +303,10 @@
         reason.hidden = !line.reason;
         queued.textContent = line.queued ? t("activity.tab.memory.queued", { n: kit.number(line.queued) }) : "";
         queued.hidden = !line.queued;
+        // Only the warning states carry the fix line; working, starting, stopped and not-installed are plain information.
+        const fixKey = MEMORY_FIX_KEYS[line.state];
+        fix.hidden = !fixKey;
+        fixWords.textContent = fixKey ? t(fixKey) + " " : "";
       }
     };
   }
@@ -402,7 +421,7 @@
       parts.helper = el("p", { class: "kit-muted activity-helper", text: t("activity.tab.helper_off") });
       parts.helper.hidden = true;
       // The translation memory: one line for its state, a details line for the helper's reason, and the outbox count.
-      parts.memory = memorySection();
+      parts.memory = memorySection(ctx);
       parts.note = el("p", { class: "activity-note", role: "status" });
       // The rows beyond the first five finished today stay in this screen, in a fold under the list (the old line sent
       // the person to the Logs tab). They are drawn like any other finished row, so Open Log and selection work.

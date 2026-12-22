@@ -339,9 +339,9 @@ describe("overview screen", () => {
     const named = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0];
     assert.equal(named("Check 2 Warnings").getAttribute("aria-label"), "Show 2 doubtful texts in German in Problems");
     assert.equal(named("Translate 4").getAttribute("title"), "Translate 4 texts in German");
-    // Causes are plain text links, not bordered buttons (UI plan 4.6).
+    // Causes sit side by side inside the language row, so they are quiet row buttons (style guide 5.2 rule 4), never links.
     const cause = one(row(), "ov-row-causes").findAll((el) => el.tagName === "button")[0];
-    assert.ok(cause.classList.contains("btn-link"));
+    assert.ok(!cause.classList.contains("btn-link") && !cause.classList.contains("btn-primary"));
     const click = (label: string) => one(row(), "ov-row-counts").findAll((el) => el.tagName === "button" && el.textContent.trim() === label)[0].click();
     click("Damaged text: 2");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken", kind: "garbage" } });

@@ -1178,7 +1178,9 @@
         el("p", { text: t("translate.regional.found_loose", { languages: names(here) }) }),
         // The folder opens in the file manager (a link) when the host issued a token for it; plain path otherwise.
         el("p", { class: "kit-log" }, (r.folderRefs && r.folderRefs[folder])
-          ? kit.button({ copyPath: true, label: folder, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
+          // Fix (style guide 5.2 rules 4 and 5): the opener and its Copy Path twin were two adjacent links; it opens a folder
+          // in the file manager, so it is the default button with folder-opened.
+          ? kit.button({ copyPath: true, label: folder, icon: "folder-opened", busyOnClick: false, onClick: function () { ctx.openRef(r.folderRefs[folder]); } })
           : el("code", { class: "kit-path", text: folder })),
         // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
         folderPreview(r, folder),
