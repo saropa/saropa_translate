@@ -81,6 +81,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Updated
 
+- `publish.py` now installs `extension/node_modules` itself before the checks, tests and package when it is missing, empty, older than `package.json` or `package-lock.json`, or lacks tsc or vsce: `npm ci` with a lock file, else `npm install`, skipped when current, and a failure says what failed, why and what to do with the folder and log as links.
 - Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
 - File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
 

@@ -45,6 +45,9 @@ def _load_entry():
         spec.loader.exec_module(module)  # type: ignore[union-attr]
     finally:
         sys.dont_write_bytecode = saved
+    # The entry installs extension/node_modules itself when it is missing; a test of the flow must never
+    # reach npm, so the install step is a no-op in every test that loads the entry through this loader.
+    module._ensure_node_deps = lambda _run: None
     return module
 
 
