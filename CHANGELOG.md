@@ -62,6 +62,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
 - The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
 - The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
+- Models: pressing Compare no longer ends in "could not be counted" while a translation or another model run is going; the request count loads no model, so it is no longer treated as a second model run.
 
 ### Updated
 
