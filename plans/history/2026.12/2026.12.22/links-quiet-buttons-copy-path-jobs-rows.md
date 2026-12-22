@@ -114,3 +114,13 @@ Line numbers are in dashboard/js/screens/ unless a path is given; they are as of
 - Warnings fixed: Activity memory states (refused, writes stopped, failed) now carry a sentence and Open Background Helper; a failed Activity row without a log says what to do; a stopped run bar is neutral; a failed run bar with neither fix nor log says to press the same button again; the Issues note-too-long line now says "Shorten it, then press Save Note again."
 - Still open: the `no_tool` line ("The Saropa Translate tool files are not on this PC.") on Review and the run bar has no button that clears it; its wording needs the owner. The wording of the memory fix sentences (restore a good copy of the memory database file) is unverified.
 
+
+## Icon-only Copy Path
+
+- Every webview Copy Path control is built by one helper, `iconOnlyCopy` in `dashboard/js/screens/kit.js`: the `copy` codicon only, with the single `kit.copy_path` string moved to the tooltip, the screen-reader label and a visually hidden label (nothing is removed). A check icon marks a copy, a cross marks nothing copied, and a polite status says "Copied" or "Not copied".
+- Two paths reach the helper: the opener twin (`copyPath: true` on a button, via `withCopyPath`) and a copy fix that carries `isPath` (Problems report and hand-over paths, via `copyPathButton`). The second path had still drawn a text label and was the last webview holder.
+- A path copy fix is marked `isPath` in `extension/src/causes.ts` and carried through `extension/src/screens/protocol.ts`.
+- Guards: `screens.kit.test.ts` fails a Copy Path with a visible text label; `style.guards.test.ts` fails a screen file that builds its own Copy Path label, a second catalog entry for the string, or a missing hiding rule.
+- Left as text on purpose (native VS Code toast buttons take text labels only): the error notification, the engine-settings export toast, the Open Log notices, the report-opened toast, the setup-check toast, the repair-log toast and the notifier's hand-over fix in `extension/src/errorReport.ts` and `extension/src/extension.ts`. No sidebar menu item carries a Copy Path label.
+- Warnings on the touched screens: only buttons changed; no warning was added or removed, and each existing one keeps its fix.
+- Tests: screens.kit 83, style.guards 51, causes 28, problems.failed 12, problems.handover 36, problems.controller 125, logs.tab 17 all pass. screens.host (63 of 64, link-markup wording) and errorWords.guards (26 of 27, exit-code wording) fail on text outside this change.
