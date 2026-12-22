@@ -1,0 +1,28 @@
+{
+  "audit": {
+    "error": {
+      "config": "{project}: कॉन्फ़िगरेशन का उपयोग नहीं किया जा सकता: {detail}",
+      "unreadable": "{project}: रुक गया, एक फ़ाइल पढ़ी नहीं जा सकती: {detail}"
+    },
+    "help": "किसी एक प्रोजेक्ट के कैटलॉग का ऑडिट करें (केवल पढ़ें) और एक ऑडिट फ़ाइल लिखें।",
+    "new_count": "{count} नई कठिन खोजें जो बेसलाइन में नहीं हैं।",
+    "new_finding": "नया: {resource} {name} [{locale}] {check}: {detail}",
+    "opt": {
+      "doctor": "कॉन्फ़िगरेशन जाँच के निष्कर्ष जोड़ें।",
+      "fail_on": "नया: जब कोई कठिन खोज प्रोजेक्ट के बेसलाइन (.saropa/translate/baseline.json) में न हो, तो exit 1 करें।",
+      "out": "ऑडिट JSON को हब ऑडिट फ़ोल्डर के बजाय इस फ़ाइल में लिखें।",
+      "project": "पंजीकृत प्रोजेक्ट का नाम, या एक फ़ोल्डर जिसमें .saropa/translate/ हो।",
+      "stdout": "फ़ाइल लिखने के बजाय ऑडिट JSON प्रिंट करें।"
+    },
+    "progress": {
+      "language": "{language} अनुवाद पढ़ रहा है",
+      "language_file": "{file} के लिए {language} अनुवाद पढ़ रहा है"
+    },
+    "summary": {
+      "fallback": "  {locale}: अंग्रेजी में {count} बचे हैं (रिकॉर्ड किया गया फॉलबैक, मौजूद नहीं माना जाता)",
+      "locale": "  {locale}: {present} में से {total} उपस्थित, {missing} अनुपस्थित, {findings} निष्कर्ष(ण)",
+      "project": "{name}: {hard} कठिन और {soft} सरल खोजें, {config} कॉन्फ़िगरेशन खोजें"
+    },
+    "written": "ऑडिट लिखा गया: {file}"
+  }
+}

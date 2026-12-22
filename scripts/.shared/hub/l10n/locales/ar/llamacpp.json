@@ -29,7 +29,9 @@
       "model": "معرف النموذج من قائمة نماذج llama.cpp، على سبيل المثال qwen4-35b-a3b@llama.cpp",
       "quant": "كمية التحميل بدلاً من التي تناسب، على سبيل المثال UD-IQ4_XS",
       "default": "استخدم الافتراضي مرة أخرى: مجلد فرعي من مجلد النموذج Ollama يستخدم",
-      "set": "مجلد لـ llama.cpp وملفات النموذج"
+      "set": "مجلد لـ llama.cpp وملفات النموذج",
+      "quant_default": "استخدم الاختيار التلقائي مرة أخرى: أفضل حجم يتناسب مع الذاكرة المتوفرة حاليًا",
+      "quant_set": "حجم النموذج المراد استخدامه، على سبيل المثال UD-IQ2_XXS"
     },
     "progress": "{file}: {percent}% ({done} من أصل {total} جيجابايت)",
     "progress_label": "جاري تحميل {file}",
@@ -55,7 +57,10 @@
       "server": "بناء llama-server: {build} (يحتاج إلى {min} أو أحدث).",
       "files_elsewhere": "تُستخدم ملفات النموذج من {folder}، وليس من المجلد المحدد {target}. اختر ذلك المجلد باستخدام \"اختيار مجلد\" في الإعدادات > المحرك، أو اضغط على \"استخدام المجلد الافتراضي\".",
       "program": "مجلد llama.cpp: {folder}.",
-      "program_elsewhere": "ينبغي أن يكون llama.cpp في {folder}. قم بنقله باستخدام: translate.py llamacpp move."
+      "program_elsewhere": "ينبغي أن يكون llama.cpp في {folder}. قم بنقله باستخدام: translate.py llamacpp move.",
+      "fits_now": "يتناسب مع الذاكرة الحرة المتوفرة الآن (يحتاج إلى حوالي {need} GB حر، و{free} GB حر).",
+      "short_now": "لا يتناسب مع الذاكرة الحرة حاليًا: يتطلب حوالي {need} GB حرًا، بينما {free} GB هو المتاح حاليًا.",
+      "title": "{name}"
     },
     "unknown_model": "{model} غير موجود في قائمة نماذج llama.cpp. معروف: {known}.",
     "folder": {
@@ -87,6 +92,12 @@
       "progress_label": "تحريك llama.cpp",
       "room": "لم يتم نقل llama.cpp: يُحتاج إلى {need} جيجابايت على محرك الأقراص الخاص بـ {to}، بينما {free} جيجابايت متاحة مجانًا. لا يزال يعمل في {folder}. إذا كانت المساحة الحرة هناك، فقم بتشغيل translate.py llamacpp move.",
       "running": "لم يتم نقل llama.cpp: لا يزال llama-server يعملًا. لا يزال يعمل في {folder}. انتظر انتهاء التشغيل، ثم قم بتشغيل translate.py llamacpp move."
+    },
+    "quant": {
+      "automatic": "يتم اختيار حجم النموذج تلقائيًا: أفضل حجم يتناسب مع الذاكرة المتوفرة حاليًا.",
+      "help": "اختر حجم النموذج المراد استخدامه (--set QUANT)، أو عد إلى الاختيار التلقائي (--default)",
+      "not_saved": "لم يتم حفظ حجم النموذج: {detail}",
+      "set": "{quant} هو حجم النموذج المستخدم. قم بتنزيله من الإعدادات > المحرك إذا لم يكن موجودًا في PC هذا."
     }
   }
 }

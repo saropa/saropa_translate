@@ -15,7 +15,9 @@
       "stdout": "طبّق ملف JSON للمراجعة بدلاً من كتابة ملف."
     },
     "progress": {
-      "read": "قراءة اللغات"
+      "read": "قراءة اللغات",
+      "language": "قراءة ترجمات {language}",
+      "language_file": "قراءة ترجمات {language} لـ {file}"
     },
     "summary": {
       "fallback": "  {locale}: {count} متبقي في الإنجليزية (سجل احتياطي، غير محسوب كحاضر)",

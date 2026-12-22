@@ -1,10 +1,22 @@
 {
-  "name": "demo",
+  "name": "saropa_translate",
+  "publisher": "saropa",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
   "contributes": {
     "commands": [
-      {"command": "demo.run", "title": "%cmd.run.title%"},
-      {"command": "demo.stop", "title": "%cmd.missing.title%"}
+      {
+        "command": "demo.run",
+        "title": "%cmd.run.title%"
+      },
+      {
+        "command": "demo.stop",
+        "title": "%cmd.missing.title%"
+      }
     ],
-    "configuration": {"description": "50% faster %not a key%"}
+    "configuration": {
+      "description": "50% faster %not a key%"
+    }
   }
 }

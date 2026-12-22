@@ -36,7 +36,9 @@
       },
       "row_base": "    الأساس: {text}",
       "row_refused": "    اليسار غير المتغير: فحص {check} سيرفض هذا النص",
-      "uses_base": "(يستخدم النص الأساسي)"
+      "uses_base": "(يستخدم النص الأساسي)",
+      "row_english": "  {string}: {english}",
+      "row_result": "    {action}: {text}"
     },
     "progress": {
       "adapt": "تكييف النصوص الإقليمية باستخدام النموذج",

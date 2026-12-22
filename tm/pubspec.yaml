@@ -4,19 +4,26 @@
 # the owner on 2026-12-13; drift_dev and build_runner are Drift's own code
 # generator, needed only to regenerate lib/src/schema.g.dart.
 name: saropa_tm
+
 description: Translation memory service for Saropa Translate (Drift, loopback HTTP API version 1).
+
 version: 0.1.0
+
 publish_to: none
 
 environment:
-  sdk: ^3.10.0
+  sdk: ^3.10.0  # saropa_lints:ignore sdk-constraint
 
 dependencies:
   drift: ^2.36.0
+  
   sqlite3: ^3.9.3
 
 dev_dependencies:
-  saropa_lints: ^17.15.1
   build_runner: ^2.17.1
+
   drift_dev: ^2.36.0
+  
+  saropa_lints: ^17.15.1
+
   test: ^1.34.0

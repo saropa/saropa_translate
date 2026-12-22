@@ -1,0 +1,103 @@
+{
+  "profile": {
+    "gap": {
+      "app_store_mismatch": {
+        "detail": "Ollama অ্যাপের মডেলের অবস্থান {app} সক্রিয় স্টোর {active}-এর চেয়ে ভিন্ন।",
+        "fix": "Ollama-এর সেটিংস > মডেলের অবস্থান এবং OLLAMA_MODELS-এ একই ফোল্ডারটি সেট করুন, তারপর Ollama পুনরায় চালু করুন। কেবল এই সেটিংসগুলো পরিবর্তন করুন; কোনো ফোল্ডার সরান বা মুছবেন না।",
+        "fix_server": "Ollama-এর সেটিংস > মডেলের অবস্থান এবং OLLAMA_MODELS-এ একই ফোল্ডারটি সেট করুন, তারপর Ollama পুনরায় চালু করুন। সর্ভারটি শেষবার {server} দিয়ে চালু হয়েছিল, তাই সেই ফোল্ডারে ব্যবহৃত মডেলগুলো রয়েছে। কেবল এই সেটিংসগুলো পরিবর্তন করুন; কোনো ফোল্ডার সরান না বা মুছুন না।"
+      },
+      "blob_missing": {
+        "detail": "মডেল {model}-এর একটি ম্যানিফেস্ট রয়েছে, কিন্তু এর ওয়েট ফাইলটি নেই।",
+        "fix": "সেটআপ স্ক্রিন থেকে এটি আবার ডাউনলোড করুন (ollama pull {model}), অথবা ollama rm {model} দিয়ে এটি অপসারণ করুন।"
+      },
+      "context_length": {
+        "detail": "ডিফল্ট কনটেক্সট লেংথ {configured} হাবের পাঠানো {sent}-এর তুলনায় অনেক বেশি, যার ফলে VRAM এবং গতির ক্ষতি হয়।",
+        "fix_macos": "Ollama মেনু বারের আইকন > সেটিংস: কনটেক্স্ট লেংথকে {sent}-এ সেট করুন; `launchctl unsetenv OLLAMA_CONTEXT_LENGTH` চালান; Ollama.app পুনরায় খুলুন।",
+        "fix_windows": "Ollama ট্রে আইকন > সেটিংস: কনটেক্স্ট লেংথকে {sent}-এ সেট করুন; এনভায়রনমেন্ট ভেরিয়েবলগুলো থেকে OLLAMA_CONTEXT_LENGTH অপসারণ করুন; Ollama পুনরায় চালু করুন।"
+      },
+      "gpu_none": {
+        "detail": "কোনো সমর্থিত GPU পাওয়া যায়নি; মডেলগুলো CPU-তে চালিত হবে।",
+        "fix_macos": "Intel Mac-এরা শুধু CPU-তেই Ollama চালায়; Apple Silicon Mac স্বয়ংক্রিয়ভাবে এর GPU ব্যবহার করে।",
+        "fix_windows": "NVIDIA ড্রাইভারটি ইনস্টল বা আপডেট করুন (এটি nvidia-smi প্রদান করে); NVIDIA GPU ছাড়া ধীর গতিতে চলার আশা করুন।"
+      },
+      "mac_intel": {
+        "detail": "এটি একটি Intel Mac: Ollama শুধু CPU-তে মডেল চালায়।",
+        "fix": "ছোট মডেল ব্যবহার করুন, অথবা হাবটি একটি Apple Silicon Mac-এ বা PC-এ NVIDIA GPU-সহ চালান।"
+      },
+      "model_missing": {
+        "detail": "{model} মডেলটি নির্বাচিত হয়েছে, কিন্তু ইনস্টল করা হয়নি।",
+        "fix": "সেটআপ স্ক্রিন থেকে এটি ডাউনলোড করুন (ollama pull {model}); ডাউনলোড শুরু হওয়ার আগে এর আকার দেখানো হয়।"
+      },
+      "models_in_project": {
+        "detail": "{scope} OLLAMA_MODELS ফোল্ডারটি একটি সোর্স প্রজেক্টের ভেতরে অবস্থিত।",
+        "fix_move": "Ollama বন্ধ করুন। প্রতিটি সোর্স প্রজেক্টের বাইরে একটি নতুন ফোল্ডার তৈরি করুন, শুধু {parts}-গুলো তাতে স্থানান্তর করুন, তারপর OLLAMA_MODELS-কে নতুন ফোল্ডারটির দিকে নির্দেশ করুন এবং Ollama পুনরায় চালু করুন। কখনোই {path}-টি নিজে স্থানান্তর বা মুছবেন না: এটি একটি সোর্স প্রজেক্ট।",
+        "fix_remove": "{scope} OLLAMA_MODELS ভেরিয়েবলটি অপসারণ করুন; এটি ব্যবহৃত মডেল ফোল্ডার নয়। {path}-কে সরানো বা মুছে ফেলবেন না: এটি একটি সোর্স প্রজেক্ট।",
+        "fix_remove_admin": "{scope} OLLAMA_MODELS ভেরিয়েবলটি অপসারণ করুন (সিস্টেম এন্ট্রির জন্য প্রশাসক অধিকার প্রয়োজন); এটি ব্যবহৃত মডেল ফোল্ডার নয়। {path}-কে সরানো বা মুছে ফেলবেন না: এটি একটি সোর্স প্রজেক্ট।"
+      },
+      "models_scopes": {
+        "detail": "OLLAMA_MODELS স্কোপগুলোর মধ্যে ভিন্ন: {values}।",
+        "fix_macos": "`launchctl getenv OLLAMA_MODELS` এবং শেল মানটি মিলিয়ে নিন (`launchctl setenv OLLAMA_MODELS <folder>` চালান এবং ~/.zshrc-এ এক্সপোর্টটি ঠিক করুন), তারপর বন্ধ করে Ollama.app আবার খুলুন।",
+        "fix_windows": "একটি মান বজায় রাখুন: Settings > System > About > Advanced system settings > Environment Variables; OLLAMA_MODELS একবার সেট করুন (System এন্ট্রির জন্য প্রশাসকের অধিকার প্রয়োজন), তারপর বন্ধ করে ট্রে থেকে Ollama পুনরায় চালু করুন।"
+      },
+      "network_exposed": {
+        "detail": "Ollama নেটওয়ার্কের অন্য মেশিনগুলো থেকে সংযোগ গ্রহণ করে।",
+        "fix_macos": "Ollama মেনু বারের আইকন > সেটিংস: “Ollama-কে নেটওয়ার্কে প্রকাশ করুন” বন্ধ করুন; `launchctl unsetenv OLLAMA_HOST` চালান; Ollama.app পুনরায় খুলুন।",
+        "fix_windows": "Ollama ট্রে আইকন > সেটিংস: “Ollama-কে নেটওয়ার্কে প্রকাশ করুন” বন্ধ করুন; পরিবেশ চলক থেকে OLLAMA_HOST=0.0.0.0 অপসারণ করুন; Ollama পুনরায় চালু করুন।"
+      },
+      "not_installed": {
+        "detail": "Ollama ইনস্টল করা নেই, তাই কোনো স্থানীয় মডেল চালানো যাবে না।",
+        "fix_windows": "Windows-এর জন্য Ollama-কে ollama.com/download থেকে ইনস্টল করুন, তারপর এই পরীক্ষাটি আবার চালান।"
+      },
+      "nvidia_smi": {
+        "detail": "nvidia-smi PATH-এ নেই, তাই লোড করার আগে অব্যবহৃত VRAM পড়া যায় না।",
+        "fix": "NVIDIA ড্রাইভারটি ইনস্টল করুন; এটি {folder}-এ nvidia-smi যোগ করে।"
+      },
+      "probe_failed": {
+        "fix": "চেকটি আবার চালান; যদি এটি পুনরাবৃত্ত হয়, তাহলে এই টেক্সটসহ একটি হাব বাগ রিপোর্ট করুন।"
+      },
+      "python_old": {
+        "detail": "Python {version} 3.11-এর চেয়ে পুরোনো।",
+        "fix_macos": "python.org থেকে অথবা Homebrew (`brew install python@3.14`) ব্যবহার করে Python 3.14 ইনস্টল করুন।",
+        "fix_windows": "python.org থেকে Python 3.14 ইনস্টল করুন এবং তার সাহায্যে হাবটি চালান।"
+      },
+      "ram_low": {
+        "detail": "{total} GiB-এর মধ্যে RAM; 16 GiB বা তার বেশি সুপারিশ করা হয়।",
+        "fix": "4B প্যারামিটার বা তার কমের মডেল ব্যবহার করুন, অথবা মেমরি যোগ করুন।"
+      },
+      "store_active_missing": {
+        "detail": "সক্রিয় মডেল ফোল্ডারটি {path} বিদ্যমান নেই।",
+        "fix": "ফোল্ডারটি তৈরি করুন অথবা মডেলগুলো থাকা ফোল্ডারটির দিকে OLLAMA_MODELS নির্দেশ করুন, তারপর Ollama পুনরায় চালু করুন।"
+      },
+      "store_low": {
+        "detail": "{free} GiB মডেল স্টোর ড্রাইভে বিনামূল্যে; 20 GiB বা তার বেশি সুপারিশ করা হয়।",
+        "fix": "সেই ড্রাইভে ফাঁকা জায়গা রয়েছে, অথবা Ollama ব্যবহার করে শুধু স্টোরের উপফোল্ডারগুলো ({parts}) একটি বড় ড্রাইভে সরিয়ে নিন (স্টোরেজ প্রোফাইলের সুপারিশ দেখুন)।"
+      },
+      "store_multiple": {
+        "detail": "{count}টি মডেল ফোল্ডারে মডেল রয়েছে। Ollama সার্ভারটি {server} ব্যবহার করে। মডেল থাকা অন্য ফোল্ডারগুলো: {others}।",
+        "detail_unknown": "{count}টি মডেল ফোল্ডারে মডেল রয়েছে: {folders}। Ollama সার্ভারটি কোনটি ব্যবহার করে, তা জানা যায়নি: এর লগে কোনো রেকর্ড নেই।",
+        "fix_configured": "{path}-এর নাম এখনও {sources}-এর দ্বারা নির্ধারিত হয়, তাই Ollama-এর শুরুতে এটি থাকতে পারে; এটি বজায় রাখুন। {path}-এর জায়গা খালি করার আগে সেটিংটি {server}-এর দিকে নির্দেশ করুন।",
+        "fix_free": "{path}-এর জায়গা খালি করতে: Ollama থেকে বেরিয়ে যান, যাচাই করুন যে এতে আপনার প্রয়োজনীয় কোনো মডেল নেই, তারপর শুধু {parts} মুছে দিন।",
+        "fix_in_use": "{path} হলো সেই স্টোর যা দিয়ে Ollama সার্ভারটি শেষবার চালু হয়েছিল; এটি বজায় রাখুন। যেকোনো জায়গায় জায়গা খালি করার আগে OLLAMA_MODELS এবং Ollama-এর Settings > Model location-এর নাম একটি ফোল্ডার করে রাখুন।",
+        "fix_keep": "{path}-এর নিজেকে রাখুন: এটি {reasons}।",
+        "fix_never": "কখনোই কোনো মডেল স্টোর ফোল্ডারটি পুরোপুরি ডিলিট বা সরিয়ে নেবেন না।",
+        "fix_overlap": "{path} এবং এর মধ্যে থাকা সবকিছু রাখুন: এর স্টোর ফোল্ডারগুলো ব্যবহারাধীন একটি স্টোরের সঙ্গে ওভারল্যাপ করছে।",
+        "fix_server_unknown": "এই স্টোরগুলোর যেকোনো একটি ব্যবহৃত হচ্ছে হতে পারে, তাই আপাতত কিছুও মুছবেন না। একবার Ollama শুরু করুন, তারপর এই পরীক্ষাটি আবার চালান; তাহলে সার্ভারটি কোন স্টোর ব্যবহার করে তা দেখানো হবে।",
+        "risk_holds_store": "আরেকটি মডেল স্টোর ধরে রাখে",
+        "risk_pair": "{first} এবং {second}",
+        "risk_program": "এতে Ollama প্রোগ্রামটি (অথবা অন্য কোনো প্রোগ্রাম) রয়েছে",
+        "risk_project": "একটি সোর্স প্রজেক্টের ভেতরে রয়েছে",
+        "source_app": "Ollama সেটিংস > মডেলের অবস্থান",
+        "source_legacy": "পুরোনো Ollama সেটিংস ফাইলটি {file} (এর modelLocation এন্ট্রি)",
+        "source_machine": "সিস্টেম ভেরিয়েবল OLLAMA_MODELS",
+        "source_pair": "{first} এবং {second}",
+        "source_process": "যে OLLAMA_MODELS ভেরিয়েবল দিয়ে এই পরীক্ষা শুরু হয়েছিল",
+        "source_user": "ইউজার ভেরিয়েবল OLLAMA_MODELS"
+      },
+      "sysmem_fallback": {
+        "detail": "NVIDIA Sysmem ফলব্যাক মডেলগুলোকে সিস্টেমের RAM-এ ঢুকতে দেয়, যা ধীর।",
+        "fix": "NVIDIA অ্যাপে: Graphics > Global Settings > Driver Settings-এ, CUDA Memory Fallback-কে \"Prefer no fallback\"-এ সেট করুন। NVIDIA অ্যাপ ছাড়া: NVIDIA Control Panel > Manage 3D settings > CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback। তারপর Ollama বন্ধ করে আবার খুলুন।",
+        "fix_program": "এর নিজস্ব একটি CUDA মেমরি ফলব্যাক মান রয়েছে, যা গ্লোবাল সেটিংসকে অতিক্রম করে; এটি নিম্নলিখিতটির জন্য সেট করা হয়েছে: {programs}। NVIDIA App: Graphics > Program Settings-এ এখানে উল্লিখিত প্রতিটি প্রোগ্রাম নির্বাচন করুন এবং CUDA Memory Fallback-কে \"Prefer no fallback\"-এ সেট করুন; একইভাবে Global Settings > Driver Settings-এও একই মান সেট করুন। NVIDIA App: NVIDIA Control Panel > Manage 3D settings ছাড়া, Program Settings এবং Global Settings—উভয়ের অধীনেই CUDA - Sysmem Fallback Policy: Prefer No Sysmem Fallback সেট করুন। এরপর Ollama বন্ধ করুন এবং আবার খুলুন।"
+      }
+    }
+  }
+}
