@@ -48,6 +48,7 @@ from hub.engines import base as eb
 from hub.engines.settings import EngineSettings, ModelPlan
 from hub.l10n import t
 from hub.memory._common import StringId, value_hash
+from hub.memory.echoes import EchoStore
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PLAIN_TEXT_SAME_AS, PROMPT_VERSION, builder, element_notes
@@ -709,11 +710,18 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
                            known_bad_values=known_bad.values_for(sid))
     options = {"num_ctx": settings.num_ctx, "temperature": settings.temperature, "seed": settings.seed}
     identical_ok = echo_identical_ok(project.config, row.resource_name, row.key, row.locale, row.english, row.value)
+    # An identical answer the ladder already accepted for this exact English (two separate asks) is accepted at
+    # once on a later run, so the string is not asked twice again.
+    if not identical_ok and EchoStore.for_project(project.root).accepted(sid, row.english):
+        identical_ok = True
     # The nearby texts known when the run is planned; execute adds the ones the run writes before it sends.
     nearby = pool.references(row.resource_name, row.key, row.locale) if pool is not None else ()
     req = ladder.request_for(row.english, parsed, row.locale, model=model, plan=mplan, options=options,
                              context={k: v for k, v in context.items() if v}, validate_ctx=vctx,
                              identical_ok=identical_ok,
+                             # Only where the file has no real translation: an upgrade pass must never swap a
+                             # better existing text for the English the model echoed twice.
+                             echo_twice=not (row.value or "").strip() or row.value.strip() == row.english.strip(),
                              references=nearby, show_whole=pool is not None)
     est_out = 4 * builder.estimate_tokens(row.english) + 64
     est_prompt = builder.estimate_tokens(row.english) * 3 + 150

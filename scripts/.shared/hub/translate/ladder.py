@@ -45,6 +45,7 @@ The ladder never writes; callers commit ``ok`` values through C6.
 from __future__ import annotations
 
 import dataclasses
+import re
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -78,6 +79,15 @@ from hub.validate.format import has_words
 from hub.validate.icu import outside_case
 from hub.validate.edge_repair import repair_output
 from hub.validate.leaks import strip_control_tokens
+from hub.validate.passthrough import is_invariant_term, is_latin_locale
+
+# Words of this many letters or more make a text worth translating (the same bar as ``script.english_leftover``).
+_WORD_RE = re.compile(r"[^\W\d_]{4,}")
+# A placeholder such as {multiplier} or {0}; its name is a code, not a word to translate.
+_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+# An identical answer is accepted (Latin-script language only) for a text of fewer words than this: a sentence
+# kept in English is a real untranslated string, a word or two ("Standard", "Alex Morgan") is often the same.
+ECHO_MAX_WORDS = 3
 
 DEFAULT_RETRY_TEMPERATURE = 0.3
 # The checks whose failure means the model could not keep the line breaks.
@@ -112,6 +122,10 @@ class _Tally:
     step: int = 1
     # Kinds of whitespace/line-break repair (edge_repair) that rescued an answer this request used.
     repairs: list[str] = field(default_factory=list)
+    # True once a unit's identical answer was accepted because two separate asks returned it (``_echo_twice``).
+    # The whole-string check reads it so it does not park that same copy, and the result tells the caller to
+    # remember it (meta ``echo_accepted``) so later runs and the write gate do not refuse it again.
+    echo_accepted: bool = False
 
     def add(self, timings: Mapping[str, int]) -> None:
         """Add one reply's counters."""
@@ -199,9 +213,14 @@ class LadderEngine:
                 outcome = self._unit(req, unit, modes, ctx, tally)
                 last = outcome
                 if not outcome.passed:
+                    # Fix: 'format' needed no findings at all, so a format problem beside a soft finding (an
+                    # identical answer also raises english.leftover) was reported as 'findings' although only the
+                    # problem failed the unit. Only a hard finding makes it a findings park.
+                    hard = any(f.severity == HARD for f in outcome.findings)
                     return self._result(None, outcome.findings, tally, PARKED,
-                                        REASON_FORMAT if outcome.problems and not outcome.findings else REASON_FINDINGS,
-                                        started, 5, answer=_looped_answer(level, unit, outcome))
+                                        REASON_FORMAT if outcome.problems and not hard else REASON_FINDINGS,
+                                        started, 5, answer=_looped_answer(level, unit, outcome),
+                                        problems=outcome.problems)
                 answers[unit.path] = outcome.text
             # Inside the try: the retry is a model call and may be transient too.
             self._redo_shared(req, level, answers, modes, ctx, tally)
@@ -262,9 +281,17 @@ class LadderEngine:
             return self._result(None, findings, tally, PARKED, REASON_FINDINGS, started, 5, answer=value)
         # Fix: a text of placeholders and punctuation only is never sent to the model, so its value is the
         # English; it parked as an English copy and stayed missing on every run.
-        if _english_copy(req.english, value) and not req.identical_ok and has_words(req.english, ctx.profile):
+        copy = _english_copy(req.english, value)
+        # A copy is parked unless allowed by the project, exempt by its shape (_echo_exempt) or accepted by
+        # _echo_twice earlier in this request (tally.echo_accepted): the same rule the unit check applied.
+        if (copy and not req.identical_ok and not tally.echo_accepted and not _echo_exempt(req.english, ctx)
+                and has_words(req.english, ctx.profile)):
             return self._result(None, findings, tally, PARKED, builder.ENGLISH_COPY, started, 5)
-        return self._result(value, findings, tally, OK, None, started, tally.step)
+        result = self._result(value, findings, tally, OK, None, started, tally.step)
+        # Only an identical value accepted by the two-ask rule is remembered; the caller stores it.
+        if copy and tally.echo_accepted:
+            result = dataclasses.replace(result, meta={**result.meta, "echo_accepted": "1"})
+        return result
 
     # -- batches ----------------------------------------------------------------
     def batchable(self, req: TranslateRequest) -> bool:
@@ -410,6 +437,11 @@ class LadderEngine:
         second = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, defects, retry=True, part=part)
         if second.passed:
             return second
+        # Two separate asks (the second naming the defect) both returned the English: in a Latin-script language
+        # that is the word's real translation, not a failure, so it is accepted instead of climbing further.
+        if req.echo_twice and _echo_twice(first, second, unit.text, ctx):
+            tally.echo_accepted = True
+            return _Outcome(second.text, second.findings, [], second.raw, second.encoded, second.repairs)
         last = second
         tried = [first, second]
         alt = modes.alternate_for(first.failing_kinds() | second.failing_kinds())
@@ -574,7 +606,10 @@ class LadderEngine:
             findings.append(finding("residue.mask", "stand-ins left after decode: " + ", ".join(leftovers),
                                     actual=len(leftovers)))
         problems = list(problems)
-        if _english_copy(unit_text, value) and not identical_ok:
+        # Fix: an identical answer was refused for every text the project did not list, including invariant
+        # strings ("x{multiplier}") and brand names that are the same in every language, so they parked on
+        # every run. _echo_exempt names those; the project's own allowance still wins first.
+        if _english_copy(unit_text, value) and not identical_ok and not _echo_exempt(unit_text, ctx):
             problems.append(builder.ENGLISH_COPY)
         return _Outcome(value, findings, problems, repairs=fixed.kinds)
 
@@ -601,12 +636,14 @@ class LadderEngine:
         return _ctx_for(_need(messages, unit_text), base) > _ctx_for(_need(bare, unit_text), base)
 
     def _result(self, value, findings, tally: _Tally, status, reason, started, step,
-                answer: str | None = None) -> TranslateResult:
+                answer: str | None = None, problems: Sequence[str] = ()) -> TranslateResult:
         """The C7 result with timings and provenance details.
 
         *answer* is the whole assembled answer of a string parked on its
         findings (meta ``answer``); the park keeps it only for a held text
-        (``parking.ParkingLot.park``).
+        (``parking.ParkingLot.park``). *problems* are the format problems that
+        failed the last unit (meta ``problems``), so a 'format' park says what
+        failed instead of only the reason code.
         """
         timings = {"total_ms": int((time.perf_counter() - started) * 1000), "model_ms": tally.model_ms,
                    "prompt_tokens": tally.prompt_tokens, "output_tokens": tally.output_tokens,
@@ -620,6 +657,9 @@ class LadderEngine:
         # Only a park on findings carries the answer; every other result's meta stays as before.
         if answer is not None:
             meta["answer"] = answer
+        # The failing problem codes of a park, so the park row and the job note can show them.
+        if problems:
+            meta["problems"] = ",".join(problems)
         # Whitespace or line-break repairs that rescued an answer, so a report can show them apart (never hidden).
         if tally.repairs:
             meta["repairs"] = ",".join(dict.fromkeys(tally.repairs))
@@ -665,6 +705,39 @@ def _english_copy(english: str, value: str) -> bool:
     return bool(value.strip()) and value.strip() == english.strip()
 
 
+def _echo_exempt(text: str, ctx: ValidateContext) -> bool:
+    """True when *text* is the same in every language, so an identical answer is right and never a copy.
+
+    Three shapes: no word of four letters or more once placeholders are removed ("x{multiplier}", "{0}%");
+    an acronym, code or measurement (``is_invariant_term``); and a listed do-not-translate term (a brand or a
+    person's name the project keeps as written). The ``script.wrong`` and parity checks still judge the answer.
+    """
+    # Placeholder names are code, not words: "x{multiplier}" has nothing to translate.
+    if not _WORD_RE.search(_PLACEHOLDER_RE.sub(" ", text)):
+        return True
+    if is_invariant_term(text):
+        return True
+    wanted = text.strip().casefold()
+    return any(term.strip().casefold() == wanted for term in ctx.dnt_terms)
+
+
+def _echo_twice(first: _Outcome, second: _Outcome, unit_text: str, ctx: ValidateContext) -> bool:
+    """True when two separate asks both returned the English and nothing else was wrong with the answer.
+
+    Why: one identical answer may be a lazy model, but the same answer after a retry that named the defect is
+    the model's settled view, and in a Latin-script language a word or two ("Standard", "Messenger", "Name")
+    is often truly the same. Kept strict: Latin script only (a non-Latin language must write its own script),
+    fewer than ``ECHO_MAX_WORDS`` words (a sentence kept in English is untranslated), and ENGLISH_COPY must be
+    the only problem with no hard finding, so parity, script, ICU and runaway failures still park.
+    """
+    for outcome in (first, second):
+        if outcome.text is None or outcome.problems != [builder.ENGLISH_COPY]:
+            return False
+        if any(f.severity == HARD for f in outcome.findings):
+            return False
+    return is_latin_locale(ctx.locale) and len(unit_text.split()) < ECHO_MAX_WORDS
+
+
 def _lang(locale: str, override: str | None = None) -> str:
     """Language name for retry lines: the project's own, else the table's; the tag when it lacks it."""
     from hub.prompts import (
@@ -679,8 +752,10 @@ def _lang(locale: str, override: str | None = None) -> str:
 def request_for(english: str, parsed: Parsed, locale: str, *, model: str, plan, options: Mapping,
                 context: Mapping[str, str] | None = None, validate_ctx: ValidateContext | None = None,
                 identical_ok: bool = False, references: Sequence[tuple[str, str]] = (),
-                show_whole: bool = False) -> TranslateRequest:
+                show_whole: bool = False, echo_twice: bool = False) -> TranslateRequest:
     """A C7 request from an engine-settings ``ModelPlan`` (adapter, modes, output form).
+
+    *echo_twice* lets an identical answer returned by two separate asks be accepted (``TranslateRequest.echo_twice``).
 
     *references* and *show_whole* are the reference-only nearby texts and
     whole-message switch (``hub.translate.nearby``); their defaults send the
@@ -696,4 +771,5 @@ def request_for(english: str, parsed: Parsed, locale: str, *, model: str, plan, 
                             send_think=bool(getattr(plan, "send_think", True)),
                             mode=plan.modes.base, structured=plan.structured, model=model, options=merged,
                             kind_modes=dict(plan.modes.per_kind), adapter=plan.adapter, validate=validate_ctx,
-                            identical_ok=identical_ok, references=tuple(references), show_whole=show_whole)
+                            identical_ok=identical_ok, references=tuple(references), show_whole=show_whole,
+                            echo_twice=echo_twice)

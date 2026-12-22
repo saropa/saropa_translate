@@ -1,0 +1,146 @@
+"""The identical-answer gate: valid same-as-English answers are accepted, genuine failures still park.
+
+Covers ``hub.translate.ladder`` (``_echo_exempt``, ``_echo_twice``), the park row's ``problems`` field and
+``hub.memory.echoes``. Scripted fake backend only: no model, no translation run.
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+# Cache isolation first (repo rule), then the hub test environment.
+_SHARED = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
+import _isolation  # noqa: E402,F401
+import _hub_env  # noqa: E402,F401  (after _isolation)
+
+sys.path.insert(0, str(_hub_env.fixture_dir("engine")))
+import engine_cases as ec  # noqa: E402
+from hub.engines import base as eb  # noqa: E402
+from hub.engines.fake import FakeBackend  # noqa: E402
+from hub.memory._common import StringId  # noqa: E402
+from hub.memory.echoes import EchoStore  # noqa: E402
+from hub.prompts import builder  # noqa: E402
+from hub.translate import ladder  # noqa: E402
+from hub.translate.ladder import LadderEngine  # noqa: E402
+from hub.translate.parking import ParkingLot  # noqa: E402
+from hub.validate import ValidateContext  # noqa: E402
+
+
+def run(script, english, profile="generic", locale="de", echo_twice=True, **kw):
+    """The result of one request through the ladder on a scripted fake (no translation on file yet by default)."""
+    backend = FakeBackend(list(script))
+    return LadderEngine(backend).translate(ec.request(english, profile, locale, echo_twice=echo_twice, **kw)), backend
+
+
+class EchoAcceptedTests(unittest.TestCase):
+    """An identical answer that is right for the language."""
+
+    def test_german_word_returned_twice_is_accepted(self):
+        """"Standard" came back identical from two separate asks: accepted and marked for remembering."""
+        result, backend = run(["echo"], "Standard")
+        self.assertEqual((result.status, result.value, result.attempts), (eb.OK, "Standard", 2))
+        self.assertEqual(result.meta.get("echo_accepted"), "1")
+        self.assertEqual(len(backend.calls), 2)
+
+    def test_two_word_name_accepted(self):
+        """A person's name of two words in a Latin-script language."""
+        result, _ = run(["echo"], "Alex Morgan", locale="fil")
+        self.assertEqual((result.status, result.value), (eb.OK, "Alex Morgan"))
+
+    def test_second_ask_translating_is_not_an_echo(self):
+        """When the retry gives a real translation, that is used and nothing is remembered."""
+        result, _ = run(["echo", "ok"], "Standard")
+        self.assertEqual(result.status, eb.OK)
+        self.assertNotEqual(result.value, "Standard")
+        self.assertNotIn("echo_accepted", result.meta)
+
+    def test_invariant_placeholder_text_is_not_an_english_copy(self):
+        """"x{multiplier}" has no word to translate: the unit check raises no problem for an identical answer."""
+        ctx = ValidateContext(locale="bg", profile="generic")
+        outcome = LadderEngine._check("x{multiplier}", "x{multiplier}", None, ctx, False, [])
+        self.assertEqual(outcome.problems, [])
+        self.assertTrue(ladder._echo_exempt("x{multiplier}", ctx))
+        self.assertTrue(ladder._echo_exempt("UAE", ctx))
+
+    def test_invariant_placeholder_text_end_to_end(self):
+        """The whole request for the invariant text ends ok in a non-Latin language, never parked."""
+        result, _ = run(["echo"], "x{multiplier}", locale="bg")
+        self.assertEqual((result.status, result.value), (eb.OK, "x{multiplier}"))
+
+    def test_listed_brand_is_exempt(self):
+        """A do-not-translate term is the same in every language."""
+        ctx = ValidateContext(locale="ru", profile="generic", dnt_terms=("Gemini",))
+        self.assertTrue(ladder._echo_exempt("Gemini", ctx))
+        self.assertFalse(ladder._echo_exempt("Standard", ctx))
+
+
+class EchoStillParkedTests(unittest.TestCase):
+    """The gates that must keep working."""
+
+    def test_english_sentence_in_a_non_latin_language_parks(self):
+        """A sentence kept in English for Russian is untranslated."""
+        result, _ = run(["echo"], "Delete these files now", locale="ru")
+        self.assertEqual((result.status, result.reason), (eb.PARKED, eb.REASON_FORMAT))
+        self.assertIn(builder.ENGLISH_COPY, result.meta.get("problems", ""))
+
+    def test_single_word_in_a_non_latin_language_parks(self):
+        """Even one word must be written in the language's own script."""
+        result, _ = run(["echo"], "Standard", locale="ru")
+        self.assertEqual(result.status, eb.PARKED)
+
+    def test_long_phrase_in_a_latin_language_parks(self):
+        """Three words or more are a sentence: the two-ask rule does not apply."""
+        result, _ = run(["echo"], "Delete these files", locale="de")
+        self.assertEqual((result.status, result.reason), (eb.PARKED, eb.REASON_FORMAT))
+        self.assertIn(builder.ENGLISH_COPY, result.meta.get("problems", ""))
+
+    def test_existing_translation_is_never_replaced_by_an_echo(self):
+        """Without echo_twice (the file holds a translation) the same two answers park."""
+        result, _ = run(["echo"], "Standard", echo_twice=False)
+        self.assertEqual(result.status, eb.PARKED)
+
+    def test_parity_failure_still_parks(self):
+        """A dropped placeholder is a genuine failure, not an echo."""
+        result, _ = run(["drop"], "Delete {count} files from {folder}")
+        self.assertEqual(result.status, eb.PARKED)
+        self.assertIsNone(result.value)
+
+    def test_format_park_names_its_problem(self):
+        """An unreadable answer parks as 'format' and carries the problem codes."""
+        result, _ = run(["empty"], "Standard")
+        self.assertEqual((result.status, result.reason), (eb.PARKED, eb.REASON_FORMAT))
+        self.assertTrue(result.meta.get("problems"))
+
+    def test_park_row_keeps_the_problems(self):
+        """The park record written for a format park holds the problem text."""
+        with tempfile.TemporaryDirectory() as tmp:
+            lot = ParkingLot.for_project(Path(tmp))
+            record = lot.park(StringId("a.json", "k", "bg"), "x", eb.REASON_FORMAT, [], attempts=2, model="m:1",
+                              prompt_version="1", run_id="r", problems="format_json,english_copy")
+            self.assertEqual(record["problems"], "format_json,english_copy")
+            plain = lot.park(StringId("a.json", "k2", "bg"), "x", eb.REASON_FORMAT, [], attempts=2, model="m:1",
+                             prompt_version="1", run_id="r")
+            self.assertNotIn("problems", plain)
+
+
+class EchoStoreTests(unittest.TestCase):
+    """The memory of an accepted identical answer."""
+
+    def test_remember_once_and_match_exact_english(self):
+        """Recorded once per string and English text; another English text is a new question."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EchoStore.for_project(Path(tmp))
+            sid = StringId("a.json", "k", "de")
+            self.assertFalse(store.accepted(sid, "Standard"))
+            self.assertTrue(store.remember(sid, "Standard"))
+            self.assertFalse(store.remember(sid, "Standard"))
+            self.assertTrue(store.accepted(sid, "Standard"))
+            self.assertFalse(store.accepted(sid, "Standard Plus"))
+            self.assertFalse(store.accepted(StringId("a.json", "other", "de"), "Standard"))
+
+
+if __name__ == "__main__":
+    unittest.main()

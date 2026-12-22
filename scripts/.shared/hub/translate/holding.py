@@ -21,6 +21,7 @@ import dataclasses
 
 from hub.engines import base as eb
 from hub.memory._common import StringId, value_hash
+from hub.memory.echoes import EchoStore
 from hub.memory.provenance import Provenance
 from hub.prompts import PROMPT_VERSION, builder
 from hub.repair.fixes import collapse_repeat
@@ -93,6 +94,11 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
     slots: list[tuple[int | None, str | None]] = []
     for item, result in pairs:
         parked = result.status == eb.PARKED
+        # An identical answer the ladder accepted (two asks, Latin script) is remembered BEFORE the write gate
+        # judges it, so the gate and every later run treat that English text as this string's translation.
+        if not parked and result.meta.get("echo_accepted"):
+            EchoStore.for_project(project.root).remember(
+                StringId(item.ref.path, item.key, item.locale), item.request.english)
         answer = result.meta.get("answer") if parked else result.value
         value, extra = None, {}
         if answer is not None:
@@ -232,7 +238,9 @@ def hold_engine_park(project: ProjectRef, store: HoldingStore, parking: ParkingL
                  model_digest=row.model_digest,
                  # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
                  answer=result.meta.get("answer"), suggestion=suggestion,
-                 previous_hash=_pin(row.previous) if code == HOLD_REPEAT else None)
+                 previous_hash=_pin(row.previous) if code == HOLD_REPEAT else None,
+                 # The format problems behind a 'format' park, so the park row says what failed.
+                 problems=result.meta.get("problems"))
     store.set_verdict(row.id, HELD, VALIDATOR_VERSION, _dicts(hard), _dicts(soft), code or reason, way_out,
                       suggestion)
     return runner.PARKED, result.reason

@@ -136,8 +136,12 @@ class ParkingLot:
     def park(self, sid: StringId, english: str, reason: str, findings: Sequence[Finding], *, attempts: int,
              model: str | None, prompt_version: str, run_id: str, model_digest: str | None = None,
              answer: str | None = None, hold: str | None = None, previous_hash: str | None = None,
-             suggestion: str | None = None) -> dict:
+             suggestion: str | None = None, problems: str | None = None) -> dict:
         """Append one park record and return it.
+
+        *problems* is the comma-joined format problem codes that failed the answer (``ladder`` meta
+        ``problems``). A 'format' park has no finding to explain it, so without this the reason could not be
+        debugged; the field is written only when given, so other records keep their old shape.
 
         ``hold`` is always written (null when no hold applies), so a reader
         never falls back to the legacy sentence match for a new record.
@@ -162,6 +166,9 @@ class ParkingLot:
         # Only the repeated-words hold has a repaired text to start from; other records keep their old shape.
         if hold == HOLD_REPEAT:
             record["suggestion"] = suggestion
+        # Additive: only a park that carries problem codes gets the field.
+        if problems:
+            record["problems"] = problems
         _jsonl.append_record(self.path, record)
         return record
 

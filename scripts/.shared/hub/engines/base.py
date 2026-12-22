@@ -70,6 +70,10 @@ class TranslateRequest:
     adapter: str = "default"
     validate: ValidateContext | None = None
     identical_ok: bool = False
+    # True: an identical answer returned by two separate asks may be accepted (Latin-script language, fewer than
+    # three words; ``ladder._echo_twice``). Off by default and set by the runner only when the file holds no
+    # translation yet, so an upgrade pass can never replace a better text with the English.
+    echo_twice: bool = False
     # Nearby texts of the same screen with their finished translations, (English, translation) pairs, shown
     # to the model as reference only (hub.translate.nearby). Empty: the string is sent alone, as before.
     references: tuple[tuple[str, str], ...] = ()

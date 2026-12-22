@@ -48,6 +48,7 @@ from hub.memory import levels as lv
 from hub.memory import provenance as prov
 from hub.memory import tm_sync
 from hub.memory._common import StringId, utc_now, value_hash
+from hub.memory.echoes import EchoStore
 from hub.memory.known_bad import KnownBadStore
 from hub.memory.protected import ProtectedStore
 from hub.validate import HARD, Finding, ValidateContext, validate
@@ -739,6 +740,9 @@ def _judge(project, res, sid, entry, value, known_bad, copy_of_base: str | None 
     if (value.strip() and value.strip() == entry.english.strip()
             and has_words(entry.english, ctx.profile)
             and not project.config.identical_ok(res.name, sid.key, sid.locale, entry.english)
+            # The ladder accepted this identical answer after two separate asks (hub.memory.echoes): the write
+            # gate agrees, or the accepted word would be refused here and asked again on every run.
+            and not EchoStore.for_project(project.root).accepted(sid, entry.english)
             and not (copy_of_base is not None and value == copy_of_base)):
         blocking_ids.append(ENGLISH_COPY)
     return findings, hard, blocking_ids

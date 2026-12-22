@@ -357,6 +357,12 @@ class JobRunner:
         # answers it gave, the ladder step that ended it and the checks that failed.
         note = {"model": sent.request.model, "attempts": result.attempts, "step": result.step,
                 "checks": sorted({f.check_id for f in result.findings})}
+        # A 'format' park has no finding, so the failing problem codes go into the note and the reason text;
+        # without them the reason could not be debugged from the log.
+        problems = (result.meta or {}).get("problems")
+        if problems:
+            note["problems"] = problems
+            return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason} ({problems})", note)
         return worker.Outcome(worker.OUT_STALLED, None, f"parked:{result.reason}", note)
 
     def _store(self, job: Mapping, state: _JobState, pairs) -> None:

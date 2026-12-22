@@ -24,9 +24,9 @@ MODES = ("raw", "tag", "sentinel")
 
 def request(english: str, profile: str = "generic", locale: str = "de", *, mode: str = "tag",
             kind_modes=None, adapter: str = "default", structured: bool = False, context=None,
-            identical_ok: bool = False) -> TranslateRequest:
+            identical_ok: bool = False, echo_twice: bool = False) -> TranslateRequest:
     """A C7 request with the shipped default modes unless told otherwise."""
     km = {"brace": "raw", "dollar": "raw", "printf": "raw"} if kind_modes is None else kind_modes
     return TranslateRequest(english, parse(english, profile), locale, dict(context or {}), mode, structured,
                             "fake-model:9b", {"num_ctx": 2048, "temperature": 0.1}, km, adapter,
-                            identical_ok=identical_ok)
+                            identical_ok=identical_ok, echo_twice=echo_twice)
