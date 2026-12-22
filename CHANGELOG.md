@@ -35,6 +35,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
+## [0.13.1] - Unreleased
+
+Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-13-1)
+
+### Fixed
+
+- The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
+
+---
+
 ## [0.13.0] - 2026-12-21
 
 Models now carry a check rating out of 10 per language, Compare Models judges a model against the current default on the same strings, and the helper and the logs say what they wait for and why. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-13-0)

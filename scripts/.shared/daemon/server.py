@@ -513,13 +513,20 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             req = Request(self.command, self.path, {k.lower(): v for k, v in self.headers.items()}, body)
             resp = self.server.app.handle(req)
-        self.send_response(resp.status)
-        self.send_header("Content-Type", resp.content_type)
-        self.send_header("Content-Length", str(len(resp.body)))
-        for name, value in resp.headers.items():
-            self.send_header(name, value)
-        self.end_headers()
-        self.wfile.write(resp.body)
+        # Fix: a dashboard tab closed or reloaded mid-response aborts the socket (WinError 10053 on Windows), and the
+        # write in end_headers/wfile.write raised out of the handler thread, so socketserver printed a full
+        # traceback to the helper log for a harmless event. The peer is gone, so there is nobody to answer: the
+        # response is dropped with one short debug line and the server thread carries on.
+        try:
+            self.send_response(resp.status)
+            self.send_header("Content-Type", resp.content_type)
+            self.send_header("Content-Length", str(len(resp.body)))
+            for name, value in resp.headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(resp.body)
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError) as exc:
+            _log.debug("client disconnected before the response was written (%s %s): %s", self.command, self.path, exc)
 
     do_GET = _serve
     do_POST = _serve
