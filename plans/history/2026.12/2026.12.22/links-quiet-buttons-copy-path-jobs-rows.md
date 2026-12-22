@@ -124,3 +124,30 @@ Line numbers are in dashboard/js/screens/ unless a path is given; they are as of
 - Left as text on purpose (native VS Code toast buttons take text labels only): the error notification, the engine-settings export toast, the Open Log notices, the report-opened toast, the setup-check toast, the repair-log toast and the notifier's hand-over fix in `extension/src/errorReport.ts` and `extension/src/extension.ts`. No sidebar menu item carries a Copy Path label.
 - Warnings on the touched screens: only buttons changed; no warning was added or removed, and each existing one keeps its fix.
 - Tests: screens.kit 83, style.guards 51, causes 28, problems.failed 12, problems.handover 36, problems.controller 125, logs.tab 17 all pass. screens.host (63 of 64, link-markup wording) and errorWords.guards (26 of 27, exit-code wording) fail on text outside this change.
+
+
+## Closing fixes
+
+Owner-authorized fixes that close the gaps and failures listed above.
+
+- Plain error words: the hub's `envelope.what_failed` sentence read "failed (exit code N)" and failed `errorWords.guards`; it now reads "did not finish." The scheduler's check log line reads "stopped with an error (code N)". Other locales keep their older wording until the translation hub regenerates them.
+- `screens.host`: the failure summary for "Python could not be started" carries link markup (`[This PC > PC Settings](tab:settings)`) by design (messages link their target); the assertion still expected the markup stripped and was the stale part, so it now expects the link.
+- Missing tool files: `RunOutcome.fix` carries Choose Tool Folder (`saropaTranslate.chooseRepoFolder`, already allowed and used on the home and Translate cards) for a refused start, a refused Resume (paused bar) and a refused Start Ollama. Review draws it in the notice card. The button opens the folder picker only; nothing is installed or updated.
+- Memory repair wording: `tm/README.md` and `tm/API.md` say a refused service leaves the file untouched and a table over 1% below the manifest stops writes until the owner decides; they name no restore step and no accept command. The database sits in the folder set by `shared.tm.database` or the storage settings (default the hub folder), so "Saropa Translate data folder" was inaccurate. The lines now name `tm.sqlite`, say nothing was changed, and say to put a good copy back in the folder it was in, then restart the helper. A command to accept a lowered row count does not exist; whether the owner needs one is unverified.
+- Quiet buttons: `.run-actions` and `p.kit-log` joined the quiet-row selector in `dashboard/css/buttons.css` (existing tokens, no new class). Visual result unverified (no browser run).
+- Guards: `style.guards` fails a screen file that builds its own Copy Path control (kit.js is the only allowed file); `screens.kit` pins the check and cross swap of the newest-repair-log Copy Path (Overview and Problems build it through `copyPath: true`, and the command has a copy twin in `COPY_TWIN_COMMANDS`).
+- Tests (all pass): style.guards 52, errorWords.guards 27, screens.kit 85, screens.host 64, review.screen 57, activity.screen 33, problems.screen 86, translate.screen 102, checks.scheduler 58, review.controller 76, runService.queue 19, Python test_cli_json 19.
+
+### Warnings on the touched screens, each with its fix
+
+| Screen | Warning | Fix |
+|---|---|---|
+| Review | Tool files are not on this PC (problem notice) | Choose Tool Folder button in the same card |
+| Run bar (paused) | Resume refused: tool files missing | Choose Tool Folder button beside the line |
+| Run bar | Start Ollama refused: tool files missing | Choose Tool Folder button beside the line |
+| Review | Another run is under way (problem notice) | The sentence says to stop it or wait; no button can clear it |
+| Review | Runs are off while the screens show sample data (problem notice) | No button and no sentence naming the act: open |
+| Activity | Memory refused | Sentence (reworded) and Open Background Helper |
+| Activity | Memory writes stopped | Sentence (reworded) and Open Background Helper |
+| Activity | Memory failed | Sentence and Open Background Helper |
+| Translate | Folder opener line (p.kit-log) | Not a warning; look change only |
