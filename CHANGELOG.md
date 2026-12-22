@@ -38,6 +38,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ## [0.14.0] - Unreleased
 
 Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
+- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
 
 ### Added
 

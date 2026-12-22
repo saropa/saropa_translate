@@ -18,9 +18,12 @@ Starting versus running:
   processes' memory on the card counts.
 
 Run now (proposal; whether admission applies to Run now is open in D1): the
-owner pressed the button at the PC, so the idle wait, the window and the
-back-off do not apply. Every other rule does, so a Run now job still never
-starts under a game or a build and still yields to them.
+owner pressed the button at the PC, so the idle wait, the busy-process wait,
+the window and the back-off do not apply. Every other rule does, so a Run
+now job still never starts under a game and still yields to it.
+
+Memory has hysteresis: a job starts at ``free_ram_bytes`` but a running job
+pauses only below ``Thresholds.running_ram_floor_bytes``.
 """
 from __future__ import annotations
 
@@ -33,6 +36,10 @@ from . import status as st
 # Longest a busy-process block may hold a job: a process that never ends (a stuck watcher, a misread
 # command line) must not queue jobs for hours. Must stay below the history's keep window (600 s).
 BUSY_CAP_SECONDS = 300.0
+# Hysteresis for memory: a job starts at the full threshold but a running one pauses only below this share
+# of it. Fix: runs were killed after ~27 min at "7.80 GB free, needs 8.0 GB" because the running job was
+# judged by the start threshold, discarding progress for a few hundred MB.
+RUNNING_RAM_FLOOR_RATIO = 0.625
 GIB = 1024 ** 3
 GB = 1000 ** 3
 
@@ -68,6 +75,16 @@ class Thresholds:
     require_ac: bool = True
     # A build, test or publish may hold a job this long, then it is ignored (see ``BUSY_CAP_SECONDS``).
     busy_cap_seconds: float = BUSY_CAP_SECONDS
+    # The same limit for the "PC is in use" start wait (see ``_user_input``).
+    user_input_cap_seconds: float = BUSY_CAP_SECONDS
+
+    @property
+    def running_ram_floor_bytes(self) -> int:
+        """Free RAM below which a RUNNING job pauses (5 GB at the 8 GB start threshold).
+
+        Derived from ``free_ram_bytes`` so presets and user settings move both together (one source).
+        """
+        return int(self.free_ram_bytes * RUNNING_RAM_FLOOR_RATIO)
 
 
 # The "Pause when the PC is busy" choice of Setup > Settings (UI plan 9.7): one word sets the nine busy
@@ -167,7 +184,7 @@ class Decision:
 
 
 # Reasons Run now does not apply (module doc).
-RUN_NOW_EXEMPT = frozenset({"user_input", "window", "backoff"})
+RUN_NOW_EXEMPT = frozenset({"user_input", "busy_process", "window", "backoff"})
 
 
 def _user_input(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context, th: Thresholds) -> bool:
@@ -175,7 +192,12 @@ def _user_input(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context, th: 
     if snap.idle_seconds is None:
         return True
     if not ctx.running:
-        return snap.idle_seconds < th.idle_seconds
+        if snap.idle_seconds >= th.idle_seconds:
+            return False
+        # Cap: a person who stays at the PC must not hold a start for ever. When the user was active in
+        # most readings for ``user_input_cap_seconds`` the wait is ignored; a running job still yields
+        # to input at once (branch below) and the yield back-off then spaces the retries.
+        return not history.input_active_for(th.user_input_cap_seconds, th.idle_seconds)
     prev = history.previous()
     # Input since the previous poll: idle time is shorter than the time between polls.
     if prev is None:
@@ -218,6 +240,10 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
     # An offload model keeps part of itself in RAM: its share plus 6 GB (plan 6.4).
     if ctx.offload_ram_bytes is not None:
         ram_need = max(ram_need, ctx.offload_ram_bytes + th.offload_ram_extra_bytes)
+    # A running job is judged against the lower floor, not the start threshold (hysteresis, see
+    # ``RUNNING_RAM_FLOOR_RATIO``); the reported "need" is the floor so the pause text names the real limit.
+    if ctx.running:
+        ram_need = int(ram_need * RUNNING_RAM_FLOOR_RATIO)
     if snap.free_ram_bytes is None or snap.free_ram_bytes < ram_need:
         failing["ram"] = {"free": snap.free_ram_bytes, "need": ram_need}
     cpu = history.cpu_average(th.cpu_window_seconds)
@@ -271,7 +297,8 @@ def decide_single_sample(snap: sg.Snapshot, th: Thresholds) -> Decision:
     history.add(snap)
     # One reading proves nothing about how long a build has run, so the busy cap must not apply: a cap
     # longer than the back-dated history is never covered, hence never reached.
-    decision = decide(snap, history, Context(owner_ok=True), replace(th, busy_cap_seconds=span + 1))
+    decision = decide(snap, history, Context(owner_ok=True),
+                      replace(th, busy_cap_seconds=span + 1, user_input_cap_seconds=span + 1))
     reasons = tuple(r for r in decision.reasons if r not in JOB_RULES)
     return Decision(admitted=not reasons, reasons=reasons, params={r: decision.params[r] for r in reasons})
 

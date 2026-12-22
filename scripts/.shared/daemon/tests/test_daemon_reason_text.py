@@ -32,6 +32,7 @@ from test_daemon_gpu_holder import FakeMutex, items  # noqa: E402
 
 GB = 1_000_000_000
 SHORT = 7_986_982_912
+BELOW_FLOOR = 4_000_000_000
 
 
 class Rig(unittest.TestCase):
@@ -75,7 +76,8 @@ class RowTextTests(Rig):
         self.signals.set(free_ram_bytes=SHORT)
         self.svc.tick()
         row = self.svc.status()["jobs"][0]
-        self.assertEqual(row["reason_text"], "Waiting for memory: 7.99 GB free, needs 8.0 GB")
+        self.assertEqual(row["reason_text"], "Waiting for memory: 7.99 GB free, needs 8.0 GB. "
+                                             "Close programs that use memory to continue.")
         self.assertEqual(row["state"], st.QUEUED)
         self.assertEqual(st.check_status(self.svc.status()), [])
 
@@ -89,19 +91,20 @@ class RowTextTests(Rig):
 
         def drop(item):
             # Memory falls mid-run: the job gives way at the next check.
-            self.signals.set(free_ram_bytes=SHORT)
+            # Below the running floor (5 GB); 7.99 GB no longer pauses a running job.
+            self.signals.set(free_ram_bytes=BELOW_FLOOR)
             return worker.Outcome(worker.OUT_OK, value="v")
 
         self.on_translate = drop
         self.svc.tick()
         text = self.log_text(job_id)
-        self.assertIn("Started because 9.0 GB are free (needs 8.0 GB); gives way below 8.0 GB.", text)
-        self.assertIn("ended: queued. Waiting for memory: 7.99 GB free, needs 8.0 GB", text)
+        self.assertIn("Started because 9.0 GB are free (needs 8.0 GB); gives way below 5.0 GB.", text)
+        self.assertIn("ended: queued. Waiting for memory: 4.0 GB free, needs 5.0 GB", text)
         self.assertNotIn("{'free'", text)
         # The daemon log keeps the raw numbers for machines.
         rows = [json.loads(line) for line in self.svc.log.path_for(self.clock.now()).read_text("utf-8").splitlines()]
         end = next(r for r in rows if r["event"] == "job_end")
-        self.assertEqual(end["reason_params"]["free"], SHORT)
+        self.assertEqual(end["reason_params"]["free"], BELOW_FLOOR)
 
 
 class ParkedLineTests(Rig):

@@ -46,8 +46,8 @@ class AdmissionTableTests(unittest.TestCase):
     def setUp(self):
         self.clock = env.fake_clock()
         # The busy cap is out of reach here (longer than the history keeps) so rows test the rule itself;
-        # the cap has its own test in test_daemon_busy_node.py.
-        self.th = adm.Thresholds(busy_cap_seconds=3600.0)
+        # the caps have their own tests in test_daemon_busy_node.py.
+        self.th = adm.Thresholds(busy_cap_seconds=3600.0, user_input_cap_seconds=3600.0)
         self.ctx = adm.Context(owner_ok=True, model_vram_bytes=6 * GIB)
 
     def _decide(self, ctx=None, **values):

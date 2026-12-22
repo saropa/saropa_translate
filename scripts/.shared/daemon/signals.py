@@ -101,6 +101,10 @@ class FakeSignals:
         return replace(self._snap, time=self.clock.now())
 
 
+# Share of readings in a cap window that must show the block for it to count as held (see ``busy_for``).
+CAP_SHARE = 0.5
+
+
 class SignalHistory:
     """Snapshots of the last ``keep_seconds`` seconds, oldest first."""
 
@@ -136,9 +140,30 @@ class SignalHistory:
         return [s for s in self._items if s.time >= start]
 
     def busy_for(self, seconds: float) -> bool:
-        """True when every reading in the last *seconds* lists a busy process (history must reach back that far)."""
+        """True when a busy process shows in most readings of the last *seconds* (history must reach back that far).
+
+        Fix: this used to demand EVERY reading busy. A reading that flipped to idle for one poll (a process
+        ended and the next build began, or one command line could not be read) restarted the count, so a
+        wait never reached its cap and a job sat behind node.exe for 11+ minutes. A share of ``CAP_SHARE``
+        tolerates those flips while a block that really ended (mostly idle readings) still clears.
+        """
         window = self._window(seconds)
-        return bool(window) and all(s.busy_processes for s in window)
+        return bool(window) and self._share(window, lambda s: bool(s.busy_processes))
+
+    def input_active_for(self, seconds: float, idle_limit: float) -> bool:
+        """True when the user was active (idle time known and under *idle_limit*) in most readings of the last *seconds*.
+
+        Why: a person at the PC all day would otherwise hold a start wait for ever; this lets the caller cap
+        the "PC in use" wait the same way as the busy-process wait, with the same tolerance for flips.
+        """
+        window = self._window(seconds)
+        return bool(window) and self._share(
+            window, lambda s: s.idle_seconds is not None and s.idle_seconds < idle_limit)
+
+    @staticmethod
+    def _share(window: list[Snapshot], test) -> bool:
+        """True when at least ``CAP_SHARE`` of the readings in *window* pass *test*."""
+        return sum(1 for s in window if test(s)) >= CAP_SHARE * len(window)
 
     def gpu_quiet(self, seconds: float, max_pct: float) -> bool:
         """True when every GPU reading in the last *seconds* is known and under *max_pct*."""

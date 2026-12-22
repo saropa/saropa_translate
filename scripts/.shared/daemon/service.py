@@ -677,7 +677,10 @@ class Service:
         free = snap.free_ram_bytes if snap is not None else None
         if free is None:
             return
-        run_log.line(t("daemon.run.started_ram", free=wt.gb_text(free), need=wt.gb_text(need)))
+        # The floor is what a RUNNING job is judged against (hysteresis), so the line names it as the give-way point.
+        floor = self.settings.thresholds.running_ram_floor_bytes
+        run_log.line(t("daemon.run.started_ram", free=wt.gb_text(free), need=wt.gb_text(need),
+                       floor=wt.gb_text(floor)))
         self.log.log("info", "job_admitted", job_id=entry.job_id, free_ram_bytes=free, need_ram_bytes=need)
 
     def _stop_text(self, reason: str | None, params: Mapping | None) -> str:
@@ -722,7 +725,9 @@ class Service:
             return
         wait = block.get("wait") or {}
         holder = (block.get("reason_params") or {}).get("holder")
-        line = t("daemon.wait.heartbeat", text=block.get("reason_text") or reason, waited=wt.duration_text(seconds),
+        # Fix: a capped wait (busy process, PC in use) ended by itself yet its line said "no time limit".
+        key = "daemon.wait.heartbeat_capped" if reason in waits.CAPPED_REASONS else "daemon.wait.heartbeat"
+        line = t(key, text=block.get("reason_text") or reason, waited=wt.duration_text(seconds),
                  ends=waits.ends_detail(wait.get("ends", st.ENDS_SELF), reason, holder))
         params = {k: v for k, v in (block.get("reason_params") or {}).items() if k != "holder"}
         self.log.log("info", "wait", job_id=entry.job_id, reason=reason, waited_s=int(seconds), text=line,

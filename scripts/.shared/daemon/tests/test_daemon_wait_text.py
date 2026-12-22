@@ -136,7 +136,8 @@ class MemoryWaitTests(Rig):
         # The quiet history was recorded before; a fresh reading is what decides.
         block = self.svc.tick()
         self.assertEqual(block["reason"], "ram")
-        self.assertEqual(block["reason_text"], "Waiting for memory: 7.99 GB free, needs 8.0 GB")
+        self.assertEqual(block["reason_text"], "Waiting for memory: 7.99 GB free, needs 8.0 GB. "
+                                               "Close programs that use memory to continue.")
         self.assertIn("7.99 GB free", self.waits_logged()[0]["text"])
         self.assertEqual(self.waits_logged()[0]["numbers"]["need"], 8 * GB)
 
@@ -159,7 +160,10 @@ class TextTests(unittest.TestCase):
         self.assertRegex(text, r"^\d{1,2}:\d{2} (AM|PM)$")
 
     def test_reason_detail_falls_back_to_none_for_plain_reasons(self):
-        self.assertIsNone(waits.reason_detail("user_input", {}))
+        # The PC-in-use wait names its fix and its own end (Run Now, the cap) instead of the bare catalog text.
+        text = waits.reason_detail("user_input", {})
+        self.assertIn("Run Now", text)
+        self.assertIn("5 minutes", text)
         self.assertIn("make", waits.reason_detail("busy_process", {"process": "make.exe"}))
         self.assertIn("a build, test or publish", waits.reason_detail("busy_process", {"process": None}))
 

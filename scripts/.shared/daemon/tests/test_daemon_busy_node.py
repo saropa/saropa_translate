@@ -97,6 +97,87 @@ class Cap(unittest.TestCase):
                 self.assertEqual("busy_process" in decision.reasons, blocked)
 
 
+class CapSurvivesFlips(unittest.TestCase):
+    """Readings that flip between busy and idle still reach the cap; the PC-in-use wait is capped too."""
+
+    def _flipping(self, seconds):
+        """A reading every 2 s; every 5th one (never the newest) is idle and empty, the rest are busy and in use."""
+        clock = env.fake_clock()
+        history = sg.SignalHistory()
+        start = clock.now()
+        for n, i in enumerate(range(0, int(seconds) + 1, 2)):
+            # Offset 1 keeps the newest reading (n = 200 or 30) busy, so the rule itself is exercised.
+            flip = n % 5 == 1
+            snap = sg.Snapshot(time=start + timedelta(seconds=i), idle_seconds=4000.0 if flip else 5.0,
+                               busy_processes=() if flip else ("node.exe (tsc)",))
+            history.add(snap)
+        return history
+
+    def test_flipping_busy_readings_hit_the_cap(self):
+        history = self._flipping(400)
+        decision = adm.decide(history.last(), history, adm.Context(owner_ok=True), adm.Thresholds())
+        self.assertNotIn("busy_process", decision.reasons)
+        # Not yet covered by 60 s of history: still blocked.
+        short = self._flipping(60)
+        blocked = adm.decide(short.last(), short, adm.Context(owner_ok=True), adm.Thresholds())
+        self.assertIn("busy_process", blocked.reasons)
+
+    def test_mostly_idle_readings_do_not_count_as_busy(self):
+        clock = env.fake_clock()
+        history = sg.SignalHistory()
+        for n, i in enumerate(range(0, 401, 2)):
+            history.add(sg.Snapshot(time=clock.now() + timedelta(seconds=i),
+                                    busy_processes=("x",) if n % 5 == 0 else ()))
+        self.assertFalse(history.busy_for(300.0))
+
+    def test_user_input_wait_is_capped_when_busy_flips_it(self):
+        # Latest reading is "in use" (idle 5 s); most readings in the last 300 s were too.
+        history = self._flipping(401)
+        history.add(sg.Snapshot(time=history.last().time + timedelta(seconds=2), idle_seconds=5.0))
+        decision = adm.decide(history.last(), history, adm.Context(owner_ok=True), adm.Thresholds())
+        self.assertNotIn("user_input", decision.reasons)
+        short = self._flipping(60)
+        short.add(sg.Snapshot(time=short.last().time + timedelta(seconds=2), idle_seconds=5.0))
+        self.assertIn("user_input", adm.decide(short.last(), short, adm.Context(owner_ok=True),
+                                               adm.Thresholds()).reasons)
+
+    def test_run_now_exempts_busy_process_and_user_input(self):
+        snap = sg.Snapshot(time=env.fake_clock().now(), idle_seconds=1.0, busy_processes=("flutter.exe",))
+        history = sg.SignalHistory()
+        history.add(snap)
+        decision = adm.decide(snap, history, adm.Context(owner_ok=True, run_now=True), adm.Thresholds())
+        self.assertNotIn("busy_process", decision.reasons)
+        self.assertNotIn("user_input", decision.reasons)
+
+    def test_python_under_a_shell_is_not_busy(self):
+        procs = [P(1, 0, "cmd.exe"), P(2, 1, "python.exe"), P(3, 1, "py.exe"), P(4, 1, "pythonw.exe")]
+        self.assertEqual(sw.busy_processes(procs, 99), ())
+
+
+class RamHysteresis(unittest.TestCase):
+    """A job starts at the threshold; a running job pauses only below the floor derived from it."""
+
+    def _decide(self, free, running):
+        snap = sg.Snapshot(time=env.fake_clock().now(), idle_seconds=4000.0, free_ram_bytes=free)
+        history = sg.SignalHistory()
+        history.add(snap)
+        ctx = adm.Context(owner_ok=True, running=running, model_loaded=running)
+        return adm.decide(snap, history, ctx, adm.Thresholds(busy_cap_seconds=3600.0))
+
+    def test_running_above_floor_is_not_paused(self):
+        # The Dec 20 case: 7.80 GB free against the 8 GB start threshold.
+        self.assertNotIn("ram", self._decide(int(7.8 * adm.GB), running=True).reasons)
+        self.assertIn("ram", self._decide(int(7.8 * adm.GB), running=False).reasons)
+
+    def test_running_below_floor_pauses(self):
+        floor = adm.Thresholds().running_ram_floor_bytes
+        self.assertEqual(floor, 5 * adm.GB)
+        decision = self._decide(floor - 1, running=True)
+        self.assertIn("ram", decision.reasons)
+        self.assertEqual(decision.params["ram"]["need"], floor)
+        self.assertNotIn("ram", self._decide(floor, running=True).reasons)
+
+
 class WaitText(unittest.TestCase):
     """The wait names the process and says how it clears (UI guide 7.11)."""
 

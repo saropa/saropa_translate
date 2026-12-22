@@ -69,8 +69,10 @@ GPU_PROCESS_COUNTER = "\\GPU Process Memory(*)\\Local Usage"
 # is one of the known server signatures (``is_editor_background``).
 # node.exe is NOT here: it runs Claude Code, language servers and editor hosts all day, so the image alone
 # proves nothing. It is judged by command line (``node_build_label``) in ``busy_processes``.
+# python.exe / py.exe / pythonw.exe are NOT here: any python under a shell (the hub's own jobs, scripts the
+# owner runs) blocked every start, and the image alone proves no build, test or publish.
 TOOL_IMAGES = frozenset({"dart.exe", "dartaotruntime.exe", "flutter.exe", "npm.exe", "npx.exe",
-                         "python.exe", "py.exe", "pythonw.exe", "msbuild.exe", "gradle.exe", "java.exe"})
+                         "msbuild.exe", "gradle.exe", "java.exe"})
 SHELL_IMAGES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "wsl.exe", "windowsterminal.exe"})
 # One argument of a Windows command line: quoted and unquoted parts with no space between
 # them ('--packages="a b"' is one argument). Escaped quotes do not occur in these paths.
