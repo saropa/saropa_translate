@@ -105,6 +105,7 @@
   "issues.action.fix_tmp": "Add Ignore Lines",
   "issues.action.fix_requirements": "Add to Requirements",
   "issues.action.fix_pt": "Apply Portuguese Name",
+  "issues.action.fix_arb_crlf": "Normalize Line Endings",
   "issues.action.add_manifest": "Add to Settings",
   "issues.action.translate.one": "Translate 1 Text",
   "issues.action.translate.other": "Translate {count} Texts",

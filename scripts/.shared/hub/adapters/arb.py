@@ -34,6 +34,16 @@ def _norm(tag: str) -> str:
     return tag.replace("_", "-").lower()
 
 
+def to_lf(raw: bytes) -> bytes:
+    """*raw* with every CR LF pair turned into LF; every other byte (BOM, lone CR, text) is kept as it is.
+
+    The one place the ARB rule of the consumers (".arb text eol=lf") is applied: the renderer below starts
+    from these bytes, and the one-click fix of the ``arb.crlf_line_endings`` finding
+    (``hub.issues.setting_fixes``) rewrites files with it, so the two can never disagree about what LF means.
+    """
+    return raw.replace(b"\r\n", b"\n")
+
+
 class _Adapter(JsonCatalog):
     """ARB reader and renderer."""
 
@@ -106,7 +116,7 @@ class _Adapter(JsonCatalog):
         # the consumers is LF (".arb text eol=lf"), so every ARB render starts from LF bytes: a CRLF file
         # is repaired by its next write and a new file is never born CRLF. Raw CR LF can only be a line
         # break here: inside a JSON string a line break is the escape \r\n, which has no raw CR byte.
-        return super().render(original.replace(b"\r\n", b"\n"), changes)
+        return super().render(to_lf(original), changes)
 
     def remove_paths(self, doc: JsonDoc, key: str) -> list[tuple]:
         """The key and its ``@key`` metadata in this file, so no orphan metadata stays."""

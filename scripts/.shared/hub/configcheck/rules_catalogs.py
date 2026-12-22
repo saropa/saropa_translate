@@ -337,12 +337,12 @@ PLURAL_OVERLAP = Rule(
     summary="Template plural with =N and its keyword form, so one text is overridden",
     applies=_has_l10n_yaml, check=_check_plural_overlap)
 
-def _check_arb_crlf(root: Path) -> list[ConfigFinding]:
-    """One finding per folder whose ARB files hold CRLF line endings (the consumers' rule is LF).
+def crlf_arb_by_folder(root: Path) -> dict[Path, list[Path]]:
+    """The ARB files under *root* that hold CRLF line endings, grouped by folder (test folders left out).
 
-    Why: a Windows text-mode writer turns every line break into CRLF; git then warns once per file on each
-    diff, status and commit and the working copy never matches the stored LF form. The finding is per folder
-    so 20 bad files in ``lib/l10n`` are one line, with the first file named.
+    One scan for two callers: the ``arb.crlf_line_endings`` check below and the one-click fix of that
+    finding (``hub.issues.setting_fixes``), so the fix rewrites exactly the files the finding names and a
+    change to what counts as "CRLF" is made in one place. Call inside ``files.session()`` like a rule.
     """
     by_folder: dict[Path, list[Path]] = {}
     for path in files.walk(root, frozenset({".arb"})):
@@ -359,8 +359,18 @@ def _check_arb_crlf(root: Path) -> list[ConfigFinding]:
             continue
         if b"\r\n" in raw:
             by_folder.setdefault(path.parent, []).append(path)
+    return by_folder
+
+
+def _check_arb_crlf(root: Path) -> list[ConfigFinding]:
+    """One finding per folder whose ARB files hold CRLF line endings (the consumers' rule is LF).
+
+    Why: a Windows text-mode writer turns every line break into CRLF; git then warns once per file on each
+    diff, status and commit and the working copy never matches the stored LF form. The finding is per folder
+    so 20 bad files in ``lib/l10n`` are one line, with the first file named.
+    """
     out = []
-    for folder, bad in sorted(by_folder.items()):
+    for folder, bad in sorted(crlf_arb_by_folder(root).items()):
         out.append(finding(ARB_CRLF, files.rel(root, bad[0]),
                            f"{len(bad)} ARB file(s) in {files.rel(root, folder)} use CRLF line endings: "
                            f"{_names([p.name for p in bad])}"))

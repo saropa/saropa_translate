@@ -56,7 +56,8 @@
   const NO_FILE_RULE = "setup.language_file_missing";
   // The file fixes the tool offers, by rule: the button names the act.
   const FIX_LABELS = { "packaging.l10n_tmp_not_ignored": "issues.action.fix_tmp",
-    "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt" };
+    "requirements.translation_package_undeclared": "issues.action.fix_requirements", "locales.pt_without_variant": "issues.action.fix_pt",
+    "arb.crlf_line_endings": "issues.action.fix_arb_crlf" };
 
   /** A holder that redraws only when the data it shows changes, so buttons keep focus between states. */
   function slot(className) {
@@ -163,7 +164,8 @@
    */
   function noteLine(ctx, n, words, action, label) {
     if (!n) { return null; }
-    const text = (words && words[n.code]) || n.text || t("issues.result.failed");
+    // A finished fix that worded its own result (count and next step) shows that sentence, not the generic one.
+    const text = (n.code === "fixed" && n.text) || (words && words[n.code]) || n.text || t("issues.result.failed");
     // Fix: a failed change said "The log says why" with no way to the log (the run bar hides when the run
     // ends). The note carries the log's token: with one, Open Log is drawn; without one, no log is mentioned.
     const retry = n.code === "failed" && !n.logRef ? "issues.result.failed_fix_nolog" : RETRY[n.code];
@@ -173,7 +175,16 @@
     return el("p", { class: "is-note", role: "status" }, [
       kit.status({ level: NOTE_LEVELS[n.code] || "attention", compact: true }).node,
       label ? el("span", { class: "is-num kit-muted", text: label }) : null, el("span", { text: text }),
-      retry ? el("span", { text: t(retry) }) : null, log, action || null]);
+      retry ? el("span", { text: t(retry) }) : null, log, action || null].concat(changedFiles(ctx, n)));
+  }
+
+  /** One link per file a finished fix changed (each opens the file); nothing for a note without any. */
+  function changedFiles(ctx, n) {
+    // The ref token is the extension's; the label is the project-relative path the person recognizes.
+    return (n.refs || []).map(function (r) {
+      return kit.button({ copyPath: true, label: r.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(r.ref); } });
+    });
   }
 
   /** Who did a history step. "user" is the tool's word for an unnamed person, never shown as a name. */

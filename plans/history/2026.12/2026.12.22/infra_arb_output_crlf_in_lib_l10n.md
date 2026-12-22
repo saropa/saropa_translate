@@ -110,3 +110,7 @@ Scope: A (Python code and tests). Reviewed commit cddf73a7 only.
 ### Tracking
 
 - Status set to Closed; root cause and commit hash filled in. No references to `bugs/infra_arb_output_crlf_in_lib_l10n.md` remain.
+
+### Follow-up: one-click fix for the finding
+
+The `arb.crlf_line_endings` finding now has a Normalize Line Endings button on the Issues screen. The fix is registered in `hub/issues/setting_fixes.py` beside the other settings fixes, so it uses their path: preview, write through `atomic_write_bytes` after a whole-file backup, and an Undo recorded for that run. It rewrites every CRLF ARB file the rule counts, found by the rule's own scan (`crlf_arb_by_folder`), and converts only CR LF pairs with `to_lf`, the function the ARB renderer now also calls, so the byte order mark and every other byte stay. The result sentence gives the file count and says to commit the files, and each changed file is a link in the card. Because this fix writes translation files, the Issues screen declares every language written for it. The extension TypeScript was not compiled or tested: `extension/node_modules` is missing and no install was approved. Tests: `test_arb_crlf_fix` (7) and the updated pin in `test_setting_fixes` (31).

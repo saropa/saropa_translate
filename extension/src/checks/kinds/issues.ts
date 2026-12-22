@@ -169,6 +169,10 @@ export interface IssuesFix {
   digest?: string | null;
   /** A step the write leaves to a person, as the tool words it; null when the fix is complete. */
   left?: string | null;
+  /** Additive: what the card says once the write is done (count and next step); null when the generic line is enough. */
+  done?: string | null;
+  /** Additive: the project-relative files the write changed, so the card can link each one. */
+  files?: string[];
 }
 
 /** One issue of issues-fix-all.v1 `items[]`. */

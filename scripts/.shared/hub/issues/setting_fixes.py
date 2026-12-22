@@ -5,6 +5,7 @@ Only a change that is mechanical and cannot alter what a program does is listed 
 * ``packaging.l10n_tmp_not_ignored``: add the temp-file line to the ignore files that lack it.
 * ``requirements.translation_package_undeclared``: list the imported packages in ``requirements.txt``.
 * ``locales.pt_without_variant``: reword the label "Portuguese" to the variant the person picks.
+* ``arb.crlf_line_endings``: rewrite the CRLF ARB files the finding names with LF line endings (nothing else).
 
 Every other settings rule needs a decision inside someone's code, so its card explains the edit instead
 of offering a button that would guess.
@@ -22,7 +23,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hub.configcheck import files, rules_code, rules_locales, rules_qa_code
+from hub.adapters.arb import to_lf
+from hub.configcheck import files, rules_catalogs, rules_code, rules_locales, rules_qa_code
+from hub.l10n import t
 from hub.write import file_undo
 from hub.write.atomic import atomic_write_bytes
 from hub.write.backup import BackupError, RunBackup, default_root
@@ -30,9 +33,11 @@ from hub.write.backup import BackupError, RunBackup, default_root
 TMP_IGNORED = "packaging.l10n_tmp_not_ignored"
 UNDECLARED = "requirements.translation_package_undeclared"
 PT_VARIANT = "locales.pt_without_variant"
+ARB_CRLF = "arb.crlf_line_endings"
 
 # The choices of each rule that needs one; a rule with a single fix has the one id "apply".
-CHOICES: dict[str, tuple[str, ...]] = {TMP_IGNORED: ("apply",), UNDECLARED: ("apply",), PT_VARIANT: ("br", "pt")}
+CHOICES: dict[str, tuple[str, ...]] = {TMP_IGNORED: ("apply",), UNDECLARED: ("apply",), PT_VARIANT: ("br", "pt"),
+                                       ARB_CRLF: ("apply",)}
 # What each Portuguese choice writes in place of the bare name.
 _PT_NAMES = {"br": "Brazilian Portuguese", "pt": "European Portuguese"}
 # The requirements file written when the project needs a package listed.
@@ -73,6 +78,10 @@ class Plan:
     # Contents planned by earlier fixes of the same batch: read instead of the disk, so two fixes
     # of one file add up instead of the second one undoing the first.
     over: dict[str, bytes] = field(default_factory=dict)
+    # What the card says once the write is done (count and next step), and the files it changed so the
+    # card can link each one; None / empty for the fixes whose generic "change made" line is enough.
+    done: str | None = None
+    done_files: tuple[str, ...] = ()
 
     def text(self, root: Path, rel: str) -> str:
         """The content *rel* has before this plan's next edit: planned here, planned earlier or on disk."""
@@ -214,6 +223,34 @@ def _plan_pt(root: Path, evidence: list[str], choice: str, plan: Plan) -> Plan:
     return plan
 
 
+def _plan_arb_crlf(root: Path, evidence: list[str], plan: Plan) -> Plan:
+    """Every CRLF ARB file the rule reports now, rewritten with LF line endings and nothing else changed."""
+    # *evidence* only tells that the rule still reports something; the files come from the rule's own scan
+    # (the finding names one file per folder, the fix must cover every file the finding counts).
+    if not evidence:
+        return plan
+    with files.session():
+        bad = [p for paths in rules_catalogs.crlf_arb_by_folder(root).values() for p in paths]
+    for path in sorted(bad):
+        rel = files.rel(root, path)
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            # A file that cannot be read exactly cannot be rewritten safely.
+            raise FixError("issues.fix_error.unreadable", f"{rel}: {exc}") from exc
+        # to_lf is the ARB renderer's own normalization: only CR LF pairs change, the BOM and every other
+        # byte stay, so the diff of each file is its line endings alone.
+        fixed = to_lf(raw)
+        if fixed == raw:
+            continue
+        plan.writes[rel] = fixed
+        plan.changes.append({"file": rel, "line": 1, "before": None, "after": t("issues.fix.arb_crlf_after")})
+    if plan.writes:
+        plan.done = t("issues.done.arb_crlf", count=len(plan.writes))
+        plan.done_files = tuple(plan.writes)
+    return plan
+
+
 def blocked(root: Path, rule: str) -> FixError | None:
     """The refusal a fix button of *rule* could only answer with, or None while the button can work.
 
@@ -247,6 +284,8 @@ def plan(root: Path, rule: str, choice: str, over: dict[str, bytes] | None = Non
         made = _plan_tmp(root, _found(root, rules_code.TMP_IGNORED), start)
     elif rule == UNDECLARED:
         made = _plan_requirements(root, _found(root, rules_qa_code.UNDECLARED), start)
+    elif rule == ARB_CRLF:
+        made = _plan_arb_crlf(root, _found(root, rules_catalogs.ARB_CRLF), start)
     else:
         made = _plan_pt(root, _found(root, rules_locales.PT_NO_VARIANT), choice, start)
     # Already fixed by hand since the check: said plainly instead of an empty write.
@@ -332,3 +371,4 @@ def _backed_up(root: Path, writes: dict[str, bytes], project: str, run_id: str,
 assert rules_code.TMP_IGNORED.rule_id == TMP_IGNORED
 assert rules_qa_code.UNDECLARED.rule_id == UNDECLARED
 assert rules_locales.PT_NO_VARIANT.rule_id == PT_VARIANT
+assert rules_catalogs.ARB_CRLF.rule_id == ARB_CRLF

@@ -48,6 +48,8 @@
   "issues.fix_error.backup": "The backup could not be made, so nothing changed. Free disk space or fix the backup folder, then try the fix again.",
   "issues.fix_error.changed": "The files changed after the preview, so nothing changed. Press the fix button again to see the new lines.",
   "issues.fix_error.files_list": "This extension names its packed files in package.json, so no .vscodeignore is added. Edit the \"files\" list by hand.",
+  "issues.fix.arb_crlf_after": "LF line endings",
+  "issues.done.arb_crlf": "{count} ARB file(s) now use LF line endings; nothing else in them changed. Commit them to stop git's line-ending warnings.",
   "issues.fix.files_list": "In {files}, change the \"files\" entry that packs the l10n folder to \"l10n/*.json\", so temp files are never packed. This extension names its packed files there, so a .vscodeignore cannot be added.",
   "issues.fix_error.files_left": "One step is left by hand: in {files}, change the \"files\" entry that packs the l10n folder to \"l10n/*.json\".",
   "issues.fix_error.no_digest": "Nothing changed. Preview the fixes first and pass the preview's digest with --expect.",

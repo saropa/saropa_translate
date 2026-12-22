@@ -45,6 +45,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Command line: `daemon jobs` (list, show, pause, resume, cancel, kill, set-priority, run-now, reorder, cancel-stuck, cancel-idle, resume-line), `daemon logs` (list, show a job's log, helper record) and `daemon proposals` (list, accept, reject) drive the running helper headless with `--json`, stable exit codes and no prompts; actions that end a job or proposal for good need `--yes`.
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
+- The "ARB files with CRLF line endings" finding now has a Normalize Line Endings button on the Issues screen: one click rewrites every CRLF ARB file it counts with LF (byte order mark and all other bytes kept), keeps a backup, shows Undo in the same card, and reports the file count with a link to each file.
 
 ### Fixed
 
