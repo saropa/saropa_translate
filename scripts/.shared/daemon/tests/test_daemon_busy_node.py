@@ -75,6 +75,72 @@ class NodeClassification(unittest.TestCase):
         self.assertEqual(sw.busy_processes([P(2, 0, "node.exe")], 99, lines.get), ())
 
 
+# Real-shaped Windows command lines: (arguments after node.exe, expected label; None = not a build).
+# "{nm}" is a project's node_modules, "{g}" the global one, "{npm}" npm's own CLI script.
+_PATHS = {"nm": "C:\\src\\app\\node_modules", "g": "C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules",
+          "npm": '"C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"'}
+TABLE = [
+    # Builds, tests and publishes.
+    ("{nm}\\typescript\\bin\\tsc -p .", "node.exe (tsc)"),
+    ('"{nm}\\.bin\\\\..\\typescript\\bin\\tsc" -p .', "node.exe (tsc)"),
+    ("{nm}\\jest\\bin\\jest.js", "node.exe (jest)"),
+    ("--experimental-vm-modules {nm}\\jest\\bin\\jest.js -w 4", "node.exe (jest)"),
+    ("--require {nm}\\dotenv\\config.js {nm}\\mocha\\bin\\mocha.js", "node.exe (mocha)"),
+    ("{nm}\\jest\\bin\\jest.js --watchAll=false dev", "node.exe (jest)"),
+    ("{nm}\\vitest\\vitest.mjs run", "node.exe (vitest)"),
+    ("{nm}\\@vscode\\vsce\\vsce package", "node.exe (vsce)"),
+    ("{nm}\\@vscode\\vsce\\vsce publish --pre-release --out dev", "node.exe (vsce)"),
+    ("{nm}\\webpack\\bin\\webpack.js --mode production", "node.exe (webpack)"),
+    ("{nm}\\webpack-cli\\bin\\cli.js --mode production", "node.exe (webpack)"),
+    ("{npm} run build", "node.exe (npm run)"),
+    ("{npm} run build:dev", "node.exe (npm run)"),
+    ("{npm} run build -w packages/core", "node.exe (npm run)"),
+    ("{npm} test", "node.exe (npm test)"),
+    ("{npm} publish --tag dev", "node.exe (npm publish)"),
+    # Assistant, language servers and editor hosts.
+    ("{g}\\@anthropic-ai\\claude-code\\cli.js", None),
+    ("{g}\\@anthropic-ai\\claude-code\\cli.js --output-format stream-json --verbose", None),
+    ("{nm}\\typescript\\lib\\tsserver.js --useInferredProjectPerProjectRoot", None),
+    ("{nm}\\typescript\\lib\\typingsInstaller.js --globalTypingsCacheLocation C:\\c", None),
+    ("{g}\\typescript-language-server\\lib\\cli.mjs --stdio", None),
+    ("C:\\ext\\dbaeumer.vscode-eslint\\server\\out\\eslintServer.js --node-ipc --clientProcessId=12", None),
+    ("{g}\\eslint_d\\dist\\daemon.js", None),
+    ("C:\\VSCode\\resources\\app\\out\\bootstrap-fork.js --type=extensionHost", None),
+    # Watchers and dev servers: they never end by themselves.
+    ("{nm}\\typescript\\bin\\tsc --watch -p .", None),
+    ("{nm}\\typescript\\bin\\tsc -w", None),
+    ("{nm}\\esbuild\\bin\\esbuild src\\a.ts --bundle --watch", None),
+    ("{nm}\\esbuild\\bin\\esbuild src\\a.ts --bundle --watch=forever", None),
+    ("{nm}\\esbuild\\bin\\esbuild src\\a.ts --bundle --serve=8000", None),
+    ("{nm}\\vite\\bin\\vite.js dev", None),
+    ("{nm}\\vitest\\vitest.mjs watch", None),
+    ("{nm}\\vitest\\vitest.mjs dev", None),
+    ("{nm}\\jest\\bin\\jest.js --watchAll", None),
+    ("{nm}\\webpack\\bin\\webpack.js --mode development serve", None),
+    ("{nm}\\webpack-cli\\bin\\cli.js serve", None),
+    ("{npm} run watch", None),
+    ("{npm} run watch:ts", None),
+    ("{npm} run dev:server", None),
+    ("{npm} run test:watch", None),
+    ("{npm} start", None),
+    ("{npm} test -- --watch", None),
+    ("{npm} exec vite dev", None),
+]
+
+
+class CommandLineTable(unittest.TestCase):
+    """Each table row, as written and with the project inside folders whose names must not matter."""
+
+    def test_table(self):
+        for args, label in TABLE:
+            line = NODE + " " + args.format(**_PATHS)
+            # The same row from projects in "build", "test" and "dist" folders must read the same.
+            for folder in ("src", "build", "test", "dist"):
+                moved = line.replace("C:\\src\\", f"C:\\{folder}\\")
+                with self.subTest(line=moved):
+                    self.assertEqual(sw.node_build_label(moved), label)
+
+
 class Cap(unittest.TestCase):
     """A busy block ends after ``busy_cap_seconds``; an unreadable list never does."""
 

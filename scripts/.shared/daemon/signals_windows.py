@@ -27,6 +27,7 @@ Raw calls (plan 6.4):
 """
 from __future__ import annotations
 
+import ntpath
 import os
 import re
 import sys
@@ -80,16 +81,28 @@ _ARG = re.compile(r'(?:"[^"]*"|[^\s"])+')
 # The saropa_lints analysis server's script, from a source checkout or the pub cache
 # ("saropa_lints-17.2.0"). Anchored on both folders so another lsp_server.dart still blocks.
 _LINTS_LSP = re.compile(r"[\\/]saropa_lints(-\d[\w.+-]*)?[\\/]bin[\\/]lsp_server\.dart$", re.IGNORECASE)
-# Scripts (file name without extension) that are a real build, test or publish when run by node.
+# The one list of what node can run that is a build, test or publish: script file name without extension.
+# It is an allow list, so assistants, language servers and editor hosts need no "never a build" list: their
+# scripts (cli, tsserver, eslintServer) are simply not on it.
 _NODE_BUILD_TOOLS = frozenset({"tsc", "vsce", "ovsx", "jest", "vitest", "webpack", "esbuild", "mocha", "rollup"})
+# Entry scripts whose file name says nothing: (npm package folder, script name) -> the tool above.
+# Why: webpack's command line runs as webpack-cli/bin/cli.js, and "cli" alone is also Claude Code.
+_NODE_PACKAGE_ENTRY = {("webpack-cli", "cli"): "webpack"}
 # npm/npx/yarn/pnpm wrappers that node runs, and the sub-commands of them that build, test or publish.
 _NODE_PACKAGE_CLIS = frozenset({"npm-cli", "npx-cli", "yarn", "pnpm"})
 _NODE_PACKAGE_BUILD_CMDS = frozenset({"run", "run-script", "test", "t", "build", "ci", "install", "i",
                                       "publish", "pack", "exec", "compile", "package"})
-# Never a build, whatever else matches: AI assistant, language servers, editor hosts and long-lived watchers.
-_NODE_NOT_BUILD_SCRIPT = ("claude", "language-server", "languageserver", "tsserver", "typingsinstaller",
-                          "extensionhost", "lsp", "eslint_d", "prettierd")
-_NODE_NOT_BUILD_ARGS = frozenset({"--stdio", "--node-ipc", "--watch", "-w", "watch", "serve", "dev", "start"})
+# Node's own options that take their value as the next argument (the value is not the script).
+_NODE_VALUE_OPTIONS = frozenset({"-r", "--require", "--import", "--loader", "--experimental-loader",
+                                 "--conditions", "-C"})
+# Flags of a long-lived server or watcher; "--watch=..." counts too unless it is "=false".
+_NODE_STAYS_FLAGS = frozenset({"--watch", "--watchall", "--serve", "--servedir", "--stdio", "--node-ipc"})
+# Tools whose "-w" means watch. Jest's -w is the worker count and npm's is the workspace.
+_NODE_SHORT_WATCH_TOOLS = frozenset({"tsc", "vitest", "webpack", "rollup", "mocha"})
+# Sub-command (or npm script name) words that start a watcher or dev server.
+# Only these tools take one as a sub-command: for jest or mocha "dev" is just a test or file filter.
+_NODE_SUBCOMMAND_TOOLS = frozenset({"vitest", "webpack"})
+_NODE_STAYS_WORDS = frozenset({"watch", "serve", "dev", "start"})
 # PDH GPU Process Memory instance names: "pid_1234_luid_0x..._phys_0".
 _PDH_PID = re.compile(r"^pid_(\d+)_")
 
@@ -187,6 +200,44 @@ def is_editor_background(image: str, command_line: str | None) -> bool:
     return not rest and _LINTS_LSP.search(head) is not None
 
 
+def _node_tool(script: str) -> str | None:
+    """The build tool or package manager a script path is, from its file name and npm package folder.
+
+    Why: no other folder is looked at, so a project in "build", "test" or "claude-notes" changes nothing.
+    """
+    # normpath folds the "node_modules\\.bin\\..\\pkg" form npm's .cmd shims pass.
+    parts = ntpath.normpath(script).lower().split("\\")
+    stem = re.sub(r"\.(c|m)?js$", "", parts[-1])
+    # A known file name is enough: it also covers installs outside node_modules (yarn's own folder).
+    if stem in _NODE_BUILD_TOOLS or stem in _NODE_PACKAGE_CLIS:
+        return stem
+    # Otherwise the package is the folder after the LAST node_modules (nested installs sit deeper).
+    for i in range(len(parts) - 2, -1, -1):
+        if parts[i] == "node_modules":
+            return _NODE_PACKAGE_ENTRY.get((parts[i + 1], stem))
+    return None
+
+
+def _node_stays_running(tool: str, rest: list[str]) -> bool:
+    """True when the arguments make *tool* a server or watcher, which never ends by itself."""
+    for arg in rest:
+        flag, _, value = arg.partition("=")
+        # "--watch=false" and "--watchAll=false" turn watching off, so that run does end.
+        if flag in _NODE_STAYS_FLAGS and value != "false":
+            return True
+        # "-w" is only read as watch where the tool defines it so.
+        if arg == "-w" and tool in _NODE_SHORT_WATCH_TOOLS:
+            return True
+    if tool not in _NODE_SUBCOMMAND_TOOLS:
+        return False
+    words = [a for a in rest if not a.startswith("-")]
+    # webpack's flags take separate values ("--mode development serve"), so its word can be anywhere.
+    if tool == "webpack":
+        return any(w in ("serve", "watch") for w in words)
+    # vitest takes its sub-command first; later words are filters or option values.
+    return bool(words) and words[0] in _NODE_STAYS_WORDS
+
+
 def node_build_label(command_line: str | None) -> str | None:
     """"node.exe (tsc)"-style label when this node.exe is a real build, test or publish; None otherwise.
 
@@ -199,26 +250,33 @@ def node_build_label(command_line: str | None) -> str | None:
         return None
     # Drop the quotes and the program path; what remains is the script and its arguments.
     args = [a.replace('"', "") for a in _ARG.findall(command_line)][1:]
-    # Skip node's own options (--max-old-space-size=, --require ...) before the script.
+    # Skip node's own options before the script, with the separate value some of them take.
     while args and args[0].startswith("-"):
-        args = args[1:]
+        args = args[2 if args[0] in _NODE_VALUE_OPTIONS else 1:]
     if not args:
         return None
-    script, rest = args[0], args[1:]
-    # Long-lived servers and watchers never end by themselves, so they are never a build to wait for.
-    # Fix: only the script's FILE NAME is judged, never its folders: a project under ".../lsp-tools/" or
-    # ".../claude-notes/" used to hide a real tsc, and a folder named "build" or "test" proves nothing.
-    name = re.split(r"[\\/]", script)[-1].lower()
-    if any(m in name for m in _NODE_NOT_BUILD_SCRIPT) or any(a.lower() in _NODE_NOT_BUILD_ARGS for a in rest):
+    tool = _node_tool(args[0])
+    # Flags and words are compared in one case.
+    rest = [a.lower() for a in args[1:]]
+    if tool in _NODE_BUILD_TOOLS:
+        # A watcher or dev server is never a build to wait for.
+        return None if _node_stays_running(tool, rest) else f"node.exe ({tool})"
+    if tool not in _NODE_PACKAGE_CLIS:
         return None
-    name = re.sub(r"\.(c|m)?js$", "", name)
-    if name in _NODE_BUILD_TOOLS:
-        return f"node.exe ({name})"
-    if name in _NODE_PACKAGE_CLIS:
-        sub = next((a.lower() for a in rest if not a.startswith("-")), "")
-        if sub in _NODE_PACKAGE_BUILD_CMDS:
-            return f"node.exe ({name.removesuffix('-cli')} {sub})"
-    return None
+    words = [a for a in rest if not a.startswith("-")]
+    sub = words[0] if words else ""
+    # Server and watch flags passed through to the script ("npm test -- --watch") still apply.
+    if sub not in _NODE_PACKAGE_BUILD_CMDS or _node_stays_running(tool, [a for a in rest if a.startswith("-")]):
+        return None
+    # "run watch:ts", "run dev:server" and "run test:watch" are watchers; "run build:dev" is a build.
+    if sub in ("run", "run-script") and len(words) > 1:
+        name = words[1].split(":")
+        if name[0] in _NODE_STAYS_WORDS or "watch" in name:
+            return None
+    # "exec vite dev": the words after exec are the command being run.
+    if sub == "exec" and _NODE_STAYS_WORDS.intersection(words[1:]):
+        return None
+    return f"node.exe ({tool.removesuffix('-cli')} {sub})"
 
 
 def busy_processes(procs: Iterable[Proc], own_pid: int,
