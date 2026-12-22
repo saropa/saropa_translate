@@ -49,6 +49,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Fixed
 - Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
+- Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
 
 - The Models tab no longer lists a llama.cpp model that is not downloaded under "Downloaded" (it counted as downloaded whenever the program was ready; now at least one size must be on disk), and each size row reads "UD-IQ4_XS (Best)" with a "18.8 GB memory" pill, a single warning marker whose tooltip says what to do when memory is short, and no "Not downloaded" text beside its Download button.
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
@@ -89,12 +90,14 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - "Open the log" in error toasts and failure cards now opens that failure's own log, not the newest one.
 - `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` links now open in the extension (the manifest activates on `onUri`, and the handler serves both paths).
 - Check failures no longer show an exit code ("its command failed" with the log linked), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
+- Fullwidth check and repair: fullwidth letters and digits now get their ASCII fix (no finding without a fix), and a fullwidth colon between digits (`10：30`) maps to `:` with no space; the key scan also reads `_t(` calls
 
 ### Updated
 
 - `publish.py` now installs `extension/node_modules` itself before the checks, tests and package when it is missing, empty, older than `package.json` or `package-lock.json`, or lacks tsc or vsce: `npm ci` with a lock file, else `npm install`, skipped when current, and a failure says what failed, why and what to do with the folder and log as links.
 - Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
 - File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
+- Copy Path is now an icon-only button on every screen, including the Problems report paths that still showed a text label; its name moved into the tooltip and screen-reader label, and the check or cross icon still says whether the path was copied.
 
 ### Internal
 

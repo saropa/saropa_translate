@@ -154,6 +154,37 @@ class CapSurvivesFlips(unittest.TestCase):
         self.assertEqual(sw.busy_processes(procs, 99), ())
 
 
+class FullWindow(unittest.TestCase):
+    """The cap needs the block to span the whole window; a folder name never decides a node build."""
+
+    def _history(self, busy_from, seconds=400, flip_every=0):
+        """Readings every 2 s; busy from *busy_from* s on; every *flip_every*-th busy one reads idle."""
+        history = sg.SignalHistory()
+        start = env.fake_clock().now()
+        for n, i in enumerate(range(0, seconds + 1, 2)):
+            flip = flip_every and n % flip_every == 1
+            busy = i >= busy_from and not flip
+            history.add(sg.Snapshot(time=start + timedelta(seconds=i), busy_processes=("x",) if busy else ()))
+        return history
+
+    def test_partial_window_does_not_release(self):
+        # Busy only for the last 150 s of a 300 s window: 50% share, but the block began mid-window.
+        self.assertFalse(self._history(busy_from=250).busy_for(300.0))
+        # Busy since before the window opened: released.
+        self.assertTrue(self._history(busy_from=0).busy_for(300.0))
+
+    def test_full_window_with_flips_releases(self):
+        self.assertTrue(self._history(busy_from=0, flip_every=5).busy_for(300.0))
+
+    def test_folder_named_build_or_test_does_not_block(self):
+        for folder in ("build", "test", "lsp-tools", "claude-notes"):
+            with self.subTest(folder=folder):
+                # A plain script in such a folder is no build; a real tsc in it still is one.
+                self.assertIsNone(sw.node_build_label(NODE + f' C:\\{folder}\\script.js'))
+                self.assertEqual(sw.node_build_label(NODE + f' C:\\{folder}\\node_modules\\typescript\\bin\\tsc'),
+                                 "node.exe (tsc)")
+
+
 class RamHysteresis(unittest.TestCase):
     """A job starts at the threshold; a running job pauses only below the floor derived from it."""
 
@@ -187,6 +218,18 @@ class WaitText(unittest.TestCase):
         self.assertIn("Close it", text)
         self.assertIn("5 minutes", text)
         self.assertIn("Close", waits.reason_detail("busy_process", {"process": None}))
+
+    def test_saved_thresholds_show_in_text(self):
+        """The wait names the cap and idle time admission judged with, not the defaults."""
+        th = adm.Thresholds(busy_cap_seconds=600.0, idle_seconds=120.0, user_input_cap_seconds=900.0)
+        snap = sg.Snapshot(time=env.fake_clock().now(), idle_seconds=5.0, busy_processes=("node.exe (tsc)",))
+        history = sg.SignalHistory()
+        history.add(snap)
+        decision = adm.decide(snap, history, adm.Context(owner_ok=True), th)
+        self.assertIn("10 minutes", waits.reason_detail("busy_process", decision.params["busy_process"]))
+        text = waits.reason_detail("user_input", decision.params["user_input"])
+        self.assertIn("15 minutes", text)
+        self.assertIn("2 minutes", text)
 
 
 if __name__ == "__main__":
