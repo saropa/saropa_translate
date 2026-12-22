@@ -35,8 +35,8 @@ import { DIAGNOSTIC_SOURCE, RULE_SETTINGS_UNREADABLE } from "./diagnosticCodes";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
-import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, ToastLimiter, brokenByLanguage,
-  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyRows, turnOffRunNotice } from "./notifier";
+import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, TallyAction, TallyRow, ToastLimiter, brokenByLanguage,
+  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice } from "./notifier";
 import { helperJobOn } from "./running";
 import { realProbe, setTempRoot } from "./rootProbe";
 import { plainLanguageName } from "./screens/tabs/overview";
@@ -93,6 +93,7 @@ import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
+import { parseUriTarget } from "./uriHandler";
 import { OPEN_PATH_COMMAND, diskKind, linkNotification, linkTargets } from "./pathLinks";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
@@ -1083,6 +1084,14 @@ class Extension {
    */
   private openScreen(target: unknown, focus?: unknown, from?: unknown, byClick = true): void {
     const id: SectionId | TabId = isSectionId(target) ? target : tabOfLink(target) ?? "translate";
+    // A link that names another project ("[its Languages page](tab:languages?project=NAME)"): the deep link openPage
+    // makes that project this window's project, or says plainly that it is not open here and offers to open it.
+    // Fix: a message about another project could only say "open its page"; now the link goes to that project's page.
+    const inProject = focus && typeof focus === "object" ? (focus as { inProject?: unknown }).inProject : undefined;
+    if (typeof inProject === "string" && inProject && isTabId(id)) {
+      void safe("extension openScreen project", () => this.suite.openPage({ page: id, project: inProject }));
+      return;
+    }
     // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
     // load error. A click deserves the notice even after the start-up one.
     if (!this.repo()) {
@@ -1336,10 +1345,12 @@ class Extension {
   }
 
   /** One VS Code notification, never modal. */
-  private readonly showNotice: ShowNotice = (severity, text, labels) => {
+  private readonly showNotice: ShowNotice = (severity, text, labels, log) => {
     const show = severity === "hard" ? vscode.window.showErrorMessage
       : severity === "soft" ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-    return show(text, ...labels);
+    // Fix: link markup in a notice's text ("[the log](log:last)") was shown as typed. It is drawn as links now, and the
+    // log link opens the notice's own log when it has one.
+    return show(linkTargets(text, log ?? null), ...labels);
   };
 
   /** True while the user can see a screen (any of the three, or one in particular). */
@@ -1479,7 +1490,7 @@ class Extension {
       // `void`: turnOffRunNotice reports a failed save to the person itself, so nothing is left to catch.
       actions.push({ label: t("Do not show again"), run: () => void safe("extension stop run notices", () => this.stopRunNotices()) });
     }
-    this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions });
+    this.notices.offer({ text: runEndedText(run, t), severity: run.phase === "failed" ? "hard" : "info", actions, ...(run.log ? { log: run.log } : {}) });
   }
 
   /**
@@ -1500,7 +1511,7 @@ class Extension {
       actions.push({ label: t("Open Log"), run: () => void safe("extension open log from notice", () => this.openFile(file)) },
         { label: t("Copy Path"), run: () => void safe("extension copy log path from notice", () => this.copyPath(file)) });
     }
-    this.notices.offer({ text: runEndedText(run, t), severity: "hard", actions });
+    this.notices.offer({ text: runEndedText(run, t), severity: "hard", actions, ...(run.log ? { log: run.log } : {}) });
   }
 
   /** Runs whose failure toast was already raised (toastFailedRun's de-dup). */
@@ -1826,7 +1837,8 @@ class Extension {
     const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
     // The notice and its button callback are trapped: a failing opener reports instead of vanishing.
     void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${crash?.todo || t("Open [the log](log:last) for the cause, then write the report again.")}`,
-      this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
+      // The exact log this failure wrote, so "the log" opens it and not whichever log is newest.
+      this.projectFolder(), diskKind, file), ...(file ? [open, copy] : [])).then((choice) => {
       if (choice === open && file) {
         void safe("extension openReport", () => this.openFile(file));
       } else if (choice === copy && file) {
@@ -2268,6 +2280,21 @@ class Extension {
     // Style guide 7.16: the public command is a person's click only from the palette (no target), a sidebar row or the
     // status bar item (both pass their marker); called with a target and no marker (another extension, a deep link),
     // the screen shows without taking focus.
+    // A link from a browser page (the dashboard's "Problems screen" links): vscode://saropa.saropa-translate/open?tab=ID
+    // opens that screen. Only a known tab id is honored (deepLinks.parseUriTab), so a link can do nothing but show a screen.
+    this.context.subscriptions.push(vscode.window.registerUriHandler({
+      handleUri: (uri) => {
+        // uriHandler.parseUriTarget serves /openScreen/<id>, /openLastLog (what linkmark.py writes) and the /open?tab= form.
+        const target = parseUriTarget(uri.path, uri.query);
+        if (target.kind === "screen") {
+          this.openScreen(target.id);
+        } else if (target.kind === "log") {
+          void safe("extension uri log", () => this.openLastLog());
+        } else {
+          void safe("extension uri link", () => vscode.window.showWarningMessage(t("This link does not name a screen. Open Saropa Translate from the activity bar.")));
+        }
+      },
+    }));
     register("saropaTranslate.openScreen", (target?: unknown, focus?: unknown, from?: unknown) =>
       this.openScreen(target, focus, from, target === undefined || from === SIDEBAR_CLICK || from === STATUS_CLICK));
     register("saropaTranslate.stopRun", (section?: unknown) => this.stopRuns(section));
@@ -2815,7 +2842,7 @@ class Extension {
     // The same one-at-a-time gate as the extension's own notifications.
     // A failed helper job's toast leads with its own log (owner: "no toasts even pointing to logs").
     const log = toast.log;
-    this.notices.offer({ text: toast.text, severity: toast.severity, actions: [
+    this.notices.offer({ text: toast.text, severity: toast.severity, log: log, actions: [
       ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }, { label: t("Copy Path"), run: () => this.copyPath(log) }] : []),
       { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
@@ -2871,18 +2898,38 @@ class Extension {
       void safe("extension showRunDetails", () => vscode.window.showInformationMessage(t("No per-language counts were reported for this run.")));
       return;
     }
-    const picked = await vscode.window.showQuickPick(rows, {
-      title: t("Translation results by language"),
-      placeHolder: t("Select a language to go to its texts."),
-      matchOnDescription: true,
+    // A Quick Pick built by hand (not showQuickPick): only a created one supports a button on each row, and the button
+    // is the clickable link to the place the row's detail names (owner rule: a pointer carries a real link).
+    const link = new vscode.ThemeIcon("link-external");
+    const items = rows.map((row) => ({ ...row, buttons: [{ iconPath: link, tooltip: tallyButtonTooltip(row.action, t) }] }));
+    const pick = vscode.window.createQuickPick<typeof items[number]>();
+    pick.title = t("Translation results by language");
+    pick.placeholder = t("Select a language to go to its texts.");
+    pick.matchOnDescription = true;
+    pick.items = items;
+    // Choosing the row and pressing its link button do the same thing: go to the row's own fix, then close the list.
+    const go = (row: TallyRow): void => {
+      pick.hide();
+      this.openTallyAction(run, row.action);
+    };
+    pick.onDidAccept(() => {
+      const row = pick.selectedItems[0];
+      // Accepted with nothing selected (an empty filter): nothing was asked for.
+      if (row) {
+        go(row);
+      }
     });
-    // Closed without a choice: nothing was asked for.
-    if (!picked) {
-      return;
-    }
-    // Each row's own fix (notifier.tallyRows): Review for written texts, Problems narrowed to the language for held
-    // ones, the run's log for failed ones (their reason is written only there), Translate when no log exists.
-    const action = picked.action;
+    pick.onDidTriggerItemButton((event) => go(event.item));
+    // Closing the list (Escape, a click elsewhere) frees it; no page opens.
+    pick.onDidHide(() => pick.dispose());
+    pick.show();
+  }
+
+  /**
+   * Each Show Details row's own fix (notifier.tallyRows): Review for written texts, Problems narrowed to the language
+   * for held ones, the run's log for failed ones (their reason is written only there), Translate when no log exists.
+   */
+  private openTallyAction(run: RunState, action: TallyAction): void {
     if (action.kind === "problems") {
       this.openScreen("problems", { locale: action.locale });
     } else if (action.kind === "log" && run.log) {
@@ -3155,7 +3202,8 @@ class Extension {
       const open = t("Open Log");
       const copy = t("Copy Path");
       void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${crash?.todo || t("Open [the log](log:last) for the cause, then check the setup again.")}`,
-        this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
+        // The exact log this failure wrote, so "the log" opens it and not whichever log is newest.
+        this.projectFolder(), diskKind, file), ...(file ? [open, copy] : [])).then((choice) => {
         if (choice === open && file) {
           void safe("extension checkSetup", () => this.openFile(file));
         } else if (choice === copy && file) {

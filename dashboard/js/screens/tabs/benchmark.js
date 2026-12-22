@@ -443,10 +443,10 @@
     parts = {
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
-      setup: el("div", { class: "kit-card bench-card" }),
+      setup: el("div", { class: "kit-card bench-card", dataset: { anchor: "bench-setup" } }),
       // The verdict on the sizes compared; empty (and hidden) until a compare that fixed a size has results.
       verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
-      results: el("div", { class: "kit-card bench-card bench-results" })
+      results: el("div", { class: "kit-card bench-card bench-results", dataset: { anchor: "bench-results" } })
     };
     advanced = kit.fold({ id: "benchmark.advanced", class: "bench-advanced" });
     parts.advanced = advanced.body;
@@ -503,6 +503,8 @@
       // The confirmation bar carries the primary action while it is open.
       compare.hidden = Boolean(state.confirm);
       compare.dataset.key = "compare";
+      // The target of "[Compare](here:bench-compare)" in the empty-result and engine-row lines.
+      compare.dataset.anchor = "bench-compare";
       return [
         el("h2", { class: "bench-title", text: t("benchmark.title") }),
         texts, languages,
@@ -883,7 +885,7 @@
       short ? warning(short.needGb !== null && short.freeGb !== null
         ? t("benchmark.quick.memory", { model: short.name, need: gb(short.needGb), free: gb(short.freeGb) })
         : t("benchmark.quick.memory_plain", { model: short.name }), checkAgain(ctx, "again-quick", locked)) : null,
-      q.result ? el("p", { role: "status", text: t("benchmark.quick.result", { model: q.chosenName,
+      q.result ? el("p", { role: "status", dataset: { anchor: "bench-quick-result" }, text: t("benchmark.quick.result", { model: q.chosenName,
         new: kit.number(q.result.newPassed), old: kit.number(q.result.oldPassed), total: kit.number(q.result.total),
         current: q.inUseName || "" }) }) : null,
       el("div", { class: "kit-actions" }, [

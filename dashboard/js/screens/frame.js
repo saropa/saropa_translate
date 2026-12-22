@@ -93,7 +93,10 @@
     const runIcon = el("span", { class: "run-icon" });
     const runLabel = el("span", { class: "run-label" });
     // Show in Activity: a plain link to the one view of the run (it opens the Activity tab, on any screen).
-    const runShow = kit.button({ label: t("kit.run.show_activity"), kind: "link", busyOnClick: false, onClick: function () {
+    // Fix (style guide 5.2 rule 4): it was a text link right beside Open Log (and its Copy Path twin) and the fix, adjacent
+    // controls of two looks; it is the default button with the arrow now (it only opens Activity). The paused line below
+    // keeps its lone link.
+    const runShow = kit.button({ label: t("kit.run.show_activity"), icon: "arrow-right", busyOnClick: false, onClick: function () {
       if (o.onFix) { o.onFix({ label: t("kit.run.show_activity"), tab: "activity" }); }
     } });
     const runOpenLog = kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {

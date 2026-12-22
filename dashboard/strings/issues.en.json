@@ -85,7 +85,7 @@
   "issues.next.unused": "Remove the unused texts on the [Problems tab](tab:problems), or use them in code.",
   "issues.next.saved": "Remove the bad saved translations on the [Problems tab](tab:problems).",
   "issues.next.manual": "Change the text, or mark the issue fixed once it reads right.",
-  "issues.next.settings": "Change the file listed below. The next check closes the issue.",
+  "issues.next.settings": "Change [the file listed](here:issue-fix-{ref}). The next check closes the issue.",
   "issues.where.files": "Set in this project's files, not in a Saropa Translate setting.",
   "issues.where.app": "Set in Saropa Translate's own settings for this project.",
   "issues.codes": "Language codes in this project:",

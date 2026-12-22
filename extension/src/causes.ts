@@ -311,7 +311,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engine.
       // Fix (review): on the Engine tab a PC with no start command gets no button at all, so there the
       // sentence points at the Ollama step, which holds the button or the way to start it by hand.
-      return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama from the Ollama step on this tab.") : t("Start Ollama.")),
+      return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama in [the Ollama step](here:step-ollama).") : t("Start Ollama.")),
         // On the Engine tab the fallback would only reopen the tab it is on, so there is none there.
         { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
     case "ollama_no_answer":

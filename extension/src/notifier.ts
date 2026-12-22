@@ -44,10 +44,12 @@ export interface Notice {
   text: string;
   severity: Severity;
   actions: { label: string; run(): unknown }[];
+  /** The exact log of the run or job the text is about: "[the log](log:last)" in the text opens this file instead of the newest log. */
+  log?: string;
 }
 
-/** Shows a notification and resolves with the clicked label, or undefined when it was closed. */
-export type ShowNotice = (severity: Severity, text: string, labels: string[]) => PromiseLike<string | undefined>;
+/** Shows a notification and resolves with the clicked label, or undefined when it was closed. *log* is the notice's own log, when it has one. */
+export type ShowNotice = (severity: Severity, text: string, labels: string[], log?: string) => PromiseLike<string | undefined>;
 
 /**
  * At most one notification at a time (plan 4A.6, VS Code's notification guidelines). One that arrives
@@ -77,7 +79,7 @@ export class NoticeGate {
     };
     // A failed show must not block every later notification.
     // Reported quietly (a notification that cannot show cannot be told by a notification) so the failure is in the log.
-    void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label)).then(closed, (err) => {
+    void this.show(notice.severity, notice.text, notice.actions.map((a) => a.label), notice.log).then(closed, (err) => {
       reportError("notification", err, { quiet: true, severity: "warning" });
       closed();
     });
@@ -453,6 +455,20 @@ export function tallyRows(run: Pick<RunState, "tally" | "log">, t: Translate, nu
     }
   }
   return rows;
+}
+
+/**
+ * The tooltip of a Show Details row's link button: the place the row's fix opens, named for the act. Owner rule: a row
+ * whose detail points elsewhere ("listed on the Problems page", "in the run's log") carries a real clickable link to
+ * that place; a Quick Pick row's detail cannot hold markup, so the link is the row's own button (QuickPickItem.buttons).
+ */
+export function tallyButtonTooltip(action: TallyAction, t: Translate): string {
+  switch (action.kind) {
+    case "problems": return t("Open the Problems page for this language");
+    case "log": return t("Open the run's log");
+    case "translate": return t("Open the Translate page");
+    default: return t("Open the Review page");
+  }
 }
 
 /**

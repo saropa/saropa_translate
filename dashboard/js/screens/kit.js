@@ -1712,6 +1712,17 @@
     targetOpener = typeof fn === "function" ? fn : null;
   }
 
+  /** Any text as one safe anchor word for "[words](here:ID)": letters, digits, "_", "." and "-" only. */
+  function aid(text) {
+    return String(text === undefined || text === null ? "" : text).replace(/[^\w.-]/g, "_");
+  }
+
+  /** Mark a node as the target of "[words](here:id)" and return it. */
+  function anchor(node, id) {
+    if (node && node.setAttribute) { node.setAttribute("data-anchor", id); }
+    return node;
+  }
+
   /** A project's name or folder as one safe word of link markup: no ")" or space can end the markup early. */
   function enc(project) {
     // encodeURIComponent leaves ! ' ( ) * alone; ")" would end the markup, so all five are escaped too.
@@ -1728,14 +1739,31 @@
    * Scroll to the part of this screen marked data-anchor="id" and flash it, so a sentence that says "the Ollama step
    * above" brings the person to that step. Returns false when nothing carries the anchor (the part is not drawn now).
    */
-  function showAnchor(id) {
+  function showAnchor(id, from) {
     const doc = root.document;
-    const target = doc && doc.querySelector ? doc.querySelector('[data-anchor="' + String(id).replace(/"/g, "") + '"]') : null;
+    const clean = String(id).replace(/"/g, "");
+    // "fold:ID" names a kit.fold section (its data-fold id); any other id is a data-anchor.
+    const selector = clean.indexOf("fold:") === 0 ? '[data-fold="' + clean.slice(5) + '"]' : '[data-anchor="' + clean + '"]';
+    let target = null;
+    if (clean === "next" || clean === "prev") {
+      // "above" and "below" for a part with no name of its own: the nearest visible sibling before or after the block
+      // the link sits in, climbing outward until one exists.
+      for (let block = from && from.parentNode; block && !target; block = block.parentNode) {
+        for (let sib = clean === "next" ? block.nextElementSibling : block.previousElementSibling; sib && !target;
+          sib = clean === "next" ? sib.nextElementSibling : sib.previousElementSibling) {
+          if (!sib.hidden) { target = sib; }
+        }
+      }
+    } else if (doc && doc.querySelector) {
+      target = doc.querySelector(selector);
+    }
     if (!target) { return false; }
     // A closed section holding the part is opened first (engines.js sections expose engineReveal); a collapsed
     // list group is opened by its own toggle, so the rows the sentence points to are visible when the view lands.
     for (let up = target; up; up = up.parentNode) {
       if (typeof up.engineReveal === "function") { up.engineReveal(); }
+      // A closed fold (a details element) around the part is opened so the part is visible when the view lands.
+      if (up.tagName && String(up.tagName).toLowerCase() === "details" && !up.open) { up.open = true; }
     }
     const toggle = target.querySelector && target.classList && target.classList.contains("is-collapsed")
       ? target.querySelector(".kit-group-toggle") : null;
@@ -1762,7 +1790,7 @@
       // It stops the click so a link inside a row does not also act on the row.
       if (event && event.stopPropagation) { event.stopPropagation(); }
       // A part of this screen needs no host.
-      if (kind === "here") { showAnchor(id); return; }
+      if (kind === "here") { showAnchor(id, node); return; }
       let name = "";
       try { name = project ? decodeURIComponent(project) : ""; } catch (err) { name = ""; }
       if (targetOpener) { targetOpener(kind, id, node, name); }
@@ -3050,7 +3078,7 @@
 
   root.SaropaKit = {
     guard: guard, guardTick: guardTick, listen: listen, showError: showError,
-    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, showAnchor: showAnchor,
+    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, aid: aid, anchor: anchor, showAnchor: showAnchor,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

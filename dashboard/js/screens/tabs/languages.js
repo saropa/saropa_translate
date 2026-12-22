@@ -288,6 +288,8 @@
     const add = state.config ? p.addLanguage(state, ctx, rows.length === 0 && !state.confirm) : null;
     // Fix (7.11): before the settings were read the card warned "No language is chosen" with no Add button.
     // It warns only when Add is there to clear it; until then it says the list is not read, as plain text.
+    // The target of "[Add](here:lang-add)" in the empty-list line.
+    if (add && add.setAttribute) { add.setAttribute("data-anchor", "lang-add"); }
     const empty = state.config ? t("languages.list.none") : t("languages.list.unread");
     return card(t("languages.list.title"), rows.length || !add ? null : "attention", [
       rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
@@ -531,10 +533,11 @@
         r.next ? el("p", { class: "kit-muted", text: r.next }) : null,
         r.needsAllow ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.approval.button"), kind: "secondary",
           onClick: function () { if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); } } })) : null,
-        // The open-file link only opens the file in the editor (navigation, nothing runs), so it carries the arrow-right mark the
-        // link-kind guard requires; the go-to-file icon made it read as a standalone choice.
+        // The open-file button only opens the file in the editor (nothing runs), with its Copy Path twin beside it.
         r.invalid.length ? el("ul", { class: "lang-list" }, r.invalid.map(function (bad) {
-          return el("li", {}, [el("span", { text: bad.why }), kit.button({ copyPath: true, label: t("languages.format.open_file"), kind: "link", icon: "arrow-right",
+          // Fix (style guide 5.2 rules 4 and 5): the opener and its Copy Path twin were two adjacent links, and it opens a
+          // file in the editor; it is the default button with go-to-file now.
+          return el("li", {}, [el("span", { text: bad.why }), kit.button({ copyPath: true, label: t("languages.format.open_file"), icon: "go-to-file",
             busyOnClick: false, onClick: function () { ctx.openRef(bad.ref); } })]);
         })) : null,
         r.more ? el("p", { class: "kit-muted", text: t("languages.format.more", { count: kit.number(r.more) }) }) : null,

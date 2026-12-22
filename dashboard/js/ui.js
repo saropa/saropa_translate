@@ -142,13 +142,46 @@
   /** A state message box (empty, error, not found, information); role=status so it is announced. */
   function message(kind, text, detail) {
     return el("div", { class: "message message-" + kind, role: kind === "error" ? "alert" : "status" }, [
-      el("p", { text: text }), detail ? el("p", { class: "detail", text: detail }) : null
+      el("p", null, rich(text)), detail ? el("p", { class: "detail", text: detail }) : null
     ]);
+  }
+
+  // The extension's address for a link out of a browser page (extension.ts registerUriHandler): the page cannot run a
+  // command itself, so the link is a VS Code address that opens the screen. Publisher and name from package.json.
+  const APP_LINK = "vscode://saropa.saropa-translate/open?tab=";
+  // "[words](tab:id)" opens that screen in VS Code; "[words](here:id)" scrolls to a part of this page; "[words](https://...)" is a web link.
+  const LINK_MARK = /\[([^\]\n]+)\]\((?:(tab|here):([\w.:-]*)|(https?:\/\/[^)\s]+))\)/;
+
+  /**
+   * A string's words as nodes, its link markup drawn as links (owner rule: a message that points elsewhere carries a
+   * real link to that place). Text stays text (never parsed as HTML); a string with no markup is one text node.
+   */
+  function rich(text) {
+    const out = [];
+    let rest = String(text === undefined || text === null ? "" : text);
+    for (let hit = LINK_MARK.exec(rest); hit; hit = LINK_MARK.exec(rest)) {
+      if (hit.index) { out.push(rest.slice(0, hit.index)); }
+      if (hit[4]) {
+        out.push(el("a", { href: hit[4], text: hit[1] }));
+      } else if (hit[2] === "tab") {
+        out.push(el("a", { href: APP_LINK + encodeURIComponent(hit[3]), text: hit[1] }));
+      } else {
+        // A part of this page: scrolled to, not a route change (the hash is the page's router).
+        out.push(el("a", { href: "#", text: hit[1], on: { click: function (event) {
+          event.preventDefault();
+          const target = root.document.querySelector('[data-anchor="' + hit[3].replace(/"/g, "") + '"]');
+          if (target && target.scrollIntoView) { target.scrollIntoView({ block: "center" }); }
+        } } }));
+      }
+      rest = rest.slice(hit.index + hit[0].length);
+    }
+    if (rest) { out.push(rest); }
+    return out;
   }
 
   /** A titled page section; tone (ok, warn, bad, muted) adds a colored state edge. */
   function section(title, children, tone) {
-    return el("section", { class: "card" + (tone ? " tone-" + tone : "") }, [el("h2", { text: title }), children]);
+    return el("section", { class: "card" + (tone ? " tone-" + tone : "") }, [el("h2", null, rich(title)), children]);
   }
 
   /** A link to another page of the dashboard (hash routes, so a static file works offline). */
@@ -237,6 +270,6 @@
   root.SaropaUi = {
     guard: guard, showFailure: showFailure, failureBox: failureBox,
     el: el, append: append, pct: pct, bytes: bytes, kb: kb, clock: clock, valueText: valueText, table: table, badge: badge,
-    message: message, section: section, link: link, select: select, button: button, outcome: outcome
+    message: message, section: section, link: link, rich: rich, select: select, button: button, outcome: outcome
   };
 })(typeof window !== "undefined" ? window : globalThis);

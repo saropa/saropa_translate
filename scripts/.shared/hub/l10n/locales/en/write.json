@@ -72,7 +72,7 @@
   "write.import.summary.written": "Answers written: {count}.",
   "write.import.summary.would_write": "Answers that can be written: {count}.",
   "write.import.summary.left_out": "Left out: {count}, each listed with its reason. Change those rows in the file, then import it again.",
-  "write.import.summary.restored": "Put back by the final check: {count}. Open the log to see which, then correct them.",
+  "write.import.summary.restored": "Put back by the final check: {count}. Open [the log](log:last) to see which, then correct them.",
   "write.import.summary.interrupted": "The import stopped part-way: {error}. Not done: {count}. Texts already written are kept; import the file again.",
   "write.import.origin": "Answers written by: {origin}",
   "write.import.opt.accept_english": "accept answers refused only for being the same as the English: all, or row numbers from the overrides list (comma-separated); every other check still applies",

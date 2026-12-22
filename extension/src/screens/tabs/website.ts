@@ -34,6 +34,7 @@ import {
   ACTION_CARDS, ActionCard, GateRowView, PlanView, ResultView, TEST_DEFAULT, TEST_MAX, TEST_MIN, TEST_STEM, VerdictView, actionArgs,
   cardAnchor, clampCount, failedResult, gateRows, isActionCard, notesOf, planArgs, planView, resultView, scopeArgs, verdictView, verifyArgs,
 } from "./websiteModel";
+import { pinLog } from "../../pathLinks";
 
 /** One failure shown in a card: the sentence (what failed, why, what to do) and the token of the log, when there is one. */
 export interface Failure {
@@ -283,7 +284,7 @@ function questionOf(ctx: TabContext, card: ActionCard, updateSource: boolean): {
 
 /** The failure of a run that never produced a document: the run's own line, with its log. */
 function ranFailure(ctx: TabContext, out: RunOutcome): { line: string; logRef: string | null } {
-  return { line: out.message || out.summary || ctx.t("The step did not finish. Open [the log](log:last), fix what it says, then try again."),
+  return { line: pinLog(out.message || out.summary || ctx.t("The step did not finish. Open [the log](log:last), fix what it says, then try again."), out.log ? ctx.ref(out.log) : null),
     logRef: out.log ? ctx.ref(out.log) : null };
 }
 

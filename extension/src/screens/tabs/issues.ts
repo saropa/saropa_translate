@@ -57,6 +57,7 @@ import {
   trendView, undoArgs, unignoreArgs,
 } from "./issuesModel";
 import { buildQa, qaCloseArgs, qaCloseChanges } from "./problemsModel";
+import { pinLog } from "../../pathLinks";
 
 /** Every control of the tab, by inventory id (owner rule R34; the inventory test reads these). */
 export const CONTROLS: ControlSpec[] = [
@@ -287,7 +288,7 @@ export function issuesState(ctx: TabContext): IssuesState {
       ...filled, status: "failed", stale: filled.issues.length > 0, checkedAt: result.lastGood?.at || null,
       error: { line: result.error?.line || ctx.t("The issue list could not be read."),
         // The log is mentioned only where there is one to open.
-        fix: log ? ctx.t("Update Issue List reads the list again. If it still fails, [the log](log:last) says why.")
+        fix: log ? pinLog(ctx.t("Update Issue List reads the list again. If it still fails, [the log](log:last) says why."), ctx.ref(log))
           : ctx.t("Update Issue List reads the list again."), log, logRef: log ? ctx.ref(log) : null,
         cause: causeCard(ctx, result.error?.cause) },
     };

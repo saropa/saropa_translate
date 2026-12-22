@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { causeText, screenFix } from "../../src/causes";
-import { findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
+import { encodeProject, findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, pinLog, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
 import { OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND } from "../../src/screens/protocol";
 import { foundManifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
@@ -239,3 +239,52 @@ describe("screen and log links in a message (owner rule: a pointer is a link)", 
     assert.equal(kit.plain("Open [the log](log:last)."), "Open the log.");
   });
 });
+
+describe("project, exact-log, in-page and web targets (owner rule: every pointer is a link)", () => {
+  it("opens a screen for one project through openScreen's focus object", () => {
+    const text = linkTargets(`Open [its Languages page](tab:languages?project=${encodeProject("My App (v2)")}).`);
+    const link = /\[its Languages page\]\(command:([^)]+)\)/.exec(text)!;
+    const [command, argument] = link[1].split("?");
+    assert.equal(command, OPEN_SCREEN_COMMAND);
+    assert.deepEqual(JSON.parse(decodeURIComponent(argument)), ["languages", { inProject: "My App (v2)" }]);
+  });
+
+  it("opens the exact log of a failed job when it is known, the newest log otherwise", () => {
+    assert.ok(linkTargets("See [the log](log:last).").includes(`command:${OPEN_LAST_LOG_COMMAND})`));
+    const exact = linkTargets("See [the log](log:last).", "C:\\logs\\job.log");
+    assert.ok(exact.includes(`command:${OPEN_PATH_COMMAND}?`), exact);
+    assert.ok(!exact.includes(OPEN_LAST_LOG_COMMAND), exact);
+  });
+
+  it("pins a screen message's log link to one token, and keeps words for screen-only targets", () => {
+    assert.equal(pinLog("Open [the log](log:last).", "tok-1"), "Open [the log](ref:tok-1).");
+    assert.equal(pinLog("Open [the log](log:last).", null), "Open [the log](log:last).");
+    assert.equal(plainTargets("[a](ref:t) [b](here:step-ollama) [c](https://ollama.com/download)"), "a b c");
+    // A notification cannot scroll a screen: the words stay, never raw markup.
+    assert.equal(linkTargets("Start it in [the Ollama step](here:step-ollama)."), "Start it in the Ollama step.");
+    assert.equal(linkTargets("Get [it](https://ollama.com/download)."), "Get [it](https://ollama.com/download).");
+  });
+
+  it("draws project, in-page, token and web links on a screen", () => {
+    const win = new FakeWindow();
+    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+    runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => m[1])
+      .filter((x) => /i18n\.js|kit\.js/.test(x)).map((x) => path.join(DASHBOARD, x)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const kit = (win as unknown as { SaropaKit: any }).SaropaKit;
+    const card = win.document.createElement("div");
+    const line = win.document.createElement("p");
+    line.textContent = `Go to [its page](tab:languages?project=${kit.enc("My App (v2)")}), [the log](ref:abc-1) or [Ollama](https://ollama.com/download).`;
+    card.appendChild(line);
+    const opened: string[] = [];
+    kit.setTargetOpener((kind: string, id: string, _node: unknown, project: string) => opened.push(`${kind}:${id}:${project}`));
+    kit.linkPaths(card, () => undefined);
+    const links = card.querySelectorAll("a") as unknown as FakeElement[];
+    assert.equal(links.length, 3);
+    (links[0] as unknown as { click(): void }).click();
+    (links[1] as unknown as { click(): void }).click();
+    assert.deepEqual(opened, ["tab:languages:My App (v2)", "ref:abc-1:"]);
+    assert.equal(kit.plain("See [x](here:step-ollama)."), "See x.");
+  });
+});
+

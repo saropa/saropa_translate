@@ -1261,9 +1261,9 @@ function tooOldView(ctx: TabContext, hasUpgrade: boolean, hasOllamaWay: boolean)
       return { ...base, help: "engines.too_old.update", params: { version, latest },
         update: { op: "ollama", args: { step: "update", card: anchor }, label: "engines.action.update_ollama", params: { latest }, gate: "download" } };
     case "manual":
-      return { ...base, help: "engines.too_old.manual", params: { version, latest }, url };
+      return { ...base, help: "engines.too_old.manual", params: { version, latest, url }, url };
     case "current":
-      return { ...base, help: "engines.too_old.current", url };
+      return { ...base, help: "engines.too_old.current", params: { version, url }, url };
     case "failed":
       return { ...base, help: "engines.too_old.failed",
         again: { op: "tooOldLook", args: { card: anchor }, label: "engines.action.look_again", gate: "online" } };

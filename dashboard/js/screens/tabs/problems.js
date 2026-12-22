@@ -397,6 +397,8 @@
       // The Missing view: one line per language with Translate These, texts folded under each.
       parts.missing = el("section", { class: "pr-missing", "aria-label": t("problems.kind.missing"), hidden: true });
       parts.chips = kit.chips({ label: t("problems.chips.label"), items: [], onSelect: chipSelected });
+      // The target of "[the totals above](here:pr-chips)" in the overlap line.
+      kit.anchor(parts.chips.node, "pr-chips");
       parts.search = el("input", { type: "search", class: "pr-search", placeholder: t("problems.search.placeholder"),
         "aria-label": t("problems.search.label") });
       kit.listen(parts.search, "input", "problems mount: parts.search input", function () {
@@ -1704,7 +1706,7 @@
       // warning below always carries its fix (open the file, then Try Again) in this same card.
       const skipped = found && Array.isArray(found.skipped) ? found.skipped : [];
       if (skipped.length) {
-        children.push(el("p", { class: "kit-muted pr-plurals-skipped", text: tp("problems.plurals.skipped", skipped.length) }));
+        children.push(el("p", { class: "kit-muted pr-plurals-skipped", text: tp("problems.plurals.skipped", skipped.length, { seconds: skipped[0].seconds }) }));
         skipped.forEach(function (row) {
           const line = [el("code", { class: "kit-path", text: row.file })];
           if (row.ref) {
@@ -1712,9 +1714,12 @@
               ariaLabel: t("problems.brief.open_file_aria", { file: row.file }), onClick: function () { ctx.openRef(row.ref); } }));
           }
           // The key may be empty when the time ran out before any text started: then only the time is said.
-          line.push(el("span", { class: "kit-muted", text: row.key
-            ? t("problems.plurals.skipped_row", { key: row.key, seconds: row.seconds })
-            : t("problems.plurals.skipped_row_none", { seconds: row.seconds }) }));
+          // A file never started (earlier stuck files hit the cap) says so; its fix is the same: open it, then Try Again.
+          line.push(el("span", { class: "kit-muted", text: row.notStarted
+            ? t("problems.plurals.skipped_row_not_started")
+            : row.key
+              ? t("problems.plurals.skipped_row", { key: row.key, seconds: row.seconds })
+              : t("problems.plurals.skipped_row_none", { seconds: row.seconds }) }));
           children.push(el("div", { class: "pr-plurals-skipped-row" }, line));
         });
         children.push(el("div", { class: "kit-actions" }, retryButton()));
@@ -1775,7 +1780,7 @@
       const children = [];
       if (all.length) {
         children.push(el("p", { text: tp("problems.long.text", all.length) }));
-        children.push(el("ul", { class: "pr-long-list" }, shown.map(longRow)));
+        children.push(kit.anchor(el("ul", { class: "pr-long-list" }, shown.map(longRow)), "pr-long-list"));
         if (all.length > shown.length) {
           children.push(el("p", { class: "kit-muted", text: tp("problems.long.more", all.length - shown.length) }));
         }
@@ -2138,8 +2143,10 @@
           onClick: function () { ctx.op("guidedUndoAi", { locale: f.locale }); } }));
       }
       if (f.toTranslators) {
-        // Only opens a screen: the texts left need a person who reads the language (a link, never a second blue button).
-        buttons.push(kit.button({ label: t("problems.guided.translators"), kind: "link", icon: "arrow-right", busyOnClick: false,
+        // Only opens a screen: the texts left need a person who reads the language (never a second blue button).
+        // Fix (style guide 5.2 rule 4): it was a text link beside the gray Check and Undo buttons of the same bar, one
+        // link among boxed buttons; it is the default gray button with the arrow now, so the bar is one kind of control.
+        buttons.push(kit.button({ label: t("problems.guided.translators"), icon: "arrow-right", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openScreen", "translators"); } }));
       }
       // A halted flow can be closed too (its briefs, if any, go back to the Brief card).
@@ -3255,9 +3262,11 @@
       };
       // Where the text sits: "Plural forms broken" alone did not say where. Fix: the place was dead text, with an
       // Open File button further down; the place itself opens the file now.
+      // Fix (style guide 5.2 rules 2 and 5): it sits inside a list row's card and opens a file in the editor, so it is a
+      // quiet row button with the go-to-file icon (the row rule in buttons.css draws it), not a link.
       if (row.file) {
         lines.push(el("div", { class: "pr-line" }, [el("span", { class: "pr-label", text: t("problems.row.file") }),
-          mark(kit.button({ label: row.file.label, ariaLabel: named("file"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          mark(kit.button({ label: row.file.label, ariaLabel: named("file"), icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(row.file.ref); } }), "file")]));
       }
       // A row known only from the full problem list has no places of use, so no Open in Code: the card says where to
@@ -3272,7 +3281,8 @@
         lines.push(el("div", { class: "pr-line pr-removed" }, [el("span", { class: "pr-label", text: t("problems.row.removed") }),
           el("span", { class: "pr-text" + (again ? " pr-check-line" : " kit-muted"), text: tp(again ? "problems.row.removed_again" : "problems.row.removed_once",
             row.removed.count, { setting: kit.number(row.removed.bySetting) }) }),
-          again ? mark(kit.button({ label: t("problems.removals.model"), kind: "link", icon: "arrow-right", busyOnClick: false,
+          // Fix (style guide 5.2 rule 2): a row-card action that opens a tab is a quiet row button (arrow-right), not a link.
+          again ? mark(kit.button({ label: t("problems.removals.model"), icon: "arrow-right", busyOnClick: false,
             ariaLabel: named("model"), onClick: function () { ctx.command("saropaTranslate.openScreen", "engines"); } }), "model") : null]));
       }
       if (row.kind === HELD) {
@@ -3417,8 +3427,11 @@
       const id = "pr-miss-" + String(lang.locale).replace(/[^A-Za-z0-9_-]/g, "_");
       const area = el("div", { class: "pr-miss-area", id: id, hidden: true });
       // W10 (UX redesign 7.5): Translate These only opens the Translate home with this language (its Translate Only
-      // {language} starts the run), so it is a text link, never the tab's blue button.
-      const translate = kit.button({ label: t("problems.missing.translate"), icon: "arrow-right", kind: "link", busyOnClick: false,
+      // {language} starts the run), so it is never the tab's blue button.
+      // Fix (style guide 5.2 rule 4): it was a text link right beside the Show Texts link in the language row, two adjacent
+      // links that read as one phrase. It is a quiet row button now (.pr-miss-head is in the quiet-row selector in
+      // buttons.css); Show Texts stays the one link, a disclosure toggle.
+      const translate = kit.button({ label: t("problems.missing.translate"), icon: "arrow-right", busyOnClick: false,
         ariaLabel: t("problems.missing.translate_aria", { language: lang.name }),
         // Opens Run > Translate; nothing runs from here.
         onClick: function () { ctx.op("translateMissing", { locale: lang.locale }); } });

@@ -31,7 +31,8 @@
       "approved": "تمت الموافقة على الهجرة",
       "empty": "لا توجد مشاريع مسجلة. أضف واحداً باستخدام: translate.py projects add <folder>",
       "help": "أدرِ المشاريع المسجلة.",
-      "not_approved": "الهجرة غير معتمدة"
+      "not_approved": "الهجرة غير معتمدة",
+      "row": "{name}: {path} ({approved})"
     },
     "move": {
       "done": "ترتيب الأولوية: {names}",

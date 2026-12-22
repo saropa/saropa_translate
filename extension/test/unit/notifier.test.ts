@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, RunNoticeOff, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
-  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyRows, turnOffRunNotice, writtenCount }
+  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice, writtenCount }
   from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
@@ -497,3 +497,13 @@ describe("Do not show again, when the setting cannot be saved", () => {
     assert.deepEqual([seen.saves, seen.opened], [1, 1]);
   });
 });
+
+describe("Show Details row link buttons", () => {
+  it("names the place each row's fix opens, so the detail's pointer has a link", () => {
+    assert.equal(tallyButtonTooltip({ kind: "problems", locale: "de" }, t), "Open the Problems page for this language");
+    assert.equal(tallyButtonTooltip({ kind: "log" }, t), "Open the run's log");
+    assert.equal(tallyButtonTooltip({ kind: "translate" }, t), "Open the Translate page");
+    assert.equal(tallyButtonTooltip({ kind: "review" }, t), "Open the Review page");
+  });
+});
+

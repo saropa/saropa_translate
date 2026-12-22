@@ -130,15 +130,15 @@
   "reports.gate.blocked": "Would block",
   "reports.gate.unknown": "Not checked",
   "reports.gate.unknown_body": "The release check could not be read.",
-  "reports.gate.blocked_fix": "Fix the counted texts on [Problems](tab:problems), or untick a rule above.",
+  "reports.gate.blocked_fix": "Fix the counted texts on [Problems](tab:problems), or untick [a rule above](here:prev).",
   "reports.gate.open_problems": "Open Problems",
-  "reports.refused.fix": "Fix the cause above, then check again.",
+  "reports.refused.fix": "Fix [the cause above](here:prev), then check again.",
   "reports.refused.no_readme_fix": "Add a README.md to the project, then check again.",
-  "reports.note.refused_fix": "Fix the cause, then click the button above again.",
-  "reports.note.failed_fix": "Click the button above to try again.",
+  "reports.note.refused_fix": "Fix the cause, then click [the button above](here:prev) again.",
+  "reports.note.failed_fix": "Click [the button above](here:prev) to try again.",
   "reports.files.failed_fix": "Open [the log](log:last) for the cause, then check again.",
   "reports.files.failed_fix_no_log": "Check again to read the list.",
   "reports.gate.counts": "{failing} translated wrongly, {missing} not translated yet, {orphans} extra, {repeated} repeated.",
   "reports.gate.settings": "{count} serious project setting notes also stop it. They are listed with the project notes on [Languages](tab:languages).",
-  "reports.dev.body": "Checks every project on this PC and only reads them; nothing in any project is changed. Takes a while, so it runs only when clicked. Then Export All Projects Report above writes one report for all of them."
+  "reports.dev.body": "Checks every project on this PC and only reads them; nothing in any project is changed. Takes a while, so it runs only when clicked. Then [Export All Projects Report](here:prev) writes one report for all of them."
 }

@@ -78,6 +78,7 @@ import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, ap
 import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
+import { pinLog } from "../../pathLinks";
 import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
@@ -581,7 +582,7 @@ function pluralsView(ctx: TabContext, mem: Memory): ProblemsState["plurals"] {
   // A file the scan gave up on stays in the card with its fix (open it, then Try Again): a warning without its fix is
   // never drawn, and hiding the file would make "nothing to fix" read as "all files checked".
   const skipped = (Array.isArray(found?.skipped_files) ? found!.skipped_files! : []).map((s) => ({
-    file: String(s.resource), locale: String(s.locale || ""), key: String(s.key || ""), seconds: Math.round(Number(s.seconds) || 0),
+    file: String(s.resource), locale: String(s.locale || ""), key: String(s.key || ""), seconds: Math.round(Number(s.seconds) || 0), notStarted: s.not_started === true,
     ref: ctx.project?.folder ? ctx.ref(path.join(ctx.project.folder, ...String(s.resource).split("/"))) : null,
   }));
   // Nothing to fix, nothing left for a hand edit and nothing skipped.
@@ -1401,7 +1402,7 @@ function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
   // `fix` (W6): the button that clears the line, drawn beside it (a tab or command, never a file, so it is kept as is).
   // `fixOf`: a cause's own button, kept unresolved so each draw issues it a fresh token or file link (noticeView).
-  mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
+  mem.notice = { tone, text: pinLog(text, log ? ctx.ref(log) : null), approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
     ...(fix ? { fix } : {}), ...(fixOf ? { fixOf } : {}) };
   ctx.refresh();
 }

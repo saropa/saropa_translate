@@ -93,7 +93,7 @@
   "kit.copy.done": "Copied",
   "kit.copy.not_done": "Not copied",
   "kit.copy_path": "Copy Path",
-  "kit.copy.failed": "Select the command below",
+  "kit.copy.failed": "Select the command text",
   "kit.error.line": "This did not finish: {reason}",
   "kit.unchanged.line": "Nothing was changed: the tool left this setting as it was. The control is back to its saved value.",
   "kit.error.unknown": "an unexpected error",

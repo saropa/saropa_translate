@@ -44,7 +44,7 @@ interface Loaded {
 type Kit = Record<string, any>;
 
 /** Load screens.html's scripts into a fake window; boot runs on the first advance. */
-function load(options: { reduceMotion?: boolean; frames?: boolean } = {}): Loaded {
+function load(options: { reduceMotion?: boolean; frames?: boolean; noChannel?: boolean } = {}): Loaded {
   const win = new FakeWindow();
   win.reduceMotion = Boolean(options.reduceMotion);
   win.useFakeTimers();
@@ -64,6 +64,8 @@ function load(options: { reduceMotion?: boolean; frames?: boolean } = {}): Loade
     getState: () => state,
     setState: (s: unknown) => { state = s; },
   });
+  // noChannel: the page has no VS Code channel at all (host.js api() finds nothing to post to).
+  if (options.noChannel) { win.acquireVsCodeApi = undefined; }
   runScripts(win, screenScripts());
   const kit = win.SaropaKit as Kit;
   kit.setNow(() => NOW);
@@ -191,6 +193,21 @@ describe("Copy Path beside an opener", () => {
     assert.equal(l.posted.filter((m) => m.type === "op").length, 0);
     // Nothing was sent to copy: the live status says so (the icon shows a cross), never silence.
     assert.equal(pair.querySelectorAll(".kit-copy-status")[0].textContent, "Not copied");
+  });
+});
+
+describe("Copy Path without a channel", () => {
+  it("with no VS Code channel the twin shows Not copied, never Copied", () => {
+    // Regression: host.js marked the copy as sent before the channel check, so a page with no channel still read
+    // "Copied". The mark is now set only after the message was posted.
+    const l = load({ noChannel: true });
+    const send = (m: object) => (l.win.SaropaScreen as { send(m: object): boolean }).send(m);
+    const pair = l.kit.button({ label: "Open Log", copyPath: true, onClick: () => send({ type: "openRef", ref: "tok1" }) });
+    l.screen.appendChild(pair);
+    buttonsNamed(pair, "Copy Path")[0].click();
+    assert.equal(pair.querySelectorAll(".kit-copy-status")[0].textContent, "Not copied");
+    assert.ok(/codicon-close/.test(String(buttonsNamed(pair, "Copy Path")[0].querySelectorAll(".codicon")[0].className)), "icon is not the cross");
+    assert.ok(l.win.warnings.some((w) => w.includes("no VS Code channel")), "the missing channel was not warned about");
   });
 });
 

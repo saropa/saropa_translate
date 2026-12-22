@@ -235,6 +235,22 @@ export function limitPerFile(entries: PanelEntry[], project: string, t: Translat
   return out;
 }
 
+/**
+ * The command link behind a Problems-panel entry's rule name, or null when the entry's message points nowhere.
+ * Owner rule: a message that tells the person to open a screen ("Open the Problems screen ...") links to it. A
+ * diagnostic cannot hold markup in its message, so the place is the rule's own link (Diagnostic.code.target): the
+ * panel draws the rule name as a link and a click runs the entry's own page command. Only page targets qualify; a
+ * finding target names the line the entry already sits on.
+ */
+export function pageLinkUri(target: ShowTarget): string | null {
+  // A finding entry sits on the very line it names, so it points nowhere else and gets no link.
+  if (target.command !== PAGE_LINK) {
+    return null;
+  }
+  // Same encoding the notification links use: the argument list as JSON, then URI-encoded.
+  return `command:${PAGE_LINK}?${encodeURIComponent(JSON.stringify([target.args]))}`;
+}
+
 /** The panel severity of a problem row, or null for a row the panel does not list (missing). */
 function problemSeverity(severity: string): PanelSeverity | null {
   // Broken is an error; a warning (short label too) is a warning; missing texts stay on the screens.
@@ -560,6 +576,12 @@ export function registerProblemsPanel(choices: () => PanelChoices, t: Translate)
           d.source = PANEL_SOURCE;
           // The readable rule name, never the internal hash id.
           d.code = e.rule;
+          // Fix: "Open the Problems screen" in a rollup entry named a place with no way to click there. The rule name
+          // now links to that screen (code.target), so the pointer is a real link.
+          const link = pageLinkUri(e.target);
+          if (link) {
+            d.code = { value: e.rule, target: vscode.Uri.parse(link) };
+          }
           // Unused texts are drawn faded, as VS Code draws unused code.
           if (e.tags.includes("unnecessary")) {
             d.tags = [vscode.DiagnosticTag.Unnecessary];

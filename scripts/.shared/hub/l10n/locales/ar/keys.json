@@ -37,6 +37,8 @@
       "present": "حاضر"
     },
     "stdin_needs_click": "مرفوض: --stdin مخصص لزر التأكيد في المحرر. قم بتشغيل 'translate.py keys set ENGINE' واكتب المفتاح عند الواجهة المخفية.",
-    "unknown_command": "أمر غير معروف. اختر القائمة أو التعيين أو الحذف."
+    "unknown_command": "أمر غير معروف. اختر القائمة أو التعيين أو الحذف.",
+    "list_row": "{engine}: {status}",
+    "usage": "الاستخدام: translate.py قائمة المفاتيح [--json] | تعيين ENGINE | حذف ENGINE  [--file PATH]\nيتم إدخال المفتاح في مربع حوار مخفي؛ ولا يتم قبوله أبدًا في سطر الأوامر."
   }
 }

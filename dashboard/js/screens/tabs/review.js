@@ -685,8 +685,9 @@
           const where = t("review.restore.where", { language: languageName(need.locale), key: need.key });
           p.singularList.appendChild(el("li", { class: "review-restore-item" }, [
             el("span", { class: "review-id", text: where }),
-            // Arrow-right marks a link that opens elsewhere (style guard: a link is a toggle or a navigation link).
-            need.file ? kit.button({ copyPath: true, label: need.fileName, kind: "link", icon: "arrow-right", busyOnClick: false,
+            // Fix (style guide 5.2 rules 4 and 5): an opener with its Copy Path twin was two adjacent links, and it opens a
+            // file in the editor; it is the default button with go-to-file now (a link opens nothing but a toggle or tab).
+            need.file ? kit.button({ copyPath: true, label: need.fileName, icon: "go-to-file", busyOnClick: false,
               onClick: function () { ctx.openRef(need.file); } }) : el("span", { class: "kit-muted", text: need.fileName })]));
         });
       }
@@ -939,7 +940,9 @@
         const refs = state.oldGeneratorRefs || [];
         kit.append(p.generator, [el("span", { class: "review-notice-text kit-muted", text: t("review.generator") })].concat(
           files.map(function (file, i) {
-            return refs[i] ? kit.button({ copyPath: true, label: file, kind: "link", icon: "arrow-right", busyOnClick: false,
+            // Fix (style guide 5.2 rules 4 and 5): several file openers (each with a Copy Path twin) side by side were adjacent
+            // links; each is the default button with go-to-file now.
+            return refs[i] ? kit.button({ copyPath: true, label: file, icon: "go-to-file", busyOnClick: false,
               onClick: function () { ctx.openRef(refs[i]); } })
               : el("code", { class: "kit-path", text: file });
           })));

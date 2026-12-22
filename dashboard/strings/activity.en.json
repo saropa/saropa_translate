@@ -19,7 +19,7 @@
   "activity.tab.by.background": "Started in the background",
   "activity.tab.by.agent": "Started by an AI agent",
   "activity.tab.why.next": "Runs next.",
-  "activity.tab.why.later": "Runs after the jobs above it.",
+  "activity.tab.why.later": "Runs after [the jobs above it](here:prev).",
   "activity.tab.why.behind": "Queued behind {project}, {n} ahead.",
   "activity.tab.why.behind_unnamed": "Queued behind another job, {n} ahead.",
   "activity.tab.why.paused": "Paused by you. Choose Resume to go on.",

@@ -446,7 +446,8 @@
           busyOnClick: false, onClick: function () { context.op("clearOllama", {}); } }) : null]),
       // Fix: the hint speaks of "this folder", so it shows only once a folder is chosen.
       o.folder ? el("p", { class: "set-note", text: t("settings.ollama.hint") }) : null,
-      o.folder ? copyLine(o.command) : null];
+      // The target of "[the command below](here:ollama-command)" in the hint above.
+      o.folder ? kit.anchor(copyLine(o.command), "ollama-command") : null];
   }
 
   /**
@@ -989,7 +990,9 @@
             el("div", { class: "set-item-head" }, [el("strong", { text: p.name }),
               kit.status({ level: p.approved ? "ok" : "neutral",
                 word: t(p.approved ? "settings.dev.approved" : "settings.dev.not_approved") }).node]),
-            el("code", { class: "kit-path", text: p.path })]), false);
+            el("code", { class: "kit-path", text: p.path }),
+            // The row's own link to that project's Languages page (the sentence below points to it).
+            el("p", { class: "kit-muted" }, [el("span", { text: t("settings.dev.row_link", { ref: kit.enc(p.path || p.name) }) })])]), false);
         }));
       return [list, el("p", { class: "kit-muted", text: t("settings.dev.projects_where") }),
         el("div", { class: "set-row" }, kit.button({ label: t("settings.dev.open_projects"), icon: "go-to-file",
@@ -1097,7 +1100,7 @@
       parts.push(el("ul", { class: "set-list" }, h.skipped.map(function (s) {
         // The helper's reason codes are known words; an unknown one from a newer helper shows the code itself.
         const known = ["not_included", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
-        return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why) : s.why) });
+        return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why, { ref: kit.enc(s.project) }) : s.why) });
       })));
     }
     // With no project to run, the fix is on Setup > Projects, and the button afterwards only asks again.
@@ -1166,7 +1169,7 @@
       return el("p", { class: "set-approval" }, [kit.icon("lock"), el("span", { text: t("settings.project.protected", { name: name }) })]);
     }
     if (!a.known) {
-      return el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("settings.project.unlisted", { name: name }) }),
+      return el("div", { class: "set-row" }, [el("span", { class: "kit-muted", text: t("settings.project.unlisted", { name: name, ref: kit.enc(name) }) }),
         kit.button({ label: t("settings.project.open_overview"), icon: "go-to-file", busyOnClick: false, onClick: openOverview })]);
     }
     // One signal per state: a plain icon beside the words (the section header carries the status badge). A

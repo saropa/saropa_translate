@@ -163,7 +163,7 @@ describe("failure causes: words and fixes", () => {
     assert.deepEqual(card.action, { label: "Start Ollama", token: "tok", slot: "cause" });
     assert.deepEqual(issued, [{ key: "startOllama:cause", data: { kind: "startOllama", anchor: "cause" } }]);
     // No start command, on the Engine tab: no button, so the sentence points at that tab's Ollama step.
-    assert.match(causeText(t, cause, "engines").fix, /Ollama step on this tab/);
+    assert.match(causeText(t, cause, "engines").fix, /\[the Ollama step\]\(here:step-ollama\)/);
     // No token store (an older host) or no start command on this PC: Open Engine instead.
     assert.deepEqual(causeCard({ t, project: null, ref: () => "r" }, cause)!.action, { label: "Open Engine", tab: "engines" });
     const manual = { ...startable, data: { cli: { ollama_commands: { start: { line: null, argv: [] } } } } };

@@ -155,6 +155,25 @@ describe("logs: select", () => {
   });
 });
 
+describe("logs: Copy Path beside Open Folder", () => {
+  it("with no log chosen it sets the copy_failed note instead of redrawing silently", async () => {
+    const a = reports();
+    writeLog(a, "20261210_090102_translate_run", { what: "Translating", ended: "exit 0", mtime: 1000 });
+    const copied: string[] = [];
+    const r = rig([a]);
+    (r.ctx as unknown as { copyText: (t: string) => Promise<boolean> }).copyText = async (text) => { copied.push(text); return true; };
+    // No select first: nothing is chosen, so there is no folder to copy.
+    await r.op("copyFolder");
+    assert.deepEqual(r.view().note, { code: "copy_failed" });
+    assert.deepEqual(copied, []);
+    // With a log chosen the same op copies its folder and says "copied".
+    await r.op("select", { id: "20261210_090102_translate_run.log" });
+    await r.op("copyFolder");
+    assert.deepEqual(r.view().note, { code: "copied" });
+    assert.equal(copied.length, 1);
+  });
+});
+
 describe("logs: live tail", () => {
   it("appends a running log's new lines, and shows its outcome once its footer is written", async () => {
     const a = reports();

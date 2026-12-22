@@ -19,7 +19,9 @@
         "missing": "غير موجود",
         "ok": "دقيق",
         "wrong": "مكسور"
-      }
+      },
+      "form": "{category} ({sample}): {text}  [{status}]",
+      "plain": "{text}  [{status}]"
     }
   }
 }

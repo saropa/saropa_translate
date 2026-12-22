@@ -190,7 +190,7 @@ class OtherProblemsTests(unittest.TestCase):
 
     def test_markdown_lists_and_names(self):
         text = report.text_out.markdown(load("audit_check.json"))
-        for needle in ("## Also on the Problems screen", "garbage_scan", "short_labels", "| app_check | fr | "
+        for needle in ("## Also on the [Problems screen](vscode://saropa.saropa-translate/openScreen/problems)", "garbage_scan", "short_labels", "| app_check | fr | "
                        "lib/l10n/app_fr.arb | close | Close |", "| app_check | lib/l10n/app_en.arb | legacy |",
                        "lib/main.dart:7"):
             self.assertIn(needle, text)

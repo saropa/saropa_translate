@@ -205,7 +205,7 @@
   "overview.notes.title": "Project settings",
   "overview.notes.count.one": "{count} note",
   "overview.notes.count.other": "{count} notes",
-  "overview.notes.fix_generic": "Open the file listed below and change the line it names. Then click the Refresh icon.",
+  "overview.notes.fix_generic": "Open [the file listed below](here:next) and change the line it names. Then click the Refresh icon.",
   "overview.notes.fix_no_file": "Change the setting this note describes. Then click the Refresh icon in the header.",
   "overview.notes.add_all": "Add All {count} to Settings",
   "overview.notes.open_aria": "Open {place}",

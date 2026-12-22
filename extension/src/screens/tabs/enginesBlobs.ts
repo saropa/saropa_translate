@@ -748,7 +748,7 @@ function shownOutcome(ctx: TabContext, stored: Memory["outcome"]): Memory["outco
   return { ...line, fixed: true, text: ollamaUpSince(ctx.check("engines"), blockedAt)
     ? ctx.t("Ollama is running now. This run did not finish. Run it again.")
     // The sentence says where the fix is by itself: another run can take the run bar and its button.
-    : ctx.t("Ollama is not running. Start Ollama from the Ollama step on this tab.") };
+    : ctx.t("Ollama is not running. Start Ollama in [the Ollama step](here:step-ollama).") };
 }
 
 /** Record a finished run's result in the part: its own sentence, or the failure with its log. */
