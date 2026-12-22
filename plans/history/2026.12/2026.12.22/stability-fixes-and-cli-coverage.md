@@ -66,20 +66,41 @@ Evidence level: root causes marked "verified" were reproduced or read from artif
 - Change: the flag goes only to Compare Models and the speed test.
 - Tests: `test_daemon_child_args.py` (parses each job kind's arguments with the real parsers).
 
-### 11. Command-line coverage (208d2b0c, 0318a700, 866025d0, merges 697c6181, 0c40d259)
+### 11. Command-line coverage (208d2b0c, 0318a700, 866025d0, 46ca4320, 769ce5c2, merges 697c6181, 0c40d259)
 - Gap: no headless control of the running helper; no uniform `--json`.
-- Change: `daemon jobs`, `daemon logs`, `daemon proposals`; one envelope and exit-code table (`hub/envelope.py`) and `--json` on every subcommand.
+- Change: `daemon jobs`, `daemon logs`, `daemon proposals`; one envelope and exit-code table (`hub/envelope.py`) and `--json` on every hub subcommand and `daemon` command (`lookup` and `mcp` excepted).
 - Tests: `test_daemon_cli_control.py`, `test_cli_json.py`, `test_cli_json_flags.py`.
 - Analysis: `docs/analysis/cli-and-remote-coverage.md`.
 
-## Hardening after review
+## Hardening
 
-- Echo exemption narrowed: only invariant text, listed terms and short Latin-script answers confirmed by two separate asks are accepted as equal to the English.
-- Echo recorded after the write gate: an accepted echo is stored in `echoes.jsonl` only once the value has passed the write gate.
-- `EchoStore` cached: the echo file is read once per store, not on every string.
-- JSON stdout fd-level redirect: under `--json`, stdout is redirected at the file-descriptor level so child processes and stray prints cannot corrupt the one document.
-- Busy window must span the full cap: the 5-minute busy wait is measured from the first busy reading, so flipping readings cannot restart it.
-- Fullwidth letters and digits repair: `normalize_fullwidth_punct` also repairs fullwidth letters and digits, not only punctuation.
+- Echo exemption narrowed (f4ed64a0): an identical answer is accepted without a second ask only for text with no word of two or more letters outside placeholders, invariant terms, listed do-not-translate terms, and strings the project or the echo store already allows. Other answers need two separate asks, a Latin-script language and fewer than three words in the unit asked.
+- Echo saved after the write (f4ed64a0): an acceptance is held in process memory and appended to `echoes.jsonl` only once the text is written; a held, refused or stale row drops it.
+- `EchoStore` cached (f4ed64a0): one store per file per process; the file is parsed again only when its size or time changes.
+- JSON stdout guard (46ca4320): under `--json`, file descriptor 1 is pointed at stderr while the command runs, so child processes and raw writes stay out of the document. `daemon serve --json` prints its document when the helper is up and exits later with the helper's code. `daemon logs` tail reading keeps lines that cross a read-chunk boundary.
+- Cap windows (f63de021): a busy-build or PC-in-use wait ends at its cap only when the block shows in the reading at or before the window start or in the first 20% of the window, and in at least 50% of the window's readings. The wait text names the saved cap and idle time. Only a Node script's file name, not its folders, is matched against the never-a-build markers.
+- Fullwidth repair (3cc5d87e): `normalize_fullwidth_punct` also repairs fullwidth letters and digits, and a fullwidth colon between digits becomes `:` with no space.
+- Pre-commit hook in linked worktrees (8f34ed9c): the staged-index export removes every `GIT_*` variable before `git init`, so the hook no longer fails with `FileNotFoundError`. Test: `test_static_guards_worktree.py`.
+- Command-line documentation (769ce5c2): `docs/ENGINES_CLI.md` renamed to `docs/CLI_REFERENCE.md` and extended to the whole command line.
+
+## Open items
+
+- Health-check timeout cause (fix 1): unverified and unmeasured.
+- "Model too big" load refusal (fix 8): never found in the logs.
+- Extension `contract` test: not loaded, the `typescript` package is missing.
+- No real translation run has exercised these changes.
+- `_t(` key scan: the changelog and commit 3cc5d87e state it, but the change to `.saropa/translate/config.yaml` is not committed.
+- `translate.py engines --help` prints the raw key `engines.data_root.help`.
+- An accepted identical answer is held as `english_copy` when the process stops between staging and writing, because the acceptance exists only in memory (`hub/translate/holding.py` `stage`, `recover`). Reproduced with the fake backend's test project.
+- A unit with a placeholder, such as `{n} GB` or `{count} ms`, is no longer exempt from the identical-answer rule (`hub/translate/ladder.py` `_echo_exempt`); in a non-Latin language an unchanged answer parks. Exemption result confirmed by a direct call; the park follows from the code.
+- A multi-sentence text whose sentences are each under three words can be accepted and remembered as identical to the English (`ladder.py` `_echo_twice` counts words per unit). From the code; not reproduced.
+- `--json` with stdout closed raises `AttributeError` (`hub/envelope.py` `_open_real_stdout`). Reproduced.
+- `--json` piped to a reader that has closed raises `OSError`, and file descriptor 1 stays on stderr because `restore` fails on flush before `dup2`. Reproduced.
+- An unflushed write to `sys.__stdout__` during a `--json` command lands on piped stdout after the document. Reproduced; no such in-process caller was found.
+- `FileDescriptorGuardTests` in `test_cli_json.py` is defined after `unittest.main()` and is skipped when the file is run directly. Reproduced.
+- The never-a-build markers in `daemon/signals_windows.py` match none of the listed tool names, so they change no result. Checked by a direct comparison.
+- `docs/CLI_REFERENCE.md` says `ok` is false on any nonzero exit; `daemon serve --json` reports `ok: true` and can exit nonzero later.
+- Repair and finding texts for `script.fullwidth_punct` still say punctuation only, although letters and digits are now covered.
 
 ## Extension test result (2026-12-22)
 
