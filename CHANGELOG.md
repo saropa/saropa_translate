@@ -52,6 +52,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The Done, Failed and other status chips in Activity rows now sit on the same center line as the title and "Started by" words instead of raised like a superscript.
 - Open Log and the other row controls in Activity now sit on the same line as the title and status, trailing the row, for running, waiting and finished jobs alike; a narrow sidebar wraps them below.
 - A failed project check is now explained in the Files card itself (what failed, why, Open Log, Check Again) instead of pointing at the Translate tab, and failure logs now carry the command, folder, child process id, exit code or signal, duration, last progress step and last 20 stderr lines, with time zones on every stamp, repeats summarized as "x N (first, last)", job logs that keep one progress line every 2 seconds, and the helper's start and end lines naming both process ids.
+- Translate runs no longer park nearly every string whose answer equals the English: invariant texts (`x{multiplier}`, codes) and listed brands are accepted, a word or two in a Latin-script language (Standard, Messenger, Alex Morgan) is accepted when two separate asks return it and is remembered in `echoes.jsonl` so later runs and the write gate do not ask again, sentences and non-Latin languages still park, and a "format" park now names its failing problem in the park row and the job note.
 
 ### Updated
 
