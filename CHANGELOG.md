@@ -98,6 +98,9 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - A text made only of placeholders and unit symbols, such as "{count} ms", is no longer held as an English copy.
 - A translation that matches the English and was accepted is no longer lost, and held on the next run, when a run stops before writing it.
 - A sentence of a longer text is no longer left in English just because that sentence has fewer than three words.
+- The background helper now waits for builds it missed (webpack's command line, `npm publish --tag dev`, `npm run build -w`, `jest -w 4`, tools started after `node --require`) and no longer waits for watchers it took for builds (`jest --watchAll`, `npm run watch:ts`, `run dev:server`, `esbuild --watch=forever`).
+- The Review notice "Runs are off while the screens show sample data" now says what to do and where: close the window and open the editor again without the `SAROPA_SCREEN_FIXTURE` environment variable (sample mode has no in-app switch, so no button can clear it). The paused bar and the run bar use the same sentence.
+- `engines --help` shows a sentence for `data-root` instead of the raw key `engines.data_root.help`
 
 ### Updated
 

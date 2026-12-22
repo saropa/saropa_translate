@@ -18,6 +18,7 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import json  # noqa: E402
+import tempfile  # noqa: E402
 import unittest  # noqa: E402
 
 from hub.keyscan import KeyScanError, scan_project  # noqa: E402
@@ -58,6 +59,33 @@ class AccessorTests(unittest.TestCase):
         # "myLoc.customKey" is not a call, so the () form does not match it (only the net holds it).
         self.assertEqual([(p.key, p.reason) for p in r.possibly_used if p.key == "customKey"],
                          [("customKey", "name_in_source")])
+
+
+class RepoWrapperTests(unittest.TestCase):
+    """This repo's own config must count keys looked up through the ``_t`` wrapper.
+
+    Why: the scanner matches whole identifiers, so listing only ``t`` leaves
+    every ``_t("key")`` call unread and its key looking unused.
+    """
+
+    def test_key_used_only_through_wrapper_is_used(self):
+        """Scan a one-file project with each real Python key_scan section of the repo config."""
+        config = json.loads((_SHARED.parents[1] / ".saropa/translate/config.yaml").read_text(encoding="utf-8"))
+        # Only the sections that look up with t() have the wrapper; web and TypeScript ones are separate.
+        sections = [r["key_scan"] for r in config["resources"]
+                    if r.get("key_scan", {}).get("sources") == ["scripts/**/*.py"]]
+        self.assertTrue(sections)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "en.json").write_text(json.dumps({"only.wrapper": "Text"}), encoding="utf-8")
+            (root / "scripts" / "use.py").write_text('_t("only.wrapper")\n', encoding="utf-8")
+            for section in sections:
+                resource = {"name": "r", "adapter": "vscode_en_json", "source": "en.json",
+                            "pattern": "{file_tag}.json", "key_scan": section}
+                result = scan_project(root, [resource])
+                # "Possibly used" would mean only the safety net saw the name, not the call.
+                self.assertEqual(keys(result.unused_in_source) + keys(result.possibly_used), [])
 
 
 class FamilyTests(unittest.TestCase):
