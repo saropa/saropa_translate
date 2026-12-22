@@ -12,7 +12,7 @@ import { KINDS } from "../../src/checks/kinds";
 import { parseProbe, runPrereq, versionOk } from "../../src/checks/kinds/prereq";
 import { kind as appFilesKind } from "../../src/checks/kinds/appFiles";
 import { TRANSLATION_FILES } from "../../src/checks/kinds/project";
-import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliLogLine, cliTroubleLines, isSuiteFile, runCheckChild } from "../../src/checks/scheduler";
+import { FAILED_RETRY_MS, Scheduler, SchedulerDeps, cliDiagLines, cliLogLine, cliTroubleLines, diagBlock, isSuiteFile, runCheckChild, stepText } from "../../src/checks/scheduler";
 import { CHECK_KINDS, CheckContext, CheckDefinition, CheckFailed, CheckKind, CheckResult, CliResult, NotBuiltError, PrereqData } from "../../src/checks/types";
 import { globToRegExp, isIgnored, matchesAny, relativeTo } from "../../src/checks/watch";
 import { FakeSpawn, FakeTimers, flush } from "./fakeChild";
@@ -452,7 +452,8 @@ describe("check scheduler (contract C-C)", () => {
     // The good run's start is kept with its data: a reader tells by it whether the run saw a later write.
     assert.ok(r.lastGood?.startedAt);
     // Not a CheckFailed: its words are code wording, so the screen gets the fixed line.
-    assert.deepEqual(r.error, { line: "The check did not finish.", log: "reports/project.log" });
+    // A failure with no named cause says what failed and what to do (it said only "The check did not finish." before).
+    assert.deepEqual(r.error, { line: "Project texts did not finish because of an internal error. Open the log for the details, then press Refresh to run it again.", log: "reports/project.log" });
     assert.equal(logs.length, 1);
     assert.ok(logs[0].includes("KeyError: de"), "the raw error reaches the log");
     assert.equal(history.runs, 1, "a failed check does not start its followers");
@@ -793,6 +794,44 @@ describe("check child", () => {
     assert.equal(r.reason, "timeout");
     assert.equal(r.code, null);
     assert.equal(fake.last.child.killed, true);
+  });
+
+  it("every child result carries its command, folder, duration, last step and the last 20 stderr lines (secrets removed)", async () => {
+    const fake = new FakeSpawn();
+    const done = runCheckChild(fake.spawn, "py", ["translate.py", "health", "D:\\p"], { cwd: "D:\\tool", env: {}, timeoutMs: 60_000, progress: () => undefined });
+    const noise = Array.from({ length: 30 }, (_v, i) => `step ${i}`).join("\n");
+    fake.last.child.err(`${noise}\nsaropa-progress: {"v":1,"label":"Reading German","done":3,"total":9}\napi_key=abcdefgh12345678\n`).close(2);
+    const r = await done;
+    assert.equal(r.diag?.command, "py translate.py health D:\\p");
+    assert.equal(r.diag?.cwd, "D:\\tool");
+    assert.equal(r.diag?.lastStep, "Reading German (3 of 9)");
+    assert.equal(r.diag?.stderrLines.length, 20);
+    assert.equal(r.diag?.stderrLines[19], "api_key=[removed]");
+    assert.ok((r.diag?.durationMs ?? -1) >= 0);
+  });
+
+  it("a timeout names the stop in diag and logs command, folder, pid, step and output", async () => {
+    const fake = new FakeSpawn();
+    const done = runCheckChild(fake.spawn, "py", ["D:\\tool\\translate.py", "health", "D:\\p"], { cwd: "D:\\tool", env: {}, timeoutMs: 20, progress: () => undefined });
+    fake.last.child.err('saropa-progress: {"v":1,"label":"Reading German","done":1,"total":2}\n');
+    const r = await done;
+    assert.equal(r.reason, "timeout");
+    assert.equal(r.diag?.signal, "ended by the extension at the time limit");
+    const lines = cliDiagLines("project", ["D:\\tool\\translate.py", "health", "D:\\p"], r);
+    assert.match(lines[0], /^check project: health command: py D:\\tool\\translate\.py health D:\\p$/);
+    assert.equal(lines[1], "check project: health cwd: D:\\tool");
+    assert.match(lines[2], /child pid .*exit none, signal ended by the extension at the time limit, ran \d+\.\d s/);
+    assert.equal(lines[3], "check project: health last step: Reading German (1 of 2)");
+    // A good exit or a normal "found texts" exit 1 adds nothing.
+    assert.deepEqual(cliDiagLines("project", ["health"], { ...r, reason: "exit", code: 0 }), []);
+    assert.deepEqual(cliDiagLines("project", ["health"], { ...r, reason: "exit", code: 1 }), []);
+    assert.deepEqual(cliDiagLines("project", ["health"], { ...r, diag: undefined }), []);
+    assert.equal(stepText(null), undefined);
+  });
+
+  it("the failure log block lists the command, folder, pid, exit, signal, duration, step and tail", () => {
+    const text = diagBlock("project", { command: "py x", cwd: "D:\\t", pid: 7, durationMs: 1500, lastStep: "Reading", stderrLines: ["a", "b"], exitCode: 2 }, new Date(0));
+    assert.match(text, /Command: py x\nWorking folder: D:\\t\nChild process id: 7\nExit code: 2\nSignal: none\nRan for: 1\.5 s\nLast step reported: Reading\nLast 2 stderr lines:\n  a\n  b\n/);
   });
 
   it("a kind whose command times out stops its spinner, logs the command and stores a failure", async () => {

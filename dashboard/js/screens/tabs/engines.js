@@ -265,6 +265,32 @@
   }
 
   /**
+   * What the step's own failed check said, in this card: the check's plain sentence (what failed, why, what to do), the
+   * named cause's reason and fix, and Open Log for the failure log. Fix: the card said "The Translate tab shows why"
+   * and no tab did, so the failure now lives where it happened. Null for a step with no failure, or one still waiting.
+   */
+  function hasFailureText(node) {
+    const f = node.failure;
+    return Boolean(f && node.level !== "waiting" && (f.line || (f.cause && f.cause.line)));
+  }
+
+  function failureLines(ctx, node) {
+    const f = node.failure;
+    if (!f || node.level === "waiting") { return []; }
+    const cause = f.cause || {};
+    // A named cause words the failure better than the check's general line; either way each fact appears once.
+    const said = cause.line || f.line;
+    return [
+      said ? el("p", { class: "engines-node-detail", role: "alert", text: said }) : null,
+      cause.reason ? el("p", { class: "kit-muted engines-node-fact", text: cause.reason }) : null,
+      cause.fix ? el("p", { class: "kit-muted engines-node-fact", text: cause.fix }) : null,
+      // The log is a button that opens the file (clickable path, style guide 4); it is only offered when a log was written.
+      f.logRef ? el("div", { class: "kit-actions" }, [kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(f.logRef); } })]) : null
+    ];
+  }
+
+  /**
    * "Last successful check 5 min ago" with Check Again, only for a step whose own check failed. A time that
    * merely trails the header matters to nobody (checks run by themselves when something changes), so the
    * header's "Checked" is the screen's only check time. A failed engine check draws no line here either: the
@@ -308,7 +334,9 @@
       node.model ? modelFacts(ctx, node.model, Boolean(node.version) && node.version !== node.model.tag) : null,
       // An out-of-date block states the same fact with both versions, so the short sentence is left out.
       // A sentence that is empty restates the badge or heading (each fact once per card), so no line is drawn.
-      step && node.outdated ? null : detailLine(ctx, node),
+      step && node.outdated ? null : (hasFailureText(node) && node.word === "engines.node.files.failed" ? null : detailLine(ctx, node)),
+      // The step's own failure replaces its fixed sentence: it names the real cause instead of a generic line.
+      ...failureLines(ctx, node),
       staleLine(ctx, view, node)
     // main also hangs the inline-slot placeholder under the ollama and models cards; keep it with dedup's detail line.
     ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models"

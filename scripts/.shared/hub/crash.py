@@ -55,7 +55,8 @@ REPEAT_SUMMARY_S = 300.0
 MAX_TRACKED_SITES = 500
 # Clock for the repeat window; a test replaces it instead of waiting.
 _now: Callable[[], float] = time.monotonic
-# key -> [time of the last written line, repeats held back since it]; guarded by _LOCK.
+# key -> [time of the last written line, repeats held back since it, wall time of the first held repeat, wall time of
+# the newest held repeat]; guarded by _LOCK. The wall times let the summary say WHEN the repeats happened.
 _SEEN: dict[str, list] = {}
 
 # Plain "why" per cause code the dispatcher can name. Anything else gets the generic sentence plus the
@@ -106,8 +107,15 @@ def _site_key(context: str, body: str) -> str:
     return f"{context}|{lines[-1] if lines else ''}"
 
 
-def _throttle(key: str) -> tuple[bool, int]:
-    """(write it?, repeats held back) for *key*; the first sight writes, repeats inside the window are counted.
+def _wall() -> str:
+    """The wall clock with its UTC offset, e.g. ``2026-12-21 09:08:48 -0500``: an entry read on another PC stays unambiguous."""
+    return time.strftime("%Y-%m-%d %H:%M:%S %z")
+
+
+def _throttle(key: str) -> tuple[bool, int, str, str]:
+    """(write it?, repeats held back, wall time of the first, wall time of the last) for *key*.
+
+    The first sight writes, repeats inside the window are counted. The two times are empty unless repeats were held.
 
     Why: a reader polled on every request (the helper's signal readers, the GPU sample, the Ollama request log)
     wrote the same traceback thousands of times and the log grew without limit. After the window one summary
@@ -118,14 +126,17 @@ def _throttle(key: str) -> tuple[bool, int]:
     if seen is None:
         if len(_SEEN) >= MAX_TRACKED_SITES:
             _SEEN.clear()
-        _SEEN[key] = [now, 0]
-        return True, 0
+        _SEEN[key] = [now, 0, "", ""]
+        return True, 0, "", ""
     if now - seen[0] < REPEAT_SUMMARY_S:
         seen[1] += 1
-        return False, 0
-    held = seen[1]
-    seen[0], seen[1] = now, 0
-    return True, held
+        # The first held repeat fixes the start of the span; every one moves its end.
+        seen[2] = seen[2] or _wall()
+        seen[3] = _wall()
+        return False, 0, "", ""
+    held, first, last = seen[1], seen[2], seen[3]
+    seen[0], seen[1], seen[2], seen[3] = now, 0, "", ""
+    return True, held, first, last
 
 
 def _rotate_if_big(path: Path) -> None:
@@ -148,15 +159,16 @@ def _append_entry(context: str, body: str) -> str | None:
         path = errors_log_path()
         with _LOCK:
             # The log's own path is part of the key: a different log folder is a different record to keep.
-            write, held = _throttle(f"{path}|{_site_key(context, body)}")
+            write, held, first, last = _throttle(f"{path}|{_site_key(context, body)}")
         if not write:
             return str(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        # Fix: the stamp had no time zone, so a log read after a clock change or on another PC could not be ordered.
+        stamp = _wall()
         head = _cap(_redact(context), MAX_CONTEXT_CHARS)
         if held:
             # The summary of what was held back; the body is the same error, so it is not repeated in full.
-            entry = f"=== {stamp} pid {os.getpid()} | {head}\n(repeated {held} more times in the last {int(REPEAT_SUMMARY_S)} s)\n"
+            entry = f"=== {stamp} pid {os.getpid()} | {head}\n(repeated {held} more times, first {first}, last {last})\n"
         else:
             entry = f"=== {stamp} pid {os.getpid()} | {head}\n{_cap(_redact(body), MAX_ENTRY_CHARS)}\n"
         with _LOCK:

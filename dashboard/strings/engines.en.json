@@ -43,7 +43,7 @@
   "engines.node.files.no_folder_detail": "Open your app's folder in VS Code; its translation files are found by themselves.",
   "engines.node.files.checking_detail": "Looking for the project's translation files.",
   "engines.node.files.failed": "Check failed",
-  "engines.node.files.failed_detail": "The project check did not finish. The Translate tab shows why.",
+  "engines.node.files.failed_detail": "The project check did not finish and left no reason. Check Again runs it once more; if it fails again, Open Log shows the step it stopped in.",
   "engines.node.files.no_files": "None found",
   "engines.node.files.no_files_detail": "No translation files were found in this folder. Choose the English file to point to them.",
   "engines.node.files.only_english": "Only English",

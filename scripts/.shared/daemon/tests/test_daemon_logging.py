@@ -387,5 +387,15 @@ class LogsViewTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
 
+class ZonedFormatterTests(unittest.TestCase):
+    """The helper's log lines carry the UTC offset so they order against the extension's log."""
+
+    def test_the_time_ends_with_an_offset(self):
+        import cmd_daemon
+        record = logging.LogRecord("saropa.daemon", logging.INFO, __file__, 1, "hello", None, None)
+        line = cmd_daemon._ZonedFormatter("%(asctime)s %(levelname)s %(message)s").format(record)
+        self.assertRegex(line, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} [+-]\d{4} INFO hello$")
+
+
 if __name__ == "__main__":
     unittest.main()

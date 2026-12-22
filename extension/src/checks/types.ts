@@ -73,6 +73,24 @@ export interface CliResult {
   reason: "exit" | "spawn" | "timeout" | "cancel";
   /** The failure cause the tool named (contract C-A); absent when it named none. */
   cause?: { code: string; facts: Record<string, string | number> };
+  /** What a failure log needs to be debuggable; set by runCheckChild for every child it ran (absent in test doubles). */
+  diag?: CliDiag;
+}
+
+/** The facts of one finished check child: enough to debug a failure from the log alone. */
+export interface CliDiag {
+  /** The whole command line (file and arguments), never the environment. */
+  command: string;
+  cwd: string;
+  /** The child's process id, when it started. */
+  pid?: number;
+  /** The signal that ended it, when one did. */
+  signal?: string;
+  durationMs: number;
+  /** The last progress step it reported ("Reading files, 3 of 9"); absent when it reported none. */
+  lastStep?: string;
+  /** The last lines it printed on stderr (progress lines included), at most 20, secrets removed. */
+  stderrLines: string[];
 }
 
 /** The project a check works on: the folder open in the window (never chosen). */

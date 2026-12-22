@@ -28,7 +28,7 @@ import { redact, stripAnsi } from "../logFile";
 import { Cause, ProgressEvent, ProgressStream, reasonLine } from "../progressLine";
 import { TailBuffer } from "../tailBuffer";
 import { CheckCache, LOCK_HEARTBEAT_MS } from "./cache";
-import { CheckContext, CheckDefinition, CheckFailed, CheckStep, CheckKind, CheckResult, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
+import { CheckContext, CheckDefinition, CheckFailed, CheckStep, CheckKind, CheckResult, CliDiag, CliResult, Disposable, NotBuiltError, PrereqData } from "./types";
 import { FileWatch, Timers, matchesAny } from "./watch";
 import { PROJECT_FOLDER, SHARED_FOLDER } from "../projectFolder";
 import { reportError, safe, safeHandler, t } from "../errorReport";
@@ -172,9 +172,22 @@ export function checkCause(r: CliResult): Cause | undefined {
  * The failure line of a check whose command hit the time limit. It says what failed, why and what to do: the card
  * shows it with the log (Open Log), so the person has the next step without a command name or a path in the words.
  */
-export function timeoutLine(kind: CheckKind, waitMinutes: number): string {
+export function timeoutLine(kind: CheckKind, waitMinutes: number, limitMs: number = CHECK_TIMEOUT_MS): string {
+  // limitMs: the watchdog passes its own (longer) wall-clock limit so the sentence names the time that really passed.
   return t("{name} took longer than {minutes} minutes and was stopped. Nothing was changed. It reads the whole project, so a busy PC or a very large history file makes it slow. It runs again by itself in {wait} minutes; press Refresh to run it now, or open the log to see the step it stopped in.",
-    { name: checkName(kind, t), minutes: String(Math.round(CHECK_TIMEOUT_MS / 60000)), wait: String(waitMinutes) });
+    { name: checkName(kind, t), minutes: String(Math.round(limitMs / 60000)), wait: String(waitMinutes) });
+}
+
+/**
+ * The log line naming the last progress step a check reached before it was stopped, or "" when it reported none.
+ * Fix: only the child-timeout path wrote this, so a watchdog stop left a log with no step to blame.
+ */
+export function lastStepLine(reached: { label: string; done?: number; total?: number } | null | undefined): string {
+  if (!reached) {
+    return "";
+  }
+  const count = reached.done !== undefined ? ` (${reached.done} of ${reached.total ?? "?"})` : "";
+  return `Last step reached: ${reached.label}${count}\n\n`;
 }
 
 /** How many of a failed command's last stderr lines are logged, and the longest one kept. */
@@ -221,6 +234,47 @@ export function cliTroubleLines(kind: CheckKind, args: readonly string[], r: Cli
   return lines.concat(tail.map((l) => `${what} stderr: ${l.slice(0, STDERR_WIDTH)}`));
 }
 
+/** The last stderr lines kept for a failure's log, and the raw text kept to cut them from. */
+const DIAG_LINES = 20;
+const DIAG_RAW_CHARS = 16_000;
+
+/** "Reading files, 3 of 9" for the last progress event a child reported; undefined when it reported none. */
+export function stepText(event: ProgressEvent | null | undefined): string | undefined {
+  if (!event) {
+    return undefined;
+  }
+  const count = event.done !== undefined ? ` (${event.done} of ${event.total ?? "?"})` : "";
+  return `${event.label}${event.item ? `, ${event.item}` : ""}${count}`;
+}
+
+/**
+ * The log lines that make a failed command debuggable: its whole command line, folder, process id, signal, how long it
+ * ran, the last step it reported and the end of its stderr. Empty for a command that ended well or has no facts.
+ * Fix: a timeout logged only "check command timeout" with nothing to start from.
+ */
+export function cliDiagLines(kind: CheckKind, args: readonly string[], r: CliResult): string[] {
+  const d = r.diag;
+  if (!d || (r.reason === "exit" && (r.code === 0 || r.code === 1))) {
+    return [];
+  }
+  const what = `check ${kind}: ${commandName(args)}`;
+  const lines = [`${what} command: ${d.command}`, `${what} cwd: ${d.cwd}`,
+    `${what} child pid ${d.pid ?? "-"}, exit ${r.code ?? "none"}${d.signal ? `, signal ${d.signal}` : ""}, ran ${(d.durationMs / 1000).toFixed(1)} s`,
+    `${what} last step: ${d.lastStep ?? "none reported"}`];
+  // The end of stderr is already logged by cliTroubleLines when the child printed plain lines; progress-only output
+  // (the common timeout) is only here, so it is listed too, redacted by the caller that built it.
+  d.stderrLines.forEach((l) => lines.push(`${what} output: ${l.slice(0, STDERR_WIDTH)}`));
+  return lines;
+}
+
+/** The failure log's facts block for one failed command (see cliDiagLines); times carry the UTC offset. */
+export function diagBlock(kind: CheckKind, d: CliDiag & { exitCode: number | null }, at: Date): string {
+  return [`Check: ${kind}`, `Logged: ${at.toISOString()}`, `Command: ${d.command}`, `Working folder: ${d.cwd}`,
+    `Child process id: ${d.pid ?? "none"}`, `Exit code: ${d.exitCode ?? "none"}`, `Signal: ${d.signal ?? "none"}`,
+    `Ran for: ${(d.durationMs / 1000).toFixed(1)} s`, `Last step reported: ${d.lastStep ?? "none"}`,
+    `Last ${d.stderrLines.length} stderr lines:`, ...d.stderrLines.map((l) => `  ${l}`), "", ""].join("\n");
+}
+
 /**
  * Run one read-only check child: no shell, no stdin, stdout kept whole for the JSON, stderr read for
  * progress lines. The caller builds the environment (without the owner go-ahead). Never rejects.
@@ -236,6 +290,10 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     const out = new TailBuffer(max);
     let settled = false;
     let timedOut = false;
+    // The wall-clock start and the raw end of stderr (progress lines too), kept for the failure's diagnosis.
+    const began = Date.now();
+    let rawTail = "";
+    let endSignal: string | undefined;
     const stream = new ProgressStream(o.progress);
     let child: ChildProcess;
     let handle: { done(): void; cancelled(): boolean } | undefined;
@@ -259,6 +317,11 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       handle?.done();
       stream.end();
       const stderr = stream.otherLines().concat(error ? [error] : []).join("\n");
+      // What a log needs to debug this child: command, folder, pid, signal, duration, last step, last 20 stderr lines.
+      const diag: CliDiag = { command: [file, ...args].join(" "), cwd: o.cwd, ...(child?.pid !== undefined ? { pid: child.pid } : {}),
+        ...(endSignal ? { signal: endSignal } : {}), durationMs: Date.now() - began,
+        ...(stepText(stream.latest) ? { lastStep: stepText(stream.latest) } : {}),
+        stderrLines: redact(stripAnsi(rawTail), process.env).split(/\r?\n/).filter((l) => l.trim()).slice(-DIAG_LINES) };
       // An over-long answer has lost its start, so none of it is handed on (nor written to a failure log).
       const stdout = out.overflowed ? "" : out.text();
       let json: unknown = null;
@@ -282,18 +345,30 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
       if (crash) {
         reportError("check child crash", new Error(crash.detail || crashSentence(crash)), { quiet: true, severity: "warning", exitCode: code,
           what: crash.what || undefined, ...(crash.why ? { why: crash.why } : {}), ...(crash.todo ? { todo: crash.todo } : {}),
-          ...(crash.log ? { paths: [crash.log] } : {}), command: [file, ...args].join(" "), stderrTail: crash.detail });
+          ...(crash.log ? { paths: [crash.log] } : {}), command: diag.command, stderrTail: crash.detail,
+          cwd: diag.cwd, durationMs: diag.durationMs, ...(diag.pid !== undefined ? { pid: diag.pid } : {}), ...(diag.lastStep ? { lastStep: diag.lastStep } : {}) });
       } else if (reason === "spawn" || reason === "timeout" || error) {
-        reportError("check child", new Error(error || `check command ${reason}`), { quiet: true, exitCode: code,
-          command: [file, ...args].join(" "), stderrTail: stderr, severity: "warning" });
+        // The message names the subcommand, so each kind's timeout is its own entry in the throttle (they all shared one
+        // line, "check command timeout", 274 times in one log). The tail is the raw end of stderr, progress lines
+        // included: a child that only printed progress still shows where it was.
+        reportError("check child", new Error(error || `check ${commandName(args)} ${reason} after ${(diag.durationMs / 1000).toFixed(0)} s`),
+          { quiet: true, exitCode: code, command: diag.command, cwd: diag.cwd, durationMs: diag.durationMs,
+            throttleKey: error || `check ${commandName(args)} ${reason}`,
+            ...(diag.pid !== undefined ? { pid: diag.pid } : {}), ...(diag.signal ? { signal: diag.signal } : {}),
+            ...(diag.lastStep ? { lastStep: diag.lastStep } : {}), stderrTail: diag.stderrLines.join("\n") || stderr, severity: "warning",
+            what: t("A check command did not finish."),
+            why: reason === "timeout" ? t("It did not answer within {minutes} minutes and was stopped.", { minutes: String(Math.round(o.timeoutMs / 60000)) }) : undefined,
+            todo: t("Open the log to see the command, the step it stopped in and its last output.") });
       }
-      resolve({ code, stdout, stderr, json, reason, ...(cause ? { cause } : {}) });
+      resolve({ code, stdout, stderr, json, reason, diag, ...(cause ? { cause } : {}) });
     };
     const timer = setTimeout(() => {
       // The timer body is trapped: a kill that throws must not escape as an uncaught exception, and the check must
       // still end (finish runs after the trap whatever happened).
       safe("check child timeout", () => {
         timedOut = true;
+        // Said in the failure log in place of a signal: the extension ended it, not the system.
+        endSignal = endSignal ?? "ended by the extension at the time limit";
         // The whole tree, not only the launcher: a grandchild holding the pipes is what made a hang last for an hour.
         if (child) {
           killChildTree(child);
@@ -329,14 +404,20 @@ export function runCheckChild(spawn: (file: string, args: string[], o: SpawnOpti
     }, { quiet: true, severity: "warning", what: t("A check's answer could not be read."),
       onError: (e) => finish(null, "exit", e.why || "The check output could not be read.") }));
     // The progress handler: a malformed progress line must cost one report line, never the check.
-    child.stderr?.on("data", safeHandler("check progress", (chunk: string) => stream.push(String(chunk)),
+    child.stderr?.on("data", safeHandler("check progress", (chunk: string) => {
+      // Raw end of stderr, capped, for the failure log; the stream below still splits progress from plain lines.
+      rawTail = (rawTail + String(chunk)).slice(-DIAG_RAW_CHARS);
+      stream.push(String(chunk));
+    },
       { quiet: true, severity: "warning", what: t("A check's progress could not be read.") }));
     child.on("error", safeHandler("check error event", (err: Error) => finish(null, "spawn", err.message),
       { quiet: true, what: t("A check could not be started."), onError: (e) => finish(null, "spawn", e.why) }));
     // A child ended by Stop closes with no code; it is named a cancel, not a crash, so nothing reports it as a failure.
-    child.on("close", safeHandler("check close event", (code: number | null) => finish(typeof code === "number" ? code : null,
-      handle?.cancelled() ? "cancel" : timedOut ? "timeout" : "exit"),
-      { quiet: true, what: t("The end of a check could not be read."), onError: (e) => finish(null, "exit", e.why) }));
+    child.on("close", safeHandler("check close event", (code: number | null, signal?: NodeJS.Signals | null) => {
+      endSignal = signal || undefined;
+      finish(typeof code === "number" ? code : null,
+      handle?.cancelled() ? "cancel" : timedOut ? "timeout" : "exit");
+    }, { quiet: true, what: t("The end of a check could not be read."), onError: (e) => finish(null, "exit", e.why) }));
   });
 }
 
@@ -1022,6 +1103,8 @@ export class Scheduler {
     let result: CheckResult | null = null;
     // Why the last failing command of this run failed, kept for the failure card.
     let cause: Cause | undefined;
+    // The facts of the last command that did not end well, written into the failure log.
+    let lastDiag: (CliDiag & { exitCode: number | null }) | undefined;
     try {
       const ctx = this.deps.context(kind, (event) => {
         // Progress of an old project's run would describe the wrong folder.
@@ -1062,6 +1145,11 @@ export class Scheduler {
         this.deps.log?.(cliLogLine(kind, args, answer, this.deps.now().getTime() - began));
         // A failed command also says why: the time limit, a start failure or the end of its error output.
         cliTroubleLines(kind, args, answer).forEach((line) => this.deps.log?.(line));
+        // And the facts to debug it from: whole command line, folder, pid, signal, duration, last step, last output.
+        cliDiagLines(kind, args, answer).forEach((line) => this.deps.log?.(line));
+        if (answer.diag && (answer.reason !== "exit" || answer.code !== 0)) {
+          lastDiag = { ...answer.diag, exitCode: answer.code };
+        }
         // A command that ended well explains no failure.
         if (answer.reason !== "exit" || answer.code !== 0) {
           cause = checkCause(answer) ?? cause;
@@ -1085,14 +1173,17 @@ export class Scheduler {
         this.deps.mark?.(`check ${kind} stopped`);
       } else if (err instanceof Aborted) {
         // The watchdog: the run outlived its limit (a hang, or the PC slept). The failure card says what, why and what to do.
-        const line = t("{name} did not finish and was ended after {minutes} minutes. The PC may have gone to sleep or a step stopped answering. Press Refresh to try again.",
-          { name: checkName(kind, t), minutes: String(Math.round(limit / 60000)) });
         // A run ended by the watchdog counts as a timeout: the same back-off applies, so it is not started again at once.
-        this.noteTimeout(kind);
-        const log = this.deps.failureLog?.(kind, `${line}\n\nEnded by the watchdog at ${this.deps.now().toISOString()}.`);
+        const waitMinutes = this.noteTimeout(kind);
+        // The check's own timeout wording (what, why, when it reruns, what to do), with the watchdog's real limit.
+        const line = timeoutLine(kind, waitMinutes, limit);
+        // Fix: the log named no step; the last progress line is what shows where the check hung.
+        const where = lastStepLine(this.current.get(kind));
+        const log = this.deps.failureLog?.(kind, `${line}\n\n${where}Ended by the watchdog at ${this.deps.now().toISOString()}.`);
         const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;
+        // No cause: the "timeout" cause card is translation-run wording ("press the button again"); the line stands alone.
         result = { kind, at: this.deps.now().toISOString(), ok: false, data: null, lastGood: good as CheckResult["lastGood"],
-          error: { line, ...(log ? { log } : {}), cause: { code: "timeout", facts: {} } } };
+          error: { line, ...(log ? { log } : {}) } };
         this.deps.mark?.(`check ${kind} failed`);
       } else if (!(err instanceof NotBuiltError)) {
         const raw = String((err as Error)?.message || err).split("\n")[0];
@@ -1102,11 +1193,16 @@ export class Scheduler {
         const waitMinutes = timedOut ? this.noteTimeout(kind) : (this.timeouts.delete(kind), 0);
         // Only a CheckFailed message is written for people; any other error is code wording, which
         // goes to the failure log (inside `output`) and the developer console, not the screen.
-        const line = timedOut ? timeoutLine(kind, waitMinutes) : err instanceof CheckFailed ? raw : "The check did not finish.";
+        // Fix: a non-CheckFailed error said only "The check did not finish." with no reason; it now names the exit code of
+        // the command that failed (or the internal error) and the next step, so the card is never a dead end.
+        const generic = lastDiag && typeof lastDiag.exitCode === "number"
+          ? t("{name} did not finish: its command ended with exit code {code}. Open the log to see the command and its last output, then press Refresh to run it again.",
+            { name: checkName(kind, t), code: String(lastDiag.exitCode) })
+          : t("{name} did not finish because of an internal error. Open the log for the details, then press Refresh to run it again.", { name: checkName(kind, t) });
+        const line = timedOut ? timeoutLine(kind, waitMinutes) : err instanceof CheckFailed ? raw : generic;
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);
         // The last progress line says where a check that did not answer stopped, so the log shows more than "timeout".
-        const reached = this.current.get(kind);
-        const where = timedOut && reached ? `Last step reached: ${reached.label}${reached.done !== undefined ? ` (${reached.done} of ${reached.total ?? "?"})` : ""}\n\n` : "";
+        const where = timedOut ? lastStepLine(this.current.get(kind)) : "";
         const log = this.deps.failureLog?.(kind, `${line}\n\n${where}${output}`);
         // The start time goes with the data: a reader must know whether the run saw something that happened since.
         const good = previous?.ok ? { at: previous.at, startedAt: previous.startedAt, data: previous.data } : previous?.lastGood || null;

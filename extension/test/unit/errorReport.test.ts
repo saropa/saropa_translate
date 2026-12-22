@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 
 import {
   ProcessLike, ReportedError, appendRotating, clock12, configureErrorReporting, errorLogFile, installGlobalSafetyNet,
-  reportError, resetErrorReporting, safe, safeCommand, safeHandler,
+  reportError, resetErrorReporting, safe, safeCommand, safeHandler, zoneOffset,
 } from "../../src/errorReport";
 
 /** A recording set of sinks; `clock` is moved by the tests. */
@@ -44,7 +44,7 @@ describe("errorReport", () => {
     assert.deepEqual(e.paths, ["C:\\p\\a.json"]);
     assert.equal(e.logFile, h.logFile);
     const file = fs.readFileSync(h.logFile, "utf8");
-    assert.match(file, /\[2026-12-14 03:07:12 PM\] ERROR #abc12345 screen run op start/);
+    assert.match(file, /\[2026-12-14 03:07:12 PM [+-]\d{4}\] ERROR #abc12345 screen run op start/);
     assert.match(file, /exit code: 2/);
     assert.match(file, /stack:/);
     assert.equal(h.channel.length, 1);
@@ -64,7 +64,7 @@ describe("errorReport", () => {
     const again = reportError("loop", new Error("same"));
     // The next window starts with one summary line carrying the count, then the full entry.
     assert.equal(h.channel.length, 2);
-    assert.match(h.channel[1], /3 identical repeats since the last entry/);
+    assert.match(h.channel[1], /x 3 identical repeats since the last entry \(first .* [+-]\d{4}, last .* [+-]\d{4}\)/);
     assert.equal(h.toasts.length, 2);
     assert.match(h.toasts[1].text, /3 more times/);
     assert.equal(again.count, 5);
@@ -142,6 +142,29 @@ describe("errorReport", () => {
     const h = harness();
     reportError("k", new Error("failed"), { stderrTail: "token=abcdefghijklmnop12345" });
     assert.doesNotMatch(fs.readFileSync(h.logFile, "utf8"), /abcdefghijklmnop12345/);
+  });
+
+  it("a child failure entry names cwd, exit code, signal, pid, duration, last step, child log and machine figures; the tail is capped at 20 lines", () => {
+    const h = harness();
+    const tail = Array.from({ length: 30 }, (_v, n) => `line ${n}`).join("\n");
+    reportError("check child", new Error("check command timeout"), { quiet: true, severity: "warning", command: "py translate.py health C:\\p",
+      cwd: os.tmpdir(), exitCode: null, signal: "SIGTERM", pid: 4321, durationMs: 600_000, lastStep: "Reading files, 3 of 9",
+      childLog: "C:\\logs\\health.log", stderrTail: tail });
+    const file = fs.readFileSync(h.logFile, "utf8");
+    assert.match(file, /cwd: /);
+    assert.match(file, /signal: SIGTERM/);
+    assert.match(file, /child pid: 4321/);
+    assert.match(file, /duration: 600\.0 s/);
+    assert.match(file, /last step: Reading files, 3 of 9/);
+    assert.match(file, /child log: C:\\logs\\health\.log/);
+    assert.match(file, /machine: free memory [\d.]+ of [\d.]+ GB, extension heap \d+ MB/);
+    // The last 20 of 30 lines: line 10 is the first kept, line 9 is gone.
+    assert.match(file, /    line 10\n/);
+    assert.doesNotMatch(file, /line 9\n/);
+  });
+
+  it("zoneOffset writes the UTC offset as +hhmm / -hhmm", () => {
+    assert.match(zoneOffset(new Date(2026, 0, 2)), /^[+-]\d{4}$/);
   });
 
   it("clock12 uses the 12-hour clock", () => {

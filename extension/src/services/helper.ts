@@ -281,6 +281,8 @@ export class HelperService implements HelperControl {
       let child: ChildProcess;
       // The newest text the helper printed, for the reason of a start that ended at once.
       let tail = "";
+      // When the process came up, for the duration in the exit line.
+      let startedAt = Date.now();
       // Trapped: a log write that fails (disk full) must not stop the helper output from being read; quiet because the
       // helper card shows the outcome, and the one failure repeats per chunk so the report throttle keeps it to one entry.
       const take = safeHandler("helper output", (chunk: unknown) => {
@@ -314,7 +316,11 @@ export class HelperService implements HelperControl {
       // "spawn" fires once the process exists; "error" fires first when Python is missing.
       child.once("spawn", safeHandler("helper spawn", () => {
         this.child = child;
-        this.deps.log?.(`helper started (process ${child.pid ?? "?"})${log ? `, log: ${log.path}` : ""}`);
+        startedAt = Date.now();
+        // Fix: the line gave a pid and a log only. The command and folder are named too, and the helper's own log gets the
+        // same pids, so one start is found from either log (extension pid = the editor process that started it).
+        this.deps.log?.(`helper started (process ${child.pid ?? "?"}, started by extension process ${process.pid}), command: ${[file, ...args].join(" ")}, cwd: ${repo}${log ? `, log: ${log.path}` : ""}`);
+        log?.write(`# helper process ${child.pid ?? "?"} started by extension process ${process.pid} at ${new Date().toISOString()}\n`);
         // Fix: Start said "running" the moment the process existed, even when it died a second later. A helper still
         // up after the settle time has started; one that ends before it answers below with its own reason.
         setTimeout(safeHandler("helper settle", () => answer({ ok: true, why: "" }), { quiet: true }), settle);
@@ -333,15 +339,19 @@ export class HelperService implements HelperControl {
         onError: () => answer({ ok: false, why: "not_started" }) }));
       // The helper ending (stopped, or refused because another one holds the lock) frees the slot, so the
       // next click starts it again; the card reads the helper's real state from its status check.
-      child.once("exit", safeHandler("helper exit event", (code: number | null) => {
+      child.once("exit", safeHandler("helper exit event", (code: number | null, signal?: NodeJS.Signals | null) => {
         const last = lastLine(tail);
-        this.deps.log?.(`helper ended with code ${code}${last ? `: ${last}` : ""}`);
+        const ran = ((Date.now() - startedAt) / 1000).toFixed(1);
+        // The signal and the run time say whether it was stopped from outside and how long it had been up.
+        this.deps.log?.(`helper ended with code ${code}${signal ? ` (signal ${signal})` : ""} after ${ran} s${last ? `: ${last}` : ""}`);
         log?.close({ reason: "exit", code: typeof code === "number" ? code : null, cause: code === 0 ? "" : last });
         // A helper that ends with an error (not a clean stop, not "another helper already runs") leaves its last output in
         // the log and channel. Quiet: the Translate card reads the helper's state and offers Start again.
         if (typeof code === "number" && code !== 0 && code !== EXIT_ALREADY_RUNNING) {
           reportError("helper exit", new Error(last || `exit code ${code}`), { what: t("The background helper stopped with an error."),
-            quiet: true, exitCode: code, stderrTail: tail, severity: "warning", ...(log ? { paths: [log.path] } : {}) });
+            quiet: true, exitCode: code, stderrTail: tail, severity: "warning", cwd: repo, command: [file, ...args].join(" "),
+            durationMs: Date.now() - startedAt, ...(child.pid !== undefined ? { pid: child.pid } : {}), ...(signal ? { signal } : {}),
+            ...(log ? { paths: [log.path], childLog: log.path } : {}) });
         }
         if (this.child === child) {
           this.child = null;

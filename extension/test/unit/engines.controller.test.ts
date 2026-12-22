@@ -391,6 +391,24 @@ describe("engines view: every engine on screen", () => {
     assert.equal(stepOf("only_english").clear?.label, "engines.action.open_languages");
   });
 
+  // Owner report: the files card said "The Translate tab shows why" and no tab did. The failure now rides on the card itself.
+  it("a failed project check puts its own line, log and cause on the Files card, and never points at another tab", () => {
+    const c = context("current");
+    const project = c.checks.get("project")!;
+    c.checks.set("project", { kind: "project", at: AT, ok: false, data: null, lastGood: null,
+      error: { line: "Project texts took longer than 10 minutes and was stopped.", log: "D:\\reports\\project.log" } } as CheckResult);
+    void project;
+    const files = (controller.state(c.ctx) as EnginesView).flow.find((n) => n.id === "files")!;
+    assert.equal(files.failure?.line, "Project texts took longer than 10 minutes and was stopped.");
+    // The log path becomes the token behind Open Log (clickable), the raw path is not the card's prose.
+    assert.equal(files.failure?.logRef, "ref:D:\\reports\\project.log");
+    // The fix stays on the card: Check Again re-reads this step's own check.
+    assert.equal(files.clear?.op, "recheckCard");
+    // The fixed sentence names no other tab.
+    const strings = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "engines.en.json"), "utf8"));
+    assert.doesNotMatch(strings["engines.node.files.failed_detail"], /tab/i);
+  });
+
   it("every yellow or red setup card carries an inline control that clears it, or has a step already", () => {
     for (const state of ["current", "outdated", "changed", "offline-off"]) {
       for (const n of view(state).flow) {

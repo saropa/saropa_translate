@@ -229,6 +229,11 @@ class FloodGuardTests(unittest.TestCase):
         text = self.log.read_text("utf-8")
         self.assertEqual(text.count("=== "), 2)
         self.assertIn("repeated 49 more times", text)
+        # The summary says WHEN: first and last repeat, each with its UTC offset (x N with first/last time).
+        import re
+        self.assertRegex(text, r"first \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}, last \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}")
+        # The entry's own stamp carries the offset too.
+        self.assertRegex(text, r"=== \d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4} pid")
 
     def test_a_different_site_or_error_is_not_suppressed(self):
         """De-duplication is per call site and per error line."""

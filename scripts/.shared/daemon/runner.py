@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import threading
@@ -67,7 +69,7 @@ NOTE_CAUSES = frozenset({"run_tally", "duplicates_fixed", "placeholders_cleaned"
 # Most cause, refusal and plain lines kept in a job's result (it is journaled once, at the end; plan 5.2).
 MAX_CAUSES = 100
 MAX_REFUSALS = 20
-MAX_TAIL = 10
+MAX_TAIL = 20
 MAX_TAIL_CHARS = 300
 # Most characters of the child's stdout kept to read its JSON document from (a run's --json result), and the largest
 # document kept in the result: the screen that queued a preview or a trial reads its rows from it (Step 6).
@@ -221,6 +223,73 @@ class Reading:
             self.tally[record["outcome"]] += 1
 
 
+# Progress lines are written to the job log at most this often (seconds). Fix: a 9 GB download wrote two lines per
+# MiB (about 20,000 lines, a 6.8 MB log) and buried the one line that said why it failed.
+PROGRESS_LOG_SECONDS = 2.0
+# The plain-text progress record some commands print beside the machine line.
+_PROGRESS_EVENT = re.compile(r'^\s*\{\s*"event"\s*:\s*"progress"')
+
+
+class ProgressThrottle:
+    """Lets a job log keep only some progress lines, and counts the rest so the log says how many it left out.
+
+    Thread-safe: stdout and stderr readers share one throttle. ``clock`` is injectable for tests.
+    """
+
+    def __init__(self, seconds: float = PROGRESS_LOG_SECONDS, clock: Callable[[], float] = time.monotonic):
+        """*seconds* is the least gap between two kept progress lines."""
+        self.seconds = seconds
+        self.clock = clock
+        self._last: float | None = None
+        self.skipped = 0
+        self._lock = threading.Lock()
+
+    def keep(self, line: str, parsed: tuple[str, dict] | None) -> bool:
+        """True when *line* is written to the log; a progress line inside the gap is counted and dropped."""
+        is_progress = (parsed is not None and parsed[0] == "progress") or bool(_PROGRESS_EVENT.match(line))
+        if not is_progress:
+            return True
+        with self._lock:
+            now = self.clock()
+            if self._last is None or now - self._last >= self.seconds:
+                self._last = now
+                return True
+            self.skipped += 1
+            return False
+
+
+def failure_summary(argv: list[str], cwd: object, pid: int | None, code: int | None, seconds: float,
+                    reading: "Reading", skipped: int) -> list[str]:
+    """The lines that close a failed child's log: everything needed to debug it without reading the whole output.
+
+    Command, working folder, child process id, exit code (or the signal that ended it), how long it ran, the last
+    progress step it reported and the last plain lines it printed. Fix: the log had the child's output but never its
+    exit code, pid or duration, so a failure could not be told from a kill or a hang.
+    """
+    signal_name = ""
+    if isinstance(code, int) and code < 0:
+        # POSIX reports death by signal as a negative code.
+        try:
+            signal_name = f" (signal {signal.Signals(-code).name})"
+        except ValueError:
+            signal_name = f" (signal {-code})"
+    progress = reading.progress or {}
+    item = progress.get("item") or {}
+    where = (f"{progress.get('step') or '-'}, {progress.get('done', 0)} of {progress.get('total', 0)}"
+             f"{', ' + str(item.get('locale')) if item.get('locale') else ''}") if progress else "none reported"
+    lines = [f"FAILED: exit code {code}{signal_name} after {seconds:.1f} s",
+             f"  command: {' '.join(argv)}", f"  cwd: {cwd}", f"  child pid: {pid if pid is not None else '-'}",
+             f"  last progress step: {where}"]
+    if skipped:
+        lines.append(f"  progress lines left out of this log: {skipped}")
+    if reading.tail:
+        lines.append(f"  last {len(reading.tail)} output lines:")
+        lines.extend(f"    {entry}" for entry in reading.tail)
+    else:
+        lines.append("  the child printed no plain output")
+    return lines
+
+
 def kill_tree(process) -> None:
     """End a child and every process it started (Windows ``taskkill /T /F``; elsewhere its process group).
 
@@ -324,19 +393,27 @@ class ChildRunner:
         reading = Reading()
         entry.progress = {}
         log_line("command: " + " ".join(argv[len(self.python):]))
+        began = time.monotonic()
         try:
             process = self.spawn(argv, job_env(job, self.env, entry.job_id), self.scripts.parent)
         except OSError as exc:
             # Python missing or the script gone: the job fails with the reason; the helper goes on.
+            # Fix: the log said nothing about which interpreter or folder was tried; both are named now.
+            log_line(f"FAILED: the command could not start: {exc}; python: {' '.join(self.python)}; cwd: {self.scripts.parent}")
             return ChildOutcome(st.FAILED, "spawn", {"code": None}, cause=f"The command could not start: {exc}",
                                 cause_code="unknown")
         # stderr carries the machine lines and the plain error lines; stdout, when it is a pipe of its own, the --json
         # document. A child whose two streams are one (a test's fake process) is read as one.
         errors = getattr(process, "stderr", None)
-        readers = [threading.Thread(target=self._read, args=(process.stdout, reading, entry, log_line, errors is not None),
+        # The child's own process id, working folder and python: the job's header names the helper's pid, not the child's.
+        pid = getattr(process, "pid", None)
+        log_line(f"child started: pid {pid if isinstance(pid, int) else '-'}, cwd {self.scripts.parent}, python {' '.join(self.python)}")
+        # One throttle for both streams: progress lines are logged at most every PROGRESS_LOG_SECONDS and counted.
+        throttle = ProgressThrottle()
+        readers = [threading.Thread(target=self._read, args=(process.stdout, reading, entry, log_line, errors is not None, throttle),
                                     daemon=True)]
         if errors is not None:
-            readers.append(threading.Thread(target=self._read, args=(errors, reading, entry, log_line, False), daemon=True))
+            readers.append(threading.Thread(target=self._read, args=(errors, reading, entry, log_line, False, throttle), daemon=True))
         for reader in readers:
             reader.start()
         asked: str | None = None
@@ -380,7 +457,16 @@ class ChildRunner:
         code = process.returncode
         if pause_file is not None:
             pause_file.unlink(missing_ok=True)
-        return self._outcome(entry, code, asked, reading)
+        outcome = self._outcome(entry, code, asked, reading)
+        # A failure closes its log with what is needed to debug it (exit code, signal, duration, last step, last
+        # output lines); a pause, a stop and a success need no such block.
+        if outcome.state == st.FAILED:
+            for line in failure_summary(argv[len(self.python):], self.scripts.parent, pid if isinstance(pid, int) else None,
+                                        code, time.monotonic() - began, reading, throttle.skipped):
+                log_line(line)
+        elif throttle.skipped:
+            log_line(f"progress lines left out of this log: {throttle.skipped}")
+        return outcome
 
     def _state_of(self, entry: q.JobEntry) -> tuple[str, str | None]:
         """The job's state and reason as the queue holds them now (the server thread changes them)."""
@@ -392,7 +478,8 @@ class ChildRunner:
         return current.state, current.reason
 
     @staticmethod
-    def _read(stream, reading: Reading, entry: q.JobEntry, log_line: Callable[[str], None], keep: bool) -> None:
+    def _read(stream, reading: Reading, entry: q.JobEntry, log_line: Callable[[str], None], keep: bool,
+              throttle: ProgressThrottle | None = None) -> None:
         """Read every line of one stream: machine lines update the job, all lines go to the log.
 
         *keep*: the stream is stdout on a pipe of its own, kept (up to MAX_OUT_CHARS) for its JSON document. Plain lines
@@ -412,7 +499,9 @@ class ChildRunner:
                 if parsed[0] == "progress":
                     # One assignment, so a status reader never sees a half-made progress block.
                     entry.progress = dict(reading.progress)
-            log_line(line.rstrip("\n"))
+            # Progress ticks are kept in the job's in-memory progress above; the log keeps one every few seconds.
+            if throttle is None or throttle.keep(line, parsed):
+                log_line(line.rstrip("\n"))
 
     @staticmethod
     def _outcome(entry: q.JobEntry, code: int | None, asked: str | None, reading: Reading) -> ChildOutcome:

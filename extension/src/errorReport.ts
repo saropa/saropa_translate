@@ -23,6 +23,7 @@
  * the console only.
  */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import { cleanDetail, ended, thrownText } from "./causes";
@@ -68,6 +69,17 @@ export interface ReportOptions {
   severity?: "error" | "warning";
   /** The correlation id of an earlier report of the same failure, so a retry shares it. */
   id?: string;
+  /** Child process facts (log only): its working folder, how long it ran, its pid, the signal that ended it. */
+  cwd?: string;
+  durationMs?: number;
+  pid?: number;
+  signal?: string;
+  /** The last progress step the child reported before it failed ("Reading files, 3 of 9"). */
+  lastStep?: string;
+  /** The log the child itself wrote (its own log path), so the entry points at it. */
+  childLog?: string;
+  /** The id of the extension session and of the helper log it pairs with, so one failure is found in both logs. */
+  session?: string;
 }
 
 /** The structured result of a report; the calling screen draws `text` in its own card. */
@@ -88,6 +100,13 @@ export interface ReportedError {
   command?: string;
   exitCode?: number | null;
   stderrTail?: string;
+  cwd?: string;
+  durationMs?: number;
+  pid?: number;
+  signal?: string;
+  lastStep?: string;
+  childLog?: string;
+  session?: string;
   stack?: string;
   /** How many times this same failure has been reported in this session (1 for the first). */
   count: number;
@@ -131,7 +150,7 @@ export const ROTATE_KEEP = 5;
 
 let sinks: ErrorSinks | null = null;
 /** What was said and when, per failure key, so identical repeats are counted. */
-const seen = new Map<string, { count: number; lastToastAt: number; suppressed: number }>();
+const seen = new Map<string, { count: number; lastToastAt: number; suppressed: number; firstHeldAt?: Date; lastHeldAt?: Date }>();
 /** True while a report is being made: a sink that calls reportError again must not recurse. */
 let reporting = false;
 
@@ -176,6 +195,21 @@ export function clock12(d: Date): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(hour)}:${two(d.getMinutes())}:${two(d.getSeconds())} ${d.getHours() < 12 ? "AM" : "PM"}`;
 }
 
+/**
+ * The UTC offset of a date as "+0200" / "-0500". Fix: log times had no zone, so a log read on another PC, or across a
+ * daylight-saving change, could not be ordered against the helper's log (which writes ISO times with an offset).
+ */
+export function zoneOffset(d: Date): string {
+  const minutes = -d.getTimezoneOffset();
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? "-" : "+"}${String(Math.floor(abs / 60)).padStart(2, "0")}${String(abs % 60).padStart(2, "0")}`;
+}
+
+/** The 12-hour clock with its UTC offset: what every log entry's stamp uses. */
+export function clock12Zoned(d: Date): string {
+  return `${clock12(d)} ${zoneOffset(d)}`;
+}
+
 /** Append to a file that rotates by size; never throws. True when the text was written. */
 export function appendRotating(file: string, text: string, maxBytes = ROTATE_BYTES, keep = ROTATE_KEEP): boolean {
   try {
@@ -210,6 +244,14 @@ function firstLine(text: string): string {
   return text.trim().split(/\r?\n/)[0] || "";
 }
 
+/** How many of a child's last stderr lines an entry keeps. */
+const TAIL_LINES = 20;
+
+/** The last *n* non-empty lines of a text (a child's stderr tail), joined again. */
+export function lastLines(text: string, n: number): string {
+  return text.split(/\r?\n/).filter((l) => l.trim()).slice(-n).join("\n");
+}
+
 /** Clean one block for the log: no color codes, no keys, cut to MAX_BLOCK. */
 function block(text: string | undefined): string {
   return text ? redact(stripAnsi(text)).slice(-MAX_BLOCK) : "";
@@ -232,9 +274,27 @@ function randomId(): string {
   return Math.random().toString(16).slice(2, 10).padEnd(8, "0");
 }
 
+/**
+ * Free memory and free disk at the time of a child failure, as one line: a hang or kill that came from a full disk or an
+ * exhausted PC reads from it directly. Never throws (statfs may be missing on an older Node, or the folder gone).
+ */
+export function machineFacts(folder?: string): string {
+  const gb = (n: number) => (n / 1024 ** 3).toFixed(1);
+  const parts = [`free memory ${gb(os.freemem())} of ${gb(os.totalmem())} GB`, `extension heap ${(process.memoryUsage().rss / 1024 ** 2).toFixed(0)} MB`];
+  try {
+    if (folder) {
+      const st = fs.statfsSync(folder);
+      parts.push(`free disk ${gb(st.bavail * st.bsize)} GB on ${path.parse(path.resolve(folder)).root || folder}`);
+    }
+  } catch {
+    // No disk figure: the memory figures still help.
+  }
+  return parts.join(", ");
+}
+
 /** The log entry of one occurrence: header line, then the facts, each on its own line. */
 function entryText(e: ReportedError, level: string): string {
-  const lines = [`[${clock12(new Date(e.at))}] ${level} #${e.id} ${e.context}`, `  what: ${e.what}`];
+  const lines = [`[${clock12Zoned(new Date(e.at))}] ${level} #${e.id} ${e.context}`, `  what: ${e.what}`];
   if (e.why) {
     lines.push(`  why: ${e.why}`);
   }
@@ -242,8 +302,33 @@ function entryText(e: ReportedError, level: string): string {
   if (e.command) {
     lines.push(`  command: ${e.command}`);
   }
+  if (e.cwd) {
+    lines.push(`  cwd: ${e.cwd}`);
+  }
   if (e.exitCode !== undefined && e.exitCode !== null) {
     lines.push(`  exit code: ${e.exitCode}`);
+  }
+  if (e.signal) {
+    lines.push(`  signal: ${e.signal}`);
+  }
+  if (e.pid !== undefined) {
+    lines.push(`  child pid: ${e.pid}`);
+  }
+  if (e.durationMs !== undefined) {
+    lines.push(`  duration: ${(e.durationMs / 1000).toFixed(1)} s`);
+  }
+  if (e.lastStep) {
+    lines.push(`  last step: ${e.lastStep}`);
+  }
+  if (e.childLog) {
+    lines.push(`  child log: ${e.childLog}`);
+  }
+  // A child failure (it has a command) also says what the PC had to give at that moment.
+  if (e.command) {
+    lines.push(`  machine: ${machineFacts(e.cwd)}`);
+  }
+  if (e.session) {
+    lines.push(`  session: ${e.session}`);
   }
   if (e.paths.length) {
     lines.push(`  paths: ${e.paths.join("; ")}`);
@@ -353,7 +438,14 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
     logFile: null,
     ...(options.command ? { command: options.command } : {}),
     ...(exitCode !== undefined ? { exitCode } : {}),
-    ...(options.stderrTail ? { stderrTail: options.stderrTail } : {}),
+    ...(options.stderrTail ? { stderrTail: lastLines(options.stderrTail, TAIL_LINES) } : {}),
+    ...(options.cwd ? { cwd: options.cwd } : {}),
+    ...(options.durationMs !== undefined ? { durationMs: options.durationMs } : {}),
+    ...(options.pid !== undefined ? { pid: options.pid } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.lastStep ? { lastStep: options.lastStep } : {}),
+    ...(options.childLog ? { childLog: options.childLog } : {}),
+    ...(options.session ? { session: options.session } : {}),
     // A stack the caller names wins: a page error is built here, so its own Error would show the wrong place.
     ...((options.stack ?? stackOf(err)) ? { stack: options.stack ?? stackOf(err) } : {}),
     ...(options.fix ? { fix: options.fix } : {}),
@@ -373,6 +465,9 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
     if (prior) {
       prior.count = count;
       prior.suppressed += 1;
+      // The span of the held repeats: the summary says when the first and the last happened ("x N, first .. last").
+      prior.firstHeldAt = prior.firstHeldAt ?? now;
+      prior.lastHeldAt = now;
     }
     // The caller's card still links the log the first entry went to.
     reported.logFile = file;
@@ -382,7 +477,7 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
   // The window ended with repeats counted but unwritten: one summary line says how many, before the new entry.
   const hidden = prior?.suppressed ?? 0;
   const summary = hidden > 0
-    ? `[${clock12(now)}] ${level} ${context}: ${hidden} identical repeat${hidden === 1 ? "" : "s"} since the last entry: ${firstLine(redact(stripAnsi(message)))}\n`
+    ? `[${clock12Zoned(now)}] ${level} ${context}: x ${hidden} identical repeat${hidden === 1 ? "" : "s"} since the last entry (first ${clock12Zoned(prior?.firstHeldAt ?? now)}, last ${clock12Zoned(prior?.lastHeldAt ?? now)}): ${firstLine(redact(stripAnsi(message)))}\n`
     : "";
   if (file && appendRotating(file, summary + entry)) {
     reported.logFile = file;

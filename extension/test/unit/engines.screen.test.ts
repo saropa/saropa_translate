@@ -943,6 +943,19 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     assert.equal(l.screen.findAll((el) => el.tagName === "button" && el.textContent === "Check Again").length >= 1, true);
   });
 
+  it("a failed project check is explained on the Files card itself, with Open Log and Check Again, and names no other tab", () => {
+    const line = "Project texts took longer than 10 minutes and was stopped. It runs again by itself in 5 minutes.";
+    const l = showing("current", {}, (checks) => {
+      checks.set("project", { kind: "project", at: new Date(NOW).toISOString(), ok: false, data: null, lastGood: null,
+        error: { line, log: "D:\\reports\\project.log" } } as CheckResult);
+    });
+    const card = l.screen.findAll((el) => el.dataset && el.dataset.id === "files")[0];
+    assert.ok(card, "the Files card is drawn");
+    assert.ok(card.textContent.includes(line), "the check's own sentence is on the card");
+    assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Open Log").length >= 1, "Open Log is on the card");
+    assert.ok(!/Translate tab/.test(l.screen.textContent), "no sentence points at another tab");
+  });
+
   it("a failed online lookup keeps the section closed with Look Online Now under its header", () => {
     const l = showingModels("current", { online: { state: "failed", at: null, line: "x", lookNow: { op: "recheck", label: "engines.action.look_online", gate: "online" } } });
     assert.equal(isOpen(l, "about"), false);

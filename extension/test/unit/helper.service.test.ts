@@ -149,6 +149,11 @@ describe("HelperService", () => {
     const body = fs.readFileSync(file, "utf8");
     assert.ok(body.includes("OSError: port 8765") && body.includes("ended: exit 1"), body);
     assert.ok(lines.some((l) => l.includes("helper ended with code 1")));
+    // The end line says how long it ran; the start line names the command, folder and both process ids; the helper's own
+    // log carries the same pids so one start is found from either log.
+    assert.ok(lines.some((l) => /helper ended with code 1 after \d+\.\d s/.test(l)), lines.join("\n"));
+    assert.ok(lines.some((l) => /helper started \(process .*started by extension process \d+\), command: .*, cwd: /.test(l)), lines.join("\n"));
+    assert.match(body, /# helper process .* started by extension process \d+ at \d{4}-/);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

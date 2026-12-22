@@ -74,6 +74,19 @@ def _stop_on_term(signum, frame) -> None:
     raise KeyboardInterrupt
 
 
+class _ZonedFormatter(logging.Formatter):
+    """A log formatter whose time carries the UTC offset (``2026-12-21 20:40:42,978 -0500``).
+
+    Fix: the helper's lines had a bare local time, so a log read on another PC, or across a daylight-saving change,
+    could not be put in order with the extension's log (which writes ISO times with an offset).
+    """
+
+    def formatTime(self, record, datefmt=None):  # noqa: N802 - the logging.Formatter hook name
+        """The record's time with milliseconds and the local UTC offset."""
+        base = super().formatTime(record, "%Y-%m-%d %H:%M:%S")
+        return f"{base},{int(record.msecs):03d} {time.strftime('%z', time.localtime(record.created))}"
+
+
 def _configure_logging() -> None:
     """Send Python logging to stderr at INFO, redacted, once per process.
 
@@ -87,7 +100,7 @@ def _configure_logging() -> None:
     # A second call (tests, a restart in one process) adds no second handler.
     if not any(getattr(h, "_saropa_helper", False) for h in root.handlers):
         handler = logging.StreamHandler(sys.stderr)
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        handler.setFormatter(_ZonedFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
         handler._saropa_helper = True  # noqa: SLF001 - marks our own handler
         root.addHandler(handler)
     root.setLevel(logging.INFO)

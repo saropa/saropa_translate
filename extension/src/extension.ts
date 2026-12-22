@@ -1979,7 +1979,10 @@ class Extension {
   }
 
   /** One diagnostic line: to the Output panel's log channel and this session's log file (keys removed by LiveLog). */
-  private diag(level: "info" | "warn" | "error", line: string): void {
+  private diag(requested: "info" | "warn" | "error", line: string): void {
+    // Fix: the scheduler's "Error: ..." and "Warning: ..." lines were all written as INFO, so a reader filtering the log
+    // by level never saw a failure. The line's own word sets the level (the word Saropa Log Capture colors by).
+    const level = /^Error:/.test(line) ? "error" : /^Warning:/.test(line) ? "warn" : requested;
     this.channel[level](line);
     const file = this.sessionFile();
     file?.line(`${level.toUpperCase()} ${line}`);

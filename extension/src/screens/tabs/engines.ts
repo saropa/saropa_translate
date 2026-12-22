@@ -145,6 +145,12 @@ export interface FlowNode {
    * no check of its own (Ready). Shown only beside a failed check's last-good-time line.
    */
   recheckCard?: ViewAction | null;
+  /**
+   * Why this step's own check failed, in the check's own plain words, so the card itself says what failed, why and
+   * what to do instead of pointing at another tab. `log` is the failure log path (the view builder turns it into
+   * `logRef`, the token behind Open Log); `why` is the raw named cause (worded into `cause` by the view builder).
+   */
+  failure?: { line: string; log: string | null; logRef?: string | null; why?: Cause; cause?: CauseCard } | null;
 }
 
 /**
@@ -771,9 +777,17 @@ function modelsNode(data: EnginesData, waiting: boolean): FlowNode {
   return { ...base, level: "ok", word: "engines.node.models.current", detail: "", params, next: null };
 }
 
+/** A failed check's line, log path and named cause, for the card of the step that reads it; null when it carried none. */
+function failureOf(result: CheckResult<unknown>): NonNullable<FlowNode["failure"]> | null {
+  if (result.ok) {
+    return null;
+  }
+  return { line: result.error?.line || "", log: result.error?.log || null, why: result.error?.cause };
+}
+
 /** The project's translation files node, from the project check (Audit > Overview's data). */
 function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData | null): FlowNode {
-  const base = { id: "files" as const, version: null, next: null, link: null, command: null, outdated: null, model: null };
+  const base: Pick<FlowNode, "id" | "version" | "next" | "link" | "command" | "outdated" | "model" | "failure"> = { id: "files" as const, version: null, next: null, link: null, command: null, outdated: null, model: null };
   // No folder open: the project is the open folder, so the step is to open one (no chooser).
   if (prereq && prereq.state === "no_folder") {
     return { ...base, level: "attention", word: "engines.node.files.no_folder", detail: "engines.node.files.no_folder_detail", params: {} };
@@ -781,10 +795,17 @@ function filesNode(project: CheckResult<ProjectCheck> | null, prereq: PrereqData
   const data = dataOf(project);
   if (!data) {
     const failedCheck = !!project && !project.ok;
-    return { ...base, level: failedCheck ? setupLevel("check.failed") : "checking", blocks: failedCheck, word: project && !project.ok ? "engines.node.files.failed" : "engines.node.checking",
+    // The failure's own words travel with the node (fix for "The Translate tab shows why": no other tab ever did).
+    const failure = project && !project.ok ? failureOf(project) : null;
+    return { ...base, ...(failure ? { failure } : {}), level: failedCheck ? setupLevel("check.failed") : "checking", blocks: failedCheck, word: project && !project.ok ? "engines.node.files.failed" : "engines.node.checking",
       detail: project && !project.ok ? "engines.node.files.failed_detail" : "engines.node.files.checking_detail", params: {} };
   }
   const kindKey = `engines.files.kind.${data.project?.kind || "unknown"}`;
+  // A failed check that still has an older good result: that result is drawn, and the failure is told beside it.
+  const keptFailure = project && !project.ok ? failureOf(project) : null;
+  if (keptFailure) {
+    base.failure = keptFailure;
+  }
   // Scope label: only with a project open (the no_folder case returned above) and a name to show.
   const projectName = data.project?.name ? { projectName: data.project.name } : {};
   const params = { kind: kindKey, source: data.source?.locale || "", languages: data.totals?.languages ?? 0 };
@@ -1883,6 +1904,14 @@ export const controller: TabController = {
     if (view.error?.log) {
       view.error = { ...view.error, logRef: ctx.ref(view.error.log) };
     }
+    // Each step's own failure gets its log token and worded cause the same way, so its card is self-explaining.
+    view.flow = view.flow.map((n) => {
+      if (!n.failure) {
+        return n;
+      }
+      const { why, ...rest } = n.failure;
+      return { ...n, failure: { ...rest, ...(rest.log ? { logRef: ctx.ref(rest.log) } : {}), cause: causeCard(ctx, why) } };
+    });
     // The raw cause is worded here, where the file tokens and this tab are known.
     if (view.error) {
       const { why, ...error } = view.error;
