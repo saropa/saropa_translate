@@ -27,6 +27,7 @@ from hub.translate import ladder  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.translate.parking import ParkingLot  # noqa: E402
 from hub.validate import ValidateContext  # noqa: E402
+from hub.validate.format import has_words  # noqa: E402
 
 
 def run(script, english, profile="generic", locale="de", echo_twice=True, **kw):
@@ -144,6 +145,43 @@ class EchoStillParkedTests(unittest.TestCase):
             plain = lot.park(StringId("a.json", "k2", "bg"), "x", eb.REASON_FORMAT, [], attempts=2, model="m:1",
                              prompt_version="1", run_id="r")
             self.assertNotIn("problems", plain)
+
+
+class EchoUnitSymbolTests(unittest.TestCase):
+    """Placeholders plus unit symbols: identical is right, and the ladder and the write gate agree."""
+
+    TEXTS = ("{count} ms", "{used} GB / {total} GB", "{n} km", "{size} MB/s", "%d ms")
+
+    def test_unit_texts_are_exempt_and_the_gate_agrees(self):
+        """Why: a lone "ms" or two unit runs parked a correct answer, in non-Latin languages on every run."""
+        ctx = ValidateContext(locale="ru", profile="generic")
+        for text in self.TEXTS:
+            self.assertTrue(ladder._echo_exempt(text, ctx), text)
+            self.assertFalse(has_words(text, "generic"), text)
+
+    def test_unit_text_end_to_end_in_a_non_latin_locale(self):
+        """The whole request ends ok; the model was still free to write the unit in its own script."""
+        for text in ("{count} ms", "{used} GB / {total} GB"):
+            result, _ = run(["echo"], text, locale="ru")
+            self.assertEqual((result.status, result.value), (eb.OK, text), text)
+
+    def test_real_words_beside_units_stay_words(self):
+        """A short real word is never swept in with the units."""
+        ctx = ValidateContext(locale="ru", profile="generic")
+        for text in ("Add", "Yes", "OK to go", "Add {n} GB", "{n} min"):
+            self.assertFalse(ladder._echo_exempt(text, ctx), text)
+            self.assertTrue(has_words(text, "generic"), text)
+
+
+class EchoWholeStringTests(unittest.TestCase):
+    """The under-three-words rule counts the whole string, not each sentence it is cut into."""
+
+    def test_sentence_of_a_longer_string_is_not_kept_in_english(self):
+        """"Try again." is two words, but it is part of a four-word string: its echo must not be accepted."""
+        backend = FakeBackend(["echo", "echo", "echo", "echo", "ok"])
+        result = LadderEngine(backend, split_chars=5).translate(
+            ec.request("Try again. Go back.", "generic", "de", echo_twice=True))
+        self.assertEqual(result.status, eb.PARKED)
 
 
 class EchoStoreTests(unittest.TestCase):

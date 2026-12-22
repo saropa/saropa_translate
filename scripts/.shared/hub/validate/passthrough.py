@@ -41,11 +41,19 @@ _UPPER_TOKEN = re.compile(r"[A-Z0-9_\-]{2,}")
 # are translated) never reached the model. Only the symbols in _UNITS are language-neutral.
 _UNITS = frozenset({
     "mm", "cm", "m", "km", "kg", "g", "mg", "t", "l", "ml", "cl", "dl", "ha", "mi", "ft", "yd", "lb", "lbs", "oz",
+    # Time and binary-size symbols: "{count} ms" is as neutral as "{count} km".
+    "ms", "ns", "\u00b5s", "KiB", "MiB", "GiB", "TiB", "PB",
     "mph", "kph", "km/h", "m/s", "hz", "Hz", "kHz", "MHz", "GHz", "kb", "KB", "MB", "GB", "TB", "kB", "kbps", "Mbps",
     "W", "kW", "V", "mA", "mAh", "Wh", "kWh", "px", "dpi", "fps", "rpm", "bpm", "kcal", "cal", "kJ", "dB", "hPa", "Pa",
     "m2", "m\u00b2", "km2", "km\u00b2", "m\u00b3", "\u00b0", "\u00b0C", "\u00b0F", "K", "%",
 })
 _NUMBER_UNIT = re.compile(r"\d+(?:[.,]\d+)?\s?(?P<unit>[^\d\s]{1,5})")
+# A printf specifier ("%d", "%1$s", "%.2f", "%@"): code, not a word, when a text is read for unit symbols.
+_PRINTF = re.compile(r"%(?:\d+\$)?[-+#0]*\d*(?:\.\d+)?(?:hh|h|ll|l)?[dioufFeEgGxXcs@]")
+# What separates one symbol from the next; "/" is left in so "km/h" is read whole first.
+_TOKEN_GAP = re.compile(r"[\s,;:()\[\]{}|+=~<>*.!?\u00b7\u00d7\u2013\u2014-]+")
+# Parts allowed around a "/" in a rate ("MB/s", "km/h") beyond the units themselves, and the "x" of "4 x 2 px".
+_RATE_PARTS = frozenset({"s", "h"})
 # Longer all-caps text is more likely an English word that needs translating.
 MAX_ACRONYM_LEN = 6
 # All-caps English words that ARE translated ("OK" is "Aceptar", "ALL" is "Tout"): never an acronym.
@@ -94,6 +102,28 @@ def is_invariant_term(text: str) -> bool:
         # A code may run longer ("ISO-8601"); a letters-only acronym stays within MAX_ACRONYM_LEN.
         return len(s) <= (12 if has_code_mark else MAX_ACRONYM_LEN)
     return False
+
+
+def only_units(text: str) -> bool:
+    """True when every word of *text* is a unit symbol ("GB", "ms", "km/h"), with at least one present.
+
+    Why: "{used} GB / {total} GB" is rightly the same as the English, but it is not one invariant token, so
+    the answer parked. The caller removes brace placeholders (or passes parsed text runs); printf specifiers and
+    numbers are skipped here. Any other word ("Add", "min") makes it False.
+    """
+    found = False
+    for token in _TOKEN_GAP.split(_PRINTF.sub(" ", text or "")):
+        # A number glued to its unit ("5km") leaves the unit; a bare number or "%" leaves nothing to judge.
+        symbol = token.lstrip("0123456789%/")
+        if not any(c.isalpha() for c in symbol):
+            continue
+        # The multiplication sign typed as a letter is a symbol, not a word.
+        if symbol == "x":
+            continue
+        if symbol not in _UNITS and not all(p in _UNITS or p in _RATE_PARTS for p in symbol.split("/")):
+            return False
+        found = True
+    return found
 
 
 # -- name initials -----------------------------------------------------------------------------------

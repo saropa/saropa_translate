@@ -683,7 +683,7 @@ Every command writes one log file under the hub's `reports\<YYYYMMDD>\` folder a
 | Command | Expected result |
 |---|---|
 | `& $py $t --help` | usage text, the seven command groups, exit 0 |
-| `& $py $t engines --help` | the `ACTION` list (`status` ... `export-settings`), exit 0. `data-root` shows the raw key `engines.data_root.help` instead of a sentence: a missing catalog text, not a failure of the command |
+| `& $py $t engines --help` | the `ACTION` list (`status` ... `export-settings`), exit 0 |
 | `& $py $t daemon --help` | `{serve,open,status,signals,stop,jobs,logs,proposals}` and `--settings-dir`, exit 0 |
 | `& $py $t daemon jobs --help`, `daemon logs --help`, `daemon proposals --help` | the leaf lists of each group, exit 0 (the three groups' parsers are in `cli_control.configure`) |
 | `& $py $t bench_run --help` (also `bench_speed`, `bench_blind_export`, `bench_report`, `bench_rescore`) | usage and the gate text, exit 0; nothing starts |
