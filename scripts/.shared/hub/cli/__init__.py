@@ -23,7 +23,7 @@ import sys
 from collections.abc import Sequence
 from types import ModuleType
 
-from hub import l10n
+from hub import envelope, l10n
 from hub.l10n import t
 
 # The subcommand used when hub.cli.main gets none (read-only status). Not
@@ -81,7 +81,50 @@ def build_parser(commands: dict[str, ModuleType]) -> argparse.ArgumentParser:
         # help= is %-expanded by argparse (escaped); description= is printed as is.
         child = sub.add_parser(name, help=_arg_help(module.HELP), description=t(module.HELP))
         module.configure(child)
+        # Every leaf command accepts --json (coverage doc gap 4), unless its stdout is a protocol stream.
+        if name not in JSON_EXEMPT:
+            ensure_json(child, [name])
     return parser
+
+
+# Commands that do NOT take --json, with the reason. Their stdout is a protocol stream a client reads line by
+# line, so a trailing envelope would corrupt it. The guard test (test_cli_json) reads this table.
+JSON_EXEMPT: dict[str, str] = {
+    "lookup": "stdout is the JSON-lines request/reply stream of the editor hover (docs/contracts/lookup.md)",
+    "mcp": "stdout is the MCP JSON-RPC stdio stream of the agent client",
+}
+
+
+def leaves(parser: argparse.ArgumentParser, path: list[str]):
+    """Yield ``(path, leaf parser)`` for every parser with no subcommands below it."""
+    subs = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]  # noqa: SLF001 - argparse has no public walk
+    if not subs:
+        yield path, parser
+        return
+    for action in subs:
+        for sub_name, child in action.choices.items():
+            yield from leaves(child, [*path, sub_name])
+
+
+def ensure_json(parser: argparse.ArgumentParser, path: list[str]) -> None:
+    """Give every leaf under *parser* a ``--json`` switch, with the cheapest honest behavior.
+
+    A leaf that already has ``--json`` keeps its own output shape (extension code parses it). A leaf with a
+    ``--format`` that offers ``json`` gets ``--json`` as the same thing. Any other leaf gets ``--json`` that
+    runs it under ``envelope.run_json`` (human text to stderr, one envelope on stdout).
+    """
+    for leaf_path, leaf in leaves(parser, path):
+        flags = {o for a in leaf._actions for o in a.option_strings}  # noqa: SLF001
+        if "--json" in flags:
+            continue
+        fmt = next((a for a in leaf._actions if "--format" in a.option_strings), None)  # noqa: SLF001
+        if fmt is not None and fmt.choices and "json" in fmt.choices:
+            # The command already prints JSON for --format json; --json is the same switch under the common name.
+            leaf.add_argument("--json", dest="json_alias", action="store_true", help=_arg_help("envelope.opt.json"))
+            leaf.set_defaults(_format_dest=fmt.dest)
+        else:
+            leaf.add_argument("--json", dest="envelope_json", action="store_true", help=_arg_help("envelope.opt.json"))
+        leaf.set_defaults(_command_path=" ".join(leaf_path))
 
 
 def _ui_locale(argv: Sequence[str]) -> str | None:
@@ -125,7 +168,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     _configure_locale(args_list)
     commands = discover()
     parser = build_parser(commands)
-    args = parser.parse_args(args_list)
+    # A rejected command line with --json still gets its one document (argparse's own message is its "why").
+    args, usage_code = envelope.parse_args(parser, args_list, lambda argv: next((a for a in argv if a in commands), ""))
+    if usage_code is not None:
+        return usage_code
     name = args.command or DEFAULT_COMMAND
     module = commands[name]
     # No subcommand: the status subparser never ran, so give it its defaults.
@@ -133,6 +179,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         defaults = build_parser(commands).parse_args([*_globals(args_list), DEFAULT_COMMAND])
         args = defaults
     fill_hub_root(module, args)
+    # --json on a command with a --format: the same as --format json.
+    if getattr(args, "json_alias", False):
+        setattr(args, args._format_dest, "json")  # noqa: SLF001 - set by ensure_json on this leaf
+    # --json on a command without its own JSON: human text to stderr, one envelope on stdout.
+    if getattr(args, "envelope_json", False):
+        return envelope.run_json(getattr(args, "_command_path", name), lambda: int(module.run(args) or 0))
     return int(module.run(args) or 0)
 
 

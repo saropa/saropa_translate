@@ -22,6 +22,8 @@ import write_project as wp  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.l10n import configure  # noqa: E402
+from hub.memory._common import StringId  # noqa: E402
+from hub.memory.echoes import EchoStore  # noqa: E402
 from hub.translate import holding, holding_store as hs, runner  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.validate import VALIDATOR_VERSION  # noqa: E402
@@ -174,6 +176,32 @@ class RecoverTests(_Case):
     def test_nothing_waiting_reads_no_project_file(self):
         """An empty store costs no project read."""
         self.assertEqual(holding.recover(self.project, self.store, "run-e"), [])
+
+
+class EchoAfterGateTests(_Case):
+    """An identical answer the ladder accepted is saved only after the write gate passed and wrote it."""
+
+    def _settle(self, key, value):
+        """Mark the string's English as provisionally accepted, stage *value* and process the row."""
+        sid = StringId("l10n/bundle.l10n.de.json", key, "de")
+        echoes = EchoStore.for_project(self.project.root)
+        echoes.provisional(sid, ENGLISH[key])
+        row = self.stage(key, value)
+        outcome = holding.process(self.project, self.store, self.parking, row, "run-echo")
+        end_run("run-echo")
+        return echoes, sid, outcome
+
+    def test_held_string_leaves_no_echo(self):
+        """The gate holds the string (repeated word): its acceptance is dropped, never pre-approved."""
+        echoes, sid, (outcome, _) = self._settle("a", "Offnen offnen {0}")
+        self.assertEqual(outcome, runner.PARKED)
+        self.assertFalse(echoes.accepted(sid, ENGLISH["a"]))
+
+    def test_written_string_keeps_its_echo(self):
+        """A string the gate passed and wrote is remembered for later runs."""
+        echoes, sid, (outcome, _) = self._settle("c", "Fenster schliessen")
+        self.assertEqual(outcome, runner.WRITTEN)
+        self.assertTrue(echoes.accepted(sid, ENGLISH["c"]))
 
 
 if __name__ == "__main__":

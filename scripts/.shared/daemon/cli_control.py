@@ -29,13 +29,11 @@ from pathlib import Path
 
 from . import api, cli_queue, logs as daemon_logs, logs_view, service
 
-EXIT_OK = 0
-EXIT_FAILED = 1
-EXIT_USAGE = 2
-EXIT_NOT_RUNNING = 4
-EXIT_NOT_FOUND = 5
-EXIT_NEEDS_YES = 6
-EXIT_NO_GO_AHEAD = 7
+# One exit-code table for every command: defined in hub/envelope.py, re-exported here under the same names.
+from hub.envelope import (  # noqa: E402 - after the module docstring's imports, grouped with the table's users
+    EXIT_FAILED, EXIT_NEEDS_YES, EXIT_NO_GO_AHEAD, EXIT_NOT_FOUND, EXIT_NOT_RUNNING, EXIT_OK, EXIT_USAGE,
+)
+from hub import envelope  # noqa: E402
 
 # The top-level words this module owns under ``translate.py daemon``.
 GROUPS = ("jobs", "logs", "proposals")
@@ -124,24 +122,26 @@ def configure(sub) -> None:
 class Reporter:
     """Prints results and failures as text or as one JSON document, and remembers nothing else."""
 
-    def __init__(self, as_json: bool, out: Callable[[str], None], err: Callable[[str], None]):
+    def __init__(self, as_json: bool, out: Callable[[str], None], err: Callable[[str], None], command: str = "daemon"):
         self.as_json = as_json
         self.out = out
         self.err = err
+        # The name the envelope carries (``daemon jobs list``).
+        self.command = command
 
     def done(self, document: Mapping, text: str) -> int:
         """A success: the JSON document, or the plain sentence."""
-        # JSON mode prints the document alone, so a script can parse stdout whole.
-        self.out(json.dumps({"ok": True, **document}, indent=2, ensure_ascii=False, default=str)
-                 if self.as_json else text)
+        # JSON mode prints the document alone, so a script can parse stdout whole. ``flat`` keeps the fields at
+        # the top level where the extension and scripts already read them; ``data`` is the same content.
+        self.out(envelope.dumps(envelope.success(self.command, document, flat=True)) if self.as_json else text)
         return EXIT_OK
 
     def fail(self, code: int, what: str, why: str, todo: str, paths: list[Path | str] | None = None) -> int:
         """A failure in plain words: what failed, why, what to do, and the absolute paths involved."""
         shown = [str(Path(p).resolve()) for p in paths or []]
         if self.as_json:
-            self.out(json.dumps({"ok": False, "exit_code": code, "error": {
-                "what": what, "why": why, "todo": todo, "paths": shown}}, indent=2, ensure_ascii=False))
+            # ``todo`` stays beside the common ``fix`` for consumers written before the shared envelope.
+            self.out(envelope.dumps(envelope.failure(self.command, code, what, why, todo, shown, legacy_todo=True)))
         else:
             self.err(" ".join(part for part in (what, why, todo) if part))
             for path in shown:
@@ -370,7 +370,10 @@ def run(args, root: Path, client=None, out: Callable[[str], None] = print,
 
     *client*, *out*, *err*, *sleep*, *polls* and *environ* are replaceable so tests run against a fake helper with no socket.
     """
-    rep = Reporter(bool(getattr(args, "json", False)), out, err or (lambda line: print(line, file=sys.stderr)))
+    # The envelope's command name: ``daemon jobs list`` (the leaf word lives under a per-group dest).
+    leaf = getattr(args, "job_action", None) or getattr(args, "log_action", None) or getattr(args, "proposal_action", "")
+    rep = Reporter(bool(getattr(args, "json", False)), out, err or (lambda line: print(line, file=sys.stderr)),
+                   f"daemon {args.action} {leaf}".strip())
     helper = client or cli_queue.HelperClient(root)
     if args.action == "jobs":
         return run_jobs(args, root, helper, rep)

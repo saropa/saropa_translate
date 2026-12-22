@@ -159,8 +159,12 @@
       ? freeMemoryFix("translate.memory.fix.", worst, { short: kit.number(worst.short) })
       : t("translate.memory.fix.vram_unknown") }));
     // A smaller installed model is chosen on Setup > Engine now (one model setting, UI plan 4.8).
-    if (memory.some(function (m) { return m.smaller; })) {
-      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine") }));
+    // Fix (owner bug): the old line said "choose a smaller model with Change Model" and named a place without
+    // linking it. It now links the Models tab, where Use This Model on a row makes the choice. The model and the
+    // memory numbers are the line just above (each fact once per card), so this line does not repeat the name.
+    const tooBig = memory.filter(function (m) { return m.smaller; })[0];
+    if (tooBig) {
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine", { model: tooBig.model }) }));
     }
     lines.push(el("div", { class: "kit-actions" }, checkMemoryAgain()));
     return lines;
@@ -968,8 +972,10 @@
       lines.push(el("p", { class: "kit-muted", text: text }));
     });
     // Offered only when a smaller model is installed; Change Model on the model line opens where it is chosen.
-    if (causes.some(function (c) { return c.smaller && !c.fits && (c.code === "vram" || c.code === "not_resident"); })) {
-      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine") }));
+    // Same fix as memoryLines: link the Models tab; the cause line above already names the model and the memory.
+    const tooBigCause = causes.filter(function (c) { return c.smaller && !c.fits && (c.code === "vram" || c.code === "not_resident"); })[0];
+    if (tooBigCause) {
+      lines.push(el("p", { class: "kit-muted", text: t("translate.cause.smaller_engine", { model: tooBigCause.model }) }));
     }
     return lines;
   }

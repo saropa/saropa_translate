@@ -362,6 +362,23 @@ describe("engines screen: models, upgrade and engines", () => {
     assert.equal(byClass(l.screen, "kit-confirm").length, 0);
   });
 
+  // Regression: the notice of a Make Default clicked on a model-table row was drawn only at the top of the page.
+  it("a make default notice of a table row's click is drawn in the table's card, not at the top", () => {
+    const change = { version: "Qwen 3.5, 9B", anchor: "table",
+      undo: { op: "undoDefault", args: { tag: "qwen3:8b" }, label: "engines.default_changed.undo", params: { version: "Qwen 3, 8B" }, gate: "write" },
+      dismiss: { op: "dismissDefault", label: "engines.default_changed.dismiss" } };
+    const l = showingModels("trial", { defaultChange: change });
+    const notes = byClass(l.screen, "engines-default-changed");
+    assert.equal(notes.length, 1, "said once");
+    assert.ok(notes[0].textContent.includes("Default is now Qwen 3.5, 9B"));
+    // Its parent chain holds the table part, not the top "changed" part.
+    let inTop = false;
+    for (let at: any = notes[0]; at; at = at.parentNode) {
+      if (String(at.className || "").includes("engines-part-changed")) { inTop = true; }
+    }
+    assert.equal(inTop, false);
+  });
+
   it("the upgrade card is neutral information: no yellow frame, no warning badge", () => {
     const card = byClass(showingModels("download").screen, "engines-upgrade")[0];
     const classes = String(card.className || card.getAttribute?.("class") || "");
@@ -580,6 +597,22 @@ describe("engines screen: the confirmation and the comparison-model offer render
       advanced,
     };
   };
+
+  it("the larger model's card shows the rating of its Ollama row, or says where to get one (owner bug: no ratings on Models)", () => {
+    // Bug: the card's way row skipped modelRating, so the main model never showed a rating or the way to get one.
+    const rated = { ...ollamaRow(), rating: { value: 9.6, tested: 334, passed: 320, repaired: null, date: "2026-12-20", label: null, scope: "Scope.", notes: [], languages: [] } };
+    const state = stateOf("download") as { models: unknown[] };
+    // The card's way row is the models list's row of the merged tag, so the rating sits on that row.
+    const rateRow = (r: unknown) => (state.models as { tag: string }[]).map((m) => (m.tag === "qwen3.6:27b" ? { ...m, rating: r } : m));
+    const withRating = showingModels("download", { llamacpp: llama({}, [rated]), models: rateRow(rated.rating) });
+    const way = byClass(byClass(withRating.screen, "engines-llama")[0], "engines-way")[0];
+    assert.match(way.textContent, /9\.6\/10/);
+    // No rating yet: gray "not tested" plus one plain sentence naming the fix (never a bare warning).
+    const bare = showingModels("download", { llamacpp: llama({}, [{ ...ollamaRow(), rating: null }]), models: rateRow(null) });
+    const bareWay = byClass(byClass(bare.screen, "engines-llama")[0], "engines-way")[0];
+    assert.ok(byClass(bareWay, "bench-rating-head")[0].findAll((e) => e.classList.contains("is-untested")).length === 1);
+    assert.match(bareWay.textContent, /Compare/);
+  });
 
   // Owner: "one button plus Advanced".
   it("the larger model's card shows one button and no choices; the way and the size are under a closed Advanced", () => {

@@ -23,6 +23,16 @@ from ._common import StringId, new_id, utc_now, value_hash
 
 FILE_NAME = "echoes.jsonl"
 SCHEMA = "echoes.v1"
+# Append guard: past this size no new record is written (reads still work). One record is ~200 bytes, so the
+# cap is tens of thousands of strings; a runaway writer must not grow a file every lookup then re-parses.
+MAX_BYTES = 4 * 1024 * 1024
+
+# One store object per file for the whole process: the file is parsed once and re-read only when its
+# size or time changes (``_jsonl.CachedRecords``), instead of once per string looked up.
+_STORES: dict[str, EchoStore] = {}
+# Acceptances the ladder made that the write gate has not yet judged: (file, string, English hash).
+# In memory only, so a string the gate then holds leaves nothing behind (see ``provisional``).
+_PROVISIONAL: set[tuple[str, StringId, str]] = set()
 
 
 class EchoStore:
@@ -36,8 +46,14 @@ class EchoStore:
 
     @classmethod
     def for_project(cls, project_root: Path) -> EchoStore:
-        """The store at ``<project>/.saropa/translate/echoes.jsonl``."""
-        return cls(project_folder(project_root) / FILE_NAME)
+        """The shared store at ``<project>/.saropa/translate/echoes.jsonl`` (one object per file per process)."""
+        path = project_folder(project_root) / FILE_NAME
+        key = str(path)
+        # Shared so N lookups parse the file once; CachedRecords still notices an outside edit by its signature.
+        store = _STORES.get(key)
+        if store is None:
+            store = _STORES[key] = cls(path)
+        return store
 
     @staticmethod
     def _check(path: Path, number: int, rec: dict) -> None:
@@ -48,13 +64,19 @@ class EchoStore:
     def accepted(self, sid: StringId, english: str) -> bool:
         """True when this exact English text was accepted as its own translation for *sid*."""
         want = value_hash(english)
+        # A provisional acceptance counts for the write gate that is about to judge the string.
+        if (str(self.path), sid, want) in _PROVISIONAL:
+            return True
         # Only this string's records: another string's acceptance does not apply here.
         return any(rec["source_hash"] == want for rec in self._cache.of(sid))
 
     def remember(self, sid: StringId, english: str, actor: str = "hub:ladder") -> bool:
         """Record the acceptance of *english* for *sid*; False (nothing written) when it is already recorded."""
         # One record per string and English text: a rerun must not grow the file.
-        if self.accepted(sid, english):
+        if self.accepted(sid, english) and (str(self.path), sid, value_hash(english)) not in _PROVISIONAL:
+            return False
+        # Size guard: a file at the cap takes no more records.
+        if self.path.exists() and self.path.stat().st_size > MAX_BYTES:
             return False
         rec = {"schema": SCHEMA, "id": new_id(), "time": utc_now(), "actor": actor,
                "source_hash": value_hash(english), **sid.fields()}
@@ -62,3 +84,23 @@ class EchoStore:
         # The next query must include this record.
         self._cache.forget()
         return True
+
+    def provisional(self, sid: StringId, english: str) -> None:
+        """Count *english* as accepted for *sid* for this process only, until ``promote`` or ``discard``.
+
+        Why: the write gate must see the acceptance to judge the string, but a string the gate then holds must
+        not stay pre-approved forever, so nothing reaches the file before the gate has passed it.
+        """
+        _PROVISIONAL.add((str(self.path), sid, value_hash(english)))
+
+    def promote(self, sid: StringId, english: str) -> bool:
+        """The gate passed and the text was written: make the provisional acceptance permanent (False if none)."""
+        key = (str(self.path), sid, value_hash(english))
+        if key not in _PROVISIONAL:
+            return False
+        _PROVISIONAL.discard(key)
+        return self.remember(sid, english)
+
+    def discard(self, sid: StringId, english: str) -> None:
+        """The gate held or refused the string: drop the provisional acceptance so nothing is remembered."""
+        _PROVISIONAL.discard((str(self.path), sid, value_hash(english)))

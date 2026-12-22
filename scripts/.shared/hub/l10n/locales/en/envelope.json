@@ -1,0 +1,22 @@
+{
+  "envelope.exit.already_running": "Another background helper already holds the lock.",
+  "envelope.exit.failed": "The command ran and refused, or hit an error.",
+  "envelope.exit.no_go_ahead": "The owner's go-ahead for this run is missing; nothing was changed.",
+  "envelope.exit.not_found": "The item asked for does not exist.",
+  "envelope.exit.not_running": "No background helper answers.",
+  "envelope.exit.ok": "Done.",
+  "envelope.exit.needs_yes": "An irreversible action was asked without --yes; nothing was changed.",
+  "envelope.exit.stopped": "Stopped by the person.",
+  "envelope.exit.usage": "The command line was wrong.",
+  "envelope.fix.already_running": "Use the helper that is already running, or stop it first with 'translate.py daemon stop'.",
+  "envelope.fix.failed": "Read the reason above, correct what it names and run the command again.",
+  "envelope.fix.needs_yes": "Run the command again with --yes if the action is meant.",
+  "envelope.fix.no_go_ahead": "Ask the owner for the go-ahead for this run, then run the command again.",
+  "envelope.fix.not_found": "List the items with the matching 'list' command and use a name that exists.",
+  "envelope.fix.not_running": "Start the background helper with 'translate.py daemon serve', then run the command again.",
+  "envelope.fix.stopped": "Run the command again when ready.",
+  "envelope.fix.usage": "Run the command with --help to see its options, then correct the command line.",
+  "envelope.opt.json": "Print one JSON document on stdout (ok, command, exit_code, data, error); text for people goes to stderr.",
+  "envelope.what_failed": "'{command}' failed (exit code {code}).",
+  "envelope.what_usage": "'{command}' was not run: the command line was not understood."
+}

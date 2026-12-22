@@ -80,6 +80,26 @@ class EchoAcceptedTests(unittest.TestCase):
 class EchoStillParkedTests(unittest.TestCase):
     """The gates that must keep working."""
 
+    def test_short_real_words_are_not_exempt(self):
+        """"Add" and "Yes" are words, not invariant text: the exemption never covers them."""
+        ctx = ValidateContext(locale="de", profile="generic")
+        for word in ("Add", "Yes", "OK"):
+            self.assertFalse(ladder._echo_exempt(word, ctx), word)
+        self.assertTrue(ladder._echo_exempt("{0}%", ctx))
+
+    def test_short_word_in_german_is_asked_twice(self):
+        """"Add" returned identical twice in a Latin locale: two asks, then accepted."""
+        for word in ("Add", "Yes"):
+            result, backend = run(["echo"], word, locale="de")
+            self.assertEqual((result.status, result.attempts, len(backend.calls)), (eb.OK, 2, 2), word)
+            self.assertEqual(result.meta.get("echo_accepted"), "1")
+
+    def test_short_word_in_a_non_latin_locale_parks(self):
+        """"Add" and "Yes" must be written in Russian script: parked, not passed through."""
+        for word in ("Add", "Yes"):
+            result, _ = run(["echo"], word, locale="ru")
+            self.assertEqual(result.status, eb.PARKED, word)
+
     def test_english_sentence_in_a_non_latin_language_parks(self):
         """A sentence kept in English for Russian is untranslated."""
         result, _ = run(["echo"], "Delete these files now", locale="ru")
@@ -140,6 +160,32 @@ class EchoStoreTests(unittest.TestCase):
             self.assertTrue(store.accepted(sid, "Standard"))
             self.assertFalse(store.accepted(sid, "Standard Plus"))
             self.assertFalse(store.accepted(StringId("a.json", "other", "de"), "Standard"))
+
+    def test_provisional_acceptance_is_not_saved_until_promoted(self):
+        """A string the gate holds leaves no echo: discard drops it; promote (gate passed) saves it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = EchoStore.for_project(Path(tmp))
+            held, passed = StringId("a.json", "held", "de"), StringId("a.json", "ok", "de")
+            store.provisional(held, "Add")
+            store.provisional(passed, "Add")
+            # The gate sees both while it judges them.
+            self.assertTrue(store.accepted(held, "Add"))
+            store.discard(held, "Add")
+            self.assertTrue(store.promote(passed, "Add"))
+            self.assertFalse(store.accepted(held, "Add"))
+            self.assertFalse(store.path.exists() and "held" in store.path.read_text(encoding="utf-8"))
+            self.assertTrue(store.accepted(passed, "Add"))
+
+    def test_store_reads_the_file_once_for_many_lookups(self):
+        """N lookups through for_project parse the file once, not once per string."""
+        from unittest import mock
+        from hub.memory import _jsonl
+        with tempfile.TemporaryDirectory() as tmp:
+            EchoStore.for_project(Path(tmp)).remember(StringId("a.json", "k", "de"), "Standard")
+            with mock.patch.object(_jsonl, "_read_bytes", wraps=_jsonl._read_bytes) as read:
+                for n in range(25):
+                    EchoStore.for_project(Path(tmp)).accepted(StringId("a.json", f"k{n}", "de"), "Standard")
+            self.assertEqual(read.call_count, 1)
 
 
 if __name__ == "__main__":
