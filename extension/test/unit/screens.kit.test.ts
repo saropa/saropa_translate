@@ -144,10 +144,17 @@ describe("Copy Path beside an opener", () => {
     assert.equal(sent.length, 1);
     assert.equal(sent[0].ref, "tok1");
     assert.equal(sent[0].copy, true);
-    // The click says so on the button itself, then goes back.
-    assert.equal(twin.textContent, "Copied");
+    // Icon-only twin: title and aria-label are "Copy Path"; the click swaps the icon to a check and a live status says
+    // "Copied", then both go back (the sighted cue and the spoken one).
+    assert.equal(twin.getAttribute("aria-label"), "Copy Path");
+    assert.equal(twin.getAttribute("title"), "Copy Path");
+    const glyph = () => twin.querySelectorAll(".codicon")[0];
+    const status = () => pair.querySelectorAll(".kit-copy-status")[0];
+    assert.ok(/codicon-check/.test(String(glyph().className)), "icon did not swap to check");
+    assert.equal(status().textContent, "Copied");
     l.win.advance(2000);
-    assert.equal(twin.textContent, "Copy Path");
+    assert.ok(/codicon-copy/.test(String(glyph().className)), "icon did not swap back to copy");
+    assert.equal(status().textContent, "");
     // The opener still opens: no copy flag.
     buttonsNamed(pair, "Open Log")[0].click();
     const opens = l.posted.filter((m) => m.type === "openRef");
@@ -162,7 +169,8 @@ describe("Copy Path beside an opener", () => {
     const twin = buttonsNamed(pair, "Copy Path")[0];
     twin.click();
     assert.equal(l.posted.filter((m) => m.type === "op").length, 0);
-    assert.equal(twin.textContent, "Not copied");
+    // Nothing was sent to copy: the live status says so (the icon shows a cross), never silence.
+    assert.equal(pair.querySelectorAll(".kit-copy-status")[0].textContent, "Not copied");
   });
 });
 

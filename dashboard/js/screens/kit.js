@@ -458,15 +458,18 @@
    * Put a Copy Path button beside an opener (the one source of this action: every Open Log, Open Report and Open File
    * button passes copyPath: true). The twin runs the opener's own handler in copy mode, so it copies exactly what
    * the opener would open, never a second path of its own (copyPath may instead be a function that sends the opener's
-   * own copy op, for an opener that is an op, not a token). The twin says "Copied" on itself for a moment (or "Not
-   * copied" when the opener sent nothing to copy), so the click is never silent; a refused clipboard is said in the
-   * card by the extension. The wrapper uses display: contents so both buttons sit in the parent's own row.
+   * own copy op, for an opener that is an op, not a token). The twin is icon-only (title and aria-label "Copy Path"):
+   * its icon swaps to a check for a moment when the path was put on the clipboard (or to a cross when the opener sent
+   * nothing to copy), and a polite live status says "Copied" / "Not copied", so the click is never silent for sight or
+   * for a screen reader; a refused clipboard is said in the card by the extension. The wrapper is inline-flex with no
+   * gap (css/screens.css) so the pair reads as one joined control and stays one flex item of its parent's row.
    */
   function withCopyPath(node, s) {
-    const twin = button({ label: t("kit.copy_path"), kind: s.kind === "link" ? "link" : "secondary", icon: "copy", busyOnClick: false,
-      title: t("kit.copy_path.title"), onClick: function (event) {
+    const copyLabel = t("kit.copy_path");
+    const twin = button({ label: copyLabel, ariaLabel: copyLabel, title: copyLabel, kind: s.kind === "link" ? "link" : "secondary",
+      icon: "copy", busyOnClick: false, onClick: function (event) {
         // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
-        // (the redraw after an op replaces this button, so a label change here would not be seen).
+        // (the redraw after an op replaces this button, so an icon change here would not be seen).
         if (typeof s.copyPath === "function") {
           s.copyPath(event);
           return;
@@ -479,11 +482,24 @@
           // Cleared even when the handler threw, so a later real open is never turned into a copy.
           copyRun = null;
         }
-        const label = twin.querySelectorAll(".btn-label")[0];
-        label.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
-        root.setTimeout(function () { label.textContent = t("kit.copy_path"); }, COPIED_MS);
+        // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
+        setTwinIcon(run.sent ? "check" : "close");
+        status.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
+        root.setTimeout(function () { setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
       } });
-    return el("span", { class: "kit-copy-pair" }, [node, twin]);
+    twin.classList.add("kit-copy-twin");
+    // The visible label is dropped (icon-only); the accessible name is the aria-label above.
+    // Own class (not .sr-only: the announcement lookup of .sr-only must not find a button label; not a .btn-* selector: the
+    // button-look guard allows only the shared looks). css/screens.css hides it the same way as .sr-only.
+    twin.querySelectorAll(".btn-label")[0].classList.add("kit-copy-label");
+    // Live region for the outcome: sits in the pair so it is announced without moving focus.
+    const status = el("span", { class: "kit-copy-status", role: "status", "aria-live": "polite" });
+    /** Swap the twin's codicon in place (a new node would drop the button's focus ring on redraw). */
+    function setTwinIcon(name) {
+      const glyph = twin.querySelectorAll(".codicon")[0];
+      if (glyph) { glyph.className = names("codicon", "codicon-" + name); }
+    }
+    return el("span", { class: "kit-copy-pair" }, [node, twin, status]);
   }
 
   /**

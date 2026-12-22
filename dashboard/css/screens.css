@@ -1168,6 +1168,17 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
   outline-offset: 1px;
 }
 
-/* Copy Path sits beside its opener (kit.withCopyPath); display: contents lets both buttons share the parent's own row and gap. */
-.kit-copy-pair { display: contents; }
+/* Copy Path sits beside its opener (kit.withCopyPath). Fix: display: contents made the pair vanish as a box, so the
+   two buttons took the parent's gap and drifted apart or wrapped separately. inline-flex with gap 0 keeps them one
+   joined control and one item of the parent's row; the twin is icon-only. */
+.kit-copy-pair { display: inline-flex; gap: 0; align-items: center; }
 .kit-copy-pair[hidden] { display: none; }
+/* The twin's label and its outcome status are read by a screen reader only (the twin is icon-only; same recipe as .sr-only). */
+.kit-copy-label, .kit-copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

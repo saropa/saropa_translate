@@ -1005,3 +1005,15 @@ describe("one place for a run's progress (Activity plan, style guide 2.6)", () =
     assert.doesNotMatch(sidebar, /runView\.badge|runItem|detailItem/);
   });
 });
+
+describe("Copy Path pair layout", () => {
+  it(".kit-copy-pair is a joined inline-flex pair, never display: contents", () => {
+    // display: contents removed the pair's box, so its two buttons took the parent's gap and wrapped apart.
+    const css = fs.readFileSync(path.join(DASHBOARD, "css", "screens.css"), "utf8");
+    const rule = /(^|\n)\.kit-copy-pair\s*\{([^}]*)\}/.exec(css);
+    assert.ok(rule, ".kit-copy-pair has no rule in screens.css");
+    assert.doesNotMatch(rule[2], /display:\s*contents/);
+    assert.match(rule[2], /display:\s*inline-flex/);
+    assert.match(rule[2], /gap:\s*0/);
+  });
+});
