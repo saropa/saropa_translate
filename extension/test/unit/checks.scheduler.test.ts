@@ -820,7 +820,10 @@ describe("check child", () => {
     assert.equal(progress[progress.length - 1], null);
     const result = s.get("review")!;
     assert.equal(result.ok, false);
-    assert.equal(result.error?.cause?.code, "timeout");
+    // A check timeout carries its own what/why/what-to-do line instead of the run-style "timeout" cause card, which
+    // says "the run" and "the button" and would repeat the line.
+    assert.equal(result.error?.cause, undefined);
+    assert.match(result.error?.line ?? "", /took longer than 10 minutes and was stopped/);
     // Start of the check and of the command, how it ended, why, and the check's failure; in that order.
     assert.deepEqual(logs.filter((l) => l.includes("check review")), [
       "check review: started (test)",

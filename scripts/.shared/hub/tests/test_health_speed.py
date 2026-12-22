@@ -179,6 +179,55 @@ class UnusedScanEqualTests(unittest.TestCase):
         self.assertEqual(counted.call_count, 2)
 
 
+class UnusedPlacesAndProgressTests(unittest.TestCase):
+    """Repeated places are folded in constant time, and the scan reports one progress call per resource."""
+
+    def test_repeated_places_listed_once_in_first_seen_order(self):
+        """A text read twice at the same file and line has one place; the first-seen order of others is kept."""
+        found = _use_scan([("hello", "a.dart", 3), ("hello", "a.dart", 3), ("hello", "b.dart", 1), ("hello", "a.dart", 3),
+                           ("hello", "a.dart", 9)])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfgs = _project(root)[:1]
+            module = _scan.SCANNERS["arb"]
+            with mock.patch.object(module, "scan", return_value=found):
+                result = unused.scan_resources(root, cfgs)
+        # Sorted by (file, line) at the end, as before; duplicates removed.
+        self.assertEqual(result.where[("app", "hello")],
+                         [{"file": "a.dart", "line": 3}, {"file": "a.dart", "line": 9}, {"file": "b.dart", "line": 1}])
+
+    def test_many_places_stay_fast(self):
+        """Tens of thousands of uses of one text finish at once (the list-membership check was quadratic)."""
+        import time  # noqa: PLC0415 - only this test measures time
+        uses = [("hello", f"f{n % 500}.dart", n) for n in range(60000)] * 2
+        found = _use_scan(uses)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfgs = _project(root)[:1]
+            module = _scan.SCANNERS["arb"]
+            started = time.monotonic()
+            with mock.patch.object(module, "scan", return_value=found):
+                result = unused.scan_resources(root, cfgs)
+            elapsed = time.monotonic() - started
+        # Only the cap is kept; 120000 uses with 60000 distinct places took minutes with the list check.
+        self.assertEqual(len(result.where[("app", "hello")]), unused.WHERE_LIMIT)
+        self.assertLess(elapsed, 20.0)
+
+    def test_progress_called_per_resource_and_at_the_end(self):
+        """One call before each resource and a final one with done equal to total."""
+        calls: list[tuple[int, int, str]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfgs = _project(root)
+            unused.scan_resources(root, cfgs, lambda done, total, name: calls.append((done, total, name)))
+        self.assertEqual(calls, [(0, 2, "app"), (1, 2, "more"), (2, 2, "")])
+
+
+def _use_scan(uses: list[tuple[str, str, int]]) -> SourceScan:
+    """A scanner result whose only content is *uses* as (key, file, line), for the places tests."""
+    return SourceScan(uses=[KeyUse(key=k, file=f, line=n) for k, f, n in uses], files=1)
+
+
 def _original_check_pattern(rule, pattern, detail, root):
     """``rules_locales._check_pattern`` as it was: the comment test before the pattern (the reference)."""
     out = []

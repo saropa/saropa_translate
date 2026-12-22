@@ -12,6 +12,7 @@ runs it last.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -119,18 +120,22 @@ def _one_per_text(rows: list[dict]) -> list[dict]:
     return list(kept.values())
 
 
-def scan(root: Path, config: ProjectConfig) -> Unused:
+def scan(root: Path, config: ProjectConfig, progress: Callable[[int, int, str], None] | None = None) -> Unused:
     """Unused texts and usage places of every resource of saved settings that has a scanner."""
-    return scan_resources(root, _scan.resource_cfgs(config))
+    return scan_resources(root, _scan.resource_cfgs(config), progress)
 
 
-def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
+def scan_resources(root: Path, cfgs: list[dict], progress: Callable[[int, int, str], None] | None = None) -> Unused:
     """Unused texts and usage places of every resource config in *cfgs* that has a scanner.
 
     Takes plain resource configs so a project with only English (which has no
     settings to load) is scanned the same way, with the same uncertain-text
     rules, as one with settings. Raises :class:`KeyScanError` when a file
     cannot be read: an answer from half the code would call used texts unused.
+
+    *progress* is called as ``progress(done, total, resource name)`` before each resource and once at the
+    end. Fix (health timeouts): this scan is the longest silent stretch of a check, so a hang in it
+    showed nothing until the 10-minute limit; each call is one progress line the extension can show.
     """
     root = Path(root)
     # A missing root would find no code and call every text unused.
@@ -142,7 +147,12 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
     done: list[tuple[object, str, _scanner.ScanOptions, object]] = []
     # (resource name, row) of every certain row, so the shared-file rule can take rows back.
     certain: list[tuple[str, dict]] = []
-    for cfg, siblings in zip(cfgs, _scan.sibling_keys_for(root, cfgs)):
+    # (resource name, key) -> the (file, line) pairs already listed in ``out.where``, for constant-time repeats.
+    seen_places: dict[tuple[str, str], set[tuple[str, int]]] = {}
+    for index, (cfg, siblings) in enumerate(zip(cfgs, _scan.sibling_keys_for(root, cfgs))):
+        # Said before the resource's (possibly long) code scan starts, so a stall names where it is.
+        if progress:
+            progress(index, len(cfgs), str(cfg.get(_scan.CFG_NAME, "")))
         adapter_name = cfg.get(_scan.CFG_ADAPTER)
         module = _scan.SCANNERS.get(adapter_name)
         options = _scanner.options_from(cfg)
@@ -162,9 +172,15 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             # Same key resolution as compare: English-text lookups map to the symbolic key.
             key = catalog.by_english.get(use.key, use.key) if use.english else use.key
             places = out.where.setdefault((name, key), [])
-            place = {"file": use.file, "line": use.line}
-            if place not in places:
-                places.append(place)
+            # Fix (health timeouts on a large project): ``place not in places`` compared the new place
+            # with every place already listed for the key, so a text used in thousands of places cost
+            # quadratic time per key. A set of (file, line) pairs answers "already listed" in constant
+            # time; the list keeps first-seen order for the output.
+            marks = seen_places.setdefault((name, key), set())
+            mark = (use.file, use.line)
+            if mark not in marks:
+                marks.add(mark)
+                places.append({"file": use.file, "line": use.line})
         owner = _english_files(root, cfg, catalog)
         fallback = catalog.source_paths[0] if catalog.source_paths else name
         # This resource's rows start here; earlier rows belong to other resources.
@@ -183,6 +199,8 @@ def scan_resources(root: Path, cfgs: list[dict]) -> Unused:
             out.unused.append({"key": item.key, "resource": owner.get(item.key, fallback), "dynamic": True,
                                "reason": item.reason, "pattern": item.pattern, "where": where})
         _add_lines(root, cfg, out.unused[first_new:])
+    if progress:
+        progress(len(cfgs), len(cfgs), "")
     # The same shared-file rule ``keyscan scan``, the audit and removal use, then one row per text.
     _scan.apply_shared_rule(root, cfgs, out.result)
     still = {(u.resource, u.key) for u in out.result.unused_in_source}

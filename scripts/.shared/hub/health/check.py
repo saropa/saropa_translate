@@ -305,6 +305,18 @@ def _add_settings(doc: dict, found: project.Found, doctor: bool, progress: Progr
     doc["settings_notes"] = _settings_notes(found)[0]
 
 
+def _unused_progress(progress: Progress) -> Callable[[int, int, str], None]:
+    """Adapt the check's progress sink to the unused scan's per-resource call.
+
+    Each resource becomes one ``unused`` progress line with a count, so a scan that stalls shows which
+    resource it is in instead of one silent step until the time limit.
+    """
+    def report(done: int, total: int, name: str) -> None:
+        """One line: *done* of *total* resources, naming the one about to be read."""
+        progress(STEP_UNUSED, done, total, name or None, None)
+    return report
+
+
 def _add_english_unused(doc: dict, found: project.Found, progress: Progress) -> None:
     """Fill ``unused`` and ``totals.unused`` of a project that has only English.
 
@@ -316,7 +328,7 @@ def _add_english_unused(doc: dict, found: project.Found, progress: Progress) -> 
     """
     progress(STEP_UNUSED, None, None, None, None)
     try:
-        scanned = _unused.scan_resources(found.folder, found.english_resources)
+        scanned = _unused.scan_resources(found.folder, found.english_resources, _unused_progress(progress))
     except KeyScanError:
         # Could not look: the count is null ("not counted"), never "none unused".
         doc["totals"]["unused"] = None
@@ -429,7 +441,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             pass
     progress(STEP_UNUSED, None, None, None, None)
     try:
-        scanned = _unused.scan(found.folder, config)
+        scanned = _unused.scan(found.folder, config, _unused_progress(progress))
     except KeyScanError:
         # Could not look: the count stays null and release stays blocked, never "none unused".
         scanned = None

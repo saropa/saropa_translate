@@ -106,6 +106,8 @@ export async function runHandover(ctx: CheckContext): Promise<HandoverData> {
 export const kind: CheckDefinition<HandoverData> = {
   kind: "handover",
   needsFolder: true,
+  // Reads the project's level history; runs alone (see CheckDefinition.heavy).
+  heavy: true,
   run: runHandover,
   triggers: { startup: true, after: ["project"] },
 };
