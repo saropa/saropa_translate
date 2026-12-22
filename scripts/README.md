@@ -135,6 +135,24 @@ colors, progress). Colors follow `NO_COLOR` and are off when output is not a ter
 `translate.py status progress [project] [--json]` reads the progress history that audits, scans and
 translation runs record in the hub folder (read only).
 
+Global `--json`: every subcommand, the `daemon` group included, takes `--json` and prints exactly one
+document on stdout while the text for people goes to stderr. The document is the `saropa-cli.v1`
+envelope: `schema`, `ok`, `command`, `exit_code`, `data` (null on failure) and `error` (`what`, `why`,
+`fix`, absolute `paths`; null on success). Commands that already had their own `--json` shape keep it.
+One exit-code table (`scripts/.shared/hub/envelope.py`) serves all of them:
+
+| Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | The command ran and refused, or hit an error |
+| 2 | Wrong command line (usage) |
+| 3 | `daemon serve` found another helper holding the lock |
+| 4 | No background helper answers |
+| 5 | The job, proposal, log or project asked for does not exist |
+| 6 | An irreversible action was asked without `--yes`; nothing changed |
+| 7 | The owner's go-ahead is missing for this run; nothing changed |
+| 130 | Stopped by the person (Ctrl+C) |
+
 ```
 py -3 scripts/translate.py                      # numbered menu (interactive console only)
 py -3 scripts/translate.py <command> [args...]  # run one command
@@ -253,7 +271,7 @@ Optional keys of a project's `.saropa/translate/config` (full schema: `.shared/h
 | Command | Does | Gate |
 |---|---|---|
 | `settings` | Hub settings: `show`, `set`, `history` (C15) | `set` writes hub settings files only |
-| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file; `signals` prints each Windows signal once | jobs run only from an owner record (D1); refuses model requests in an agent session |
+| `daemon` | Background daemon (WS11): `serve` runs the job queue, writes `status.json` and serves the live dashboard on 127.0.0.1 only with a per-session token; `open` gives a new one-time dashboard link; `status` prints the status file; `signals` prints each Windows signal once; `jobs list|show|pause|resume|cancel|kill|set-priority|run-now|reorder|cancel-stuck|cancel-idle|resume-line`, `logs list|show|helper` and `proposals list|accept|reject` drive the running helper headless (actions that end a job or proposal for good need `--yes`; `proposals accept` needs the owner's go-ahead) | jobs run only from an owner record (D1); refuses model requests in an agent session |
 | `mcp` | MCP server for LLM agents (WS25) on stdio: Claude Code, Claude desktop, VS Code agents, Codex and Cursor read the hub, preview changes and, as far as the `agents.access` setting allows (off, read, ask, user_directed by default, unattended; ruling D36), queue translation jobs for the daemon and write values through `commit_value`; `--list-tools` prints what the setting allows | `agents.access` (D36); runs no model and opens no port |
 
 The command list, its groups, its order and the help text come from the `GROUPS` and `COMMANDS`

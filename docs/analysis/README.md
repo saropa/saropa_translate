@@ -22,6 +22,8 @@ Each file is a snapshot of what was found on its date. It is not kept current; c
 | [ui_new_user_walk.md](ui_new_user_walk.md) | 2026-12-04 | Each screen read as a first-time user |
 | [saropa_com_support.md](saropa_com_support.md) | 2026-12-10 | Translating saropa.com through the `html_tm` adapter |
 | [l10n_bug_coverage_triage.md](l10n_bug_coverage_triage.md) | 2026-12-13 | 34 l10n bug files sorted against the hub and extension |
+| [cli-and-remote-coverage.md](cli-and-remote-coverage.md) | 2026-12-22 | What the command line and remote control cover |
+| [all-language-test-run.md](all-language-test-run.md) | 2026-12-22 | Preparation for a 20-string test run in every language |
 
 The two UI plans that used to sit here (`ui_reorganization_plan.md`, `ux_redesign_translate_first.md`) are
 built and archived under `plans/history/2026.12/`.
