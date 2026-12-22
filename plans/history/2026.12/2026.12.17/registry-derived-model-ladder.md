@@ -42,7 +42,7 @@ The cache provenance stamp follows the model (`qwen3_8b_local` to `qwen3_5_9b_lo
 ### Changes
 
 - New `hub/models/model_choice.py` (ranking, shared `family_generations`); `model_pick.py` (ladder removed, `load` carries quality, pick ranks); `upgrade.py` (`_best_replacement` uses the ranking; `family_generations` re-exported); `qwen_engine.py` (`_QWEN_MODEL_LADDER` and `_QWEN35_PINNABLE` removed); `model_registry.json` (`default_ladder` removed, status text records D7) and `model_registry.py` (`META_DEFAULTS`).
-- Docs: `docs/MEASURED_QUALITY.md` (use of Q1), `docs/OPEN_ITEMS.md` (D7), `docs/ENGINES_CLI.md` (example), hub plan D7 row (git-ignored file, edited locally), CHANGELOG (Fixed and Internal in the open section, which is now `[0.12.0] - Unreleased`).
+- Docs: `docs/MEASURED_QUALITY.md` (use of Q1), `docs/OPEN_ITEMS.md` (D7), `docs/CLI_REFERENCE.md` (example), hub plan D7 row (git-ignored file, edited locally), CHANGELOG (Fixed and Internal in the open section, which is now `[0.12.0] - Unreleased`).
 
 ### Tests (one process per file, isolated)
 

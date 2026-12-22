@@ -200,7 +200,7 @@ Optional keys of a project's `.saropa/translate/config` (full schema: `.shared/h
 | `nllb_status` | NLLB status; `--setup`/`--probe` | owner go-ahead for setup/probe |
 | `models` | Model license table, `learn` (local files), `fetch-license` (explicit network), `choose`/`selection`/`clear-locale`, `quality`/`quality-import` (C11) | none; runs no model |
 | `profile_storage` | Profile candidate folders; recommend where engines and the cache go | none; moves nothing |
-| `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`, `model-folder --set FOLDER | --default | --undo CURRENT PREVIOUS` (user's `OLLAMA_MODELS`, Windows, exact Undo); JSON shapes in `docs/ENGINES_CLI.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
+| `engines` | Engine upgrade: `status`, `online` (ollama.com, public tag names), `pull`, `trial`, `make-default`, `go-back`, `remove`, `old-strings`, `model-folder --set FOLDER | --default | --undo CURRENT PREVIOUS` (user's `OLLAMA_MODELS`, Windows, exact Undo); JSON shapes in `docs/CLI_REFERENCE.md` | pull, trial and remove: owner go-ahead; make-default/go-back write the model choice; the rest read only |
 | `llamacpp` | llama.cpp runner for `@llama.cpp` models (Qwen4-35B-A3B on 8 GB): `status` (card, memory, quant that fits, build, files, drive, next step), `install` (llama.cpp from its latest release), `download` (model files from Hugging Face, resumable and checked) | install and download: owner go-ahead; status read only |
 
 ### Benchmarks

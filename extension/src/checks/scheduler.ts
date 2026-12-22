@@ -227,7 +227,9 @@ export function cliTroubleLines(kind: CheckKind, args: readonly string[], r: Cli
     lines.push(`Error: ${what} could not start`);
   } else if (r.reason === "exit" && r.code !== 1) {
     // Exit 1 is how several commands say "texts were found"; any other code is a fault.
-    lines.push(`Warning: ${what} ended with exit code ${r.code ?? "unknown"}`);
+    // Plain words (style guide 7.15: no "exit code" wording in text a person can reach, and this line lands in the
+    // Output channel and the log the screens link to); the number stays so the failure can still be looked up.
+    lines.push(`Warning: ${what} stopped with an error (code ${r.code ?? "unknown"})`);
   }
   // Redacted before it is cut: a secret split across the cut would no longer be recognized.
   const tail = redact(stripAnsi(r.stderr), process.env).split(/\r?\n/).filter((l) => l.trim()).slice(-STDERR_LINES);

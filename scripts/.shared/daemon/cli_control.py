@@ -250,18 +250,36 @@ def run_jobs(args, root: Path, client, rep: Reporter) -> int:
 
 
 def tail_lines(path: Path, count: int) -> tuple[list[str], bool]:
-    """The last *count* lines of *path* and whether earlier text was left out (only the last megabyte is read)."""
-    size = path.stat().st_size
+    """The last *count* lines of *path* and whether earlier text was left out (only the last megabyte is read).
+
+    Reads backwards in chunks and keeps the bytes of a line that straddles a chunk boundary until the next
+    chunk is joined to it, so no line is dropped or split at a boundary. Only a line cut by the megabyte limit
+    is discarded (its start is unknown).
+    """
+    if count <= 0:
+        return [], path.stat().st_size > 0
+    chunk = 64 * 1024
     with path.open("rb") as handle:
-        handle.seek(max(0, size - TAIL_BYTES))
-        raw = handle.read()
-    lines = raw.decode("utf-8", errors="replace").splitlines()
-    cut = size > TAIL_BYTES
-    # A read that began mid-file starts mid-line; that partial first line is dropped.
-    if cut and lines:
-        lines = lines[1:]
-    kept = lines[-count:] if count > 0 else []
-    return kept, cut or len(kept) < len(lines)
+        size = handle.seek(0, 2)
+        floor = max(0, size - TAIL_BYTES)
+        pos = size
+        buf = b""
+        # Stop once more than *count* newlines are buffered (the extra one proves the first line is whole).
+        while pos > floor and buf.count(b"\n") <= count:
+            step = min(chunk, pos - floor)
+            pos -= step
+            handle.seek(pos)
+            buf = handle.read(step) + buf
+    lines = buf.decode("utf-8", errors="replace").splitlines()
+    # A buffer that starts mid-file starts mid-line unless the byte before it is a newline; drop that partial line.
+    partial_start = pos > 0
+    if partial_start and lines:
+        with path.open("rb") as handle:
+            handle.seek(pos - 1)
+            if handle.read(1) not in (b"\n", b"\r"):
+                lines = lines[1:]
+    kept = lines[-count:]
+    return kept, pos > 0 or len(kept) < len(lines)
 
 
 def _show_file(args, path: Path, rep: Reporter, sleep: Callable[[float], None], polls: int | None) -> int:

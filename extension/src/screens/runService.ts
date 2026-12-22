@@ -45,9 +45,10 @@ import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { reportError, safe, safeHandler } from "../errorReport";
 import { HubCrash, crashFromValue, crashSentence } from "../hubCrash";
+import { FIXTURE_ENV } from "./fixtures";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
-import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
+import { CHOOSE_TOOL_COMMAND, LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
 import type { KeptStore } from "./tab";
 
 /**
@@ -243,6 +244,16 @@ export function writtenLocales(request: Pick<RunRequestBase, "script" | "args"> 
 /** Why a run ended, or why it never started. "paused": the owner pressed Pause and the tool stopped cleanly. */
 export type RunReason = "exit" | "spawn" | "timeout" | "cancel" | "busy" | "no_tool" | "disabled" | "paused";
 
+/**
+ * The fix beside "The Saropa Translate tool files are not on this PC.": Choose Tool Folder opens VS Code's folder
+ * picker, and the extension checks the folder holds the tool before it keeps the choice (extension.ts
+ * chooseRepoFolder). It only locates; the tool never installs or updates itself. Why it exists: that line had no way
+ * to clear it (style guide 7.11), while the home and Translate cards already offered this exact button.
+ */
+export function toolFolderFix(t: (s: string) => string): RunFix {
+  return { label: t("Choose Tool Folder…"), command: CHOOSE_TOOL_COMMAND };
+}
+
 /** What a run gave (contract C-C). */
 export interface RunOutcome {
   ok: boolean;
@@ -258,6 +269,11 @@ export interface RunOutcome {
   wroteNothing?: boolean;
   /** One plain line for the run bar. */
   summary: string;
+  /**
+   * The button that clears a refused start, drawn beside the line (style guide 7.11: no warning without its fix). Set
+   * for `no_tool` only (toolFolderFix); absent otherwise.
+   */
+  fix?: RunFix;
   /** The id of the run that ran (absent for a start that was refused): a stopped action's summary goes on its bar. */
   runId?: string;
   /**
@@ -954,6 +970,18 @@ function isOllamaStart(request: RunRequest): boolean {
   return request.script === "translate" && START_OLLAMA_ARGS.every((arg, i) => request.args[i] === arg);
 }
 
+/**
+ * The line shown when a run is refused because the window is in sample-data mode (fixtures.ts). UI rule 7.11: a warning
+ * needs its fix. This mode has no in-app switch: the environment variable is read once when the editor starts, so no
+ * button or setting can clear it from inside the window. The fix is therefore one plain sentence saying what to do and
+ * where (close this window, start the editor without the variable). One function keeps the Review notice, the paused
+ * bar and the run bar on the same words.
+ */
+export function sampleModeText(t: Translate): string {
+  return t("Runs are off because this window shows sample data. Close the window and open the editor again without {name} in its environment.",
+    { name: FIXTURE_ENV });
+}
+
 export class RunService {
   private readonly live = new Map<string, Live>();
   /** The newest run of each screen, kept after it ends so the summary stays on the run bar. */
@@ -1169,7 +1197,7 @@ export class RunService {
       return refuse(reason, summary);
     };
     if (this.deps.disabled?.()) {
-      return keep("disabled", t("Runs are off while the screens show sample data."));
+      return keep("disabled", sampleModeText(t));
     }
     // W6: a paused run is always a model run (readPaused), and Resume starts it again, so it waits like any start
     // while another model run goes. Checked before the screen's own busy rule, so the line names the real cause.
@@ -1183,7 +1211,8 @@ export class RunService {
     }
     const repo = this.deps.repo();
     if (!repo) {
-      return keep("no_tool", t("The Saropa Translate tool files are not on this PC."));
+      // The paused bar gets the Choose Tool Folder button beside the line, so the refusal can be cleared in place.
+      return keep("no_tool", t("The Saropa Translate tool files are not on this PC."), toolFolderFix(t));
     }
     this.dropPaused(key);
     const args = resumeArgs(rec.args, rec.done);
@@ -1465,7 +1494,7 @@ export class RunService {
     const refuse = (reason: RunReason, summary: string): Promise<RunOutcome> =>
       Promise.resolve({ ok: false, code: null, reason, json: null, log: null, summary });
     if (this.deps.disabled?.()) {
-      return refuse("disabled", t("Runs are off while the screens show sample data."));
+      return refuse("disabled", sampleModeText(t));
     }
     // Activity plan Step 5: a translation or redo a person clicked joins the helper's line, which runs one job at a
     // time, so the helper's own work is not in its way. A model run of this window that has not moved to the line yet
@@ -1512,8 +1541,11 @@ export class RunService {
     const isBuild = request.script === "build" || request.script === "publish";
     const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
     if (!repo) {
-      return refuse("no_tool", isBuild ? t("Open your saropa_translate checkout to run this.")
-        : t("The Saropa Translate tool files are not on this PC."));
+      // The outcome carries the fix so the screen that shows the line draws the button beside it (7.11). A build needs a
+      // checkout, which the same folder picker finds (it accepts a checkout or the tool folder).
+      const line = isBuild ? t("Open your saropa_translate checkout to run this.")
+        : t("The Saropa Translate tool files are not on this PC.");
+      return refuse("no_tool", line).then((o) => ({ ...o, fix: toolFolderFix(t) }));
     }
     return this.spawnRun(request, section, repo);
   }

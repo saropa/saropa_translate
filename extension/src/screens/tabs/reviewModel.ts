@@ -677,7 +677,7 @@ function gbText(bytes: unknown): string {
 }
 
 /**
- * The picker from the engines check (docs/ENGINES_CLI.md status). Read defensively: the shape guessed
+ * The picker from the engines check (docs/CLI_REFERENCE.md status). Read defensively: the shape guessed
  * in BUILD_PLAN C-D (default.model, size_gb) is read too, since W2-8 adapts that check in parallel.
  */
 export function modelPicker(engines: unknown): ModelPicker {

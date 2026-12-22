@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { FIXTURE_ENV, loadFixtures } from "../../src/screens/fixtures";
+import { RunService, sampleModeText } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
 import { controller } from "../../src/screens/tabs/review";
 import * as m from "../../src/screens/tabs/reviewModel";
@@ -817,5 +818,19 @@ describe("review screen: density limit", () => {
     holder.fire("contextmenu", { clientX: 5, clientY: 5 } as never);
     const items = s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent);
     assert.ok(items.includes("Edit This Translation…"), items.join());
+  });
+
+  // UI rule 7.11: the sample-data notice carries its fix. No setting or command leaves the mode (the environment
+  // variable is read at editor start), so the fix is one plain sentence saying what to do and where.
+  it("the sample-data refusal says what to do and names the variable", () => {
+    const text = sampleModeText(t);
+    assert.ok(text.includes(FIXTURE_ENV), text);
+    assert.match(text, /Close the window and open the editor again/);
+    // The run service refuses a start in sample mode with exactly this sentence, which the Review notice shows.
+    const svc = new RunService({ t, disabled: () => true } as never);
+    return svc.start({ tab: "review", label: "Redo", script: "translate", args: [] } as never).then((out) => {
+      assert.equal(out.reason, "disabled");
+      assert.equal(out.summary, text);
+    });
   });
 });

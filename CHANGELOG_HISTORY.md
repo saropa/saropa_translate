@@ -910,7 +910,7 @@ The sidebar sections now have their own icons.
 ### Internal
 
 - `projects list --json` (projects-list.v1) now reports `protected` for each project, so Settings can tell a permanently read-only project from one that can be allowed.
-- `engines blobs` gains `--model TAG`, `--leftovers`, `--replace` and `--close-pid PID` for one listed folder (`hub.engines.store_models`); the scan's store rows carry `models` with `only_here`, and results carry `reason`, `holders`, `remaining_models` and `remaining_bytes` (docs/ENGINES_CLI.md).
+- `engines blobs` gains `--model TAG`, `--leftovers`, `--replace` and `--close-pid PID` for one listed folder (`hub.engines.store_models`); the scan's store rows carry `models` with `only_here`, and results carry `reason`, `holders`, `remaining_models` and `remaining_bytes` (docs/CLI_REFERENCE.md).
 - New `issues fix <project> N --preview|--apply [--choice C]` (issues-fix.v1) writes the mechanical settings fixes with a backup behind the project write gate, `issues list` adds `about`, `fix` and `fix_choices`, and every settings rule has a plain title in the English catalog (docs/contracts/issues.v1.md).
 - Added tests for a failed fix write, Fix All, the missing-text count, the client pattern, kept manifest samples and the retired-language hint.
 - Removed literal drive paths from comments in `hub/pc_profile/active_store.py`, which ships in the extension, so the packaging check passes the bundled tool files again.

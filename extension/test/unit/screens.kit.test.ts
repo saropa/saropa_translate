@@ -242,6 +242,50 @@ describe("Copy Path is icon-only everywhere", () => {
   });
 });
 
+describe("the last-log Copy Path of Overview and Problems", () => {
+  // Item 7 of the closing fixes: the "newest repair log" button is an opener that sends a hub COMMAND (not an openRef), so
+  // its twin must still swap the icon to a check when the command message was posted with copy:true, and to a cross when
+  // nothing was sent. The extension maps the command to its copy twin (protocol.ts COPY_TWIN_COMMANDS).
+  const COMMAND = "saropaTranslate.openLastRepairLog";
+
+  it("sends the same command with copy: true, shows the check, then the cross when nothing is sent", () => {
+    const l = audit();
+    l.posted.length = 0;
+    const send = (m: object) => (l.win.SaropaScreen as { send(m: object): boolean }).send(m);
+    // Built exactly as overview.js and problems.js build it (copyPath: true, onClick sends the command).
+    const pair = l.kit.button({ copyPath: true, label: "Last Repair Log", icon: "output", busyOnClick: false,
+      onClick: () => send({ type: "command", command: COMMAND }) });
+    l.screen.appendChild(pair);
+    const twin = buttonsNamed(pair, "Copy Path")[0];
+    twin.click();
+    const sent = l.posted.filter((m) => m.type === "command");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].command, COMMAND);
+    assert.equal(sent[0].copy, true);
+    assert.ok(/codicon-check/.test(String(twin.querySelectorAll(".codicon")[0].className)), "icon did not swap to the check");
+    assert.equal(pair.querySelectorAll(".kit-copy-status")[0].textContent, "Copied");
+    // A handler that sends nothing (a refused message) shows the cross, never a silent click.
+    const none = l.kit.button({ copyPath: true, label: "Last Repair Log", busyOnClick: false, onClick: () => undefined });
+    l.screen.appendChild(none);
+    const noneTwin = buttonsNamed(none, "Copy Path")[0];
+    noneTwin.click();
+    assert.ok(/codicon-close/.test(String(noneTwin.querySelectorAll(".codicon")[0].className)), "icon did not swap to the cross");
+  });
+
+  it("overview.js and problems.js build every last-log button through copyPath: true, and the command has a copy twin", async () => {
+    for (const file of ["overview.js", "problems.js"]) {
+      const source = fs.readFileSync(path.join(DASHBOARD, "js", "screens", "tabs", file), "utf8");
+      const calls = source.split("\n").filter((line) => line.includes("overview.card.repairs.last_log"));
+      assert.ok(calls.length > 0, file + " has no last-log button");
+      // The label line opens a kit.button with copyPath: true; a hand-built button would not carry it.
+      calls.forEach((line) => assert.match(line, /kit\.button\(\{ copyPath: true,/, file + ": " + line.trim()));
+      assert.match(source, /ctx\.command\("saropaTranslate\.openLastRepairLog"\)/, file);
+    }
+    const { COPY_TWIN_COMMANDS } = await import("../../src/screens/protocol");
+    assert.equal(COPY_TWIN_COMMANDS[COMMAND], "saropaTranslate.copyLastRepairLogPath");
+  });
+});
+
 describe("Copy Path without a channel", () => {
   it("with no VS Code channel the twin shows Not copied, never Copied", () => {
     // Regression: host.js marked the copy as sent before the channel check, so a page with no channel still read

@@ -16,10 +16,13 @@ import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 
 import contextlib  # noqa: E402
+import os  # noqa: E402
 import io  # noqa: E402
 import json  # noqa: E402
+import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub import cli, envelope  # noqa: E402
 
@@ -230,5 +233,269 @@ class CliBehaviorTests(unittest.TestCase):
         self.assertEqual((code, doc["ok"]), (2, False))
 
 
+class FileDescriptorGuardTests(unittest.TestCase):
+    """stdout carries exactly one document even when something writes to file descriptor 1."""
+
+    def _run(self, body: str) -> subprocess.CompletedProcess:
+        """Run ``run_json`` in a fresh interpreter (the only way to see real fd 1) with *body* as the command."""
+        code = (
+            "import sys, os, subprocess\n"
+            f"sys.path.insert(0, {str(_SHARED)!r})\n"
+            "from hub import envelope\n"
+            f"def run():\n{body}\n"
+            "sys.exit(envelope.run_json('t', run))\n"
+        )
+        # _hub_env bans processes process-wide; this test needs a real child, and only runs this interpreter.
+        with mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN):
+            return subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True,
+                                  encoding="utf-8", timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+
+    def test_child_and_raw_fd_writes_do_not_reach_stdout(self) -> None:
+        """A child process and an os.write(1) inside the command land on stderr; stdout is one JSON document."""
+        proc = self._run(
+            "    subprocess.run([sys.executable, '-c', 'print(\"child noise\")'])\n"
+            "    os.write(1, b'raw noise\\n')\n"
+            "    envelope.add_data(x=1)\n"
+            "    return 0\n")
+        doc = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, doc["ok"], doc["data"]), (0, True, {"x": 1}))
+        self.assertIn("child noise", proc.stderr)
+        self.assertIn("raw noise", proc.stderr)
+
+    def test_early_envelope_is_the_only_document(self) -> None:
+        """emit_early prints at once and run_json adds no second document, whatever the exit code."""
+        proc = self._run(
+            "    envelope.emit_early('t', status='started', pid=7)\n"
+            "    print('later human text')\n"
+            "    return 3\n")
+        doc = json.loads(proc.stdout)
+        self.assertEqual((proc.returncode, doc["ok"], doc["data"]["status"]), (3, True, "started"))
+        self.assertIn("later human text", proc.stderr)
+
+
+# Runs in the child before the command: remembers each duplicate of fd 1, so the report below can prove
+# run_json closed it.
+_TRACK_DUP = (
+    "dups = []\n"
+    "real_dup = os.dup\n"
+    "def tracking_dup(fd):\n"
+    "    new = real_dup(fd)\n"
+    "    if fd == 1: dups.append(new)\n"
+    "    return new\n"
+    "os.dup = tracking_dup\n"
+)
+# Runs in the child after the command: fd 1 is restored only if a write to it still hits the closed pipe
+# (left pointing at stderr, the write would succeed); every duplicate must be closed.
+_REPORT_FD = (
+    "try:\n"
+    "    os.write(1, b'PROBE\\n'); sys.stderr.write('fd1-not-restored\\n')\n"
+    "except OSError:\n"
+    "    sys.stderr.write('fd1-restored\\n')\n"
+    "for d in dups:\n"
+    "    try:\n"
+    "        os.fstat(d); sys.stderr.write('dup-leaked\\n')\n"
+    "    except OSError:\n"
+    "        sys.stderr.write('dup-closed\\n')\n"
+)
+
+
+def _child(script: str, **pipes) -> subprocess.CompletedProcess:
+    """Run *script* (after the envelope imports) in a fresh interpreter, the only place with a real fd 1."""
+    code = f"import sys, os\nsys.path.insert(0, {str(_SHARED)!r})\nfrom hub import envelope\n{script}"
+    # Unbuffered mode would hide the leftover-buffer defect, so it is removed from the child's environment.
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
+    env["PYTHONUTF8"] = "1"
+    pipes.setdefault("stdout", subprocess.PIPE)
+    pipes.setdefault("stderr", subprocess.PIPE)
+    # _hub_env bans processes process-wide; these tests need a real child, and only run this interpreter.
+    with mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN):
+        return subprocess.run([sys.executable, "-B", "-c", code], text=True, encoding="utf-8", timeout=60,
+                              env=env, **pipes)
+
+
+def _closed_reader(script: str, *, both: bool = False) -> subprocess.CompletedProcess:
+    """Run *script* with stdout (and with *both*, stderr too) on a pipe whose reader has already gone."""
+    read_end, write_end = os.pipe()
+    # Closed before the child starts, so its first write fails: no race with a reader closing later.
+    os.close(read_end)
+    try:
+        return _child(script, stdout=write_end, **({"stderr": write_end} if both else {}))
+    finally:
+        os.close(write_end)
+
+
+class ClosedReaderTests(unittest.TestCase):
+    """The reader of stdout has gone: no traceback, a table exit code, fd 1 put back."""
+
+    def _check(self, proc: subprocess.CompletedProcess, code: int) -> None:
+        """Exit *code*, nothing that looks like a crash, fd 1 restored and the duplicate closed."""
+        self.assertEqual(proc.returncode, code, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("Exception ignored", proc.stderr)
+        self.assertIn("fd1-restored", proc.stderr)
+        self.assertIn("dup-closed", proc.stderr)
+        self.assertNotIn("dup-leaked", proc.stderr)
+
+    def test_success_becomes_failed(self) -> None:
+        """A command that succeeded but could not deliver its document exits 1."""
+        self._check(_closed_reader(
+            _TRACK_DUP + "code = envelope.run_json('t', lambda: print('human'))\n" + _REPORT_FD
+            + "sys.exit(code)\n"), envelope.EXIT_FAILED)
+
+    def test_failure_code_is_kept(self) -> None:
+        """A command that had already failed keeps its own, more precise code."""
+        self._check(_closed_reader(
+            _TRACK_DUP + "code = envelope.run_json('t', lambda: 5)\n" + _REPORT_FD + "sys.exit(code)\n"),
+            envelope.EXIT_NOT_FOUND)
+
+    def test_early_document(self) -> None:
+        """emit_early must not raise into the command (``daemon serve`` would skip stopping its service)."""
+        proc = _closed_reader(
+            _TRACK_DUP
+            + "def run():\n"
+            "    envelope.emit_early('t', status='started')\n"
+            "    sys.stderr.write('kept-running\\n')\n"
+            "    return 0\n"
+            "code = envelope.run_json('t', run)\n" + _REPORT_FD + "sys.exit(code)\n")
+        self._check(proc, envelope.EXIT_FAILED)
+        self.assertIn("kept-running", proc.stderr)
+
+    def test_both_streams_closed(self) -> None:
+        """``2>&1 | reader`` with the reader gone: the exit code is still from the table (not Python's 120)."""
+        proc = _closed_reader(
+            "def run():\n"
+            "    print('human')\n"
+            "    return 0\n"
+            "sys.exit(envelope.run_json('t', run))\n", both=True)
+        self.assertEqual(proc.returncode, envelope.EXIT_FAILED)
+
+    def test_usage_error_document(self) -> None:
+        """The rejected-command-line document goes through the same guard."""
+        proc = _closed_reader("sys.exit(envelope.usage_failure('t', 2, 'error: bad'))\n")
+        self.assertEqual(proc.returncode, envelope.EXIT_USAGE, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("Exception ignored", proc.stderr)
+
+
+class NoStdoutTests(unittest.TestCase):
+    """stdout closed or None at start: the command runs and the exit code tells the result."""
+
+    # As Python starts a process whose fd 1 is closed: no descriptor and no stream object.
+    NONE = "os.close(1)\nsys.stdout = sys.__stdout__ = None\n"
+
+    def _run_command(self, setup: str, code: int) -> subprocess.CompletedProcess:
+        """Run a command that reports it ran and returns *code*, after *setup* broke stdout."""
+        return _child(
+            setup
+            + "def run():\n"
+            "    sys.stderr.write('ran\\n')\n"
+            "    print('human')\n"
+            # A file opened while fd 1 is free would take it, and then receive child and C-level output.
+            "    with open(os.devnull) as f: sys.stderr.write('fd=%d\\n' % f.fileno())\n"
+            f"    return {code}\n"
+            "sys.exit(envelope.run_json('t', run))\n")
+
+    def test_none_and_closed_descriptor(self) -> None:
+        """Success and failure both come through as exit codes."""
+        for code in (0, 5):
+            proc = self._run_command(self.NONE, code)
+            self.assertEqual(proc.returncode, code, proc.stderr)
+            self.assertIn("ran", proc.stderr)
+            self.assertNotIn("fd=1\n", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_closed_stream_object(self) -> None:
+        """A closed ``sys.stdout`` over a live fd 1 still delivers the document."""
+        proc = self._run_command("sys.stdout.close()\n", 0)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(json.loads(proc.stdout)["ok"])
+
+    def test_stream_none_with_live_descriptor(self) -> None:
+        """``sys.stdout = None`` alone does not lose the document."""
+        proc = self._run_command("sys.stdout = None\n", 0)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(json.loads(proc.stdout)["ok"])
+
+    def test_usage_error_without_stdout(self) -> None:
+        """The usage path is as safe as the run path."""
+        proc = _child(self.NONE + "sys.exit(envelope.usage_failure('t', 2, 'error: bad'))\n")
+        self.assertEqual(proc.returncode, envelope.EXIT_USAGE, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+
+class LeftoverBufferTests(unittest.TestCase):
+    """Text still sitting in ``sys.__stdout__``'s buffer never joins the document on stdout."""
+
+    def test_before_and_during(self) -> None:
+        """Buffered text from before the command and from inside it both go to stderr."""
+        proc = _child(
+            "sys.stdout.write('before-text\\n')\n"
+            "def run():\n"
+            "    sys.__stdout__.write('during-text\\n')\n"
+            "    return 0\n"
+            "sys.exit(envelope.run_json('t', run))\n")
+        self.assertEqual(json.loads(proc.stdout)["ok"], True)
+        self.assertIn("before-text", proc.stderr)
+        self.assertIn("during-text", proc.stderr)
+
+
+class WrappedStdoutTests(unittest.TestCase):
+    """``translate.py`` replaces ``sys.stdout`` with its log and crash wrappers; the guard must still apply."""
+
+    def _script(self, reports: str, setup: str = "") -> str:
+        """A child that runs a command under the same two wrappers ``translate.py`` puts around every command."""
+        return (
+            setup
+            + "from pathlib import Path\n"
+            "import entry_log\n"
+            "from hub import crash\n"
+            "def command():\n"
+            "    os.write(1, b'raw noise\\n')\n"
+            "    envelope.add_data(x=1)\n"
+            "    return 0\n"
+            "action = lambda: envelope.run_json('t', command)\n"
+            f"sys.exit(entry_log.run_logged('t', [], lambda: crash.run_guarded(action, []), reports=Path({reports!r}),"
+            " environ={}))\n")
+
+    def test_one_document_and_it_is_logged(self) -> None:
+        """A raw fd 1 write stays off stdout, and the run log still holds the document."""
+        with tempfile.TemporaryDirectory() as reports:
+            proc = _child(self._script(reports))
+            logged = "".join(f.read_text(encoding="utf-8") for f in Path(reports).rglob("*.log"))
+        self.assertEqual(json.loads(proc.stdout)["data"], {"x": 1})
+        self.assertIn("raw noise", proc.stderr)
+        self.assertIn('"saropa-cli.v1"', logged)
+
+    def test_closed_reader(self) -> None:
+        """No traceback and no exit 120 when the reader has gone."""
+        with tempfile.TemporaryDirectory() as reports:
+            proc = _closed_reader(self._script(reports))
+        self.assertEqual(proc.returncode, envelope.EXIT_FAILED, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertNotIn("Exception ignored", proc.stderr)
+
+    def test_no_stdout(self) -> None:
+        """Wrappers around a missing stdout: the command still succeeds."""
+        with tempfile.TemporaryDirectory() as reports:
+            proc = _child(self._script(reports, NoStdoutTests.NONE))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+
+
+class DirectRunTests(unittest.TestCase):
+    """``python test_cli_json.py`` must run the same tests as ``-m unittest``."""
+
+    def test_guard_tests_run_when_the_file_is_run_directly(self) -> None:
+        """Classes defined after ``unittest.main()`` never ran; only the guard class is selected (no recursion)."""
+        with mock.patch.object(subprocess, "Popen", _hub_env.REAL_POPEN):
+            proc = subprocess.run([sys.executable, "-B", __file__, "-v", "-k", "FileDescriptorGuardTests"],
+                                  capture_output=True, text=True, encoding="utf-8", timeout=120,
+                                  env={**os.environ, "PYTHONUTF8": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Ran 2 tests", proc.stderr)
+        self.assertNotIn("skipped", proc.stderr)
+
+
+# Last in the file on purpose: unittest.main() runs when reached, so any class below it is silently left out.
 if __name__ == "__main__":
     unittest.main()

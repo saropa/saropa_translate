@@ -33,6 +33,7 @@ INCIDENT_T20 = _hub_env.REPO / "tests" / "incidents" / "T20_manual_edit_bypasses
 
 # Hub modules (relative to hub/) that write files that are not catalogs.
 NON_CATALOG_WRITERS: dict[str, str] = {
+    "envelope.py": "the --json document on a private duplicate of the process's stdout, no file on disk; never a catalog",
     "storage.py": "storage profile report JSON (WS18)",
     "issues/ts_fix_list.py": "the generated TypeScript list of translation-writing fixes in the extension source; never a catalog",
     "models/model_settings.py": "model choice settings file (WS17)",

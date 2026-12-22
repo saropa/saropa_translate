@@ -425,6 +425,16 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.ran, [])
 
 
+class HelpTextTests(unittest.TestCase):
+    """Every action of the group has its help sentence in the English catalog."""
+
+    def test_no_action_shows_a_raw_key(self):
+        """t() returns the key itself for a missing entry, so argparse would print the key."""
+        for name in engines_cli.ACTIONS:
+            key = f"engines.{name.replace('-', '_')}.help"
+            self.assertNotEqual(engines_cli.t(key), key)
+
+
 class StoppedOllamaCauseTests(unittest.TestCase):
     """A page action that finds Ollama stopped names the cause, so the page can offer Start Ollama in place."""
 

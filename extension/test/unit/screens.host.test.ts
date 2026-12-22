@@ -1085,7 +1085,10 @@ describe("run service (contract C-C)", () => {
     const broken = service({ spawn: () => { throw new Error("spawn py ENOENT"); } });
     const out = await broken.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
     assert.equal(out.reason, "spawn");
-    assert.equal(out.summary, "Python could not be started. Check Python on This PC > PC Settings. Then try again.");
+    // The summary carries link markup ([words](tab:id)) on purpose: the screen draws it as a clickable link to the page
+    // (owner rule: every pointer in a message is a link, causes.ts). The older assertion expected the markup stripped and
+    // went stale when the messages-link-their-target change added the link; the code is right, the assertion was not.
+    assert.equal(out.summary, "Python could not be started. Check Python on [This PC > PC Settings](tab:settings). Then try again.");
     assert.ok(broken.logs[0].includes("spawn py ENOENT"));
   });
 
@@ -1185,7 +1188,12 @@ describe("run service (contract C-C)", () => {
 
   it("fixture mode refuses every run; a missing tool is said", async () => {
     assert.equal((await service({ disabled: () => true }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "disabled");
-    assert.equal((await service({ repo: () => null }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).reason, "no_tool");
+    const missing = await service({ repo: () => null }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" });
+    assert.equal(missing.reason, "no_tool");
+    // Style guide 7.11: the missing-tool line carries its fix, the folder picker (it only locates; nothing installs).
+    assert.deepEqual(missing.fix, { label: "Choose Tool Folder…", command: "saropaTranslate.chooseRepoFolder" });
+    // No other refusal gets that button.
+    assert.equal((await service({ disabled: () => true }).s.start({ tab: "review", label: "x", script: "translate", args: [], log: "always" })).fix, undefined);
   });
 
   it("JSON on stdout, with a note line before it", () => {

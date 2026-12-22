@@ -38,6 +38,9 @@ from .parking import (HOLD_NUMBER_OUTSIDE, HOLD_REPEAT, HOLD_SINGULAR_KEPT, NO_T
 WRITER_RUN, WRITER_JOB, WRITER_PREVIEW, WRITER_ADAPT = "run", "job", "preview", "adapt"
 # Audit verdicts that are not row states of their own.
 STALE, REFUSED = "stale", "refused"
+# Key in a row's ``commit_extra``: the ladder accepted this identical answer, not yet written. It is stored with
+# the row so a stop before the write does not lose it; it is not a ``commit_value`` keyword.
+ECHO_ACCEPTED = "echo_accepted"
 # Why a row is stale (stable codes).
 ENGLISH_CHANGED, TEXT_CHANGED = "english_changed", "text_changed"
 
@@ -94,12 +97,6 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
     slots: list[tuple[int | None, str | None]] = []
     for item, result in pairs:
         parked = result.status == eb.PARKED
-        # An identical answer the ladder accepted (two asks, Latin script) counts only provisionally: the write
-        # gate sees it, but it is saved for later runs only once the gate passed and wrote the string (see
-        # _settle_echo). A held string therefore never stays pre-approved.
-        if not parked and result.meta.get("echo_accepted"):
-            EchoStore.for_project(project.root).provisional(
-                StringId(item.ref.path, item.key, item.locale), item.request.english)
         answer = result.meta.get("answer") if parked else result.value
         value, extra = None, {}
         if answer is not None:
@@ -112,6 +109,11 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
                     continue
         if create_missing:
             extra = {**extra, "create_missing": True}
+        # An identical answer the ladder accepted (two asks, Latin script) travels with the row. It becomes a
+        # remembered echo only once written (see process and _settle_echo). Fix: held in memory only, a stop
+        # before the write parked it as english_copy on the next run.
+        if not parked and result.meta.get("echo_accepted"):
+            extra = {**extra, ECHO_ACCEPTED: True}
         digest = result.meta.get("model_digest")
         version = result.meta.get("prompt_version") or PROMPT_VERSION
         # A translation-memory hit (hub.translate.tm_reuse) names the model that first made the value,
@@ -251,6 +253,8 @@ def migrate(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: 
             run_id: str, ref) -> tuple[str, str | None]:
     """Write a passed row through ``commit_value``, pinned to the text the audit saw; ``(outcome, detail)``."""
     extra = dict(row.commit_extra)
+    # The row's echo mark is for this module; commit_value does not take it.
+    extra.pop(ECHO_ACCEPTED, None)
     if "rule_rows" in extra:
         extra["rule_rows"] = tuple(extra["rule_rows"])
     try:
@@ -269,6 +273,9 @@ def migrate(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: 
                         Verdict(HELD, verdict.findings, singular=True, current=exc.previous), run_id, ref)
         store.set_refused(row.id, reasons or [str(exc)])
         return runner.REFUSED, ", ".join(reasons) or str(exc)
+    # Remembered before the row is closed: a stop between the two leaves a waiting row that settles it again,
+    # never a written text whose acceptance is lost.
+    _settle_echo(project, row, True)
     store.set_migrated(row.id)
     return (runner.WRITTEN if done.changed else runner.UNCHANGED), None
 
@@ -287,6 +294,9 @@ def process(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: 
             ref=None) -> tuple[str, str | None]:
     """Audit one waiting row, then write it or keep it; ``(outcome, detail)`` in a run's own words."""
     ref = ref or _ref(project, row)
+    # The write gate must see the row's acceptance, whether this process or a stopped one staged it.
+    if row.commit_extra.get(ECHO_ACCEPTED):
+        EchoStore.for_project(project.root).provisional(StringId(row.resource, row.key, row.locale), row.english)
     verdict = audit(project, row, ref, run_id)
     if verdict.state == STALE:
         _settle_echo(project, row, False)

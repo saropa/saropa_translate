@@ -780,7 +780,10 @@ async function runFor(ctx: TabContext, rows: readonly Row[], label: string, args
       const fix = screenFix(outcome.cause.action, ctx, ctx.anchor ?? null);
       m.notice = { tone: "attention", text: outcome.summary, ...(fix ? { fix } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
     } else if (["busy", "disabled", "no_tool"].includes(outcome.reason)) {
-      m.notice = { tone: "problem", text: outcome.summary, ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
+      // A refusal because the tool files are missing carries Choose Tool Folder (7.11: no warning without its fix), drawn
+      // in this same card; busy and disabled have none, because waiting or leaving sample mode clears them.
+      m.notice = { tone: "problem", text: outcome.summary, ...(outcome.fix ? { fix: outcome.fix } : {}),
+        ...(ctx.anchor ? { anchor: ctx.anchor } : {}) };
     } else if (!outcome.ok && outcome.reason !== "cancel" && outcome.reason !== "paused" && !ollamaBlocked(outcome)) {
       // A paused redo (W5) is no failure: the paused bar says so with Resume, so its rows get no error line.
       // Stopped, or skipped after Stop (steps.ts): the rows leave the busy state without an error. The run bar

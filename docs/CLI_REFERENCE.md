@@ -1,4 +1,177 @@
-# Engines CLI: JSON for the Engines page
+# CLI reference
+
+`scripts/translate.py` is the one entry script of the hub; this page is its reference: the command surface, the machine output every command shares, the helper controls (`daemon jobs|logs|proposals`), which extension functions have a command, what remote operation is and is not, and how to test all of it without a model. Per-command JSON shapes of the Engines page follow in "Engines commands" below. Status of statements: read from code or run on 2026-12-22 unless marked **unverified**.
+
+Companion sources: `scripts/README.md` (one row per command), `docs/analysis/cli-and-remote-coverage.md` (the survey behind this page), `scripts/.shared/hub/envelope.py` (envelope and exit codes), `scripts/.shared/daemon/cli_control.py` (helper controls), `docs/contracts/` (pinned JSON shapes).
+
+## Contents
+
+- Command surface
+- Global `--json` and the `saropa-cli.v1` envelope
+- Exit codes
+- `daemon jobs`, `daemon logs`, `daemon proposals`
+- Extension commands and their CLI equivalents
+- Remote operation
+- Benchmark commands
+- Engines commands (the rest of this page)
+- Testing it
+
+## Command surface
+
+`translate.py COMMAND [args]` (`translate.py --help` lists every command by group; `translate.py COMMAND --help` lists its flags). With no command on an interactive console a numbered menu opens. Command groups printed by `--help`: Checks, Engines and models, Benchmarks, Keys and setup, Projects and audits, Translation and writes, Hub settings and daemon. The table of commands is `COMMANDS` in `scripts/translate.py`; commands in `scripts/.shared/hub/cli/` are auto-discovered, so a new module appears without a table edit.
+
+- `--settings-dir DIR` (on `daemon`, and passed through the dispatcher to the others) points the command at another hub folder; an empty folder behaves as a PC with no helper.
+- Job-kind commands typed in a terminal (`run`, `redo run`, `bench_*`, `engines pull|remove|trial`, `llamacpp download|install`, `semantic_check`) are handed to the running helper's line and followed there; `--no-queue` and `--detach` change that; `SAROPA_TRANSLATE_NO_QUEUE=1` runs in-process (the tests set it).
+- Model-run commands need the owner go-ahead (`SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process) and refuse in agent sessions. This page never sets it.
+- Prompts remain in `keys set` (hidden prompt), `setup fix` (typed yes), `projects approve` (`--yes` exists), `settings set` (`--yes` exists) and `daemon serve` (blocks until Ctrl+C).
+
+## Global `--json` and the `saropa-cli.v1` envelope
+
+Every hub subcommand and every `daemon` command takes `--json`: exactly one JSON document on stdout, all text for people on stderr. Exceptions: `lookup` and `mcp` take no `--json` because their stdout is a protocol stream (passing it is a usage error: the usage envelope, exit 2). Not covered by the switch: the `translate.py` rows that run i18n, benchmark and keys scripts outside the hub parser (`bench_speed` and `bench_report` have their own `--json`; others **unverified**). The guard is `scripts/.shared/hub/tests/test_cli_json.py`, which walks the real parser trees.
+
+```jsonc
+{
+  "schema": "saropa-cli.v1",
+  "ok": true,                      // false on any nonzero exit (but see `daemon serve` below)
+  "command": "daemon jobs list",   // the command words; a rejected command line names only the group ("daemon")
+  "exit_code": 0,                  // same value the process exits with (same exception)
+  "data": { /* command result; null on failure (a failed command may still carry partial data) */ },
+  "error": null                    // on failure: {"what", "why", "fix", "paths": [absolute paths]}
+}
+```
+
+Rules:
+
+- A command that had its own `--json` shape before the envelope keeps it (the extension parses those; `daemon status --json` is a pinned contract). A legacy shape may gain `ok` and `command`, never lose or rename a field.
+- `--format` commands accept `--json` as `--format json`. The remaining commands run wrapped: their stdout text moves to stderr and `data` carries what they reported through `envelope.add_data`.
+- The daemon group also copies its result fields to the top level of the document (`jobs` beside `data.jobs`) and writes the fix sentence twice on failure (`error.fix` and the older `error.todo`).
+- Wrapped commands (including `daemon serve|open|signals|stop`) and the usage envelope also guard file descriptor 1: output of child processes, raw writes and text left in Python's buffer go to stderr, under `translate.py`'s run log too (the log keeps a copy of the document).
+- Reader of stdout gone (`... --json | head -0`), for those same guarded documents: no traceback; a command that succeeded exits 1, one that failed keeps its code. No stdout at all (closed or absent at start): the command runs, nothing is written, the exit code is the command's result.
+- Commands that print their own JSON (legacy shapes, `--format json`, `daemon status`, `daemon jobs|logs|proposals`) are not covered by the two rules above.
+- `daemon serve --json` prints its one document as soon as the helper is up, while it keeps running: `"ok": true, "exit_code": 0, "data": {"status": "started", "pid": ..., "port": ...}`. No second document follows; the process exit code is the final result and a later failure is explained on stderr. A serve that never starts (another helper holds the lock) prints the ordinary failure envelope (exit 3).
+- A bad command line with `--json` still yields one envelope (exit 2, `why` = argparse's `error:` line). `--help` exits 0 as before.
+- Ctrl+C under `--json` gives exit 130.
+
+## Exit codes
+
+One table for every command (`hub/envelope.py`, `EXIT_CODES`):
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `EXIT_OK` | done |
+| 1 | `EXIT_FAILED` | the command ran and refused or hit an error, or succeeded but its document could not be written (reader gone) |
+| 2 | `EXIT_USAGE` | the command line was wrong (argparse exits 2 too) |
+| 3 | `EXIT_ALREADY_RUNNING` | `daemon serve` found another helper holding the lock |
+| 4 | `EXIT_NOT_RUNNING` | no background helper answers (not running, too slow, replaced meanwhile, session file unreadable) |
+| 5 | `EXIT_NOT_FOUND` | the job, proposal, log or project asked for does not exist |
+| 6 | `EXIT_NEEDS_YES` | an irreversible action was asked without `--yes`; nothing changed |
+| 7 | `EXIT_NO_GO_AHEAD` | the owner's go-ahead is missing for this run; nothing changed |
+| 130 | `EXIT_STOPPED` | stopped by the person (Ctrl+C) |
+
+Older commands in `hub/cli/` return their own `OK`/`FAILED`/`USAGE` values (0/1/2). Engines actions: 0 done, 1 ran and failed, 2 usage, refusal or no go-ahead (see "Engines commands"); under `--json` the envelope's code is the one the process returns.
+
+## `daemon jobs`, `daemon logs`, `daemon proposals`
+
+Code: `scripts/.shared/daemon/cli_control.py`. These talk to the running helper through `HelperClient` (the port and token in `<hub folder>/daemon/session.json`, loopback only). They never start a helper and never queue a translation; with no helper they exit 4 and name `session.json` (or the journal, when the helper was slow or replaced) in `error.paths`.
+
+| Command | Does | Needs |
+|---|---|---|
+| `daemon jobs list [--state S]` | the job rows of the helper's status | helper |
+| `daemon jobs show JOB_ID` | one row; exit 5 if absent | helper |
+| `daemon jobs pause JOB_ID [--after-language]` | `jobs.pause` | helper |
+| `daemon jobs resume JOB_ID` | `jobs.resume` | helper |
+| `daemon jobs kill JOB_ID` | `jobs.kill` (force stop; resumable) | helper |
+| `daemon jobs set-priority JOB_ID N` | `jobs.priority` | helper |
+| `daemon jobs run-now JOB_ID` | `jobs.run_now` | helper |
+| `daemon jobs reorder JOB_ID POSITION` | `jobs.reorder` | helper |
+| `daemon jobs resume-line` | `jobs.resume_line` | helper |
+| `daemon jobs cancel JOB_ID --yes` | `jobs.cancel` (final) | helper, `--yes` |
+| `daemon jobs cancel-stuck JOB_ID --yes` | `jobs.cancel_stuck` (final) | helper, `--yes` |
+| `daemon jobs cancel-idle --yes` | `jobs.cancel_idle` (final) | helper, `--yes` |
+| `daemon logs list` | every log the hub knows: folders and rows (`path`, `name`, `what`, `project`, `at`, `size`, `outcome`, `code`, `cause`, `id`) | none (reads files) |
+| `daemon logs helper [--lines N] [--follow]` | the newest `daemon-*.jsonl` record of the helper | none |
+| `daemon logs show JOB_ID [--lines N] [--follow]` | a job's log; its path comes from the helper | helper |
+| `daemon proposals list` | what agents proposed | helper |
+| `daemon proposals accept REQUEST_ID` | `proposals.approve`; carries the proposal out | helper, the owner go-ahead in that shell (exit 7 otherwise) |
+| `daemon proposals reject REQUEST_ID --yes` | `proposals.reject` (final) | helper, `--yes` |
+
+Details: `--lines` defaults to 200 and reads only the last megabyte of a log; `--follow` is text only (a JSON document is one answer, so `--json` never streams); an irreversible action without `--yes` is refused before anything is sent (exit 6); a refusal by the helper maps `not_found` to 5, `invalid` to 2, anything else to 1.
+
+Worked example (`daemon jobs list --json`, helper running; output shortened, rows hold more fields):
+
+```jsonc
+{
+  "schema": "saropa-cli.v1", "ok": true, "command": "daemon jobs list", "exit_code": 0,
+  "data": {"jobs": [{"job_id": "j-4b76ea95523a4f61beda49f1c2db26f8", "project": "contacts", "locales": ["ar", "bg", ...],
+                     "state": "...", "kind": "...", "done": 0, "total": 0, "priority": 0, "log": "path|null", ...}]},
+  "error": null,
+  "jobs": [ /* same rows again: the daemon group copies data fields to the top level */ ]
+}
+```
+
+Row fields seen on 2026-12-22: `agent`, `cause`, `cause_code`, `chain`, `consent`, `done`, `eta`, `failed`, `fixed`, `job_id`, `kind`, `label`, `locales`, `log`, `parked`, `position`, `priority`, `progress`, `project`, `reason`, `reason_text`, `registered`, `result`, `retries`, `retry_at`, `run_now`, `skipped`, `started_at`, `state`, `total`, `updated_at`, `window`.
+
+Worked example (no helper, exit 4):
+
+```jsonc
+{"schema": "saropa-cli.v1", "ok": false, "command": "daemon jobs list", "exit_code": 4, "data": null,
+ "error": {"what": "The command could not reach the background helper.",
+           "why": "No background helper is running.",
+           "fix": "Start it with 'translate.py daemon serve', then run this command again. The session file below is written when it runs.",
+           "paths": ["D:\\...\\daemon\\session.json"],
+           "todo": "(same sentence as fix)"}}
+```
+
+## Extension commands and their CLI equivalents
+
+Source: `docs/analysis/cli-and-remote-coverage.md` section 3 (read from names and `inventory.ts`; per-handler bodies **unverified**). Of 43 extension commands: 21 have an equal CLI command, 9 were daemon-HTTP only before `daemon jobs|logs|proposals` (now covered by them), 13 are VS Code only by nature.
+
+| Extension command | CLI equivalent |
+|---|---|
+| `openDashboard`, `openInBrowser` | `daemon open` |
+| `openFindings`, `openFinding` | `findings list` |
+| `refresh`, `refreshScreen`, `refreshSetup/Pc/Audit/Run` | the read command of each check kind (`status`, `doctor`, `setup check`, `pc_profile`, ...) |
+| `checkSetup`, `fixSetupItem` | `setup check`, `setup fix` (typed yes) |
+| `translateNow`, `prepareRun` | `run`, `run --preview` (owner go-ahead) |
+| `stopRun` | `daemon jobs cancel JOB_ID --yes` / `kill` |
+| `pauseRun`, `pauseRunAfterLanguage`, `keepRunGoing`, `resumeRun` | `daemon jobs pause [--after-language]` / `resume` |
+| `reviewProposals` | `daemon proposals list` / `accept` / `reject --yes` |
+| `restartHelper` | `daemon stop` + `daemon serve` |
+| `chooseRepoFolder`, `openProject` | `projects set-active` covers the registry; the workspace itself has none |
+| none by nature (VS Code UI): `statusMenu`, `showRunning`, `openPage`, `openScreen`, `*Options`, `turnAlertsOn`, `snoozeToasts`, `getStarted`, and the open-file/folder/clipboard commands (`openToolLogs`, `openLogs`, `copy*Path`, `openDataFolder`, `openReport`, `openLastLog`, ...) | log reading: `daemon logs list|show|helper` |
+
+Daemon action kinds: all 10 job controls and the 3 proposal actions have a command (above); `jobs.queue` and `jobs.queue_job` are covered by any job-kind command typed in a terminal. `jobs.queue_idle` has no command. The MCP tools `explain_check`, `read_catalog_entry`, `agent_request_status`, `get_view`, `jobs_status` have no CLI equivalent.
+
+## Remote operation
+
+Read from code (`daemon/server.py`, `daemon/cli_queue.py`); no network test exists.
+
+- Loopback only: the helper binds `127.0.0.1`; `LiveServer` has no host option and closes the socket if the address is not loopback. `daemon serve --port N` (0 picks a free port; `--no-browser` for headless).
+- Host header check: a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` gets HTTP 421 (DNS-rebinding defense).
+- Auth: a per-session token (`secrets.token_urlsafe(32)`), header `X-Saropa-Session`, constant-time compare; a browser gets a cookie from a one-time `/open?code=` link. Port and token are in `<hub folder>/daemon/session.json`; the extension and the CLI read that file. No users, no persistent token; restart rotates it.
+- Writes: `POST /api/action` accepts JSON only (415 otherwise); consent is recorded per job (`click`, `terminal`, `schedule`, `agent`).
+- No TLS.
+- Routes: `GET /api/status`, `GET /api/view/<name>`, `GET /api/strings`, `POST /api/action`, `POST /api/open_code`, the static dashboard and `/open?code=`.
+- MCP: stdio only, no port; gated by the `agents.access` setting.
+- Headless over SSH: every CLI command is non-GUI, so `ssh HOST python translate.py daemon jobs list --json` and `ssh HOST python translate.py mcp` follow from the design. **Unverified in practice**: no SSH run was made. An SSH port forward (`ssh -L N:127.0.0.1:N`) with the same local port should pass the Host check; **unverified**. The Windows-only parts (`signals_windows`, process-tree kill) on other systems: **unverified**.
+- An off-box client can match the extension only by speaking the HTTP protocol with the token; no client or protocol page exists (gap 6 of the coverage doc). Opening a non-loopback bind needs TLS and a persistent token first and is an owner decision.
+
+## Benchmark commands
+
+| Command | Model run | Machine output |
+|---|---|---|
+| `bench_run` | real run: yes (gates: no agent env vars, `--i-said-run-it`, owner go-ahead); `--dry-run` prints every request and contacts nothing | no `--json` flag in its help |
+| `bench_speed` | same gates as `bench_run`; `--dry-run` contacts nothing; `--report DIR` rewrites a finished report offline | `--json` (with `--report`: prints the report, writes nothing) |
+| `bench_blind_export --in RUN_DIR --out OUT [--set SET] [--seed N]` | none (offline) | files: `judgments.csv`, `native_<locale>.csv`, `blind_key.json` |
+| `bench_report --in RUN_DIR [--judgments CSV] [--key FILE] [--out FILE] [--judge TEXT] [--json] [--default TAG]` | none (offline) | `--json`: one `bench-report.v1` document (`docs/contracts/bench-report.v1.md`); `--out` also writes `quality.v1.json` and `rating.v1.json` |
+| `bench_rescore --in RUN_DIR --out OUT [--set SET]` | none (offline) | new run folder plus `rescore_changes.jsonl` |
+
+`bench_run` flags: `--round --size {small,full} --candidates --set --locales --modes --outputs --slots --phases --full-combo --quant ID=SIZE --num-ctx --out --port --wait-gpu-minutes --dry-run --show-prompts --i-said-run-it`. A run resumes when started again with the same `--out` and flags.
+
+Worked example (offline, needs a finished run folder): `translate.py bench_report --in <run folder> --json` prints one `bench-report.v1` document; no model runs. Not run for this page (no run folder); output shape **unverified here**, see the contract.
+
+## Engines commands
+
 
 `scripts/translate.py engines <action>` is the Python side of `plans/history/2026.12/2026.12.13/engine_upgrade.md`. The Engines page
 calls it and reads JSON. Code: `scripts/.shared/hub/cli/engines.py` and `scripts/.shared/hub/engines/`
@@ -29,7 +202,7 @@ The go-ahead is `SAROPA_TRANSLATE_OWNER_GO=run-it` in that one process's environ
 the clicked action only). `status` needs none: it only sends `GET /api/version` and `GET /api/tags` to a running
 Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or goes online.
 
-## `status` (schema `engines-status.v1`)
+### `status` (schema `engines-status.v1`)
 
 ```jsonc
 {
@@ -126,7 +299,7 @@ Page buttons from the status:
   goes away.
 - `ollama.state == "not_running"`: Start Ollama (the setup fix). `not_installed`: link only.
 
-## `online` (schema `engines-online.v1`)
+### `online` (schema `engines-online.v1`)
 
 ```jsonc
 {
@@ -146,7 +319,7 @@ Page buttons from the status:
 `offline: true` means every request failed: show "Online check failed (no connection). Local status above is
 current." An offline result is never cached. Builds are listed only when Ollama is running (it gives the digests).
 
-## `pull` (`--format jsonl`, one JSON object per line, schema `engines-pull.v1`)
+### `pull` (`--format jsonl`, one JSON object per line, schema `engines-pull.v1`)
 
 ```jsonc
 {"schema": "engines-pull.v1", "event": "start", "tag": "qwen3.5:9b", "started_at": "...", "started_text": "2:14 PM",
@@ -170,7 +343,7 @@ resumes. No time estimates are produced.
 After the download ends, `pull` runs the install checks in the same process (below); a check that cannot run never
 changes `pull`'s exit code. `llamacpp download` does the same for the llama.cpp model once its files are complete.
 
-## `check-model TAG` (`--format jsonl`, schema `engines-check.v1`; the Check This Model button)
+### `check-model TAG` (`--format jsonl`, schema `engines-check.v1`; the Check This Model button)
 
 Runs the install checks on one installed model and keeps the result (`<hub folder>/engines/install_checks.json`,
 `hub.engines.install_checks`). Loads the model, so it needs the owner go-ahead for this run; the download's own
@@ -198,7 +371,7 @@ The record (also `engines status` key `install_checks`, by lower-cased model id)
 `elapsed_s`, `elapsed_text`, `log` (the run's log file), `checks` (rows of `id`, `state`, `label`, `value`,
 `detail`, `fix`) and `waiting`. Every sentence is worded here; a row in attention or problem always has its fix.
 
-## `trial` (schema `engines-trial.v1`)
+### `trial` (schema `engines-trial.v1`)
 
 ```jsonc
 {
@@ -213,7 +386,7 @@ The record (also `engines status` key `install_checks`, by lower-cased model id)
 
 The summary without `side_by_side` is appended to `<hub>/engines/trials.jsonl` and shows up in `status.trials`.
 
-## `ollama STEP` (`--format jsonl`, schema `engines-ollama.v1`)
+### `ollama STEP` (`--format jsonl`, schema `engines-ollama.v1`)
 
 ```jsonc
 {"schema": "engines-ollama.v1", "event": "start", "step": "update", "command": "winget upgrade --id Ollama.Ollama ...", "started_at": "..."}
@@ -227,7 +400,7 @@ Ollama answers on 127.0.0.1 (up to 30 seconds); it loads no model. Exit 2: no go
 (contract C-A) carry the step and each output line as the item; `pull` also sends them, done of total in MB with
 the "2.1 of 6.6 GB, 32%" text as the item.
 
-## `ollama-move` (Windows, schema `engines-ollama-move.v1`)
+### `ollama-move` (Windows, schema `engines-ollama-move.v1`)
 
 ```jsonc
 {"schema": "engines-ollama-move.v1", "state": "idle", "old_dir": "D:\\Ollama", "windows": true, "unfinished": null, "summary": "..."}
@@ -279,7 +452,7 @@ existing install behaves live (which uninstaller is registered, files left in th
 `unins000.dat` land in `{app}` (Inno default, not set in the script); that later silent updates keep the new folder
 (rests on Inno's `UsePreviousAppDir` default); the space the installer's own temp files take on the system drive.
 
-## `ollama-data` (Windows, schema `engines-ollama-data.v1`)
+### `ollama-data` (Windows, schema `engines-ollama-data.v1`)
 
 ```jsonc
 {"schema": "engines-ollama-data.v1", "state": "sizes", "folder": "C:\\Users\\x\\AppData\\Local\\Ollama", "exists": true,
@@ -298,7 +471,7 @@ them. A held file is kept and named with its size. The database, settings, model
 starts it (owner go-ahead; refused while a translation runs or a model is loaded). `large_in_use` lists held current
 logs of 100 MB or more.
 
-## `model-folder` (Windows, schema `engines-model-folder.v1`)
+### `model-folder` (Windows, schema `engines-model-folder.v1`)
 
 `engines model-folder --set FOLDER | --default | --undo CURRENT PREVIOUS` saves or removes the user's `OLLAMA_MODELS`
 variable (`hub.engines.model_env`; the Folders and disk row's Change, Use Default and Undo). Nothing is started,
@@ -313,7 +486,7 @@ stopped or moved: Ollama reads the variable at its next start and model files st
 `status` also carries `folders`: one `{id, path, exists, size_bytes, size_text, free_bytes, free_text, drive}` per hub folder
 (`ollama_models`, `hub_logs`, `hub_cache`); `llamacpp status` carries the same for `llamacpp_models` and `llamacpp_program`.
 
-## `ollama-data-move` (Windows, schema `engines-ollama-data-move.v1`)
+### `ollama-data-move` (Windows, schema `engines-ollama-data-move.v1`)
 
 ```jsonc
 {"schema": "engines-ollama-data-move.v1", "state": "idle", "windows": true, "folder": "...\\AppData\\Local\\Ollama",
@@ -344,7 +517,7 @@ Deleting never follows a junction. Exit 2 for a refusal or a missing go-ahead, 1
 Unverified (not observed on a machine): a live move, undo and cleanup against a real Ollama; what Ollama's uninstaller
 does to the junction's target (it deletes `%LOCALAPPDATA%\Ollama`).
 
-## `clean-logs` (schema `engines-clean-logs.v1`)
+### `clean-logs` (schema `engines-clean-logs.v1`)
 
 Deletes every `*.log` file (rotated `server-N.log` included) in the tool's `logs` folder and in Ollama's server log folder
 (`hub.engines.log_clean.log_folders` names both; the Ollama folder drops out once its logs are inside the tool's folder),
@@ -354,7 +527,7 @@ open is skipped and listed. `--dry-run` changes nothing and says what would go. 
 `failed[]`, `total_bytes`, `size_after_bytes`. `status` carries `log_folders[]` (`id`, `path`, `size_text` of log files,
 `files`, `free_text`, `drive`). The Folders rows of Setup > Engine are the UI of this action.
 
-## `export-settings` (schema `engines-settings-export-result.v1`)
+### `export-settings` (schema `engines-settings-export-result.v1`)
 
 Writes every engine configuration setting to one new JSON file, `<hub data folder>/exports/engine-settings-<UTC stamp>.json`
 (`hub.engines.settings_export`). The file (`engines-settings-export.v1`) holds `engine` (every engine setting with its
@@ -364,7 +537,7 @@ engine, whether a service access code is present: never the code). A field whose
 be written (the JSON `summary` says what and what to do). Reads and writes settings files only; no model, no network.
 The Export Settings button of the Engine tab is the UI of this action.
 
-## `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
+### `make-default`, `go-back` (schema `engines-default.v1`), `remove` (schema `engines-remove.v1`)
 
 ```jsonc
 {"schema": "engines-default.v1", "selection": {"model": "qwen3.5", "version": "qwen3.5:9b", ...} | null,
@@ -377,7 +550,7 @@ a license tier of `excluded`. When nobody had chosen a model, the
 card-size choice is remembered as `{"version": ..., "auto": true}`; going back to it removes the stored choice.
 `remove` refuses the current default and the hub's `engine.model` setting.
 
-## `old-strings` (schema `engines-old-strings.v1`)
+### `old-strings` (schema `engines-old-strings.v1`)
 
 ```jsonc
 {
@@ -393,7 +566,7 @@ card-size choice is remembered as `{"version": ..., "auto": true}`; going back t
 The default globs are every family older than the default's (from the registry `replaces` chain). Old-cache
 values cannot tell qwen2.5 from qwen3, so they are counted apart.
 
-## `translate.py llamacpp` (the hub's own llama.cpp server)
+### `translate.py llamacpp` (the hub's own llama.cpp server)
 
 For `@llama.cpp` models (`qwen4-35b-a3b@llama.cpp`), which run split across card, system memory and disk
 (`plans/history/2026.12/2026.12.13/qwen4_llamacpp_8gb.md`). A run reaches them through the same model choice as an Ollama tag.
@@ -487,7 +660,110 @@ llama-server from either folder runs; the running programs are read as UTF-8, an
 old files) and `leftover` (the first of them); the record is `<hub folder>/engines/llamacpp_program.json` (`folder`,
 `error`, `leftovers`, `model_folders`; a record with the older single `leftover` entry is read as a list of one).
 
-## Log
+### Log
 
 Every check, request, download, trial and default change appends one line to
 `reports/<YYYYMMDD>_saropa_translate.log` (`SAROPA_TRANSLATE_LOG_DIR` moves it): local time, event name, JSON fields.
+
+## Testing it
+
+Every command in "No model, no helper" was run on 2026-12-22 from a worktree and gave the output stated. All run in PowerShell; `$py` is the translation Python (3.14 standard, not `3.14t`). The three variables below keep the runs isolated: the owner go-ahead is removed from the process, and `--settings-dir` on an empty folder makes the command see a PC with no helper.
+
+```powershell
+$py = 'D:\Tools\Python\Python314\python.exe'
+$t  = 'd:\src\saropa_translate\scripts\translate.py'
+Remove-Item Env:SAROPA_TRANSLATE_OWNER_GO -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force 'D:\tmp\empty_hub' | Out-Null
+```
+
+Every command writes one log file under the hub's `reports\<YYYYMMDD>\` folder and prints `Log: <path>` on stderr first; that is expected.
+
+### No model, no helper
+
+| Command | Expected result |
+|---|---|
+| `& $py $t --help` | usage text, the seven command groups, exit 0 |
+| `& $py $t engines --help` | the `ACTION` list (`status` ... `export-settings`), exit 0 |
+| `& $py $t daemon --help` | `{serve,open,status,signals,stop,jobs,logs,proposals}` and `--settings-dir`, exit 0 |
+| `& $py $t daemon jobs --help`, `daemon logs --help`, `daemon proposals --help` | the leaf lists of each group, exit 0 (the three groups' parsers are in `cli_control.configure`) |
+| `& $py $t bench_run --help` (also `bench_speed`, `bench_blind_export`, `bench_report`, `bench_rescore`) | usage and the gate text, exit 0; nothing starts |
+| `& $py $t daemon logs list --json` | exit 0, envelope with `data.folders` (list of report folders) and `data.logs` (rows: `path`, `name`, `what`, `project`, `at`, `size`, `outcome`, `code`, `cause`, `id`); fields also at the top level; read-only, needs no helper |
+| `& $py $t daemon --settings-dir D:\tmp\empty_hub jobs list --json` | exit 4, see below |
+| `& $py $t daemon jobs list --bogus --json` | exit 2, see below |
+| `& $py $t daemon --settings-dir D:\tmp\empty_hub jobs cancel J1 --json` | exit 6: `error.what` = `'cancel' was not done.`; nothing is sent |
+| `& $py $t daemon --settings-dir D:\tmp\empty_hub proposals accept R1 --json` | exit 7 (the go-ahead variable is removed above); nothing is sent |
+
+Check an exit code with `$LASTEXITCODE` right after the command. Pipe stdout through `ConvertFrom-Json` to prove it is one document; stderr (the `Log:` line and the text for people) stays on the console.
+
+`daemon jobs list --json` with no helper (exit 4):
+
+```json
+{"schema": "saropa-cli.v1", "ok": false, "command": "daemon jobs list", "exit_code": 4, "data": null,
+ "error": {"what": "The command could not reach the background helper.", "why": "No background helper is running.",
+           "fix": "Start it with 'translate.py daemon serve', then run this command again. The session file below is written when it runs.",
+           "paths": ["D:\\tmp\\empty_hub\\daemon\\session.json"], "todo": "<same as fix>"}}
+```
+
+Without `--settings-dir`, the same command on a PC where the helper is running prints exit 0 and the live jobs (it did here: 70 rows). Exit 4 is only certain with a hub folder that has no helper.
+
+`daemon jobs list --bogus --json` (exit 2; note `command` names only `daemon`, because the command line was rejected before the leaf was known):
+
+```json
+{"schema": "saropa-cli.v1", "ok": false, "command": "daemon", "exit_code": 2, "data": null,
+ "error": {"what": "'daemon' was not run: the command line was not understood.",
+           "why": "translate.py daemon: error: unrecognized arguments: --bogus",
+           "fix": "Run the command with --help to see its options, then correct the command line.", "paths": []}}
+```
+
+`daemon proposals accept R1 --json` without the go-ahead (exit 7): `what` = `'accept' was not done.`, `why` = `Accepting carries the proposal out, and this shell does not carry the owner's go-ahead (or it is an agent session).`
+
+### Focused unit tests (no model, no helper)
+
+Each file imports `_isolation` first (temp cache, go-ahead removed). Run from the folder of the file; expected counts from the 2026-12-22 run. Never run a whole folder.
+
+```powershell
+$py = 'D:\Tools\Python\Python314\python.exe'
+$hub = 'd:\src\saropa_translate\scripts\.shared\hub\tests'
+$dmn = 'd:\src\saropa_translate\scripts\.shared\daemon\tests'
+Push-Location $hub
+foreach ($m in 'test_cli_json', 'test_cli_json_flags', 'test_cli_dispatch') {
+    env -u SAROPA_TRANSLATE_OWNER_GO $py -B -m unittest -v $m
+}
+Pop-Location
+Push-Location $dmn
+foreach ($m in 'test_daemon_cli_control', 'test_daemon_child_args') {
+    env -u SAROPA_TRANSLATE_OWNER_GO $py -B -m unittest -v $m
+}
+Pop-Location
+```
+
+| File | Covers | Result |
+|---|---|---|
+| `hub\tests\test_cli_json.py` | every parser leaf has `--json`; one document on stdout; exit-code table | 17 tests, OK |
+| `hub\tests\test_cli_json_flags.py` | `--json` on `--format` commands and wrapped commands | 25 tests, OK |
+| `hub\tests\test_cli_dispatch.py` | `translate.py` dispatch, `--settings-dir` | 13 tests, OK |
+| `daemon\tests\test_daemon_cli_control.py` | `daemon jobs|logs|proposals` against a fake helper | 14 tests, OK |
+| `daemon\tests\test_daemon_child_args.py` | arguments a job passes to its child, go-ahead gate | 4 tests, OK |
+
+`env -u` is the Git Bash / coreutils form; in plain PowerShell remove the variable first (`Remove-Item Env:SAROPA_TRANSLATE_OWNER_GO`) and call `& $py -B -m unittest -v $m`.
+
+Repository check (guards, lint-style checks, no model):
+
+```powershell
+D:/Tools/Python/Python314/python.exe d:\src\saropa_translate\scripts\build.py check
+```
+
+Result 2026-12-22: 8 static guards passed, `[build] PASSED`, exit 0, 24 s.
+
+### Needs the owner's "run it" (never run by an agent)
+
+These start a model, pull a download or take the GPU. The owner types "run it" for each run; the variable is set for that one process only.
+
+- Translation runs: `translate.py run ...` and `redo run`.
+- Engines: `engines pull`, `check-model`, `trial`, `remove`, `ollama install|update|start`; `llamacpp download|install`.
+- Benchmarks: `bench_run` and `bench_speed` without `--dry-run` (also need `--i-said-run-it` and a terminal with no agent variables).
+- `semantic_check` (bge-m3), `nllb_status --setup|--probe`.
+- `daemon proposals accept` (needs the go-ahead in the shell) and anything that queues one of the above through `daemon jobs`.
+- The all-language test run: `docs/analysis/all-language-test-run.md`.
+
+Helper-dependent commands that need no model (`daemon jobs list|show|pause|resume|...`, `daemon logs show`, `daemon proposals list`) need a running helper; starting one (`translate.py daemon serve`) is the owner's step. Their behavior without a helper is the exit-4 example above; behavior against a live helper beyond `jobs list` is covered only by the fake-helper unit tests (`test_daemon_cli_control.py`), **unverified live**.

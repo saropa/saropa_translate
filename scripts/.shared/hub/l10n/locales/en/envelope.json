@@ -17,6 +17,6 @@
   "envelope.fix.stopped": "Run the command again when ready.",
   "envelope.fix.usage": "Run the command with --help to see its options, then correct the command line.",
   "envelope.opt.json": "Print one JSON document on stdout (ok, command, exit_code, data, error); text for people goes to stderr.",
-  "envelope.what_failed": "'{command}' failed (exit code {code}).",
+  "envelope.what_failed": "'{command}' did not finish.",
   "envelope.what_usage": "'{command}' was not run: the command line was not understood."
 }
