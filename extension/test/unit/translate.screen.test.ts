@@ -721,7 +721,9 @@ describe("translate screen: every warning has its fix", () => {
     const l = show("ready", { result: { ...base.result, phase: "failed", level: "problem", log: "D:/x.log", logRef: "ref-x", causes: [cause] } });
     assert.match(l.panel.textContent, /qwen3\.5:9b was not loaded: it needs 6\.60 GB of free graphics memory, and 6\.55 GB is free\./);
     assert.match(l.panel.textContent, /Free 56 MB or more: close apps that use the graphics card, such as browsers\. Then press Translate 114 Texts\./);
-    assert.match(l.panel.textContent, /Or choose a smaller model with Change Model\./);
+    // Fix (owner bug): the smaller-model line links the Models tab where Use This Model chooses it; the model is named once, above.
+    assert.match(l.panel.textContent, /Or choose a smaller model on This PC > Models/);
+    assert.ok([...l.panel.querySelectorAll("a")].some((a: any) => /This PC > Models/.test(a.textContent)), "the Models tab is a link");
     assert.equal(l.panel.textContent.split("qwen3.5:9b").length - 1, 1);
     assert.doesNotMatch(l.panel.textContent, /Press the button again/);
     assert.ok(button(l.panel, "Open Log"));

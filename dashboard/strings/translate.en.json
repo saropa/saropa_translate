@@ -350,7 +350,7 @@
   "translate.diff.added": "Added: {text}",
   "translate.diff.more": "Show More Differences",
   "translate.diff.loading": "Reading…",
-  "translate.cause.smaller_engine": "Or choose a smaller model with Change Model.",
+  "translate.cause.smaller_engine": "Or choose a smaller model on [This PC > Models](tab:benchmark): Use This Model on a row selects it.",
   "translate.ready.title": "Translation readiness",
   "translate.ready.count.one": "{count} check",
   "translate.ready.count.other": "{count} checks",

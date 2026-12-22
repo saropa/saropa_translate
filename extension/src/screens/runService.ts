@@ -661,6 +661,11 @@ export function isModelRun(request: Pick<RunRequest, "script" | "args">): boolea
       return options.includes("--adapt");
     case "bench_run":
     case "bench_speed":
+      // Fix: the request count of Compare (and Preview Requests, and the speed test's preview) is `bench_run --dry-run`,
+      // which contacts nothing and loads no model, yet it was counted as a model run. Any model run anywhere in the window
+      // (or the helper translating this project) then refused the count with "a translation is running", so Compare
+      // could not even reach its question. Only a run without --dry-run loads a model, as for run and translate above.
+      return !options.includes("--dry-run");
     case "semantic_check":
       return true;
     case "engines":

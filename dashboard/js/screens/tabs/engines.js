@@ -628,6 +628,24 @@
     return kit.statusFrame(node, "ok");
   }
 
+  /** The cards below the top of the page that hold their own default-change notice (the model table and the larger model's card). */
+  const CHANGED_IN_CARD = ["table", "llamacppOllama"];
+
+  /**
+   * The default-change notice when the click was made in the card *anchor*, else null. Fix: the notice was drawn only in
+   * the top part of the page, so a click on a row of the model table, far below, showed nothing beside the button and
+   * the click read as "does nothing". The card of the click now holds it, with its Undo and Dismiss.
+   */
+  function changedIn(ctx, view, anchor) {
+    const c = view.defaultChange;
+    return c && c.anchor === anchor ? defaultChanged(ctx, view, c) : null;
+  }
+
+  /** The notice for the top part of the page: only one whose click was not made in a card of its own (see CHANGED_IN_CARD). */
+  function changedAtTop(c) {
+    return c && CHANGED_IN_CARD.indexOf(c.anchor) < 0 ? c : null;
+  }
+
   /** After a default change: Go Back, Remove the old model, and how many texts the old model made. */
   function followUps(ctx, view, f) {
     // The slot comes first: a Go Back or Remove run reports here, inside the opened section.
@@ -957,6 +975,16 @@
   }
 
   /**
+   * The visible Use This Model button of a row, or null. Not drawn in the larger model's card (it has its own use
+   * button), when the row already carries the same act as its fix (the suggested row), or when the row cannot be chosen.
+   */
+  function modelUse(ctx, m, inCard) {
+    if (inCard || !m.use || (m.fix && same(m.fix, m.use))) { return null; }
+    return el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.use_row"), kind: "secondary",
+      title: actionLabel(ctx, m.use), busyOnClick: true, onClick: function () { ctx.op(m.use.op, m.use.args || null); } })]);
+  }
+
+  /**
    * One model row's content (a table row that stacks under 600 px). *wayHead*: set when the row is the Ollama way of
    * the larger model's card, which already says the name and license, so both are left out and nothing is dimmed;
    * it is that way's title line, where the row's "..." button goes.
@@ -985,7 +1013,11 @@
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
       // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
-      modelFix(ctx, m)
+      modelFix(ctx, m),
+      // Fix (owner bug: clicking a model did not choose it): the choice sat only in the hidden "..." menu. A model on
+      // this PC that fits the card now has a visible Use This Model button; the click runs the same make-default
+      // op as the menu item, and the outcome (with Undo) shows in the Models tab's own result card.
+      modelUse(ctx, m, inCard)
       // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
       // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);
@@ -1493,7 +1525,8 @@
     const ollamaUp = Boolean(whole) && (v.way === "ollama" || rowWarning || asked === "llamacppOllama" || Boolean(tooOld));
     // A default clicked here that the llama.cpp model still outranks says so beside the card's buttons.
     const kept = llamaKeptIn(ctx, view, "llamacppOllama", warns(v.level));
-    body.push(tooOld, kept, v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
+    // A default made here says so beside the button that made it, with its Undo.
+    body.push(tooOld, kept, changedIn(ctx, view, "llamacppOllama"), v.main ? actions([v.main]) : null, slot("llamacpp"), ollamaUp ? slot("llamacppOllama") : null);
     // The pill counts the model sizes offered inside (fit and too big).
     const sizeCount = v.sizes ? v.sizes.fit.length + v.sizes.tooBig.length : 0;
     const advanced = kit.fold({ id: "engines.llama.advanced", title: ctx.t("engines.llamacpp.advanced"), class: "engines-llama-advanced",
@@ -2510,7 +2543,7 @@
       // One click applies Make Default (no confirm bar): this notice in the step's own area is the
       // feedback, with an inline Undo back to the previous default. It clears on Dismiss, Undo or the
       // next change (the controller drops it).
-      redraw("changed", view.defaultChange, function (c) { return defaultChanged(ctx, view, c); });
+      redraw("changed", changedAtTop(view.defaultChange), function (c) { return defaultChanged(ctx, view, c); });
       // A failed Go Back follow-through stands above the closed section, so it is never hidden inside it.
       redraw("follow", view.followUps ? { f: view.followUps, kept: view.llamaKept } : null,
         function (d) { return [llamaKeptIn(ctx, view, "follow"), followUps(ctx, view, d.f)]; });
@@ -2519,10 +2552,10 @@
       // The slots above the engine list and the model table (key actions; downloads and removals of
       // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
-      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept }, function () {
+      redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept, changed: view.defaultChange }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.
         // Under the slot: the Undo of the newest per-language model change (plan 9.8), where that change ran.
-        return [tooOldIn(ctx, view, "table", asked === "table"), llamaKeptIn(ctx, view, "table"), slot("table"),
+        return [tooOldIn(ctx, view, "table", asked === "table"), llamaKeptIn(ctx, view, "table"), changedIn(ctx, view, "table"), slot("table"),
           view.localeUndo ? kit.undoLine(view.localeUndo, ctx) : null];
       });
       // Engines: one keyed list; a row changes only when its own data does (kit groupedList). Its single
@@ -2637,7 +2670,7 @@
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
       const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
       redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
-        tooOld: view.tooOld, kept: view.llamaKept, primary: view.primary } : null,
+        tooOld: view.tooOld, kept: view.llamaKept, changed: view.defaultChange, primary: view.primary } : null,
         function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
       // Setup > Engine, "How models run": the way each model runs, the memory it needs and the llama.cpp program line.
       redraw("ways", !MODELS && view.llamacpp ? { llamacpp: view.llamacpp, asked: asked === "llamacpp", row: Boolean(wholeRow) } : null,
