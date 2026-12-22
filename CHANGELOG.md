@@ -71,6 +71,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The plural-forms scan's 30-second bound per file can no longer fail the whole check: a file stuck in one text is now read in its own worker and abandoned on timeout (no exception is injected into the scan any more), so a timeout landing just as a file finishes keeps that file's result and the other files are still checked.
 - A change to the brand list settings made in the same process (settings store, brand editor, project override) is now seen by the very next parse instead of after the one-second stat window.
 - The stopped-check sentences for the Failed texts and AI brief cards now say "Try Again", the name of the button on those cards, instead of "Refresh".
+- The plural-forms scan leaves at most 3 stuck file readers running: after that it stops starting files and lists the rest as "Not checked" with Open File and Try Again in the same card, each abandoned reader is written to the run's log with its file and seconds, and the card says each file gets 30 seconds.
+- Keep All now copies `protected.jsonl` into a run backup before writing (the same whole-file backup the manifest write uses) and returns its `backup_run`, so `restore <project> --run ID --apply` can put the file back; if the copy cannot be made nothing is kept and the card says why.
 - The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 
@@ -88,6 +90,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - A check that hits the watchdog limit now writes the "Last step reached" line to its log, as a single-command timeout does.
 - Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
 - Per-file time bound and skipped-file tests (`test_plural_forms_budget.py`) and held-entry age tests (`problemsPanel.test`, `problems.controller.test`) cover the new behavior; the multi-root folder mismatch was traced through 12 code paths and no path mixes folders, so it stays unproven.
+- The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
 
 ---
 
