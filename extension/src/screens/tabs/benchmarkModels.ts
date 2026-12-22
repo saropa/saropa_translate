@@ -258,6 +258,8 @@ function sizeRows(ctx: TabContext, base: ModelView, ticked: readonly string[], s
     return null;
   }
   const ready = status.next === "ready";
+  // The free memory is a snapshot taken when the screen draws; it is not live. Check Again re-reads it (the size warning
+  // shows that button beside its fix). Null when the tool gave no figure: the screen then judges no size as fitting.
   const free = status.ram?.free_gb ?? null;
   // The tool lists sizes best first: the first one on this PC that fits is what "the size on this PC" means.
   const onPc = status.quants.find((q) => q.downloaded === true && q.fits !== false) || null;
