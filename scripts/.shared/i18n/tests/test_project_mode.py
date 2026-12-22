@@ -171,6 +171,18 @@ class GarbageTests(_Project):
     def test_cyrillic_language_is_not_a_script_mismatch(self) -> None:
         self.assertEqual(garbage.check_value("bg", "Запази", "Save"), [])
 
+    def test_files_scope_skips_a_bad_catalog_the_commit_did_not_stage(self) -> None:
+        # The commit hook passes only staged catalogs: an old finding in an unstaged file must not block it.
+        self.write("lib/l10n/app_de.arb", json.dumps({**GERMAN, "save": "Return only the translation"}))
+        code, out, _ = self.check(garbage, "--json", "--files", "lib/l10n/app_fr.arb")
+        self.assertEqual((code, json.loads(out)["found"]), (0, 0))
+
+    def test_files_scope_still_finds_the_bad_staged_catalog(self) -> None:
+        # Scoping must narrow the scan, never disable it: the staged bad file is still reported.
+        self.write("lib/l10n/app_de.arb", json.dumps({**GERMAN, "save": "Return only the translation"}))
+        code, out, _ = self.check(garbage, "--json", "--files", "lib\\l10n\\app_de.arb")
+        self.assertEqual((code, json.loads(out)["found"]), (1, 1))
+
 
 class CoverageTests(_Project):
     """coverage_report --project, with and without the README."""

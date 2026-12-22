@@ -466,7 +466,12 @@
    */
   function withCopyPath(node, s) {
     const copyLabel = t("kit.copy_path");
-    const twin = button({ label: copyLabel, ariaLabel: copyLabel, title: copyLabel, kind: s.kind === "link" ? "link" : "secondary",
+    // Pending icon-revert timer of this pair (see the click handler).
+    let revertTimer = null;
+    // Fix: with many rows on a screen every twin read just "Copy Path". When the opener has its own accessible name
+    // (for example the file's name) the twin's name says which path it copies; the visible title stays short.
+    const twinName = s.ariaLabel ? copyLabel + ": " + s.ariaLabel : copyLabel;
+    const twin = button({ label: copyLabel, ariaLabel: twinName, title: copyLabel, kind: s.kind === "link" ? "link" : "secondary",
       icon: "copy", busyOnClick: false, onClick: function (event) {
         // copyPath as a function: the opener is an op that has its own copy op; the tab says the outcome in its card
         // (the redraw after an op replaces this button, so an icon change here would not be seen).
@@ -485,7 +490,10 @@
         // Icon swap (check = copied, close = nothing to copy) plus the spoken status; both revert after COPIED_MS.
         setTwinIcon(run.sent ? "check" : "close");
         status.textContent = t(run.sent ? "kit.copy.done" : "kit.copy.not_done");
-        root.setTimeout(function () { setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
+        // Fix: a second click inside the window kept the first click's timer, which reset the check icon early.
+        // The pending timer is cancelled before a new one is set.
+        if (revertTimer) { root.clearTimeout(revertTimer); }
+        revertTimer = root.setTimeout(function () { revertTimer = null; setTwinIcon("copy"); status.textContent = ""; }, COPIED_MS);
       } });
     twin.classList.add("kit-copy-twin");
     // The visible label is dropped (icon-only); the accessible name is the aria-label above.
@@ -1308,6 +1316,8 @@
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
         drawFix(g, group);
+        // The anchor a "[words](here:group-ID)" link scrolls to (showAnchor).
+        if (g.node.setAttribute) { g.node.setAttribute("data-anchor", "group-" + group.id); }
         g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");
         statusFrame(g.node, group.tone);
         g.status.update({ level: group.tone });
@@ -1687,14 +1697,26 @@
    * are the string's own ("[the Problems tab](tab:problems)", "[the log](log:last)"), the target is a fixed id.
    * linkPaths draws the markup wherever a screen put it, as it does for paths, so no card builds its own link.
    */
-  // "[words](tab:id)" opens that screen; "[words](log:last)" opens the last run log.
-  const TARGET_MARK = /\[([^\]\n]+)\]\((tab|log):([\w-]*)\)/;
+  /*
+   * Forms: "[words](tab:id)" opens that screen; "[words](tab:id?project=ENC)" opens it for that project (ENC is the
+   * project's name or folder from kit.enc); "[words](log:last)" opens the last run log; "[words](ref:TOKEN)" opens the
+   * exact file the host issued TOKEN for (a failing job's own log); "[words](here:ID)" scrolls to and highlights the
+   * part of this screen marked data-anchor="ID"; "[words](https://...)" is a plain web link.
+   */
+  const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?|(https?:\/\/[^)\s]+))\)/;
   // The host's open-a-target function (host.js), set once; null before that and in tests.
   let targetOpener = null;
 
-  /** Remember how the host opens a screen or the last log; fn(kind, id, node). */
+  /** Remember how the host opens a screen or the last log; fn(kind, id, node, project). */
   function setTargetOpener(fn) {
     targetOpener = typeof fn === "function" ? fn : null;
+  }
+
+  /** A project's name or folder as one safe word of link markup: no ")" or space can end the markup early. */
+  function enc(project) {
+    // encodeURIComponent leaves ! ' ( ) * alone; ")" would end the markup, so all five are escaped too.
+    return encodeURIComponent(String(project === undefined || project === null ? "" : project))
+      .replace(/[!'()*]/g, function (c) { return "%" + c.charCodeAt(0).toString(16).toUpperCase(); });
   }
 
   /** The words of a string with its link markup reduced to the link words, for a place that cannot hold a link. */
@@ -1702,13 +1724,48 @@
     return String(text === undefined || text === null ? "" : text).replace(new RegExp(TARGET_MARK.source, "g"), "$1");
   }
 
-  /** One clickable screen or log link. It stops the click so a link inside a row does not also act on the row. */
-  function targetLink(words, kind, id) {
+  /**
+   * Scroll to the part of this screen marked data-anchor="id" and flash it, so a sentence that says "the Ollama step
+   * above" brings the person to that step. Returns false when nothing carries the anchor (the part is not drawn now).
+   */
+  function showAnchor(id) {
+    const doc = root.document;
+    const target = doc && doc.querySelector ? doc.querySelector('[data-anchor="' + String(id).replace(/"/g, "") + '"]') : null;
+    if (!target) { return false; }
+    // A closed section holding the part is opened first (engines.js sections expose engineReveal); a collapsed
+    // list group is opened by its own toggle, so the rows the sentence points to are visible when the view lands.
+    for (let up = target; up; up = up.parentNode) {
+      if (typeof up.engineReveal === "function") { up.engineReveal(); }
+    }
+    const toggle = target.querySelector && target.classList && target.classList.contains("is-collapsed")
+      ? target.querySelector(".kit-group-toggle") : null;
+    if (toggle && typeof toggle.click === "function") { toggle.click(); }
+    if (typeof target.scrollIntoView === "function") { target.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    // Focus so a keyboard user lands there too; -1 keeps it out of the tab order.
+    if (target.setAttribute) { target.setAttribute("tabindex", "-1"); }
+    if (typeof target.focus === "function") { target.focus({ preventScroll: true }); }
+    if (target.classList) {
+      target.classList.add("kit-anchor-flash");
+      // Removed after the animation so a second click flashes it again.
+      root.setTimeout(function () { target.classList.remove("kit-anchor-flash"); }, 2000);
+    }
+    return true;
+  }
+
+  /** One clickable link: a screen, the log, a file, a part of this screen, or a web page. */
+  function targetLink(words, kind, id, project, url) {
+    // A web link is an ordinary anchor: a webview opens https links itself (same as the engines page links).
+    if (url) { return el("a", { class: "kit-pathlink", href: url, title: url, text: words }); }
     const node = el("a", { class: "kit-pathlink", href: "#", title: t("kit.path.open"), text: words });
     listen(node, "click", "kit targetLink: node click", function (event) {
       if (event && event.preventDefault) { event.preventDefault(); }
+      // It stops the click so a link inside a row does not also act on the row.
       if (event && event.stopPropagation) { event.stopPropagation(); }
-      if (targetOpener) { targetOpener(kind, id, node); }
+      // A part of this screen needs no host.
+      if (kind === "here") { showAnchor(id); return; }
+      let name = "";
+      try { name = project ? decodeURIComponent(project) : ""; } catch (err) { name = ""; }
+      if (targetOpener) { targetOpener(kind, id, node, name); }
     });
     return node;
   }
@@ -1727,7 +1784,7 @@
     };
     for (let hit = TARGET_MARK.exec(rest); hit; hit = TARGET_MARK.exec(rest)) {
       addPlain(rest.slice(0, hit.index));
-      pieces.push(targetLink(hit[1], hit[2], hit[3]));
+      pieces.push(targetLink(hit[1], hit[2], hit[3], hit[4], hit[5]));
       rest = rest.slice(hit.index + hit[0].length);
     }
     // No markup after all (a "](" in ordinary words): the path linker alone decides.
@@ -2993,7 +3050,7 @@
 
   root.SaropaKit = {
     guard: guard, guardTick: guardTick, listen: listen, showError: showError,
-    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain,
+    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, showAnchor: showAnchor,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

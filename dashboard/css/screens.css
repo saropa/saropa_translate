@@ -1171,7 +1171,7 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
 /* Copy Path sits beside its opener (kit.withCopyPath). Fix: display: contents made the pair vanish as a box, so the
    two buttons took the parent's gap and drifted apart or wrapped separately. inline-flex with gap 0 keeps them one
    joined control and one item of the parent's row; the twin is icon-only. */
-.kit-copy-pair { display: inline-flex; gap: 0; align-items: center; }
+.kit-copy-pair { display: inline-flex; gap: 0; align-items: center; position: relative; /* anchors the hidden label and status so they never widen the page */ }
 .kit-copy-pair[hidden] { display: none; }
 /* The twin's label and its outcome status are read by a screen reader only (the twin is icon-only; same recipe as .sr-only). */
 .kit-copy-label, .kit-copy-status {
@@ -1182,3 +1182,6 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* A part of the screen a "[words](here:id)" link brought the person to: a short highlight so the eye finds it. */
+.kit-anchor-flash { outline: 2px solid var(--screen-link); outline-offset: 2px; transition: outline-color 0.4s; }

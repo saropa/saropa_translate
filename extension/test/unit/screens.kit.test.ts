@@ -161,6 +161,26 @@ describe("Copy Path beside an opener", () => {
     assert.equal(opens[1].copy, undefined);
   });
 
+  it("the twin's accessible name carries the opener's own name, and a second click keeps its check for a full window", () => {
+    const l = audit();
+    l.posted.length = 0;
+    const send = (m: object) => (l.win.SaropaScreen as { send(m: object): void }).send(m);
+    const pair = l.kit.button({ label: "Open", ariaLabel: "Open report.md", copyPath: true, onClick: () => send({ type: "openRef", ref: "tok2" }) });
+    l.screen.appendChild(pair);
+    const twin = pair.querySelectorAll("button").filter((b: FakeElement) => b.getAttribute("title") === "Copy Path")[0];
+    // Many rows on one screen: the name says which file's path the twin copies (the title stays short).
+    assert.equal(twin.getAttribute("aria-label"), "Copy Path: Open report.md");
+    const glyph = () => twin.querySelectorAll(".codicon")[0];
+    twin.click();
+    l.win.advance(1000);
+    twin.click();
+    // The first click's timer (due at 1.5 s) must not reset the icon 0.5 s after the second click.
+    l.win.advance(1000);
+    assert.ok(/codicon-check/.test(String(glyph().className)), "the first click's timer reset the second click's check");
+    l.win.advance(1000);
+    assert.ok(/codicon-copy/.test(String(glyph().className)), "icon did not swap back after the second window");
+  });
+
   it("the twin drops any message but the opener's open, so it can never do the opener's other work", () => {
     const l = audit();
     l.posted.length = 0;
