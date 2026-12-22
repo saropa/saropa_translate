@@ -72,6 +72,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
@@ -83,6 +84,7 @@ if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
 
 import data_paths  # noqa: E402 - tells a bundled copy from a checkout
+import node_deps  # noqa: E402 - installs extension/node_modules when missing or stale
 import publish_console as console  # noqa: E402
 import publish_flow as flow  # noqa: E402
 import publish_log  # noqa: E402
@@ -126,8 +128,29 @@ def _show(check: flow.Check, problems: list[str]) -> None:
         console.say("ok", check.name)
 
 
+# Files the compile (tsc) and the package/upload (vsce) need, relative to extension/; one source for both.
+_NODE_REQUIRED = (Path("node_modules") / "typescript" / "bin" / "tsc",
+                  flow.VSCE.relative_to(flow.EXTENSION))
+
+
+def _ensure_node_deps(run: console.Run) -> None:
+    """Install extension/node_modules when missing, empty or stale, before any step that needs it.
+
+    Why here: every mode compiles or packages, and the old failure ("run npm ci") made the owner type
+    the fix. The logic lives in ``node_deps`` (skips when current); a failure asks Ignore, Retry, Abort.
+    """
+    run.attempt(
+        "dependencies",
+        lambda: node_deps.ensure(flow.EXTENSION, tuple(p.as_posix() for p in _NODE_REQUIRED),
+                                 publish_log.logs_root() / datetime.now().strftime("%Y%m%d")),
+        fix=f"fix the npm error above, or run npm ci in {flow.EXTENSION} by hand, then press R",
+        ignore_effect="the compile, tests and package that need node_modules fail next, with their own message")
+
+
 def preflight(run: console.Run, plan: flow.Plan, version: str | None) -> None:
     """Every check at once, then Ignore, Retry or Abort for each one that failed."""
+    # Before the tool check, which would otherwise report the missing vsce this step installs.
+    _ensure_node_deps(run)
     run.begin("preflight")
     try:
         found = flow.preflight(plan, version)
@@ -380,6 +403,8 @@ def tests_only(version: str | None, skip_open_vsx: bool) -> int:
     # Without a console a failure is recorded and named in the summary; nothing follows it.
     run = console.Run(("tests",), no_console="ignore")
     try:
+        # The npm suite is skipped without node_modules, so install first or the "full suite" is not full.
+        _ensure_node_deps(run)
         _build_step(run, "tests", "test", "nothing else runs; the summary names the failure")
     except (console.Aborted, KeyboardInterrupt) as stop:
         # Ctrl+C or Abort gets the same summary as the other modes.
