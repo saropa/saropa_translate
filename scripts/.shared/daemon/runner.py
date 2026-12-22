@@ -75,8 +75,11 @@ MAX_OUT_CHARS = 4_000_000
 MAX_JSON_CHARS = 512_000
 # The flag Compare Models, the speed test and trials need beside the variable (bench/gates.py).
 I_SAID_RUN_IT = "--i-said-run-it"
-# Kinds whose child gets the go-ahead flag as well as the variable.
-BENCH_KINDS = frozenset({schema.KIND_COMPARE, schema.KIND_SPEED_TEST, schema.KIND_TRIAL})
+# Kinds whose child gets the go-ahead flag as well as the variable. Only commands whose parser declares the flag
+# (bench_run, bench_speed) belong here. Fix: KIND_TRIAL was listed, but ``engines trial`` has no such option, so every
+# trial job died with "unrecognized arguments: --i-said-run-it" (exit 2). A trial is still gated: the owner-go
+# variable is set for its child by job_env, and the flag adds nothing the variable does not already enforce.
+BENCH_KINDS = frozenset({schema.KIND_COMPARE, schema.KIND_SPEED_TEST})
 # Go-aheads that set the variable for the child (plan 5.7): a click, or a terminal that had it set at submission.
 # A schedule's job runs through GoAhead.owner_job (gate.py) and an agent's waits for Allow This Run.
 GO_CONSENTS = frozenset({schema.CONSENT_CLICK, schema.CONSENT_TERMINAL})

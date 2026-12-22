@@ -42,6 +42,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 ### Fixed
 
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
+- Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
 
 ---
 
