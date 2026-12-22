@@ -15,7 +15,7 @@ from hub.locale_tags import language_of
 from hub.spans import IcuBlock, Parsed, Run, Span, SpanParseError, parse
 
 from .findings import Finding, ValidateContext, finding
-from .passthrough import is_invariant_term
+from .passthrough import is_invariant_term, only_units
 
 # Plan 3.10 soft rule: length ratio outside 0.3-3.0.
 RATIO_MIN, RATIO_MAX = 0.3, 3.0
@@ -96,6 +96,10 @@ def has_words(english: str, profile: str) -> bool:
                 return True
             elif isinstance(item, Run) and _WORD_CHAR.search(item.text):
                 words.append(item.text)
+    # Fix: "{count} ms" or two unit runs ("{a} GB / {b} GB") counted as words, so the write gate refused the
+    # identical answer the ladder accepts. Units alone are nothing that must differ from the English.
+    if only_units(" ".join(words)):
+        return False
     return bool(words) and not (len(words) == 1 and is_invariant_term(words[0]))
 
 

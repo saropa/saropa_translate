@@ -20,9 +20,11 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from hub.engines import settings as es  # noqa: E402
+from hub.engines import base as eb  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
+from hub.memory import echoes as echoes_module  # noqa: E402
 from hub.memory.echoes import EchoStore  # noqa: E402
 from hub.translate import holding, holding_store as hs, runner  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
@@ -202,6 +204,41 @@ class EchoAfterGateTests(_Case):
         echoes, sid, (outcome, _) = self._settle("c", "Fenster schliessen")
         self.assertEqual(outcome, runner.WRITTEN)
         self.assertTrue(echoes.accepted(sid, ENGLISH["c"]))
+
+
+class EchoSurvivesStopTests(_Case):
+    """A stop between staging and writing must not lose the ladder's acceptance."""
+
+    def _staged_echo(self):
+        """Stage an accepted identical answer, then forget everything held in memory (the process stopped)."""
+        result = eb.TranslateResult(status=eb.OK, value=ENGLISH["c"], findings=[], attempts=2,
+                                    reason=None, timings={}, meta={"echo_accepted": "1"})
+        item = self.plan(["c"]).items[0]
+        [(row_id, _why)] = holding.stage(self.store, self.project, [(item, result)], "run-stop")
+        # A new process starts with no provisional acceptances.
+        echoes_module._PROVISIONAL.clear()
+        return row_id, StringId(item.ref.path, "c", "de"), EchoStore.for_project(self.project.root)
+
+    def test_resumed_row_is_written_and_remembered(self):
+        """The acceptance travels with the staged row, so recovery writes it instead of parking it."""
+        row_id, sid, echoes = self._staged_echo()
+        # Nothing permanent before the text is written.
+        self.assertFalse(echoes.accepted(sid, ENGLISH["c"]))
+        done = holding.recover(self.project, self.store, "run-resume")
+        end_run("run-resume")
+        self.assertEqual([outcome for _r, outcome, _ in done], [runner.WRITTEN])
+        self.assertEqual(self.store.get(row_id).state, hs.MIGRATED)
+        self.assertEqual(wp.locale_values(self.project, "de")["c"], ENGLISH["c"])
+        self.assertTrue(echoes.accepted(sid, ENGLISH["c"]))
+
+    def test_resumed_row_the_gate_refuses_is_not_remembered(self):
+        """The text on disk changed while stopped: the row is stale and leaves no echo."""
+        row_id, sid, echoes = self._staged_echo()
+        (self.project.root / "l10n/bundle.l10n.de.json").write_text('{"b": "Speichern", "c": "Fenster zu"}', encoding="utf-8")
+        holding.recover(self.project, self.store, "run-resume")
+        end_run("run-resume")
+        self.assertEqual(self.store.get(row_id).state, hs.STALE)
+        self.assertFalse(echoes.accepted(sid, ENGLISH["c"]))
 
 
 if __name__ == "__main__":

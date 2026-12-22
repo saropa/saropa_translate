@@ -79,7 +79,7 @@ from hub.validate.format import has_words
 from hub.validate.icu import outside_case
 from hub.validate.edge_repair import repair_output
 from hub.validate.leaks import strip_control_tokens
-from hub.validate.passthrough import is_invariant_term, is_latin_locale
+from hub.validate.passthrough import is_invariant_term, is_latin_locale, only_units
 
 # Words of this many letters or more make a text worth translating (the same bar as ``script.english_leftover``).
 _WORD_RE = re.compile(r"[^\W\d_]{4,}")
@@ -418,13 +418,17 @@ class LadderEngine:
 
     # -- one unit ---------------------------------------------------------------
     def _unit(self, req: TranslateRequest, unit: units.Unit, modes: md.ModeConfig, ctx: ValidateContext,
-              tally: _Tally, *, allow_split: bool = True, part: bool = False) -> _Outcome:
+              tally: _Tally, *, allow_split: bool = True, part: bool = False,
+              whole_text: str | None = None) -> _Outcome:
         """Steps 1-4 for one unit; returns the passing outcome or the last failing one.
 
         *part* marks a line or sentence of a split unit: like an ICU branch (a unit
         with a path), it is one part of the whole message, which its prompt
-        then shows as reference (``TranslateRequest.show_whole``).
+        then shows as reference (``TranslateRequest.show_whole``). *whole_text* is
+        the text a line or sentence was cut from, for the echo word count.
         """
+        # A unit that was not cut is its own whole.
+        whole_text = unit.text if whole_text is None else whole_text
         # Nothing to translate (only spans and punctuation): code keeps it as it is.
         if not unit.needs_model:
             return _Outcome(unit.text)
@@ -441,7 +445,8 @@ class LadderEngine:
             return second
         # Two separate asks (the second naming the defect) both returned the English: in a Latin-script language
         # that is the word's real translation, not a failure, so it is accepted instead of climbing further.
-        if req.echo_twice and _echo_twice(first, second, unit.text, ctx):
+        # Fix: counted per piece, "Try again." of a longer string passed the short-text rule and stayed English.
+        if req.echo_twice and _echo_twice(first, second, whole_text, ctx):
             tally.echo_accepted = True
             return _Outcome(second.text, second.findings, [], second.raw, second.encoded, second.repairs)
         last = second
@@ -485,7 +490,9 @@ class LadderEngine:
             part_unit = units.Unit(unit.path, items, "", "", unit.hint)
             # Each piece is a part of the whole message (part=True), so its prompt can show it. A long line
             # may still be split into sentences; a sentence is never split again.
-            piece = self._unit(req, part_unit, modes, ctx, tally, allow_split=by_line, part=True)
+            # The whole text goes down too, so a short sentence is not accepted in English on its own length.
+            piece = self._unit(req, part_unit, modes, ctx, tally, allow_split=by_line, part=True,
+                               whole_text=whole_text)
             if not piece.passed:
                 return piece
             parts.append(piece.text)
@@ -710,15 +717,19 @@ def _english_copy(english: str, value: str) -> bool:
 def _echo_exempt(text: str, ctx: ValidateContext) -> bool:
     """True when *text* is the same in every language, so an identical answer is right and never a copy.
 
-    Three shapes: nothing but placeholders, numbers and punctuation ("x{multiplier}", "{0}%"); an acronym, code
-    or measurement (``is_invariant_term``); and a listed do-not-translate term (a brand or a person's name the
+    Four shapes: nothing but placeholders, numbers and punctuation ("x{multiplier}", "{0}%"); nothing but
+    placeholders and unit symbols ("{n} GB", "{count} ms"); an acronym, code or measurement (``is_invariant_term``); and a listed do-not-translate term (a brand or a person's name the
     project keeps as written). A short real word ("Add", "Yes") is none of these: it goes through the
     two-ask rule (``_echo_twice``, Latin script only) and stays parked elsewhere. ``script.wrong`` and parity
     checks still judge the answer.
     """
     # Placeholder names are code, not words: "x{multiplier}" has nothing to translate. A run of two letters
     # is a word ("OK", "Add"); a lone letter ("x", "%") is a symbol.
-    if not _ANY_WORD_RE.search(_PLACEHOLDER_RE.sub(" ", text)):
+    bare = _PLACEHOLDER_RE.sub(" ", text)
+    if not _ANY_WORD_RE.search(bare):
+        return True
+    # Fix: a unit symbol is two letters, so the word test above parked "{count} ms"; units are not words.
+    if only_units(bare):
         return True
     if is_invariant_term(text):
         return True
@@ -726,13 +737,14 @@ def _echo_exempt(text: str, ctx: ValidateContext) -> bool:
     return any(term.strip().casefold() == wanted for term in ctx.dnt_terms)
 
 
-def _echo_twice(first: _Outcome, second: _Outcome, unit_text: str, ctx: ValidateContext) -> bool:
+def _echo_twice(first: _Outcome, second: _Outcome, whole_text: str, ctx: ValidateContext) -> bool:
     """True when two separate asks both returned the English and nothing else was wrong with the answer.
 
     Why: one identical answer may be a lazy model, but the same answer after a retry that named the defect is
     the model's settled view, and in a Latin-script language a word or two ("Standard", "Messenger", "Name")
     is often truly the same. Kept strict: Latin script only (a non-Latin language must write its own script),
-    fewer than ``ECHO_MAX_WORDS`` words (a sentence kept in English is untranslated), and ENGLISH_COPY must be
+    fewer than ``ECHO_MAX_WORDS`` words (a sentence kept in English is untranslated), counted on *whole_text*,
+    the text before it was cut into lines or sentences, and ENGLISH_COPY must be
     the only problem with no hard finding, so parity, script, ICU and runaway failures still park.
     """
     for outcome in (first, second):
@@ -740,7 +752,7 @@ def _echo_twice(first: _Outcome, second: _Outcome, unit_text: str, ctx: Validate
             return False
         if any(f.severity == HARD for f in outcome.findings):
             return False
-    return is_latin_locale(ctx.locale) and len(unit_text.split()) < ECHO_MAX_WORDS
+    return is_latin_locale(ctx.locale) and len(whole_text.split()) < ECHO_MAX_WORDS
 
 
 def _lang(locale: str, override: str | None = None) -> str:
