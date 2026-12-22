@@ -62,6 +62,7 @@ _BY_CHECK: dict[str, str] = {
     "length.ratio": GARBAGE, "length.blowup": GARBAGE, "label.infinitive": GARBAGE,
     "dnt.count": BRAND,
     "script.variant": SCRIPT, "script.foreign_letters": SCRIPT, "script.wrong": SCRIPT,
+    "script.fullwidth_punct": SCRIPT,
     # Garble checks ported from the contacts value gate (validate/garble.py): damage is "garbage",
     # English kept in the value is "english_left", so the Problems tab groups them with their kin.
     "encoding.mojibake": GARBAGE, "leak.commentary": GARBAGE, "leak.code": GARBAGE, "loop.doubled": GARBAGE,

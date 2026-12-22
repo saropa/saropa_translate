@@ -448,3 +448,30 @@ def english_leftover(en_text: str, value_text: str, locale: str, project: str | 
         return [finding("english.leftover", f"{len(kept)} of {len(en_words)} English words kept: "
                         + ", ".join(sorted(kept)[:8]), expected=len(en_words), actual=len(kept))]
     return []
+
+
+# Fullwidth ASCII variants (U+FF01-FF5E, the CJK-width copies of ! to ~), the ideographic space and the ideographic
+# full stop U+3002 (a model's full stop at the end of a Bengali sentence). They are
+# normal punctuation only in Japanese and Chinese; in any other language they are a model's stray CJK habit.
+FULLWIDTH_PUNCT = re.compile("[\uff01-\uff5e\u3000\u3002]")
+# Languages whose own punctuation lives in the fullwidth block, so the check never judges them.
+FULLWIDTH_OK = frozenset({"ja", "zh"})
+
+
+def fullwidth_punct(english: str, value: str, locale: str) -> list[Finding]:
+    """script.fullwidth_punct (soft): a fullwidth punctuation mark in a language that does not write it.
+
+    Why: models used for Hindi, Bengali, Bulgarian and Greek wrote ``，`` and ``（）`` where the language uses
+    ``,`` and ``()``. The raw texts are compared, so a mark the English itself carries is not a defect. The rule
+    repair ``normalize_fullwidth_punct`` clears it, so the check is soft: it routes the row to that repair and
+    never blocks a write.
+    """
+    # Japanese and Chinese write these marks as ordinary punctuation.
+    if _language(locale) in FULLWIDTH_OK:
+        return []
+    marks = [c for c in FULLWIDTH_PUNCT.findall(value) if c not in english]
+    if not marks:
+        return []
+    shown = " ".join(f"U+{ord(c):04X}" for c in dict.fromkeys(marks))
+    return [finding("script.fullwidth_punct", f"fullwidth punctuation in {locale}: {shown}",
+                    expected=0, actual=len(marks))]

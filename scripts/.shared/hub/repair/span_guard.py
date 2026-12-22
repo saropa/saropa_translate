@@ -31,7 +31,7 @@ from functools import lru_cache
 
 from hub.spans import brand_list
 
-from . import brand_fix, code_token_fix, gloss_fix, label_tail_fix, label_verb_fix, placeholder_extra_fix, rule_common
+from . import brand_fix, code_token_fix, fullwidth_fix, gloss_fix, label_tail_fix, label_verb_fix, placeholder_extra_fix, rule_common
 from .fixes import _parse_pair
 
 # One piece of text for the diff: a run of word characters, a run of whitespace, or one other character. Diffing
@@ -55,6 +55,8 @@ _MAX_EDITS = {
     brand_fix.BRAND_REMOVE: 1,
     label_verb_fix.LABEL_INFINITIVE: 3,
     gloss_fix.REMOVE_GLOSS: 4,
+    # A value may hold several marks; each is one edit, and a few more than the other rules is still one defect.
+    fullwidth_fix.NORMALIZE_FULLWIDTH: 8,
     code_token_fix.CODE_NAME: 4,
     code_token_fix.COMMAND_WORDS: 6,
 }
@@ -236,6 +238,15 @@ def _command_words(english: str, before: str, after: str, edits) -> str | None:
     return None
 
 
+def _fullwidth(english: str, before: str, after: str, edits) -> str | None:
+    """Only fullwidth marks replaced by ASCII punctuation, with at most the spaces the fullwidth glyph implied."""
+    for _, _, removed, inserted in edits:
+        # Every difference must start from a fullwidth mark in the old text and end in ASCII punctuation or spaces.
+        if not fullwidth_fix.FULLWIDTH_PUNCT.search(removed) or re.search(r"[^\s!-/:-@\[-`{-~]", inserted):
+            return "an edit is not a fullwidth mark replaced by ordinary punctuation"
+    return None
+
+
 # The shape check of each rule kind. A kind without an entry is not a rule repair and is not judged here.
 _SHAPES = {
     placeholder_extra_fix.EXTRA_PLACEHOLDER: _extra_placeholder,
@@ -244,6 +255,7 @@ _SHAPES = {
     brand_fix.BRAND_REMOVE: _brand_remove,
     label_verb_fix.LABEL_INFINITIVE: _infinitive,
     gloss_fix.REMOVE_GLOSS: _gloss,
+    fullwidth_fix.NORMALIZE_FULLWIDTH: _fullwidth,
     code_token_fix.CODE_NAME: _code_name,
     code_token_fix.COMMAND_WORDS: _command_words,
 }
@@ -270,4 +282,7 @@ def violation(kind: str, english: str, before: str, after: str, locale: str = ""
         found = _brand_restore(english, before, after, edits, terms)
     else:
         found = shape(english, before, after, edits)
-    return found or structure_violation(english, before, after)
+    # Fix: the fullwidth rule changes bracket balance by design (a lopsided "(...）" becomes "(...)"), so its result
+    # is compared with the old value written with ASCII twins, which still exposes any spacing the rule added.
+    base = fullwidth_fix.ascii_twin_text(before) if kind == fullwidth_fix.NORMALIZE_FULLWIDTH else before
+    return found or structure_violation(english, base, after)

@@ -53,7 +53,9 @@ PLAN_SOFT = ("length.ratio", "script.wrong", "english.leftover", "loop.repeat", 
              # Added after the plan: the owner's "extra form is noted" ruling.
              "icu.categories_extra",
              # Added after the plan: garble checks ported from the contacts value gate.
-             "loop.doubled", "label.sentence", "label.alternatives", "english.bracketed", "english.word_kept")
+             "loop.doubled", "label.sentence", "label.alternatives", "english.bracketed", "english.word_kept",
+             # Added after the plan: fullwidth punctuation outside Japanese and Chinese.
+             "script.fullwidth_punct")
 
 
 class CheckIdTests(unittest.TestCase):

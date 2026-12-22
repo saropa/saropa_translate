@@ -100,7 +100,7 @@ Fixed ids, in this order. W2-13 maps each validator check to one:
 | `garbage` | `empty`, `residue.mask`, `residue.qmark`, `leak.prompt`, `leak.think_token`, `tag.invented`, `invented.phrase`, `known_bad`, `encoding.mojibake`, `leak.commentary`, `leak.code`, `loop.echo` (a word said twice in a row where the English says it once), `loop.run` (the same words said three or more times), `loop.adjacent` (a word said twice in a row, at any share of the text, where the English does not); warnings: `loop.repeat`, `loop.doubled`, `length.ratio`, `label.infinitive`, `label.sentence`, `label.alternatives` |
 | `short_label` | `label.suspicious` (warning): the old short-label rule, dismissable with `findings accept` |
 | `brand_changed` | `dnt.count`, `parity.count` (span kind `dnt`) |
-| `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong` (warning) |
+| `script_wrong` | `script.variant`, `script.foreign_letters`, `script.wrong`, `script.fullwidth_punct` (warning) |
 | `outdated` | `text.outdated` (warning): the English changed since the translation last changed (see "Outdated texts") |
 | `missing` | (no check: no translation) |
 | `unused` | (no check: no code uses the English) |

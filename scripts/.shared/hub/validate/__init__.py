@@ -188,6 +188,8 @@ def validate(english: str, value: str, ctx: ValidateContext) -> list[Finding]:
     hard = [f for f in hard if f.severity == HARD]
     soft += _format.length_ratio(english, value)
     soft += _script.wrong_script(tr_text, ctx.locale, en_text, ctx.project, english, value)
+    # Raw texts: the mark is judged wherever it sits, also beside a placeholder.
+    soft += _script.fullwidth_punct(english, value, ctx.locale)
     soft += _script.english_leftover(en_text, tr_text, ctx.locale, ctx.project, english, value)
     soft += _format.label_infinitive(english, value, ctx.locale)
     # Doubled-word and label shape checks read the text as one run: plural branches joined into it

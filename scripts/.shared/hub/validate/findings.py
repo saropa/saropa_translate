@@ -141,6 +141,8 @@ SOFT_IDS: tuple[str, ...] = (
     "icu.categories_extra",
     # Ported from the contacts value gate (garble.py), appended last like the others.
     "loop.doubled", "label.sentence", "label.alternatives", "english.bracketed", "english.word_kept",
+    # Fullwidth punctuation in a language that does not write it; cleared by a rule repair.
+    "script.fullwidth_punct",
 )
 # Check id -> severity. The one place a severity is decided, so a finding
 # can never carry a severity that disagrees with its id.

@@ -158,6 +158,8 @@
   "mcp.check.english.bracketed.fix": "Remove the bracketed English, unless it is a name that is meant to stay.",
   "mcp.check.english.word_kept.what": "The one-word English label was kept as an English word beside the translation.",
   "mcp.check.english.word_kept.fix": "Remove the English word, or add it to the project's do-not-translate terms if it must stay.",
+  "mcp.check.script.fullwidth_punct.what": "A fullwidth punctuation mark (such as the CJK comma or brackets) was written in a language that uses the ordinary one.",
+  "mcp.check.script.fullwidth_punct.fix": "Replace it with the ordinary mark and the spacing the language uses; the repair does this by itself.",
   "mcp.check.newline.escaped.what": "A line break was typed as backslash and n, so the app shows those characters.",
   "mcp.check.newline.escaped.fix": "Put a real line break where the English has one, or translate the string again.",
   "mcp.check.tag.invented.what": "The value has a tag the English does not have (for example a translated tag name or a model token such as <0x0A>).",
