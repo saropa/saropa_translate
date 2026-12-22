@@ -1458,7 +1458,7 @@
           // so the notice is never a dead end. One click allows (owner ruling): the click sends the button's
           // one-click token, and only a real click (event.isTrusted) sends it. The busy look shows at once.
           // Fix (UX redesign 5.2): gray always; as the blue "action" kind it competed with the headline's primary.
-          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "secondary", busyOnClick: true,
+          n.approve && n.approveToken ? kit.button({ label: t("problems.notice.approve"), kind: "secondary", icon: "check", busyOnClick: true,
             onClick: function (event) {
               if (event && event.isTrusted === false) { kit.clearBusy(parts.notice); return; }
               ctx.confirm(n.approveToken);
@@ -1466,7 +1466,7 @@
           // The button that clears the line (UX redesign W6: Show It opens the model run this action waits for).
           n.fix ? kit.fixButton(n.fix, ctx) : null,
           // A failed approval change keeps its log reachable (the run bar is gone by now).
-          n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          n.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(n.logRef); } }) : null,
           kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss"); })
         ]), n.tone));
@@ -1498,10 +1498,10 @@
         kit.status({ level: kit.level(u.tone), compact: true }).node,
         u.subject ? el("bdi", { class: "pr-undo-subject kit-muted", text: u.subject }) : null,
         el("span", { class: "pr-notice-text", text: u.text }),
-        kit.button({ label: u.busy ? t("kit.undo.undoing") : t("problems.notice.undo"), kind: "secondary", busyOnClick: false,
+        kit.button({ label: u.busy ? t("kit.undo.undoing") : t("problems.notice.undo"), kind: "secondary", icon: "discard", busyOnClick: false,
           disabled: Boolean(u.busy), onClick: function () { ctx.op("undo", { id: u.id }); } }),
         // A failed Undo keeps its log one click away.
-        u.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+        u.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
           onClick: function () { ctx.openRef(u.logRef); } }) : null,
         kit.iconButton("close", t("problems.notice.dismiss"), function () { ctx.op("dismiss", { id: u.id }); })
       ]), u.tone);
@@ -1818,7 +1818,7 @@
         children.push(el("div", { class: "pr-line", role: "status" }, [
           kit.status({ level: "problem", compact: true }).node,
           el("span", { class: "pr-text", text: t("problems.failed.failed_line", { reason: f.error || "" }) }),
-          f.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          f.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(f.logRef); } }) : null,
           // Fix (every problem fixable): a report that could not be made had Open Log only; a new check makes it again.
           retryButton()]));
@@ -1924,9 +1924,9 @@
       if (h.state === "failed" || h.error) {
         children.push(el("div", { class: "pr-line", role: "status" }, [
           el("span", { class: "pr-text", text: t("problems.brief.list_failed", { reason: h.error || "" }) }),
-          h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(h.logRef); } }) : null,
-          kit.button({ label: t("problems.brief.refresh"), kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]));
+          kit.button({ label: t("problems.brief.refresh"), kind: "secondary", icon: "refresh", onClick: function () { ctx.send({ type: "refresh" }); } })]));
       }
       if (moved) {
         children.push(el("p", { class: "kit-muted", text: tp("problems.guided.moved", moved) }));
@@ -2022,7 +2022,7 @@
         reload
           ? kit.button({ label: t("problems.outdated.reload"), kind: "secondary", icon: "refresh", busyOnClick: false,
             onClick: function () { ctx.command("workbench.action.reloadWindow"); } })
-          : kit.button({ label: t("problems.brief.refresh"), kind: "secondary", onClick: function () { ctx.send({ type: "refresh" }); } })]), "warn");
+          : kit.button({ label: t("problems.brief.refresh"), kind: "secondary", icon: "refresh", onClick: function () { ctx.send({ type: "refresh" }); } })]), "warn");
     }
 
     /** The status level of a flow: an error is a problem; texts waiting on the developer or left for the AI tool ask attention. */
@@ -2133,7 +2133,7 @@
         kids.push(kit.fixButton({ label: t("problems.copy_path"), copy: n.path }, {}));
       }
       if (n.logRef) {
-        kids.push(kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
+        kids.push(kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(n.logRef); } }));
       }
       // Every warning and error has its fix in the same line (style guide 7.11).
       // A flow's own line (Fix This Language) sends its language instead of a brief's key and has no close button.
@@ -2504,7 +2504,7 @@
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
           kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadAll", { retry: true }); } }),
-          all.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          all.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(all.logRef); } }) : null
         ]), "attention"));
       }
@@ -2521,7 +2521,7 @@
           // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
           kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadLanguage", { locale: failed.locale, retry: true }); } }),
-          failed.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", busyOnClick: false,
+          failed.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
             onClick: function () { ctx.openRef(failed.logRef); } }) : null
         ]), "attention"));
       }
@@ -3897,7 +3897,7 @@
       // The ticked rows in one file for an AI (R-P2), named with their number; read only, so never blocked.
       buttons.push(kit.button({ label: tp("problems.bulk.export", chosen.length), icon: "export", onClick: function () { ctx.op("export", { ids: ids(chosen) }); } }));
       kit.append(parts.actions, [el("span", { class: "pr-selected", text: tp("problems.bulk.selected", chosen.length) })].concat(buttons, [
-        kit.button({ label: t("problems.bulk.clear"), kind: "secondary", busyOnClick: false, onClick: function () { parts.list.clear(); } })],
+        kit.button({ label: t("problems.bulk.clear"), kind: "secondary", icon: "clear-all", busyOnClick: false, onClick: function () { parts.list.clear(); } })],
         // The last export's result line stays in view while rows are ticked.
         exportResult()));
     }

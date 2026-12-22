@@ -496,7 +496,7 @@
         // Style guide 7.11: a red read failure carries the act that clears it. `true` forces the read
         // even though the filters are unchanged (askPast skips a repeat of the same question otherwise).
         // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "secondary", busyOnClick: false, onClick: function () { askPast(true); } }));
+        p.pastStatus.appendChild(kit.button({ label: t("review.past.retry"), kind: "secondary", icon: "refresh", busyOnClick: false, onClick: function () { askPast(true); } }));
         if (r.logRef) { p.pastStatus.appendChild(logButton(r.logRef)); }
       }
       // An empty answer is a plain fact, not a green success.
@@ -593,7 +593,7 @@
         say("problem", r.error);
         // The red failure carries its fix: read the same backup again (7.11).
         // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", busyOnClick: false, onClick: function () {
+        p.restoreStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", icon: "refresh", busyOnClick: false, onClick: function () {
           restoreAsked = r.run;
           ctx.op("restoreOpen", { run: r.run });
         } }));
@@ -693,7 +693,7 @@
       if (sing.error) {
         kit.append(p.singularStatus, [kit.status({ level: "problem" }).node, el("span", { text: sing.error })]);
         // The failure carries its fix: read the same backup again, and the log for the full reason (7.11).
-        p.singularStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", busyOnClick: false,
+        p.singularStatus.appendChild(kit.button({ label: t("review.restore.retry"), kind: "secondary", icon: "refresh", busyOnClick: false,
           onClick: function () { restoreAsked = r.run; ctx.op("restoreOpen", { run: r.run }); } }));
         if (sing.logRef) { p.singularStatus.appendChild(logButton(sing.logRef)); }
       }
@@ -856,7 +856,7 @@
       kit.listen(p.nSince, "change", "review buildNarrow: p.nSince change", function () { send("since", p.nSince.value); });
       p.nCheck = el("select", { class: "review-narrow-select", "aria-label": t("review.narrow.check") });
       kit.listen(p.nCheck, "change", "review buildNarrow: p.nCheck change", function () { send("check", p.nCheck.value); });
-      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", busyOnClick: false, onClick: function () { send("clear", true); } });
+      p.nClear = kit.button({ label: t("review.narrow.clear"), kind: "secondary", icon: "clear-all", busyOnClick: false, onClick: function () { send("clear", true); } });
       // Each row of filters is captioned with the groups it acts on. Fix: one sentence ("Approved and locked
       // texts follow the first two. The newer-check group follows the last two.") made the reader count
       // controls to understand it.

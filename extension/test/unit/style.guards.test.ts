@@ -831,15 +831,21 @@ describe("native look (style guide 5.2, 5.3)", () => {
     }
   });
 
-  // Owner: "many bordered buttons of equal weight". A row's non-primary button is drawn as a text action.
-  it("a button inside a list row is a text action: no fill, the link color", () => {
-    // The rule's selector is ":is(.kit-row, ...) .btn:not(.btn-primary)"; the reader splits it at commas, so the
-    // parts are joined again before matching.
-    const row = rules().find((r) => /\.kit-row\b[^{]*\.btn:not\(\.btn-primary\)$/.test(r.selectors.join(", ")));
+  // Owner: "many bordered buttons of equal weight", then "adjacent link text is hard to read". A row's non-primary,
+  // non-link button is a quiet button: no fill at rest, the foreground color (never the link color), toolbar hover.
+  it("a button inside a list row is a quiet button: no fill, the foreground color, toolbar hover", () => {
+    // The rule's selector is ":is(.kit-row, ...) .btn:not(.btn-primary):not(.btn-link)"; the reader splits it at
+    // commas, so the parts are joined again before matching. The hover rule shares the prefix and ends in ":hover:enabled".
+    const joined = (r: CssRule): string => r.selectors.join(", ");
+    const row = rules().find((r) => /\.kit-row\b[^{]*\.btn:not\(\.btn-primary\):not\(\.btn-link\)$/.test(joined(r)));
     assert.ok(row, "the row action rule exists");
     assert.equal(fillOf(row!.body), "transparent");
-    assert.match(row!.body, /(?:^|;)\s*color\s*:\s*var\(--screen-link\)/);
+    assert.match(row!.body, /(?:^|;)\s*color\s*:\s*var\(--screen-fg\)/);
+    assert.doesNotMatch(row!.body, /--screen-link/, "a quiet button is not link colored");
     assert.match(row!.body, /border-color\s*:\s*transparent/);
+    const hover = rules().find((r) => /\.kit-row\b[^{]*:hover:enabled$/.test(joined(r)));
+    assert.ok(hover, "the row hover rule exists");
+    assert.match(fillOf(hover!.body) ?? "", /^var\(--toolbar-hover-bg\)/);
   });
 
   // Owner: "huge red headlines", "mixed control heights". One type scale, read from tokens.css.

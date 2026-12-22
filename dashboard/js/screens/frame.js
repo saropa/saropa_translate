@@ -358,7 +358,7 @@
         freshness.appendChild(el("span", { class: "screen-checking" }, [kit.spinner(), freshWordsNode]));
         // Stop: ends the check at once, no confirm (a stopped check is harmless and Check Again reruns it). The
         // header then says it was stopped, so the click always has a visible outcome.
-        freshness.appendChild(kit.button({ label: t("kit.header.stop"), icon: "debug-stop", kind: "link", busyOnClick: false,
+        freshness.appendChild(kit.button({ label: t("kit.header.stop"), icon: "debug-stop", kind: "secondary", busyOnClick: false,
           onClick: function () { if (o.onStopCheck) { o.onStopCheck(); } } }));
       } else {
         freshWords = "";

@@ -198,8 +198,22 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
 2. **Secondary** (`.btn-secondary`, the default kind): VS Code's gray secondary button, for every other
    standalone choice. Cancel, Dismiss, Back, Skip and Keep are always secondary.
 3. **Text and icon actions**:
-   - **Inside a list row, a group header or a language row, every button that is not the tab's primary is
-     drawn as text** (link color, no fill, no edge, underlined on hover). Rows never carry boxed buttons.
+   - **Inside a list row, a group header, a language row or the header's status line, every button that is not
+     the tab's primary and is not a link is a quiet button**: no fill and no edge at rest, text in
+     `--screen-fg`, a 16 px icon in `--toolbar-icon-fg`, `--toolbar-hover-bg` on hover, `--toolbar-active-bg`
+     on press, height `--row-height`, padding `0 var(--space-2)`, the usual focus ring. It is the existing row
+     rule in `buttons.css`, not a new class. Rows never carry boxed buttons, and every quiet button carries
+     an icon (Open Log `go-to-file`, Pause `debug-pause`, Stop `debug-stop`, Resume `debug-continue`, Show in
+     Folder `folder-opened`, Copy Path `copy`).
+   - Rules for links versus quiet buttons: (1) a link stays for a disclosure toggle, a lone navigation link
+     on its own line, and any link inside running prose; (2) an action that sits in a row or in a group of
+     two or more adjacent controls is a quiet button; (3) standalone card actions outside rows stay gray
+     secondary; (4) two or more adjacent links in one container are never allowed, so convert the group to
+     quiet buttons; (5) an action that runs something is never a link, and a button that opens a file in
+     the editor carries `go-to-file` while one that opens a tab keeps `arrow-right`.
+   - Open + Copy Path is one paired group (`.kit-copy-pair`, flex, no gap): the opener with icon and label,
+     then Copy Path as an icon-only quiet button whose title and accessible name are "Copy Path"; after a
+     click its icon turns to a check and a live region says "Copied" or "Not copied".
    - Link (`.btn-link`, kind `link`): only an inline Show / Hide / More toggle, an inline count that opens
      the place it names, or a step that only opens another tab or editor (Translate These, Fix {n} Texts in
      Problems). A navigation link carries the `arrow-right` icon and runs nothing on click
