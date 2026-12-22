@@ -93,7 +93,10 @@
     const runIcon = el("span", { class: "run-icon" });
     const runLabel = el("span", { class: "run-label" });
     // Show in Activity: a plain link to the one view of the run (it opens the Activity tab, on any screen).
-    const runShow = kit.button({ label: t("kit.run.show_activity"), kind: "link", busyOnClick: false, onClick: function () {
+    // Fix (style guide 5.2 rule 4): it was a text link right beside Open Log (and its Copy Path twin) and the fix, adjacent
+    // controls of two looks; it is the default button with the arrow now (it only opens Activity). The paused line below
+    // keeps its lone link.
+    const runShow = kit.button({ label: t("kit.run.show_activity"), icon: "arrow-right", busyOnClick: false, onClick: function () {
       if (o.onFix) { o.onFix({ label: t("kit.run.show_activity"), tab: "activity" }); }
     } });
     const runOpenLog = kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file", busyOnClick: false, onClick: function () {
@@ -426,7 +429,10 @@
 
     /** The status level of a run phase: checking while it runs, then ok, problem or (stopped) attention. */
     function phaseLevel(phase) {
-      return { running: "checking", done: "ok", failed: "problem" }[phase] || "attention";
+      // Fix (style guide 7.11): a run the person stopped drew the yellow attention frame with no button that could clear it
+      // (stopping was their own act). It is neutral information now, like the header's stopped-check line; any other
+      // unknown phase still asks for attention.
+      return { running: "checking", done: "ok", failed: "problem", stopped: "neutral" }[phase] || "attention";
     }
 
     /** The bar's status: its phase's, except that a run that ended well and did nothing is attention, not green. */
@@ -609,6 +615,11 @@
       // Activity plan Step 5: a run in the helper's line says so until the helper starts it (or while it is paused there).
       runLabel.textContent = running ? (run.waiting ? queuedLine(run) : t("kit.run.running_line", { label: run.label || "" }))
         : run.phase === "done" && !run.summary ? t("kit.run.done") : runWords(run);
+      // Fix (style guide 7.11): a failed run with no cause button and no log drew only its reason, with nothing to do next.
+      // The sentence names the way on: the button that started the run is still there, so pressing it again retries.
+      if (run.phase === "failed" && !run.fix && !run.log) {
+        runLabel.textContent = runLabel.textContent + " " + t("kit.run.failed_fix");
+      }
       runLabel.hidden = !runLabel.textContent;
       placeRun();
       const fix = fixNode(run);

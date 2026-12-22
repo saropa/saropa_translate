@@ -21,3 +21,96 @@ Tests added: two `--files` scope tests in `scripts/.shared/i18n/tests/test_proje
 Focused results: extension `screens.kit` 79/79, `screens.host` 64/64, `activity.screen` 33/33, `errorReport` 16/16, `review.screen` 57/57, `issues.screen` 39/39, `logs.tab` 16/16, `logs.other` 5/5. `test_project_mode` 32/32 and `test_locale_catalog_check` 29/29 (Python, isolated, one process per file). Two failures belong to other sessions' commits and were not touched: `style.guards` (banned phrase "exit code" in `checks/scheduler.ts`, from 5fd5da15) and `problems.screen` (group header carries two actions after the Keep All button of 92425d22).
 
 UI rule 7.11: the touched lines change buttons only; no warning was added or changed. Existing warnings on Activity, Problems, Review and Issues keep their fixes, enforced by the passing screen tests. A full per-screen listing was not produced.
+
+## Warnings audit
+
+Every warning on Activity, Problems, Review, Issues and the header, with its fix (rule 7.11). Line numbers are in `dashboard/js/screens/` and approximate.
+
+Line numbers are in dashboard/js/screens/ unless a path is given; they are as of this change (+/- a few lines).
+"Fix" is the button name or the plain sentence in the same card. "ok" = fix present and verified in code.
+
+| Screen | Warning | Fix | Source |
+|---|---|---|---|
+| Activity | Row chip "Failed" (problem) | Open Log (+ Copy Path) when the row has a log; cause text in the detail line. NEW: no log and log not gone -> sentence "No log was written... start it again from the screen that began it" | tabs/activity.js:25, 183, 205; extension/src/screens/tabs/activity.ts:240 |
+| Activity | Row note framed "attention" (languages a job skipped) | The note sentence names the act per cause (Allow Changes, Resolve Conflict, Remove Duplicate Texts, open the job's log); links are linkified by the page | tabs/activity.js:193; extension/src/screens/tabs/translate.ts:1291 jobSkipped |
+| Activity | Memory line "refused" (problem) | NEW: sentence (restore a good copy of the memory database file, restart helper) + Open Background Helper button | tabs/activity.js MEMORY_LEVELS, memorySection |
+| Activity | Memory line "writes_stopped" (attention) | NEW: sentence + Open Background Helper button | same |
+| Activity | Memory line "failed" (problem) | NEW: sentence "Restart the background helper..." + Open Background Helper button | same |
+| Activity | Memory "stopped", "unavailable", "unknown", "starting", "ready" | neutral/ok/spinner, not warnings (Translations still run); no fix needed | same |
+| Activity | Held line ("helper stopped, line waits") | Resume Line (blue) | tabs/activity.js:397 |
+| Activity | Row "Waits for Resume Line" / paused / consent waits | neutral rows; Resume / Resume Line / Allow Changes named in the sentence | tabs/activity.js:36 whyLine |
+| Activity | Helper not running line | neutral muted line; says it starts by itself | tabs/activity.js:402 |
+| Activity | Log removed or moved (row) | neutral; remaining logs listed as Open buttons (go-to-file + Copy Path) | tabs/activity.js:142 drawGone |
+| Activity | Note of a click that changed less than asked | neutral muted sentence ("That job has ended...") | tabs/activity.js:296 |
+| Problems | Out-of-date window (alert, attention) | Reload Window (blue) | tabs/problems.js:763 outdatedLine |
+| Problems | Critical block broken/warning (error/warning icon, frame) | Step button of the guided path (Fix N Problems / step), run slot beneath | tabs/problems.js:1040-1064 |
+| Problems | Block "missing" / "unused" (attention) | Translate N link to Translate / Remove Unused (blue) | tabs/problems.js:1070-1102 |
+| Problems | Simple head (attention) | Fix N Problems (blue), Translate link | tabs/problems.js:1190-1204 |
+| Problems | Checker-updated note | neutral frame, no fix needed (the automatic check already re-judged) | tabs/problems.js:782 |
+| Problems | Notice line (tone warn/bad) | Allow Changes (approve) / n.fix button / Open Log; the sentence in extension setNotice calls names the act (e.g. "Press the same button to try again", "Reload the window, then fix again"); a run's own failure also sits on the run bar with Open Log and the cause's fix | tabs/problems.js:1458; extension/src/screens/tabs/problems.ts setNotice calls |
+| Problems | Undo line (tone bad: Not undone) | Undo button stays, Open Log, text says "Edit those texts by hand in For Translators" | tabs/problems.js:1501 |
+| Problems | Plural card (warn) | Fix N Plural Texts button, or Open File + Try Again for skipped files; read-only project gets the by-hand sentence | tabs/problems.js:1700-1731 |
+| Problems | Long texts fold (attention) | per-row Accept This Text with note; sentence on card | tabs/problems.js:1795 |
+| Problems | Bad translations fold (attention) | Remove N Bad Translations | tabs/problems.js:1806 |
+| Problems | Failure line (red, a card's read failed) | Open Log (+ Copy Path) and Try Again; no-log sentence says where the next log appears | tabs/problems.js:1844 failureLine |
+| Problems | Failed-translations note (warn/bad) | sentence names the act in each case (Refresh the screen / Open Report / Paste Fixes again); dismiss is not the fix | tabs/problems.js:1909; extension/src/screens/tabs/problemsFailed.ts:119-215 |
+| Problems | Failed-translations fold (problem/attention) | Copy for AI, Open Report, Paste Fixes, Import Fixes | tabs/problems.js:1938 |
+| Problems | Brief fold / brief note / guided flow (attention, bad) | Fix button of the note (n.fix), Open File, Open Log, Copy Path; guided: Check, Undo Achanges, For Translators | tabs/problems.js:1994, 2170-2192, 2146 |
+| Problems | "Why Fix This Language is off" (warn) | Reload Window (outdated) or Refresh | tabs/problems.js:2062 guidedOffLine |
+| Problems | Texts needing a person (attention fold) | each row names its decision and where (For Translators); conflict cards carry their fix button | tabs/problems.js:2408 |
+| Problems | Broken language files (problem fold) | per-file Fix button; grammar error: sentence says where to look | tabs/problems.js:2373, 2416 |
+| Problems | Removals fold (attention) | unreadable: Try Again; repeats: Choose Another Model + Open Settings | tabs/problems.js:2432-2462 |
+| Problems | Uncut list could not be read (attention) | Try Again + Open Log | tabs/problems.js:2546 |
+| Problems | One language's list could not be read (attention) | Try Again + Open Log | tabs/problems.js:2560 |
+| Problems | Row "not listed / places unknown / held" lines | plain muted information with the way on in words; held rows have Accept / Redo buttons in the row | tabs/problems.js:3262 and row cards |
+| Problems | Missing-language rows (gray not-translated icon) | Translate These (opens Translate) | tabs/problems.js:3421 |
+| Problems | Run failure with no log/cause (kit) | see header/frame row "Run bar failed" | frame.js |
+| Review | Headline (tone warn/bad: texts need a look, held back) | Redo / Fix buttons in the headline; held-back detail sentence says "Redo them, or edit them yourself" | tabs/review.js:790, 805 |
+| Review | Past redos read failure (problem) | Try Again + Open Log | tabs/review.js:495 |
+| Review | Restore preview read failure (problem) | Try Again + Open Log | tabs/review.js:593 |
+| Review | Restore refused (changes not allowed, attention) | Allow Changes button, or sentence "Use Allow Changes at the top of this tab first" | tabs/review.js:604, 707 |
+| Review | Singular restore failure (problem) | Try Again + Open Log | tabs/review.js:695 |
+| Review | Singular needs by hand (neutral) | neutral: sentence + the file as an Open button (go-to-file, Copy Path); no button can write the text | tabs/review.js:680-690 |
+| Review | Restore row statuses (Can restore, Same, Changed, ...) | neutral/ok badges, not warnings | tabs/review.js:556, 643 |
+| Review | Notice (attention/problem), incl. model busy | n.fix (Show It) for model busy; text from the run's cause (line + fix). Gap noted below for no_tool | tabs/review.js:988; extension/src/screens/tabs/review.ts:781-783 |
+| Review | Row error (red, a redo failed) | the same click's run bar carries the cause's fix + Open Log; the row's own buttons stay for a retry | tabs/review.js:1648 (kit row error), kit.js paintError |
+| Review | Edit placeholder lost (warning icon) | the sentence is the fix: "Keep {names} from the English: the app fills it in." | tabs/review.js:1495 |
+| Review | Check failed / stale ("last good") | kit.failure with Try Again + Open Log; last-good label is neutral | tabs/review.js:775-785 |
+| Review | Generator note | neutral developer information; files named are Open buttons | tabs/review.js:935 |
+| Issues | Summary headline (broken/warnings) | lead button (Open Issue / Fix / Allow Changes) beside it, or the detail sentence naming the issue | tabs/issues.js:578-606 |
+| Issues | Record missed last check (attention) | Update Issue List | tabs/issues.js:594 |
+| Issues | Allow Changes needed line | Allow Changes button (kit.allowButton) | tabs/issues.js:604, 953 |
+| Issues | Whole-tab failure | Update Issue List (blue) + Open Log via kit.failure | tabs/issues.js:463 |
+| Issues | Note line (attention/problem: failed, history, unsaved, invalid, empty, partial) | failed/history: RETRY sentence ("Press the same button to try again. The log says why") + Open Log; unsaved: Open Languages; invalid/empty: the sentence says what to type; partial: the tool's `left` sentence | tabs/issues.js:164-176 |
+| Issues | Fix All per-issue result (failed/unsaved/partial) | retry sentence per row; unsaved: Open Languages | tabs/issues.js:685 |
+| Issues | Row severity icons (broken/attention) | the row opens to its card; the card's fix buttons (fixButtons) carry the fix | tabs/issues.js:84-99, 968 |
+| Issues | QA preview "reopened" (problem pill) | confirm bar: Close Fixed Reports / Cancel | tabs/issues.js:346 |
+| Header/frame | Out-of-date window (alert) | Reload Window (gray) | frame.js:405 |
+| Header/frame | Check failed (error icon, alert) | cause's button, else Try Again; Open Log when a log exists; help sentence | frame.js failedNodes |
+| Header/frame | Check stopped | neutral line + Check Again | frame.js paintFreshness |
+| Header/frame | Run bar failed (problem frame) | run.fix button + Open Log; NEW: neither present -> sentence "Press the same button to try again." | frame.js paintRun, fixNode |
+| Header/frame | Run bar "done but nothing done" (attention) | summary is `{line} {fix}` of the cause (runService.ts:2287) | frame.js runLevel |
+| Header/frame | Run bar "stopped" (was attention) | NEW: neutral (the person's own act; nothing can clear it) | frame.js phaseLevel |
+| Header/frame | Tab count badges (level in tooltip only) | plain count, no marker; the tab's own headline carries the fix | frame.js setCount |
+
+### Warnings fixed in this change
+
+1. Activity: memory "refused", "writes_stopped", "failed" had a state line and a Details line, no next step. Added per-state sentence + Open Background Helper button (existing `projects.idle.open_settings` string, existing `switchTab helper` message). Strings: `activity.tab.memory.fix.refused|writes_stopped|failed` (activity.en.json).
+2. Activity: failed row with no log and no "log gone" line had no next step. Added `activity.tab.failed_fix` line.
+3. Frame: run bar in "stopped" was an attention frame with no fix. Now neutral (phaseLevel).
+4. Frame: failed run bar with neither a cause fix nor a log had no next step. Added `kit.run.failed_fix` sentence (kit.en.json).
+
+### Gaps found (outside the five screen scripts, or need l10n bundle regeneration)
+
+- extension/src/screens/tabs/issues.ts:483 "The note is too long." names no act. Fixed afterwards: "Shorten it, then press Save Note again." plus the new key in extension/l10n/bundle.l10n.json (generated file; not edited).
+- extension/src/screens/runService.ts:1181 "The Saropa Translate tool files are not on this PC." (reason no_tool) has no what-to-do and shows as a Review problem notice (review.ts:783) and on the run bar. No existing button clears it; the sentence needs the owner's wording.
+- Memory fix sentences name the "Saropa Translate data folder" in words (no raw path, so nothing to link); whether "restore a good copy" is the right owner action for a refused or short database is unverified (tm/README.md only says the service refuses and leaves the file untouched).
+
+### Follow-up changes in this pass
+
+- Copy Path beside Open Folder on Logs: a test pins the `copy_failed` note when no log is chosen, and a second test pins the copied case.
+- The Copy Path twin with no VS Code channel: a test pins "Not copied" and the cross icon.
+- Quiet-button coverage: file openers in rows (Problems, Review, Issues, Languages, Overview, Translate) are now default buttons with `go-to-file`; adjacent links in Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing became quiet or gray buttons with `arrow-right` or `folder-opened`. The quiet-row selector gained `.pr-miss-head`, `.web-gate-row`, `.review-restore-item`, `.ov-source-item`, `.is-sample` and `.lang-list li`. Toggles, prose links and lone navigation links stay links.
+- Warnings fixed: Activity memory states (refused, writes stopped, failed) now carry a sentence and Open Background Helper; a failed Activity row without a log says what to do; a stopped run bar is neutral; a failed run bar with neither fix nor log says to press the same button again; the Issues note-too-long line now says "Shorten it, then press Save Note again."
+- Still open: the `no_tool` line ("The Saropa Translate tool files are not on this PC.") on Review and the run bar has no button that clears it; its wording needs the owner. The wording of the memory fix sentences (restore a good copy of the memory database file) is unverified.
+

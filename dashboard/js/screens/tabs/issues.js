@@ -976,14 +976,16 @@
       };
       // A step that only opens another tab: a link with an arrow, as in the top block (style guide 5.2).
       // Fix: these were boxed buttons with a wrench or play icon, as if the click changed or ran something.
-      const goTo = function (label, op) {
-        return kit.button({ label: label, icon: "arrow-right", kind: "link", disabled: busy, busyOnClick: false,
+      // Fix (style guide 5.2 rule 4): beside Open Languages (held texts only) it was a text link next to a gray button, so
+      // `beside` makes it the default gray button with the arrow; alone on its line it stays a link.
+      const goTo = function (label, op, beside) {
+        return kit.button({ label: label, icon: "arrow-right", kind: beside ? "secondary" : "link", disabled: busy, busyOnClick: false,
           onClick: function () { ctx.op(op, { number: d.number }); } });
       };
       if (next.kind === "problems") {
         const only = heldAll(d);
         // Nothing is fixed there for held texts, so the link promises only to show them.
-        const go = goTo(t(only ? "issues.action.show_problems" : "issues.action.problems"), "fix");
+        const go = goTo(t(only ? "issues.action.show_problems" : "issues.action.problems"), "fix", only);
         // Their sentence names Setup > Languages, so that page is one click away.
         return only ? [go, languagesButton()] : [go];
       }
@@ -1124,7 +1126,9 @@
       const list = d.samples.length ? el("ul", { class: "is-list" }, d.samples.map(function (s) {
         // Fix: the place was dead text beside a bare "Open" button. The place itself opens the file now; one
         // without a token (nothing to open) stays plain text.
-        const place = s.ref ? kit.button({ copyPath: true, label: s.label, kind: "link", icon: "arrow-right", busyOnClick: false,
+        // Fix (style guide 5.2 rules 4 and 5): the opener and its Copy Path twin were two adjacent links in a list row, and
+        // it opens a file in the editor; it is the default button with go-to-file now.
+        const place = s.ref ? kit.button({ copyPath: true, label: s.label, icon: "go-to-file", busyOnClick: false,
           ariaLabel: t("issues.examples.open_aria", { place: s.label }), onClick: function () { ctx.openRef(s.ref); } })
           : el("code", { class: "is-path", text: s.label });
         return el("li", { class: "is-sample" }, [place,

@@ -531,10 +531,11 @@
         r.next ? el("p", { class: "kit-muted", text: r.next }) : null,
         r.needsAllow ? el("div", { class: "kit-actions" }, kit.button({ label: t("kit.approval.button"), kind: "secondary",
           onClick: function () { if (sw && sw.token) { ctx.confirm(sw.token); } else { ctx.op("approveProject", null); } } })) : null,
-        // The open-file link only opens the file in the editor (navigation, nothing runs), so it carries the arrow-right mark the
-        // link-kind guard requires; the go-to-file icon made it read as a standalone choice.
+        // The open-file button only opens the file in the editor (nothing runs), with its Copy Path twin beside it.
         r.invalid.length ? el("ul", { class: "lang-list" }, r.invalid.map(function (bad) {
-          return el("li", {}, [el("span", { text: bad.why }), kit.button({ copyPath: true, label: t("languages.format.open_file"), kind: "link", icon: "arrow-right",
+          // Fix (style guide 5.2 rules 4 and 5): the opener and its Copy Path twin were two adjacent links, and it opens a
+          // file in the editor; it is the default button with go-to-file now.
+          return el("li", {}, [el("span", { text: bad.why }), kit.button({ copyPath: true, label: t("languages.format.open_file"), icon: "go-to-file",
             busyOnClick: false, onClick: function () { ctx.openRef(bad.ref); } })]);
         })) : null,
         r.more ? el("p", { class: "kit-muted", text: t("languages.format.more", { count: kit.number(r.more) }) }) : null,

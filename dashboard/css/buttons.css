@@ -73,8 +73,12 @@ body.vscode-high-contrast .btn.btn-text-action { border-color: transparent; }
  * on purpose: it keeps the link look. Same height as a row, not a 26 px control.
  * .engines-size: a row of the llama.cpp size list (Use This Size is a row action, not a boxed button).
  * .screen-fresh: the header line, where Stop and Check Again sit side by side (adjacent controls are never links).
+ * .pr-miss-head: a language row of Problems > Missing, where Translate These sat as a link beside the Show Texts link.
+ * .web-gate-row: a language row of Website > Gate, whose Translate step was a lone text link inside a row (rule 2).
+ * .review-restore-item, .ov-source-item, .is-sample, .lang-list li: list items whose file openers were text links; they are
+ * rows too (rule 2), so the opener is a quiet go-to-file button there instead of a boxed gray one.
  */
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link) {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh, .pr-miss-head, .web-gate-row, .review-restore-item, .ov-source-item, .is-sample, .lang-list li) .btn:not(.btn-primary):not(.btn-link) {
   min-height: var(--row-height);
   padding: 0 var(--space-2);
   border-color: transparent;
@@ -82,18 +86,18 @@ body.vscode-high-contrast .btn.btn-text-action { border-color: transparent; }
   color: var(--screen-fg);
 }
 /* The icon is the at-rest cue that this is an action: the toolbar icon color, not the status or link color. */
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link) .codicon {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh, .pr-miss-head, .web-gate-row, .review-restore-item, .ov-source-item, .is-sample, .lang-list li) .btn:not(.btn-primary):not(.btn-link) .codicon {
   color: var(--toolbar-icon-fg);
 }
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link):hover:enabled {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh, .pr-miss-head, .web-gate-row, .review-restore-item, .ov-source-item, .is-sample, .lang-list li) .btn:not(.btn-primary):not(.btn-link):hover:enabled {
   background: var(--toolbar-hover-bg);
   color: var(--screen-fg);
 }
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link):active:enabled {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh, .pr-miss-head, .web-gate-row, .review-restore-item, .ov-source-item, .is-sample, .lang-list li) .btn:not(.btn-primary):not(.btn-link):active:enabled {
   background: var(--toolbar-active-bg);
 }
 /* High contrast gives every .btn an edge; a quiet row action keeps none at rest. */
-body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn.btn:not(.btn-primary):not(.btn-link) { border-color: transparent; }
+body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh, .pr-miss-head, .web-gate-row, .review-restore-item, .ov-source-item, .is-sample, .lang-list li) .btn.btn:not(.btn-primary):not(.btn-link) { border-color: transparent; }
 
 /* Toolbar icon look (plan 5.2): icon-only buttons were the filled blue .btn, so every info and x icon read as an
    alert. Native VS Code draws its toolbar icons with no fill: --vscode-icon-foreground, and the toolbar hover

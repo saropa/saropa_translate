@@ -1505,7 +1505,7 @@
   "The model is too big for the graphics card.": "The model is too big for the graphics card.",
   "The name could not be changed. Open [the log](log:last), then try again.": "The name could not be changed. Open [the log](log:last), then try again.",
   "The next run starts a new file.": "The next run starts a new file.",
-  "The note is too long.": "The note is too long.",
+  "The note is too long. Shorten it, then press Save Note again.": "The note is too long. Shorten it, then press Save Note again.",
   "The note must be one short line. Shorten it, then press Accept This Text again.": "The note must be one short line. Shorten it, then press Accept This Text again.",
   "The note names the whole file; it is shown on line 1.": "The note names the whole file; it is shown on line 1.",
   "The old Flutter text list is kept as a backup.": "The old Flutter text list is kept as a backup.",
