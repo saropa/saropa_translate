@@ -11,8 +11,8 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
-import { ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
-import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
+import { RULE_FILE_ROLLUP, ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
+import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PER_FILE_CAP, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
   byFile, panelEntries, readChoices } from "../../src/problemsPanel";
 import { buildRows, listedProblems } from "../../src/screens/tabs/problemsModel";
 import { FIXTURES, t } from "./helpers";
@@ -114,9 +114,51 @@ describe("problems panel: cap and remainder", () => {
 
   it("never lists more than the contract cap of one severity", () => {
     const d = doc();
-    const many = Array.from({ length: 620 }, (_, i) => ({ ...d.problems[0], id: `p-${String(i).padStart(16, "0")}` }));
+    // Distinct files and keys: identical rows are one entry now (dedupe), and one file lists at most PER_FILE_CAP.
+    const many = Array.from({ length: 620 }, (_, i) => ({ ...d.problems[0], id: `p-${String(i).padStart(16, "0")}`,
+      key: `key${i}`, file: `lib/l10n/app_${i}.arb` }));
     const entries = panelEntries({ ...d, problems: many }, choices("broken", { unused: false, settings: false }), FOLDER, t);
     assert.equal(entries.length, 500);
+  });
+});
+
+describe("problems panel: flood control per file", () => {
+  /** n distinct broken rows of one file (as a validator that misjudges a whole language produces them). */
+  const flood = (n: number, file = "lib/l10n/app_el.arb") => Array.from({ length: n }, (_, i) => ({
+    ...doc().problems[0], id: `p-${String(i).padStart(16, "0")}`, key: `key${i}`, line: i + 1, file }));
+  const only = choices("broken", { unused: false, settings: false });
+
+  it("one file lists at most the per-file cap, the rest is one roll-up entry naming the cause and where to fix", () => {
+    const entries = panelEntries({ ...doc(), problems: flood(400) }, only, FOLDER, t);
+    assert.equal(entries.length, PER_FILE_CAP);
+    const rollup = entries.filter((e) => e.rule === RULE_FILE_ROLLUP);
+    assert.equal(rollup.length, 1);
+    assert.equal(rollup[0].line, 1);
+    // 400 rows, 24 kept: 376 are rolled up; the message says how many, the cause by rule, and what to do.
+    assert.ok(rollup[0].message.includes("376 more problems in this file"), rollup[0].message);
+    assert.ok(rollup[0].message.includes(ruleOfKind(doc().problems[0].kind) + " 376"), rollup[0].message);
+    assert.ok(rollup[0].message.includes("Open the Problems screen"), rollup[0].message);
+    // The roll-up carries its fix: a link to the Problems screen.
+    assert.deepEqual(rollup[0].target, { command: PAGE_LINK, args: { page: "problems", project: FOLDER } });
+  });
+
+  it("the same place and text twice is one entry", () => {
+    const one = flood(1)[0];
+    const entries = panelEntries({ ...doc(), problems: [one, { ...one, id: "p-00000000000000ff" }] }, only, FOLDER, t);
+    assert.equal(entries.length, 1);
+  });
+
+  it("a file under the cap is untouched, and the cap is per file, not shared", () => {
+    const entries = panelEntries({ ...doc(), problems: [...flood(PER_FILE_CAP), ...flood(PER_FILE_CAP, "lib/l10n/app_bg.arb")] }, only, FOLDER, t);
+    assert.equal(entries.length, PER_FILE_CAP * 2);
+    assert.ok(!entries.some((e) => e.rule === RULE_FILE_ROLLUP));
+  });
+
+  it("a cut never hides a more severe row behind a less severe one", () => {
+    const warnings = flood(40).map((p, i) => ({ ...p, severity: "warning" as const, key: `w${i}`, id: `p-w${String(i).padStart(15, "0")}` }));
+    const brokenRow = { ...flood(1)[0], key: "last", line: 999, id: "p-00000000000000aa" };
+    const entries = panelEntries({ ...doc(), problems: [...warnings, brokenRow] }, choices("warnings", { unused: false, settings: false }), FOLDER, t);
+    assert.ok(entries.some((e) => e.severity === "error" && e.line === 999));
   });
 });
 

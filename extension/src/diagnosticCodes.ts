@@ -36,6 +36,8 @@ export const RULE_BY_KIND: Record<ProblemKind, string> = {
 export const RULE_UNKNOWN_KIND = "translation_problem";
 /** The one entry that says more problems exist than the panel lists. */
 export const RULE_MORE_PROBLEMS = "more_problems_not_listed";
+/** The one entry per file that says the file has more problems than the panel lists (per-file cap, problemsPanel.ts). */
+export const RULE_FILE_ROLLUP = "more_problems_in_file";
 /** A damaged project settings file (the editor mark of settingsMarks.ts). */
 export const RULE_SETTINGS_UNREADABLE = "settings_file_unreadable";
 /** A settings note whose rule id is blank (cannot happen from the tool; keeps `code` never empty). */

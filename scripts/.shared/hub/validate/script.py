@@ -39,6 +39,10 @@ _NATIVE: dict[str, tuple[str, ...]] = {
     "bn": ("BENGALI",), "hi": ("DEVANAGARI",), "th": ("THAI",),
     "ja": ("CJK", "HIRAGANA", "KATAKANA"), "zh": ("CJK",), "ko": ("HANGUL",),
     "ru": ("CYRILLIC",), "uk": ("CYRILLIC",),
+    # Fix: Greek, Bulgarian and Tamil were missing, so wrong_script judged them as Latin-script locales and flagged
+    # every correct value ("76 of 76 letters not Latin for el"): about 20,000 false findings, which flooded the
+    # Problems window. Each now has its own script to be judged by.
+    "el": ("GREEK",), "bg": ("CYRILLIC",), "ta": ("TAMIL",),
 }
 # A native-script share under this is wrong script (bench threshold).
 NATIVE_MIN_SHARE = 0.3

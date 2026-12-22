@@ -22,7 +22,7 @@
 import * as path from "path";
 
 import { CheckResult, ProjectCheck } from "./checks/types";
-import { DIAGNOSTIC_SOURCE, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
+import { DIAGNOSTIC_SOURCE, RULE_FILE_ROLLUP, RULE_MORE_PROBLEMS, ruleOfKind, ruleOfNote, withRule } from "./diagnosticCodes";
 import { kindLabel } from "./envelope";
 import { FindingFixTarget, fixTitle, isFixableRule } from "./services/findingFix";
 import { listedProblems } from "./screens/tabs/problemsModel";
@@ -32,6 +32,8 @@ import { Translate } from "./types";
 export const PANEL_SOURCE = DIAGNOSTIC_SOURCE;
 /** The contract's cap per severity (project-check.v1 "Limit"); also the most rows of one severity the panel lists. */
 export const PANEL_CAP = 500;
+/** The most entries one file lists in the panel (its last slot is the file's roll-up entry); the Problems screen has the rest. */
+export const PER_FILE_CAP = 25;
 /** The quick fix's command for a text: the public deep link that opens its row on the Problems screen. */
 export const FINDING_LINK = "saropaTranslate.openFinding";
 /** The quick fix's command for a settings note or the remainder entry: the public page link. */
@@ -171,6 +173,65 @@ export function panelEntries(doc: ProjectCheck, choices: PanelChoices, project: 
   addUnused(out, doc, choices, project, t);
   addNotes(out, doc, choices, project, t);
   addRemainder(out, doc, choices, project, inDocument, t);
+  return limitPerFile(out, project, t);
+}
+
+/**
+ * Fix (Problems-window flood): the contract caps rows per severity, not per file, so one language file whose texts
+ * all fail one check (a validator that misjudged a whole language) put up to 500 lines per severity in the Problems
+ * window, each saying the same thing. Here the same place and text is listed once, and a file lists at most
+ * PER_FILE_CAP entries, most severe first; the rest become ONE entry on that file's line 1 that names the causes by
+ * rule with their counts and says where the whole list and its fix are (the Problems screen). The remainder entry
+ * (REMAINDER_CODE) is exempt: it is already the roll-up of the document's own cap.
+ */
+export function limitPerFile(entries: PanelEntry[], project: string, t: Translate): PanelEntry[] {
+  // Duplicate emission: the same severity, place and text twice is one line for the person; the first stays.
+  const seen = new Set<string>();
+  const unique = entries.filter((e) => {
+    const key = `${e.file}\x1f${e.line}\x1f${e.severity}\x1f${e.message}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+  const perFile = new Map<string, PanelEntry[]>();
+  for (const e of unique) {
+    const list = perFile.get(e.file);
+    // First entry of a file starts its list.
+    if (!list) {
+      perFile.set(e.file, [e]);
+    } else {
+      list.push(e);
+    }
+  }
+  const out: PanelEntry[] = [];
+  for (const [file, list] of perFile) {
+    // Under the cap: the file's entries stay as they are, in document order.
+    if (list.length <= PER_FILE_CAP) {
+      out.push(...list);
+      continue;
+    }
+    // Most severe first (stable: document order inside a severity), so a cut never hides a broken text behind a hint.
+    const ranked = list.filter((e) => e.code !== REMAINDER_CODE).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+    const remainder = list.filter((e) => e.code === REMAINDER_CODE);
+    const kept = ranked.slice(0, PER_FILE_CAP - 1);
+    const cut = ranked.slice(PER_FILE_CAP - 1);
+    // The causes by rule, biggest first, so the one entry says why the file is full (the root cause), not just how full.
+    const byRule = new Map<string, number>();
+    for (const e of cut) {
+      byRule.set(e.rule, (byRule.get(e.rule) || 0) + 1);
+    }
+    const causes = [...byRule.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([rule, n]) => `${rule} ${n.toLocaleString("en-US")}`).join(", ");
+    out.push(...kept, ...remainder, {
+      file, line: 1, severity: "information",
+      message: withRule(RULE_FILE_ROLLUP, t("{count} more problems in this file are not listed here ({causes}). Open the Problems screen to review them together and fix them in one run.",
+        { count: cut.length.toLocaleString("en-US"), causes })),
+      rule: RULE_FILE_ROLLUP, code: `${REMAINDER_CODE}:file:${file}`, tags: [],
+      target: { command: PAGE_LINK, args: { page: "problems", project } },
+    });
+  }
   return out;
 }
 
