@@ -58,6 +58,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The Problems tab and the VS Code Problems panel now list the same findings after a failed check (both show the last good rows, or both are empty) and the card says the rows are from an earlier check.
 - The plural-forms scan of a big project (contacts, 33 files) no longer spends most of its time asking the disk for the brand list on every one of 28,000 texts; it asks once a second, so the scan is about 2.4 times faster and no longer stalls behind busy disks until the check limit.
 - Fullwidth punctuation (the CJK comma, brackets and full stop) in non-CJK translations is now found by the new `script.fullwidth_punct` check and replaced with the ordinary marks and spacing by the `normalize_fullwidth_punct` rule repair, with backup and Undo like the other rule repairs; it cleared the 18 values in the Bengali, Bulgarian, Greek and Hindi catalogs that blocked the commit hook.
+- Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
 
 ### Updated
 
