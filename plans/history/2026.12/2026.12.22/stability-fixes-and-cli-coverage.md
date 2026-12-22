@@ -74,33 +74,44 @@ Evidence level: root causes marked "verified" were reproduced or read from artif
 
 ## Hardening
 
-- Echo exemption narrowed (f4ed64a0): an identical answer is accepted without a second ask only for text with no word of two or more letters outside placeholders, invariant terms, listed do-not-translate terms, and strings the project or the echo store already allows. Other answers need two separate asks, a Latin-script language and fewer than three words in the unit asked.
-- Echo saved after the write (f4ed64a0): an acceptance is held in process memory and appended to `echoes.jsonl` only once the text is written; a held, refused or stale row drops it.
+- Echo exemption narrowed (f4ed64a0, amended by e3e8aae9): an identical answer is accepted without a second ask only for text with no word of two or more letters outside placeholders, text made only of placeholders and unit symbols, invariant terms, listed do-not-translate terms, and strings the project or the echo store already allows. Other answers need two separate asks, a Latin-script language and fewer than three words in the whole text, counted before it is cut into lines or sentences.
+- Echo saved after the write (f4ed64a0, amended by e3e8aae9): an accepted identical answer is stored with the staged row, so a resumed run honors it, and is appended to `echoes.jsonl` only once the text is written; a held, refused or stale row drops it.
 - `EchoStore` cached (f4ed64a0): one store per file per process; the file is parsed again only when its size or time changes.
-- JSON stdout guard (46ca4320): under `--json`, file descriptor 1 is pointed at stderr while the command runs, so child processes and raw writes stay out of the document. `daemon serve --json` prints its document when the helper is up and exits later with the helper's code. `daemon logs` tail reading keeps lines that cross a read-chunk boundary.
-- Cap windows (f63de021): a busy-build or PC-in-use wait ends at its cap only when the block shows in the reading at or before the window start or in the first 20% of the window, and in at least 50% of the window's readings. The wait text names the saved cap and idle time. Only a Node script's file name, not its folders, is matched against the never-a-build markers.
+- JSON stdout guard (46ca4320, completed by 866f731d): under `--json`, file descriptor 1 is pointed at stderr while the command runs, so child processes and raw writes stay out of the document. The guard added in 46ca4320 did not apply under `translate.py`, whose log and crash wrappers replace `sys.stdout`; it applies there from 866f731d. `daemon serve --json` prints its document when the helper is up and exits later with the helper's code. `daemon logs` tail reading keeps lines that cross a read-chunk boundary.
+- Cap windows (f63de021): a busy-build or PC-in-use wait ends at its cap only when the block shows in the reading at or before the window start or in the first 20% of the window, and in at least 50% of the window's readings. The wait text names the saved cap and idle time.
 - Fullwidth repair (3cc5d87e): `normalize_fullwidth_punct` also repairs fullwidth letters and digits, and a fullwidth colon between digits becomes `:` with no space.
 - Pre-commit hook in linked worktrees (8f34ed9c): the staged-index export removes every `GIT_*` variable before `git init`, so the hook no longer fails with `FileNotFoundError`. Test: `test_static_guards_worktree.py`.
 - Command-line documentation (769ce5c2): `docs/ENGINES_CLI.md` renamed to `docs/CLI_REFERENCE.md` and extended to the whole command line.
+
+## Later round (d876eb67, e3e8aae9, 8567efc4, 866f731d)
+
+- Build detection (d876eb67): `node.exe` is judged by the script's file name and npm package against one allow list, and watch flags are read per tool. `webpack-cli` and tools behind `node --require` are counted; `npm publish --tag dev`, `npm run build -w` and `jest -w 4` count as builds; `jest --watchAll`, `npm run watch:ts` and `esbuild --watch=forever` do not. The never-a-build script markers are removed.
+- Identical answers (e3e8aae9): texts of placeholders and unit symbols (time and binary-size symbols added) are accepted by the ladder and the write gate; a pending acceptance is stored with the row; the under-three-words rule counts the whole text. Rows stored before this change carry no acceptance mark and load unchanged.
+- Key scan and help (8567efc4): each Python resource in `.saropa/translate/config.yaml` lists `_t` beside `t`, the only change in the parsed config; `engines.data_root.help` has an English sentence.
+- `--json` output (866f731d): a closed reader, a missing stdout and text buffered in `sys.__stdout__` no longer break the single document or leave file descriptor 1 on stderr; the run log receives a copy of the document; a lost document turns success into exit 1; the descriptor guard tests run when the file is run directly; `docs/CLI_REFERENCE.md` describes the `daemon serve` exception.
+- Tests run one file at a time with an isolated cache, 130 passing: `test_echo_acceptance.py` (23), `test_holding_flow.py` (14), `test_cli_json.py` (33), `test_keyscan_config.py` (8), `test_engines_commands.py` (35), `test_daemon_busy_node.py` (17).
 
 ## Open items
 
 - Health-check timeout cause (fix 1): unverified and unmeasured.
 - "Model too big" load refusal (fix 8): never found in the logs.
-- Extension `contract` test: not loaded, the `typescript` package is missing.
-- No real translation run has exercised these changes.
-- `_t(` key scan: the changelog and commit 3cc5d87e state it, but the change to `.saropa/translate/config.yaml` is not committed.
-- `translate.py engines --help` prints the raw key `engines.data_root.help`.
-- An accepted identical answer is held as `english_copy` when the process stops between staging and writing, because the acceptance exists only in memory (`hub/translate/holding.py` `stage`, `recover`). Reproduced with the fake backend's test project.
-- A unit with a placeholder, such as `{n} GB` or `{count} ms`, is no longer exempt from the identical-answer rule (`hub/translate/ladder.py` `_echo_exempt`); in a non-Latin language an unchanged answer parks. Exemption result confirmed by a direct call; the park follows from the code.
-- A multi-sentence text whose sentences are each under three words can be accepted and remembered as identical to the English (`ladder.py` `_echo_twice` counts words per unit). From the code; not reproduced.
-- `--json` with stdout closed raises `AttributeError` (`hub/envelope.py` `_open_real_stdout`). Reproduced.
-- `--json` piped to a reader that has closed raises `OSError`, and file descriptor 1 stays on stderr because `restore` fails on flush before `dup2`. Reproduced.
-- An unflushed write to `sys.__stdout__` during a `--json` command lands on piped stdout after the document. Reproduced; no such in-process caller was found.
-- `FileDescriptorGuardTests` in `test_cli_json.py` is defined after `unittest.main()` and is skipped when the file is run directly. Reproduced.
-- The never-a-build markers in `daemon/signals_windows.py` match none of the listed tool names, so they change no result. Checked by a direct comparison.
-- `docs/CLI_REFERENCE.md` says `ok` is false on any nonzero exit; `daemon serve --json` reports `ok: true` and can exit nonzero later.
-- Repair and finding texts for `script.fullwidth_punct` still say punctuation only, although letters and digits are now covered.
+- Extension `contract` test: cannot load without the `typescript` package.
+- No real translation run has exercised these fixes.
+- Job controls and build detection have not been tried on the live helper.
+- A bare `vitest` counts as a build although it watches, and a direct `vite build` is not detected.
+- `npm run -w <workspace> dev` counts as a build: the workspace value is read as the script name (`daemon/signals_windows.py` `node_build_label`). `npm run compile -- -w` also counts. Reproduced by direct calls.
+- `vitest --config <file> watch` and `vitest --root <dir> dev` count as builds: the option value is read as the sub-command (`_node_stays_running`). Reproduced by direct calls.
+- `webpack server`, `webpack s` and `webpack w` count as builds; only `serve` and `watch` are recognized. Reproduced by direct calls.
+- `npm run dev:build`, `serve:build` and `start:prod` are not counted, because the first part of the script name marks them as watchers. Reproduced by direct calls.
+- The four command lines above change only how long a queued job waits: a busy-build wait ends at its 5-minute cap.
+- Under `--json` in an interactive Windows console, non-ASCII text is shown garbled, because UTF-8 bytes are written to file descriptor 1 (`hub/envelope.py` `_FdWriter`). Reproduced in a code page 437 console. Display only; piped output is UTF-8.
+- A crash raised after the `--json` document is written can add a second document, because the direct write does not mark the crash tracker (`hub/crash.py` `run_guarded`). From the code; not reproduced.
+- A held row that carries an identical-answer acceptance is judged again after a validator update without it, so it stays held (`hub/translate/holding.py` `recover`). From the code; not reproduced.
+- A line or sentence that is rightly identical to the English parks the whole string when the whole text has three or more words (`hub/translate/ladder.py` `_echo_twice`). From the code; not reproduced.
+- A unit text wrapped in markup, such as `<b>{n}</b> GB`, is exempt at the write gate but not in the ladder (`_echo_exempt`), so an unchanged answer in a non-Latin language parks. Exemption results confirmed by direct calls; the park follows from the code.
+- `{n} kbps`/`Mbps` can still get a soft leftover-English note.
+- Commands that print their own JSON (`--format json`, `daemon status|jobs|logs|proposals`) do not have the stdout guard.
+- Repair and finding texts for `script.fullwidth_punct` still say punctuation only, although letters and digits are covered.
 
 ## Extension test result (2026-12-22)
 
