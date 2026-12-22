@@ -206,9 +206,11 @@ def node_build_label(command_line: str | None) -> str | None:
         return None
     script, rest = args[0], args[1:]
     # Long-lived servers and watchers never end by themselves, so they are never a build to wait for.
-    if any(m in script.lower() for m in _NODE_NOT_BUILD_SCRIPT) or any(a.lower() in _NODE_NOT_BUILD_ARGS for a in rest):
-        return None
+    # Fix: only the script's FILE NAME is judged, never its folders: a project under ".../lsp-tools/" or
+    # ".../claude-notes/" used to hide a real tsc, and a folder named "build" or "test" proves nothing.
     name = re.split(r"[\\/]", script)[-1].lower()
+    if any(m in name for m in _NODE_NOT_BUILD_SCRIPT) or any(a.lower() in _NODE_NOT_BUILD_ARGS for a in rest):
+        return None
     name = re.sub(r"\.(c|m)?js$", "", name)
     if name in _NODE_BUILD_TOOLS:
         return f"node.exe ({name})"

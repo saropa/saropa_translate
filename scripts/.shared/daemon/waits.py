@@ -120,14 +120,18 @@ def reason_detail(reason: str, params: dict, holder: dict | None = None) -> str 
         return t(f"daemon.wait.{reason}", free=wt.gb_text(params.get("free")), need=wt.gb_text(params.get("need")))
     if reason == "busy_process":
         process = params.get("process")
-        # The cap is named so the wait says when it ends on its own (single source: admission.BUSY_CAP_SECONDS).
-        return (t("daemon.wait.busy_process", process=process, minutes=f"{adm.BUSY_CAP_SECONDS / 60:g}")
+        # The cap is named so the wait says when it ends on its own. The value is the one admission judged
+        # with (the saved threshold, carried in *params*); the default applies only when it is absent.
+        cap = params.get("cap_seconds", adm.BUSY_CAP_SECONDS)
+        return (t("daemon.wait.busy_process", process=process, minutes=f"{cap / 60:g}")
                 if process else t("daemon.wait.busy_process_unknown"))
     if reason == "user_input":
-        # Idle time and cap come from admission's Thresholds defaults (single source), and the sentence
-        # names the fix (stop using the PC, or Run Now) and when the wait ends by itself (UI guide 7.11).
-        return t("daemon.wait.user_input", idle=f"{adm.Thresholds().idle_seconds / 60:g}",
-                 minutes=f"{adm.Thresholds().user_input_cap_seconds / 60:g}")
+        # Idle time and cap are the ones admission judged with (saved thresholds, carried in *params*); the
+        # Thresholds defaults apply only when absent. The sentence names the fix (stop using the PC, or Run
+        # Now) and when the wait ends by itself (UI guide 7.11).
+        defaults = adm.Thresholds()
+        return t("daemon.wait.user_input", idle=f"{params.get('idle_seconds', defaults.idle_seconds) / 60:g}",
+                 minutes=f"{params.get('cap_seconds', defaults.user_input_cap_seconds) / 60:g}")
     if reason == "gpu_busy":
         if params.get("process"):
             return t("daemon.wait.gpu_busy_process", process=params["process"], size=wt.gb_text(params.get("bytes")))
