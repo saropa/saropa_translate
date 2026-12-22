@@ -1417,7 +1417,10 @@ describe("Problems screen: the simple view", () => {
     assert.ok(guided.length >= 1 && guided.length <= 3, `Fix This Language buttons in sight: ${guided.length}`);
     // Each cause has exactly one action: Fix by Rule where a rule fixes some of its texts, otherwise Hand Over.
     const groups = panel.findAll((el) => el.classList.contains("kit-group") && shown(el));
-    const actions = groups.map((g) => g.findAll((el) => el.tagName === "button" && el.parentNode !== null && inHeader(el) && shown(el)).length);
+    const actions = groups.map((g) => g.findAll((el) => el.tagName === "button" && el.parentNode !== null && inHeader(el) && shown(el)
+      // Keep All (the rule code's bulk "keep as is") is a second, separate header action by design; the cause's own
+      // action stays exactly one.
+      && !/^Keep /.test(el.textContent)).length);
     assert.ok(actions.every((n) => n <= 1), `actions per group: ${actions.join(",")}`);
     assert.ok(buttons(panel, "Hand Over").length >= 1);
   });

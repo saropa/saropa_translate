@@ -349,6 +349,11 @@ def _stamp_recent(root: Path, project: str | None = None) -> tuple:
     return stamp
 
 
+def forget_stamps() -> None:
+    """Drop every remembered file stamp so the next ask looks at the files again (called after an in-process write)."""
+    _stamp_seen.clear()
+
+
 def _stamp(root: Path, project: str | None = None) -> tuple:
     """Modification time and size of the files an answer reads (None for a missing file).
 
@@ -441,7 +446,8 @@ def _save(root: Path, doc: dict) -> None:
 
     write_json_atomic(root / "settings" / STATE_FILE, doc)
     # This process just changed the file, so its own next ask must see the change at once, not after the window.
-    _stamp_seen.clear()
+    # (write_json_atomic also clears; kept so the guarantee does not depend on that hook.)
+    forget_stamps()
 
 
 def _edit(section: str, key: str, term: str, present: bool, root: Path | None) -> bool:

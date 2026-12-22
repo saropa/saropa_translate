@@ -22,7 +22,7 @@ describe("failureLine", () => {
   it("a timeout says it took too long, what to do and where to look", () => {
     const line = failureLine(out({ code: null, reason: "timeout" }), SUBJECT);
     assert.match(line, /took too long and was stopped/);
-    assert.match(line, /Refresh/);
+    assert.match(line, /Try Again/);
     assert.match(line, /log/);
   });
 
@@ -47,7 +47,7 @@ describe("failureLine", () => {
 
   it("a cause with a detail line quotes it once, without doubling its period", () => {
     const line = failureLine(out({ code: 1, cause: { code: "unknown", facts: { detail: "Disk is full." } } }), SUBJECT);
-    assert.match(line, /the tool said: "Disk is full"\. Press Refresh/);
+    assert.match(line, /the tool said: "Disk is full"\. Press Try Again/);
   });
 
   it("an exit with no usable document says there was no usable answer", () => {
