@@ -1046,4 +1046,25 @@ describe("Copy Path pair layout", () => {
     }
     assert.deepEqual(dupes, []);
   });
+
+  it("no screen file builds its own Copy Path control: only kit.js draws the twin (withCopyPath, copyPathButton, iconOnlyCopy)", () => {
+    // Closing fix 6: the label guard above catches a hand-typed "Copy Path" string, but a screen could still hand-build the
+    // twin (its classes or icon-only helper) or a copy button of its own, and drift from the one look and the check/cross
+    // feedback. Comments are stripped first, because screen files explain the twin in prose. kit.js is the allow-list.
+    const code = (text: string): string => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+    // A screen may READ the pair's class (benchmark.js finds the opener inside the wrapper kit.button returned), so only
+    // building one (class: "kit-copy-pair") counts, while the twin's own parts are never touched by a screen.
+    const own = /class:\s*["'][^"']*kit-copy-pair|kit-copy-(twin|label|status)|iconOnlyCopy|withCopyPath|copyPathButton\(|["'`]Copy Path|kit\.copy_path|kit\.copy\.(done|not_done)|\bcopyRun\b/;
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) { walk(full); continue; }
+        if (!entry.name.endsWith(".js") || entry.name === "kit.js") { continue; }
+        if (own.test(code(fs.readFileSync(full, "utf8")))) { offenders.push(path.relative(DASHBOARD, full)); }
+      }
+    };
+    walk(path.join(DASHBOARD, "js"));
+    assert.deepEqual(offenders, [], "a screen file builds its own Copy Path control: use kit.button({ copyPath: true }) or kit.fixButton({ isPath: true })");
+  });
 });

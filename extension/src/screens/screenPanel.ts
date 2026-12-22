@@ -1259,7 +1259,8 @@ export class ScreenHost {
     // A start that was refused before anything ran (fixture mode, no tool files) has no run bar of its own.
     // (A start already under way on another screen is reported by the run service itself.)
     if (outcome.reason === "disabled" || outcome.reason === "no_tool") {
-      this.deps.runs.report(tab, this.deps.t("Starting Ollama"), outcome.summary, data.anchor);
+      // The refusal's own fix (Choose Tool Folder for missing tool files) goes on the bar beside the line (7.11).
+      this.deps.runs.report(tab, this.deps.t("Starting Ollama"), outcome.summary, data.anchor, outcome.fix);
       return;
     }
     if (outcome.ok) {

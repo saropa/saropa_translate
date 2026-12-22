@@ -241,6 +241,8 @@ def run_json(command: str, run: Callable[[], int | None], *, out=None) -> int:
     else:
         lines = tee.lines()
         why = f"{type(crash).__name__}: {crash}" if crash is not None else " ".join(lines[-WHY_LINES:])
+        # The English sentence no longer prints the exit code (style guide 7.15: errors in plain words); the number stays
+        # in the document's own exit_code field, so `code` is still passed for locales that have not been regenerated.
         doc = failure(command, code, _t("envelope.what_failed", command=command, code=code), why, fix_for(code))
         # Whatever the command managed to collect before it failed is still useful to the caller.
         if data:

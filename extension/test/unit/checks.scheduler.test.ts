@@ -885,7 +885,7 @@ describe("check child", () => {
     const failed: CliResult = { code: 2, stdout: "", stderr, json: null, reason: "exit" };
     const lines = cliTroubleLines("review", ["levels", "list"], failed);
     assert.equal(lines.length, 9);
-    assert.equal(lines[0], "Warning: check review: levels list ended with exit code 2");
+    assert.equal(lines[0], "Warning: check review: levels list stopped with an error (code 2)");
     assert.equal(lines[1], "check review: levels list stderr: line 5");
     assert.equal(lines[8], "check review: levels list stderr: api_key=[removed]");
     // Exit 1 is a normal answer of several commands: no warning.

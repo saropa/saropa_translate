@@ -47,7 +47,7 @@ import { reportError, safe, safeHandler } from "../errorReport";
 import { HubCrash, crashFromValue, crashSentence } from "../hubCrash";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
-import { LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
+import { CHOOSE_TOOL_COMMAND, LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
 import type { KeptStore } from "./tab";
 
 /**
@@ -243,6 +243,16 @@ export function writtenLocales(request: Pick<RunRequestBase, "script" | "args"> 
 /** Why a run ended, or why it never started. "paused": the owner pressed Pause and the tool stopped cleanly. */
 export type RunReason = "exit" | "spawn" | "timeout" | "cancel" | "busy" | "no_tool" | "disabled" | "paused";
 
+/**
+ * The fix beside "The Saropa Translate tool files are not on this PC.": Choose Tool Folder opens VS Code's folder
+ * picker, and the extension checks the folder holds the tool before it keeps the choice (extension.ts
+ * chooseRepoFolder). It only locates; the tool never installs or updates itself. Why it exists: that line had no way
+ * to clear it (style guide 7.11), while the home and Translate cards already offered this exact button.
+ */
+export function toolFolderFix(t: (s: string) => string): RunFix {
+  return { label: t("Choose Tool Folder…"), command: CHOOSE_TOOL_COMMAND };
+}
+
 /** What a run gave (contract C-C). */
 export interface RunOutcome {
   ok: boolean;
@@ -258,6 +268,11 @@ export interface RunOutcome {
   wroteNothing?: boolean;
   /** One plain line for the run bar. */
   summary: string;
+  /**
+   * The button that clears a refused start, drawn beside the line (style guide 7.11: no warning without its fix). Set
+   * for `no_tool` only (toolFolderFix); absent otherwise.
+   */
+  fix?: RunFix;
   /** The id of the run that ran (absent for a start that was refused): a stopped action's summary goes on its bar. */
   runId?: string;
   /**
@@ -1183,7 +1198,8 @@ export class RunService {
     }
     const repo = this.deps.repo();
     if (!repo) {
-      return keep("no_tool", t("The Saropa Translate tool files are not on this PC."));
+      // The paused bar gets the Choose Tool Folder button beside the line, so the refusal can be cleared in place.
+      return keep("no_tool", t("The Saropa Translate tool files are not on this PC."), toolFolderFix(t));
     }
     this.dropPaused(key);
     const args = resumeArgs(rec.args, rec.done);
@@ -1512,8 +1528,11 @@ export class RunService {
     const isBuild = request.script === "build" || request.script === "publish";
     const repo = isBuild && this.deps.buildRepo ? this.deps.buildRepo() : this.deps.repo();
     if (!repo) {
-      return refuse("no_tool", isBuild ? t("Open your saropa_translate checkout to run this.")
-        : t("The Saropa Translate tool files are not on this PC."));
+      // The outcome carries the fix so the screen that shows the line draws the button beside it (7.11). A build needs a
+      // checkout, which the same folder picker finds (it accepts a checkout or the tool folder).
+      const line = isBuild ? t("Open your saropa_translate checkout to run this.")
+        : t("The Saropa Translate tool files are not on this PC.");
+      return refuse("no_tool", line).then((o) => ({ ...o, fix: toolFolderFix(t) }));
     }
     return this.spawnRun(request, section, repo);
   }
