@@ -24,6 +24,7 @@
 import { BrandListDoc, BrandSuggestionRow, BrandsData } from "../../checks/kinds/brands";
 import { TabContext } from "../tab";
 import { RunOutcome } from "../runService";
+import { pinLog } from "../../pathLinks";
 
 /** The change actions of `translate.py brands`. */
 type Action = "accept" | "reject" | "switch-off" | "switch-on" | "forget";
@@ -266,7 +267,7 @@ async function change(ctx: TabContext, key: string, action: Action, term: string
     // What failed, why (the tool's own last line) and what to do; the log opens from the same line.
     const why = out.message || out.summary || "";
     m.lines[key] = { level: "problem", undo: null, logRef: out.log ? ctx.ref(out.log) : null,
-      text: ctx.t("{term} was not saved. {why} Try again; if it fails again, open [the log](log:last).", { term, why }).replace(/\s{2,}/g, " ").trim() };
+      text: pinLog(ctx.t("{term} was not saved. {why} Try again; if it fails again, open [the log](log:last).", { term, why }).replace(/\s{2,}/g, " ").trim(), out.log ? ctx.ref(out.log) : null) };
     return "failed";
   }
   // Rows read again: the word moves between the lists, and the count and suggestions follow.

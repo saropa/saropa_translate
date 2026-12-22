@@ -1196,8 +1196,9 @@ export class Scheduler {
         // Fix: a non-CheckFailed error said only "The check did not finish." with no reason; it now names the exit code of
         // the command that failed (or the internal error) and the next step, so the card is never a dead end.
         const generic = lastDiag && typeof lastDiag.exitCode === "number"
-          ? t("{name} did not finish: its command ended with exit code {code}. Open [the log](log:last) to see the command and its last output, then press Refresh to run it again.",
-            { name: checkName(kind, t), code: String(lastDiag.exitCode) })
+          // Reworded: the exit number is code wording; the linked log carries it for anyone who needs it.
+          ? t("{name} did not finish: its command failed. Open [the log](log:last) to see the command and its last output, then press Refresh to run it again.",
+            { name: checkName(kind, t) })
           : t("{name} did not finish because of an internal error. Open [the log](log:last) for the details, then press Refresh to run it again.", { name: checkName(kind, t) });
         const line = timedOut ? timeoutLine(kind, waitMinutes) : err instanceof CheckFailed ? raw : generic;
         const output = err instanceof CheckFailed ? err.output : String((err as Error)?.stack || err);

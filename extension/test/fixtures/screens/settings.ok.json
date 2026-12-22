@@ -132,7 +132,7 @@
         "place": "settings",
         "developer": false,
         "label": "Languages and words",
-        "about": "Choose the languages a new project starts with. Words listed here stay in English, and the glossary fixes how chosen terms are translated. A project's own languages are chosen on Setup > Languages."
+        "about": "Choose the languages a new project starts with. Words listed here stay in English, and the glossary fixes how chosen terms are translated. A project's own languages are chosen on [Setup > Languages](tab:languages)."
       },
       {
         "id": "schedule",
@@ -216,7 +216,7 @@
         "place": "settings",
         "developer": false,
         "label": "Broken translations",
-        "about": "Choose what happens to a translation that fails a check, such as one with a damaged placeholder. Every removal is counted per text and language. A text that keeps breaking is shown on Problems with ways to help."
+        "about": "Choose what happens to a translation that fails a check, such as one with a damaged placeholder. Every removal is counted per text and language. A text that keeps breaking is shown on [Problems](tab:problems) with ways to help."
       },
       {
         "id": "this_pc",
@@ -230,7 +230,7 @@
         "place": "settings",
         "developer": false,
         "label": "Checked projects",
-        "about": "Every project the tool knows about. Background runs and their order are set on Setup > Projects; changes are allowed on each project's own Languages page."
+        "about": "Every project the tool knows about. Background runs and their order are set on [Setup > Projects](tab:projects); changes are allowed on each project's own Languages page."
       },
       {
         "id": "engine_tuning",
@@ -2060,7 +2060,7 @@
         "developer": false,
         "default": false,
         "read_only": false,
-        "confirm": "Broken translations in projects that allow changes will then be removed without asking. Each removal is listed on Problems.",
+        "confirm": "Broken translations in projects that allow changes will then be removed without asking. Each removal is listed on [Problems](tab:problems).",
         "set_scope": "shared",
         "set_path": "shared.always_remove_broken",
         "label": "Always remove broken translations",
@@ -2783,7 +2783,7 @@
         "set_scope": null,
         "set_path": null,
         "label": "Pinned model",
-        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on Setup > Engine until it is removed.",
+        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on [Setup > Engine](tab:engines) until it is removed.",
         "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
       },
       {

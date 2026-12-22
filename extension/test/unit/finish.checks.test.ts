@@ -383,7 +383,15 @@ describe("finish screen: Project Checks", () => {
       approvalSwitch: null, approvalNote: null, note: { code: "failed", text: "The tool stopped.", logRef: "ref:x.log" }, pending: null } }));
     assert.match(failedRun.screen.textContent, /The tool stopped\. Open the log for the cause/);
     // The run bar of the frame has an Open Log of its own; this one is on the failure line in the fold.
-    const own = failedRun.buttons("Open Log").filter((b) => ((b.parentNode as FakeElement).getAttribute("class") || "").includes("finish-note"));
+    // Fix: the Open Log button sits in its Copy Path wrapper (kit.withCopyPath), so the failure line is its grandparent, not its parent;
+    // the test now walks up the ancestors instead of reading only the direct parent.
+    const inNote = (b: FakeElement): boolean => {
+      for (let p = b.parentNode as FakeElement | null; p; p = p.parentNode as FakeElement | null) {
+        if ((p.getAttribute("class") || "").includes("finish-note")) { return true; }
+      }
+      return false;
+    };
+    const own = failedRun.buttons("Open Log").filter(inNote);
     assert.equal(own.length, 1);
     own[0].click();
     assert.deepEqual(failedRun.last(), { type: "openRef", ref: "ref:x.log" });

@@ -896,7 +896,7 @@ describe("Problems screen: the Missing view", () => {
     openGroups(s.panel());
     assert.ok(!rowIds(s.panel()).some((id) => missingIds.includes(id)));
     const text = s.panel().textContent;
-    assert.ok(text.includes("Translate each language below, then refresh this list to see what is left."));
+    assert.ok(text.includes("Translate each language in [the list below](here:next), then refresh this list to see what is left."));
     // One line per language with missing texts, its exact count from the check.
     const langs = m.languages.filter((l) => l.missing > 0);
     for (const l of langs) {

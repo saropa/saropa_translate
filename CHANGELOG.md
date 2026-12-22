@@ -93,6 +93,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
 - Per-file time bound and skipped-file tests (`test_plural_forms_budget.py`) and held-entry age tests (`problemsPanel.test`, `problems.controller.test`) cover the new behavior; the multi-root folder mismatch was traced through 12 code paths and no path mixes folders, so it stays unproven.
 - The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
+- The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
 
 ---
 

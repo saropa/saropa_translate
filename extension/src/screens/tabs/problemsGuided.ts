@@ -287,7 +287,7 @@ export function guidedView(ctx: TabContext, rows: readonly RowView[], languages:
     const next = stage === "running" ? ctx.t("Wait for the steps to finish.")
       : stage === "halted" ? ""
         : stage === "waiting" ? ctx.t("Paste into your AI coding tool, then press Check Result.")
-          : c.needAi > 0 ? ctx.t("Some texts are still open after the AI edits. In each brief below, make a brief for the texts left, or press Queue for Next Run. Nothing is translated until a run is started on [Translate](tab:translate).")
+          : c.needAi > 0 ? ctx.t("Some texts are still open after the AI edits. In [each brief below](here:next), make a brief for the texts left, or press Queue for Next Run. Nothing is translated until a run is started on [Translate](tab:translate).")
             : c.forTranslator === null ? ctx.t("Open For Translators to see any texts left in {language}.", { language: f.language })
               : c.forTranslator > 0 ? ctx.t("The texts left need a person who reads {language}. Open For Translators.", { language: f.language })
                 : ctx.t("Nothing is left to fix in {language}.", { language: f.language });
@@ -388,7 +388,7 @@ async function stepRules(ctx: TabContext, f: Flow, rows: RowView[], deps: Guided
   // which is drawn above the flow's block, so "the line above" is where the Allow Changes button is.
   if (deps.blocked()) {
     f.rules = "stopped";
-    f.note = { tone: "neutral", text: ctx.t("Stopped before anything was changed. Use the button in the line above, then press Try Again."),
+    f.note = { tone: "neutral", text: ctx.t("Stopped before anything was changed. Use [the button in the line above](here:prev), then press Try Again."),
       path: null, ref: null, logRef: null, fix: tryAgain(ctx) };
     ctx.refresh();
     return;
@@ -404,9 +404,9 @@ async function stepRules(ctx: TabContext, f: Flow, rows: RowView[], deps: Guided
     // Stopped: what was written stays undoable in the line above; failed: that line says why, with the log.
     f.rules = done.canceled ? "stopped" : "failed";
     f.note = done.canceled
-      ? { tone: "neutral", text: ctx.t("Stopped during step 1. Texts already fixed stay fixed, and Undo is in the line above. Press Try Again to continue."),
+      ? { tone: "neutral", text: ctx.t("Stopped during step 1. Texts already fixed stay fixed, and Undo is in [the line above](here:prev). Press Try Again to continue."),
         path: null, ref: null, logRef: null, fix: tryAgain(ctx) }
-      : { tone: "bad", text: ctx.t("Step 1 did not finish, so no brief was made. Nothing else was changed. The line above says why."),
+      : { tone: "bad", text: ctx.t("Step 1 did not finish, so no brief was made. Nothing else was changed. [The line above](here:prev) says why."),
         path: null, ref: null, logRef: null, fix: tryAgain(ctx) };
     ctx.refresh();
     return;

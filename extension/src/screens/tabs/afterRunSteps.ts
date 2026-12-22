@@ -36,6 +36,7 @@ import { AfterRunInstall, AfterRunPython, AfterRunReason, AfterRunResult, AfterR
 import { AFTER_RUN_ANCHOR, AfterRunLast, afterRunKey, nothingSet, ranNothing, readLastRun, readWaiting } from "../../services/afterRunAuto";
 import { ConfirmRequest, TabContext } from "../tab";
 import { plan, stepped } from "../steps";
+import { pinLog } from "../../pathLinks";
 
 /** The result line of one click, in the card of the step (or the section) it belongs to. */
 export interface StepNote {
@@ -609,7 +610,7 @@ async function runStep(ctx: TabContext, step: AfterRunStep): Promise<void> {
     setNote(ctx, step.name, { level: ran.status === "done" ? "ok" : "problem", line: words, logRef: ctx.ref(ran.log),
       tail: (ran.tail || []).slice(-40) });
   } else if (out.reason !== "cancel") {
-    setNote(ctx, step.name, { level: "problem", line: out.summary || ctx.t("The step could not start. Open [the log](log:last), then try again."),
+    setNote(ctx, step.name, { level: "problem", line: pinLog(out.summary || ctx.t("The step could not start. Open [the log](log:last), then try again."), out.log ? ctx.ref(out.log) : null),
       ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
   } else {
     setNote(ctx, step.name, null);

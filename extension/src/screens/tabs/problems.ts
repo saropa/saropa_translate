@@ -78,6 +78,7 @@ import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, ap
 import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
+import { pinLog } from "../../pathLinks";
 import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
@@ -839,7 +840,7 @@ function problemsBaseState(ctx: TabContext): ProblemsState {
       // Rows below are the last good check's (the same ones the VS Code Problems panel lists), said here and by the label.
       error: { line: failedLine,
         fix: stale
-          ? ctx.t("The list below is from an earlier check, so it may be out of date. Press Try Again to check again.")
+          ? ctx.t("[The list below](here:next) is from an earlier check, so it may be out of date. Press Try Again to check again.")
           : ctx.t("Nothing was listed because this check did not finish. Press Try Again to check again."),
         log, logRef: log ? ctx.ref(log) : null, cause: causeCard(ctx, result.error?.cause) },
     };
@@ -1401,7 +1402,7 @@ function setNotice(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
   // The line stays in the card of the click that made it (a row, the action bar, a card), not the top.
   // `fix` (W6): the button that clears the line, drawn beside it (a tab or command, never a file, so it is kept as is).
   // `fixOf`: a cause's own button, kept unresolved so each draw issues it a fresh token or file link (noticeView).
-  mem.notice = { tone, text, approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
+  mem.notice = { tone, text: pinLog(text, log ? ctx.ref(log) : null), approve, ...(log ? { logRef: ctx.ref(log) } : {}), ...(ctx.anchor ? { anchor: ctx.anchor } : {}),
     ...(fix ? { fix } : {}), ...(fixOf ? { fixOf } : {}) };
   ctx.refresh();
 }
@@ -1870,7 +1871,7 @@ async function acceptAsTranslated(ctx: TabContext, token: string | null): Promis
     : null;
   // Rows the run still refused are a warning whose fix is each row's own reason, listed under the line.
   const main = stopped ? stopped : still.length
-    ? ctx.t("Kept as translated: {count}. Not kept: {refused}, each with its reason below.", { count: kept, refused: still.length })
+    ? ctx.t("Kept as translated: {count}. Not kept: {refused}, each with its reason in [the list below](here:next).", { count: kept, refused: still.length })
     : ctx.t("Kept as translated: {count}.", { count: kept });
   const text = already.length ? `${main} ${ctx.t("Already in the file, so nothing changed for them: {count}.", { count: already.length })}` : main;
   setResult(ctx, stopped || still.length ? "warn" : "ok", text, undo, languageList(ctx, chosen.map((r) => ({ locale: r.locale }))), outcome.log);
@@ -1978,8 +1979,8 @@ async function doImport(ctx: TabContext, data: Extract<Pending, { kind: "import"
     : same === mem.importRefused.length
       ? ctx.t("Corrections imported: {count}. Not imported: {refused}, the same as the English. Use Accept as Translated to keep them.", { count: written, refused: same })
       : same
-        ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Use Accept as Translated where the English is right; change the other rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
-        : ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason below. Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length });
+        ? ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason in [the list below](here:next). Use Accept as Translated where the English is right; change the other rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length })
+        : ctx.t("Corrections imported: {count}. Not imported: {refused}, each with its reason in [the list below](here:next). Change those rows in the file, then use Import Corrections again.", { count: written, refused: mem.importRefused.length });
   // The languages written name the import on its Undo line.
   // A stopped import or a left-out row is a warning; its fix is the sentence in the line itself.
   setResult(ctx, stopped || mem.importRefused.length ? "warn" : "ok", text, undo,
@@ -3575,7 +3576,7 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       const view = fixAllOf(ctx, problemsState(ctx));
       if (!view || !view.count) {
         // Nothing here is a rule fix: neutral, each remaining row says what to do instead.
-        setNotice(ctx, "neutral", t("No problem here can be fixed by a rule. Each text below says what to do."));
+        setNotice(ctx, "neutral", t("No problem here can be fixed by a rule. Each text in [the list below](here:next) says what to do."));
         return;
       }
       ask(ctx, t("Fix {count} problems? This changes {rules} texts by rule, takes {reverts} repeated or runaway texts back to English and marks them for the next run, removes {unused} unused texts and {bad} bad saved translations, and makes {files} project file fixes. No model runs. A backup is kept, and Undo takes all of it back.",

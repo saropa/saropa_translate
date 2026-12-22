@@ -303,7 +303,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const then = (fix: string) => `${fix} ${again}`;
   switch (cause.code) {
     case "ollama_not_installed":
-      return made(t("Ollama is not installed on this PC."), then(t("Install it on This PC > Engine.")), engines());
+      return made(t("Ollama is not installed on this PC."), then(t("Install it on [This PC > Engine](tab:engines).")), engines());
     case "ollama_not_running":
       // Fix (owner bug report): the card said "Start it on Setup > Engine" and offered Open Engine, so a
       // blocked run made the person navigate away to press Start. The button now starts Ollama in place;
@@ -311,7 +311,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // The sentence names the act, not a place: it reads true beside Start Ollama and beside Open Engine.
       // Fix (review): on the Engine tab a PC with no start command gets no button at all, so there the
       // sentence points at the Ollama step, which holds the button or the way to start it by hand.
-      return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama from the Ollama step on this tab.") : t("Start Ollama.")),
+      return made(t("Ollama is not running."), then(here === "engines" ? t("Start Ollama in [the Ollama step](here:step-ollama).") : t("Start Ollama.")),
         // On the Engine tab the fallback would only reopen the tab it is on, so there is none there.
         { label: t("Start Ollama"), op: START_OLLAMA_OP, ...(here === "engines" ? {} : { fallback: engines() }) });
     case "ollama_no_answer":
@@ -394,7 +394,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     }
     case "llamacpp_missing":
       return made(t("{model} needs llama.cpp build {min} or newer.", { model, min: String(f.min_build ?? "") }),
-        then(t("Install or update llama.cpp on This PC > Engine.")), engines());
+        then(t("Install or update llama.cpp on [This PC > Engine](tab:engines).")), engines());
     case "llamacpp_no_fit":
       return made(t("No size of {model} fits this PC.", { model }), t("Choose a model that fits on [This PC > Models](tab:benchmark)."), models());
     case "load_failed":
@@ -424,7 +424,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "project_settings_invalid":
       return made(withDetail(t("The project's translation settings cannot be read."),
         t("The project's translation settings cannot be read: {detail}", { detail })),
-      then(file ? t("Correct the settings file.") : t("Correct the settings on This PC > PC Settings.")), openFile() || settings());
+      then(file ? t("Correct the settings file.") : t("Correct the settings on [This PC > PC Settings](tab:settings).")), openFile() || settings());
     case "file_unreadable":
       return made(file ? t("{file} cannot be read: {detail}", { file, detail })
         : withDetail(t("A translation file cannot be read."), t("A translation file cannot be read: {detail}", { detail })),
@@ -565,7 +565,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "pc_memory":
       return made(t("This PC ran out of memory."), then(t("Close other apps.")));
     case "python_missing":
-      return made(t("Python could not be started."), then(t("Check Python on This PC > PC Settings.")), settings());
+      return made(t("Python could not be started."), then(t("Check Python on [This PC > PC Settings](tab:settings).")), settings());
     case "python_package_missing": {
       const name = word("module");
       const line = name || raw ? t("A Python package is missing: {module}.", { module: name || raw })
@@ -573,7 +573,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // Only a plain package name goes into a command a person will run; anything else (or no name, which
       // used to give "pip install " with nothing after it) points at the Python in use instead.
       if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(name)) {
-        return made(line, then(t("Install it for the Python shown on This PC > PC Settings.")), settings());
+        return made(line, then(t("Install it for the Python shown on [This PC > PC Settings](tab:settings).")), settings());
       }
       // Fix (guide 7.15): the pip command sat inside the sentence; it is now on the button.
       return made(line, then(t("Press Copy Command and run it in a terminal.")),
@@ -583,7 +583,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("The Saropa Translate tool files are not on this PC."), then(t("Reinstall the Saropa Translate extension.")));
     case "tool_settings_damaged":
       return made(withDetail(t("Saropa's saved settings cannot be read."), t("Saropa's saved settings cannot be read: {detail}", { detail })),
-        then(file ? t("Correct that file.") : t("Save the setting again on This PC > PC Settings.")), openFile() || settings());
+        then(file ? t("Correct that file.") : t("Save the setting again on [This PC > PC Settings](tab:settings).")), openFile() || settings());
     case "tool_records_damaged":
       return made(withDetail(t("A record saved by Saropa cannot be read."), t("A record saved by Saropa cannot be read: {detail}", { detail })),
         then(file ? t("Remove the damaged line from that file.") : t("Remove the damaged line from the file named in [the log](log:last).")), openFile());
@@ -601,7 +601,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         then(t("Wait for that job to finish, then press the button again. Nothing was written.")));
     }
     case "key_unreadable":
-      return made(t("The saved service key cannot be read."), then(t("Store the service key again on This PC > Engine.")), engines());
+      return made(t("The saved service key cannot be read."), then(t("Store the service key again on [This PC > Engine](tab:engines).")), engines());
     case "git_failed":
       return made(withDetail(t("Git did not finish."), t("Git did not finish: {detail}", { detail })),
         then(t("Check that Git is installed and the folder is a repository.")));
@@ -688,7 +688,7 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     case "none_included":
       // The one place a project is included in "every project" is its Background runs switch.
       return made(t("Nothing was checked: every project has Background runs set to Off."),
-        then(t("Set Background runs to On for a project on This PC > Projects.")), open("projects", t("Open Projects")));
+        then(t("Set Background runs to On for a project on [This PC > Projects](tab:projects).")), open("projects", t("Open Projects")));
     case "none_registered":
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.

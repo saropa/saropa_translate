@@ -68,6 +68,7 @@ import { StatusLevel } from "../status";
 import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
+import { pinLog } from "../../pathLinks";
 
 /** Preview rows shown in all. */
 const PREVIEW_SHOWN = 20;
@@ -1571,7 +1572,7 @@ function onlyRefusal(ctx: TabContext, locale: string): string | null {
   const row = offer.counted ? languageRows(ctx).find((r) => r.locale === locale) : undefined;
   // The engine judged for that language's own model when the count names it, else for the default model.
   if (engineBlocks(engineReadiness(ctx, row ? [{ ...row, ticked: true }] : [])).length) {
-    return ctx.t("The engine is not ready: follow the steps above Translate, then press this button again.");
+    return ctx.t("The engine is not ready: follow [the steps above](here:prev), then press this button again.");
   }
   return null;
 }
@@ -2040,7 +2041,7 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
       }
     }
     if (failure) {
-      note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
+      note("problem", pinLog(failure.line, failure.log ? ctx.ref(failure.log) : null), failure.log ? ctx.ref(failure.log) : null);
     } else {
       // Plain names ("English (Australia)") instead of tags: the note is read by people. The project's own names win;
       // a tag it does not list yet (just added) falls back to the platform's name, then to the tag itself.
@@ -2191,7 +2192,7 @@ async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
       }
     }
     if (failure) {
-      note("problem", failure.line, failure.log ? ctx.ref(failure.log) : null);
+      note("problem", pinLog(failure.line, failure.log ? ctx.ref(failure.log) : null), failure.log ? ctx.ref(failure.log) : null);
     } else {
       const known = languageNames(ctx);
       const named = locales.map((l) => {

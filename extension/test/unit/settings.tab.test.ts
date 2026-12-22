@@ -1082,7 +1082,7 @@ describe("settings screen", () => {
     // The failure survives although the note is not an open item.
     assert.equal(s.fixResult.level, "problem");
     assert.ok(s.fixResult.line.includes("The model table could not be written."), s.fixResult.line);
-    assert.ok(s.fixResult.line.includes("Open [the log](log:last), then try again."), s.fixResult.line);
+    assert.ok(s.fixResult.line.includes("Open [the log](ref:ref1), then try again."), s.fixResult.line);
     const drawn = screen(s);
     const card = drawn.root.findAll((e) => e.classList.contains("set-note") && e.textContent.includes(plainTargets(s.fixResult.line)));
     assert.equal(card.length, 1);
@@ -2549,7 +2549,7 @@ describe("settings inventory (plan step 10)", () => {
       const text = row.findAll((e) => e.classList.contains("set-about"));
       assert.equal(text.length, 1, `${id}: one explanation`);
       // The (i) text is the catalog's own, so the screen and the tool never disagree (plan 4.7 item 2).
-      assert.ok(about.get(id) && text[0].textContent.includes(about.get(id)!), `${id}: catalog explanation`);
+      assert.ok(about.get(id) && text[0].textContent.includes(plainTargets(about.get(id)!)), `${id}: catalog explanation`);
     }
     // Every row the state holds reaches the page: nothing is dropped between the state and the screen.
     assert.deepEqual(owned.map((x) => x.id).filter((id) => !seen.has(id)), MISSING);
@@ -3033,7 +3033,7 @@ describe("settings: density limit", () => {
       const node = rowNode(l, row.id);
       if (!node || !insideFold(node)) { missing.push(row.id); }
       // The explanation stays reachable on the same row (the Explain toggle opens it).
-      else if (!node.textContent.includes(row.about)) { missing.push(`${row.id} (explanation)`); }
+      else if (!node.textContent.includes(plainTargets(row.about))) { missing.push(`${row.id} (explanation)`); }
     }
     assert.deepEqual(missing, []);
   });

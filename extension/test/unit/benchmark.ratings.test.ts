@@ -293,7 +293,7 @@ describe("models page: a model row without a rating", () => {
     assert.ok(state.engine.models.length > 0, "the Engine view has model rows");
     const s = show(state);
     const text = s.screen.textContent;
-    assert.match(text, /Tick Compare on this row, then press Compare above\./);
+    assert.match(text, /Tick Compare on this row, then press Compare\./);
     assert.equal(s.buttons("Open Compare Models").length, 0);
     assert.doesNotMatch(text, /Run Compare Models to get a rating/);
   });
