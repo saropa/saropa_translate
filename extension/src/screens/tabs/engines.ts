@@ -249,6 +249,13 @@ export interface ModelRow {
   fix: ViewAction | null;
   /** String key of the plain sentence that says what to do when no button can do it (a model too big for the card). */
   fixText: string | null;
+  /**
+   * The visible "Use This Model" act of a model on this PC that fits the card and is not in use. Root cause of the
+   * owner bug "clicking a model on the Models tab does not choose it": the only control that made a model the one
+   * translations use sat inside the hidden "..." menu, so a row offered no visible choice. Null when the model
+   * cannot be chosen (in use, not on this PC, too big, a local file).
+   */
+  use: ViewAction | null;
 }
 
 /** The upgrade card (plan 8): a better measured model fits this PC. */
@@ -606,6 +613,8 @@ function modelRow(r: CliModelRow, cli: EnginesData["cli"], dismissed: string | n
   }
   return {
     tag: r.tag, modelId: r.model_id, version: r.version, level, word, role, fix, fixText,
+    // The row's own make-default action, drawn as a visible button (see ModelRow.use).
+    use: actions.find((a) => a.op === "makeDefault") || null,
     installed: r.installed, sizeText: gbText(r.installed_size_bytes) || r.download_text, build: r.installed_build,
     installedDate: r.installed_date, fits: r.fits, needGb: r.vram_need_gb, needSource: r.vram_source,
     brokenPct: pctOf(r.measured?.broken_rate), goodPct: pctOf(r.measured?.good_rate), wrongPct: pctOf(r.measured?.wrong_rate),

@@ -333,7 +333,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         t("Update Ollama, then download again."), engines());
     case "out_of_memory":
       return made(t("Memory ran out while the model was working."),
-        then(t("Close apps that use the graphics card, or choose a smaller model.")), engines());
+        // Fix: "choose a smaller model" named no place; the Models tab is where Use This Model makes the choice, so it is linked.
+        then(t("Close apps that use the graphics card, or choose a smaller model on [This PC > Models](tab:benchmark).")), engines());
     case "vram": {
       const need = f.need_bytes;
       const free = f.free_bytes;

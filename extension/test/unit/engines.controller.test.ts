@@ -296,6 +296,24 @@ describe("engines view: models and the upgrade", () => {
     assert.equal(untested.role, "too_big");
   });
 
+  // Bug: the Translate screen said "choose a smaller model" but a row on the Models tab offered the choice only inside
+  // the hidden "..." menu, so clicking a model chose nothing. A model on this PC that fits and is not in use now
+  // carries a visible `use` act (the same make-default op); the model in use and one too big carry none.
+  it("a model on this PC that fits has a visible Use This Model act; the one in use and the too big one have none", () => {
+    const models = view("outdated").models;
+    const used = models.find((m) => m.inUse)!;
+    assert.equal(used.use, null);
+    const tooBig = models.find((m) => m.role === "too_big")!;
+    assert.equal(tooBig.use, null);
+    const choosable = models.filter((m) => m.use);
+    for (const m of choosable) {
+      assert.equal(m.use!.op, "makeDefault");
+      assert.deepEqual(m.use!.args, { tag: m.tag });
+      assert.equal(m.installed, true);
+      assert.notEqual(m.fits, false);
+    }
+  });
+
   it("the upgrade card shows the suggestion beside the current model; Try comes before Make Default", () => {
     const card = view("outdated").upgrade!;
     assert.equal(card.current.version, "Qwen 3, 8B");

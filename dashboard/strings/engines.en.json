@@ -115,6 +115,7 @@
   "engines.action.download_row_size": "Download, {size}",
   "engines.action.trial": "Try {version} in Models",
   "engines.action.make_default": "Make {version} the Default",
+  "engines.action.use_row": "Use This Model",
   "engines.action.use_language": "Use {version} for One Language…",
   "engines.action.remove": "Remove {version}",
   "engines.action.remove_frees": "Remove {version}, frees {size}",

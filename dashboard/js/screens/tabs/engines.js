@@ -957,6 +957,16 @@
   }
 
   /**
+   * The visible Use This Model button of a row, or null. Not drawn in the larger model's card (it has its own use
+   * button), when the row already carries the same act as its fix (the suggested row), or when the row cannot be chosen.
+   */
+  function modelUse(ctx, m, inCard) {
+    if (inCard || !m.use || (m.fix && same(m.fix, m.use))) { return null; }
+    return el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.use_row"), kind: "secondary",
+      title: actionLabel(ctx, m.use), busyOnClick: true, onClick: function () { ctx.op(m.use.op, m.use.args || null); } })]);
+  }
+
+  /**
    * One model row's content (a table row that stacks under 600 px). *wayHead*: set when the row is the Ollama way of
    * the larger model's card, which already says the name and license, so both are left out and nothing is dimmed;
    * it is that way's title line, where the row's "..." button goes.
@@ -985,7 +995,11 @@
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
       // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
-      modelFix(ctx, m)
+      modelFix(ctx, m),
+      // Fix (owner bug: clicking a model did not choose it): the choice sat only in the hidden "..." menu. A model on
+      // this PC that fits the card now has a visible Use This Model button; the click runs the same make-default
+      // op as the menu item, and the outcome (with Undo) shows in the Models tab's own result card.
+      modelUse(ctx, m, inCard)
       // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
       // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);
