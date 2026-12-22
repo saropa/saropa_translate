@@ -29,5 +29,7 @@ def dumps(payload: Any) -> str:
 
 def write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(dumps(payload), encoding="utf-8")
+    # Fix: text mode without newline="\n" turns every "\n" of dumps() into CRLF on Windows, so a file written
+    # here differed from the LF bytes hub.write.json_format treats as canonical. newline="\n" writes them as is.
+    path.write_text(dumps(payload), encoding="utf-8", newline="\n")
 

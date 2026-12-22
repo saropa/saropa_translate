@@ -100,7 +100,13 @@ class _Adapter(JsonCatalog):
             # Metadata is not a translation; the write path must not edit it.
             if key.startswith(META_PREFIX):
                 raise base.AdapterRenderError(f"arb: {key!r} is metadata, not a translatable key")
-        return super().render(original, changes)
+        # Fix (bug infra_arb_output_crlf_in_lib_l10n): the JSON renderer keeps whatever line ending the file
+        # already has (any CRLF makes the whole file CRLF), so one CRLF ARB file, or a CRLF English template
+        # a new locale file copies its endings from, stayed CRLF through every later write. The ARB rule of
+        # the consumers is LF (".arb text eol=lf"), so every ARB render starts from LF bytes: a CRLF file
+        # is repaired by its next write and a new file is never born CRLF. Raw CR LF can only be a line
+        # break here: inside a JSON string a line break is the escape \r\n, which has no raw CR byte.
+        return super().render(original.replace(b"\r\n", b"\n"), changes)
 
     def remove_paths(self, doc: JsonDoc, key: str) -> list[tuple]:
         """The key and its ``@key`` metadata in this file, so no orphan metadata stays."""

@@ -72,6 +72,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 - Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
+- ARB files are now always written with LF line endings: the ARB writer no longer keeps CRLF from an existing file or English template, the tool's JSON writer no longer adds CRLF on Windows, and a new `arb.crlf_line_endings` check lists CRLF ARB files per folder with the fix beside it.
 
 ### Updated
 
