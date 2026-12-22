@@ -1,5 +1,5 @@
 {
-  "logs.tab.intro": "Every run writes a dated log. Select one to read it here; a run under way is followed on Activity.",
+  "logs.tab.intro": "Every run writes a dated log. Select one to read it here; a run under way is followed on [Activity](tab:activity).",
   "logs.tab.list_title": "Recent logs",
   "logs.tab.none": "No logs yet. One appears here when a translation, check or engine runs.",
   "logs.tab.outcome.done": "Done",

@@ -34,7 +34,7 @@ export function readProcesses(): Promise<ProcessInfo[]> {
         if (err) {
           // The list stays empty (the window's own rows still show); the log says why the machine's list is missing.
           reportError("process list", err, { severity: "warning", command: "powershell.exe Get-CimInstance", stderrTail: String(stderr || "").slice(-1000),
-            what: t("The list of running programs could not be read."), todo: t("Try Refresh; open the log if it keeps failing.") });
+            what: t("The list of running programs could not be read."), todo: t("Try Refresh; open [the log](log:last) if it keeps failing.") });
           resolve([]);
           return;
         }
@@ -43,7 +43,7 @@ export function readProcesses(): Promise<ProcessInfo[]> {
         } catch (parseErr) {
           // PowerShell printed something that is not the expected JSON (a profile banner, a policy message).
           reportError("process list parse", parseErr, { severity: "warning", stderrTail: String(stdout || "").slice(0, 500),
-            what: t("The list of running programs could not be read."), todo: t("Open the log to see what it printed.") });
+            what: t("The list of running programs could not be read."), todo: t("Open [the log](log:last) to see what it printed.") });
           resolve([]);
         }
       });

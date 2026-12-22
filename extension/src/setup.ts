@@ -51,7 +51,7 @@ export function parseItems(stdout: string): SetupItem[] | null {
   // Quiet: that line in the setup card is the person's notice, so no second notification.
   reportError("setup check output", failure, {
     what: tr("The setup check printed something that could not be read."),
-    todo: tr("Open the log to see what it printed."), stderrTail: stdout.slice(0, 2000), severity: "warning", quiet: true });
+    todo: tr("Open [the log](log:last) to see what it printed."), stderrTail: stdout.slice(0, 2000), severity: "warning", quiet: true });
   return null;
 }
 

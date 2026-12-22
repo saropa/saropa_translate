@@ -14,6 +14,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND } from "./screens/protocol";
+
 /** The command a notification's link runs: it opens a file, or shows a folder in the file manager. */
 export const OPEN_PATH_COMMAND = "saropaTranslate.openPath";
 
@@ -171,6 +173,38 @@ function commandArg(file: string): string {
 }
 
 /**
+ * Link markup a message may carry (owner rule: a message that points elsewhere links to that place): "[words](tab:id)"
+ * opens that screen, "[words](log:last)" opens the last run log. The words are the string's own, so a translation keeps
+ * its own wording; only the target id is fixed. The screens draw the same markup (kit.linkPaths).
+ */
+const TARGET_MARK = /\[([^\]\n]+)\]\((tab|log):([\w-]*)\)/g;
+
+/** The command URI (without "command:") a markup target runs. */
+function targetCommand(kind: string, id: string): string {
+  // The log target takes no argument; a screen target takes its id.
+  return kind === "log" ? OPEN_LAST_LOG_COMMAND : `${OPEN_SCREEN_COMMAND}?${commandArg(id)}`;
+}
+
+/** The message with each link markup as a Markdown command link (a notification or a tooltip draws it). */
+export function linkTargets(message: string): string {
+  return message.replace(TARGET_MARK, (_all, words: string, kind: string, id: string) => `[${words}](command:${targetCommand(kind, id)})`);
+}
+
+/** The message with each link markup reduced to its words, for a surface that cannot hold a link (a log line, a test). */
+export function plainTargets(message: string): string {
+  return message.replace(TARGET_MARK, "$1");
+}
+
+/**
+ * The commands a link made by linkTargets or tooltipMarkdown may run (a trusted Markdown string enables exactly these).
+ * A function, not a constant: protocol.ts may still be loading when this module is (an import cycle through errorReport),
+ * so the ids are read at the moment of use.
+ */
+export function targetCommands(): string[] {
+  return [OPEN_SCREEN_COMMAND, OPEN_LAST_LOG_COMMAND];
+}
+
+/**
  * A notification's sentence with each path it names as a link (VS Code draws "[words](command:...)" in a
  * notice). The path stays the link's words, so the sentence reads the same.
  */
@@ -192,7 +226,8 @@ export function linkNotification(message: string, folder: string | null = null, 
     out = out.slice(0, at) + `\u0000${done.length}\u0000` + out.slice(at + text.length);
     done.push(`[${text}](command:${OPEN_PATH_COMMAND}?${commandArg(file)})`);
   });
-  return done.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), out);
+  // The screen and log targets are turned into links last, so a path search never reads inside a link already made.
+  return linkTargets(done.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), out));
 }
 
 /** Every character Markdown could read as formatting, so a tooltip's words stay as written. */
@@ -203,11 +238,17 @@ const MARKDOWN = /[\\`*_{}[\]()<>#+\-.!|~]/g;
  * tooltips on (status bar, sidebar rows). Null when no path is named, so the tooltip stays the plain string.
  */
 export function tooltipMarkdown(text: string, folder: string | null = null, kind: PathKind = diskKind): string | null {
-  // Longest first, as in linkNotification, so a folder never matches inside a longer file path.
-  const links = findPathLinks(text, folder, kind).sort((a, b) => b.text.length - a.text.length);
   const escape = (s: string) => s.replace(MARKDOWN, "\\$&");
   const made: string[] = [];
-  let out = text;
+  // Screen and log targets first: each becomes a placeholder, so the escaping below leaves the finished link alone.
+  let targets = 0;
+  let out = text.replace(TARGET_MARK, (_all, words: string, targetKind: string, id: string) => {
+    made.push(`[${escape(words)}](command:${targetCommand(targetKind, id)})`);
+    targets += 1;
+    return `\u0000${made.length - 1}\u0000`;
+  });
+  // Longest first, as in linkNotification, so a folder never matches inside a longer file path.
+  const links = findPathLinks(out, folder, kind).sort((a, b) => b.text.length - a.text.length);
   for (const link of links) {
     const at = out.indexOf(link.text);
     if (at < 0) {
@@ -217,7 +258,7 @@ export function tooltipMarkdown(text: string, folder: string | null = null, kind
     out = out.slice(0, at) + `\u0000${made.length}\u0000` + out.slice(at + link.text.length);
     made.push(`[${escape(link.text)}](command:${OPEN_PATH_COMMAND}?${commandArg(link.file)})`);
   }
-  if (!made.length) {
+  if (!made.length && !targets) {
     return null;
   }
   // Two spaces before the newline: Markdown would otherwise run the tooltip's lines together.

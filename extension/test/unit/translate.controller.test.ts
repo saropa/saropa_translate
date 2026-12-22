@@ -2225,7 +2225,7 @@ describe("helper job skipped languages", () => {
     const fixed = [{ file: "l10n/ar.json", locale: "ar", collapsed: [], removed: ["b"], backup_run: "duplicate-keys-1" }];
     assert.equal(jobSkipped({ t }, { skipped: [], fixed }), "Duplicates removed from l10n/ar.json: 0 kept once, 1 removed. Translated again in this run: b.");
     assert.equal(jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys_not_allowed" }] }),
-      "Skipped ar: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Project Settings.");
+      "Skipped ar: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on [Setup > Project Settings](tab:projectSettings).");
   });
 
   it("says nothing for a job that skipped nothing or an older helper", () => {
@@ -2359,7 +2359,7 @@ describe("texts a stopped run left unsaved: the holding card", () => {
     await flush(60);
     const undo = r.state().holding!.undo!;
     assert.match(undo.text, /2 texts saved\./);
-    assert.match(undo.text, /1 text failed a check and is listed under Problems\./);
+    assert.match(undo.text, /1 text failed a check and is listed under \[Problems\]\(tab:problems\)\./);
     // Undo restores exactly that backup run.
     await r.message({ type: "confirm", tab: "translate", confirmId: undo.token! });
     assert.deepEqual(r.spawn.last.args.slice(1), ["restore", "proj", "--run", "holding-20261204T000000Z-abcd1234", "--apply", "--json"]);
@@ -2514,7 +2514,7 @@ describe("regional English found on disk: Set Up This Folder", () => {
     await flush(30);
     const note = r.state().regional!.foundNote!;
     assert.equal(note.level, "problem");
-    assert.match(note.line, /could not be set up.*Open Languages/);
+    assert.match(note.line, /could not be set up.*Open \[Languages\]/);
     assert.equal(r.state().regionalUndo ?? null, null);
   });
 

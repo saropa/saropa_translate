@@ -237,7 +237,7 @@ describe("languages density: nothing is removed, it moved", () => {
       "Where the tool reads and writes this project's translation files.",
       "Where Translate's Update Flutter Text List reads the app's texts from.",
       "These names stay in English in every language, such as product and brand names.",
-      "Commits only the changed translation files, once a translation run ends and nothing in them waits in Review.",
+      "Commits only the changed translation files, once a translation run ends and nothing in them waits in [Review](tab:review).",
       "Pushes the commit the tool just made.",
       "Saropa Translate's record files are never committed by themselves. Translate > Commit lists them, unticked."]) {
       assert.ok(tooltips.includes(sentence), `tooltip: ${sentence}`);

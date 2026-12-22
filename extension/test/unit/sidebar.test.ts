@@ -605,7 +605,7 @@ describe("what the sidebar shows (UX plan 6)", () => {
     // Blocked: the step in a few words replaces nothing else; the tooltip has the sentence and where the fix is.
     const blocked = sidebarState(input({}, { tabs, gate: { ready: false, step: "ollama_running" } }), t).entries.translate;
     assert.deepEqual([blocked.play, blocked.blocked], [false, "Start Ollama first"]);
-    assert.match(blocked.tooltip, /\nThe engine is not running\. Open Translate for the step that fixes it\./);
+    assert.match(blocked.tooltip, /\nThe engine is not running\. Open \[Translate\]\(tab:translate\) for the step that fixes it\./);
     // Every step id of translate.ts BlockStep that can block has words; an unknown one shows none (no guess).
     for (const step of ["engine_checked", "ollama_installed", "ollama_running", "model_chosen", "model_downloaded", "model_fits", "approval"]) {
       const words = blockedWords(step, t)!;
@@ -708,7 +708,7 @@ describe("the sidebar Problems row and doubled plural forms", () => {
   it("turns yellow and names Fix Plural Texts when the repairs check holds doubled plural forms", () => {
     const e = sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(300) }), t).entries.problems;
     assert.equal(e.level, "attention");
-    assert.match(e.tooltip, /300 texts have a doubled plural form\. Open Problems and press Fix Plural Texts\./);
+    assert.match(e.tooltip, /300 texts have a doubled plural form\. Open \[Problems\]\(tab:problems\) and press Fix Plural Texts\./);
   });
   it("stays green with no doubled plural forms, and red stays red", () => {
     assert.equal(sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(0) }), t).entries.problems.level, "ok");

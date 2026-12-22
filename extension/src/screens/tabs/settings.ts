@@ -2239,7 +2239,7 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
   if (outcome.cause && outcome.cause.code !== "unknown") {
     return { ...base, level: "problem", line: ctx.t("Not fixed. {reason}", { reason }) };
   }
-  const line = logRef ? ctx.t("Not fixed. {reason} Open the log, then try again.", { reason })
+  const line = logRef ? ctx.t("Not fixed. {reason} Open [the log](log:last), then try again.", { reason })
     : ctx.t("Not fixed. {reason} Try again.", { reason });
   return { ...base, level: "problem", line };
 }
@@ -2325,7 +2325,7 @@ async function makeDefault(ctx: TabContext, id: string): Promise<void> {
       const reason = outcome.message || outcome.summary;
       // What failed, why, and what to do: the log opens from the same line.
       memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
-        line: ctx.t("The default was not changed. {reason} Open the log, then try again.", { reason }) };
+        line: ctx.t("The default was not changed. {reason} Open [the log](log:last), then try again.", { reason }) };
     }
   } catch (err) {
     ctx.log?.(`make default ${tag} threw: ${String((err as Error)?.message || err)}`);
@@ -2371,7 +2371,7 @@ async function undoMakeDefault(ctx: TabContext, id: string): Promise<void> {
     } else {
       const reason = outcome.message || outcome.summary;
       memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
-        line: ctx.t("Not undone. {reason} Open the log, then try again.", { reason }) };
+        line: ctx.t("Not undone. {reason} Open [the log](log:last), then try again.", { reason }) };
     }
   } catch (err) {
     ctx.log?.(`undo make default threw: ${String((err as Error)?.message || err)}`);

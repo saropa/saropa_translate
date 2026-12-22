@@ -1240,9 +1240,9 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       // The sentence sends the person to Problems; the button opens it from this card (a pointer to another screen
       // without a way to get there was the defect), so no tab hunt is needed.
       setResult(ctx, target, { level: "attention", ...log, fixOf: { label: ctx.t("Open Problems"), tab: "problems" }, line: toCheck
-        ? ctx.t("Nothing was changed. Each suggested fix for {languages} needs your check: use Accept on its row in Problems.",
+        ? ctx.t("Nothing was changed. Each suggested fix for {languages} needs your check: use Accept on its row in [Problems](tab:problems).",
           { languages: nameList(ctx, locales) })
-        : ctx.t("Nothing was changed. No rule can fix the wrong translations in {languages}. Edit them on the Problems tab.",
+        : ctx.t("Nothing was changed. No rule can fix the wrong translations in {languages}. Edit them on the [Problems tab](tab:problems).",
           { languages: nameList(ctx, locales) }) });
       return;
     }

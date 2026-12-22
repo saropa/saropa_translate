@@ -453,7 +453,7 @@ describe("check scheduler (contract C-C)", () => {
     assert.ok(r.lastGood?.startedAt);
     // Not a CheckFailed: its words are code wording, so the screen gets the fixed line.
     // A failure with no named cause says what failed and what to do (it said only "The check did not finish." before).
-    assert.deepEqual(r.error, { line: "Project texts did not finish because of an internal error. Open the log for the details, then press Refresh to run it again.", log: "reports/project.log" });
+    assert.deepEqual(r.error, { line: "Project texts did not finish because of an internal error. Open [the log](log:last) for the details, then press Refresh to run it again.", log: "reports/project.log" });
     assert.equal(logs.length, 1);
     assert.ok(logs[0].includes("KeyError: de"), "the raw error reaches the log");
     assert.equal(history.runs, 1, "a failed check does not start its followers");

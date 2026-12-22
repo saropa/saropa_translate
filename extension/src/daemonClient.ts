@@ -215,7 +215,7 @@ export class DaemonClient {
       // A body that is not JSON: the head of it goes to the log, so a proxy page or a crashed server is recognizable.
       reportError(`daemon answer ${method} ${route.split("?")[0]}`, err, {
         what: t("The background helper sent an answer that could not be read."),
-        todo: t("Restart the background helper; if it keeps happening, open the log for what it sent."),
+        todo: t("Restart the background helper; if it keeps happening, open [the log](log:last) for what it sent."),
         stderrTail: answer.body.slice(0, 2000), severity: "warning",
         // The caller gets a HubError either way and shows it in its own card; the log entry is the extra.
         quiet: true });

@@ -287,7 +287,7 @@ export function guidedView(ctx: TabContext, rows: readonly RowView[], languages:
     const next = stage === "running" ? ctx.t("Wait for the steps to finish.")
       : stage === "halted" ? ""
         : stage === "waiting" ? ctx.t("Paste into your AI coding tool, then press Check Result.")
-          : c.needAi > 0 ? ctx.t("Some texts are still open after the AI edits. In each brief below, make a brief for the texts left, or press Queue for Next Run. Nothing is translated until a run is started on Translate.")
+          : c.needAi > 0 ? ctx.t("Some texts are still open after the AI edits. In each brief below, make a brief for the texts left, or press Queue for Next Run. Nothing is translated until a run is started on [Translate](tab:translate).")
             : c.forTranslator === null ? ctx.t("Open For Translators to see any texts left in {language}.", { language: f.language })
               : c.forTranslator > 0 ? ctx.t("The texts left need a person who reads {language}. Open For Translators.", { language: f.language })
                 : ctx.t("Nothing is left to fix in {language}.", { language: f.language });

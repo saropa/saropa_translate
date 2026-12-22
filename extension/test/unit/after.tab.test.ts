@@ -279,7 +279,7 @@ describe("after translating: project scripts (18b)", () => {
     assert.deepEqual(await runBeforeSteps(empty.ctx), { ok: true });
     const on = fakeCtx(withScript({}, "before"));
     assert.deepEqual(await runBeforeSteps(on.ctx), { ok: false, log: "L.log",
-      line: "Not translated: a step before translation did not finish (Finished.). Fix it on Setup > After Translating, then translate again." });
+      line: "Not translated: a step before translation did not finish (Finished.). Fix it on [Setup > After Translating](tab:after), then translate again." });
     assert.deepEqual(on.rec.runs[0].args, ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
     assert.ok(!on.rec.runs[0].ownerGo);
     // Asked before every run: an answer with nothing set to run leaves no trace (no log, no bar).

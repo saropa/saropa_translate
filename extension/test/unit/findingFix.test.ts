@@ -158,7 +158,7 @@ describe("quick fix: mark for the next run", () => {
     await r.fix.fix({ ...TARGET, rule: "english_left_untranslated" });
     await r.notices[0].actions[1].run();
     assert.equal(r.notices[1].severity, "hard");
-    assert.match(r.notices[1].text, /could not be put back\. The text changed since\. Open Problems to edit the text by hand/);
+    assert.match(r.notices[1].text, /could not be put back\. The text changed since\. Open \[Problems\]\(tab:problems\) to edit the text by hand/);
   });
 
   it("a second click on the same text while it is being fixed is told, not run twice", async () => {

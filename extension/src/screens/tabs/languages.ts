@@ -306,7 +306,7 @@ async function keepDefaults(ctx: TabContext): Promise<void> {
   } else if (refused && refused.length) {
     ctx.memory.defaultsNote = { level: "problem", line: refused[0].reason };
   } else if (!out.ok) {
-    ctx.memory.defaultsNote = { level: "problem", line: out.summary || ctx.t("The languages could not be kept. Open the log, then try again."),
+    ctx.memory.defaultsNote = { level: "problem", line: out.summary || ctx.t("The languages could not be kept. Open [the log](log:last), then try again."),
       logRef: out.log ? ctx.ref(out.log) : null };
   } else {
     ctx.memory.defaultsNote = { level: "ok", line: ctx.t("Kept as this project's languages. Save to the project to keep it.") };
@@ -361,7 +361,7 @@ async function chooseLists(ctx: TabContext, files: unknown): Promise<void> {
     // The tool's sentence names the file to edit when the pick did not settle the lists.
     ctx.memory.listsNote = { level: "problem", line: refused[0].reason };
   } else if (!out.ok) {
-    ctx.memory.listsNote = { level: "problem", line: out.summary || ctx.t("The choice could not be stored. Open the log, then try again."),
+    ctx.memory.listsNote = { level: "problem", line: out.summary || ctx.t("The choice could not be stored. Open [the log](log:last), then try again."),
       logRef: out.log ? ctx.ref(out.log) : null };
   } else {
     ctx.memory.listsNote = { level: "ok", line: ctx.t("Stored. New languages are now added to these lists automatically. Save to the project to keep it.") };
@@ -427,7 +427,7 @@ async function changeDnt(ctx: TabContext, op: "add-dnt" | "remove-dnt", term: un
     ctx.memory.dntNote = { level: "problem", line: refused[0].reason, undo: null };
   } else if (!out.ok) {
     // The run bar stepped aside (resultInTab), so the line carries the log it named.
-    ctx.memory.dntNote = { level: "problem", line: out.summary || ctx.t("The name could not be changed. Open the log, then try again."), undo: null,
+    ctx.memory.dntNote = { level: "problem", line: out.summary || ctx.t("The name could not be changed. Open [the log](log:last), then try again."), undo: null,
       logRef: out.log ? ctx.ref(out.log) : null };
   } else if (op === "remove-dnt") {
     // A removal leaves no row to show it, so the line says it and offers the way back.

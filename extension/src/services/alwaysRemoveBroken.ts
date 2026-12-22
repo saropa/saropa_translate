@@ -86,7 +86,7 @@ export class AlwaysRemoveBroken {
     }
     this.followed = at;
     void safe("always remove broken", () => this.pass(data.project.name), { severity: "warning",
-      what: t("Broken translations could not be removed automatically."), todo: t("Open Review and remove them there.") });
+      what: t("Broken translations could not be removed automatically."), todo: t("Open [Review](tab:review) and remove them there.") });
   }
 
   private async pass(name: string): Promise<void> {

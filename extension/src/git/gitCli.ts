@@ -81,7 +81,7 @@ export function gitRunner(): GitRun {
       // execFile kills the child at the time limit and says so with `killed`.
       if (err.killed) {
         reportError("git run timeout", err, { quiet: true, severity: "warning", command, paths: [cwd], stderrTail: String(stderr || ""),
-          what: t("Git did not answer in time and was stopped."), todo: t("Try again; open the log to see what it printed.") });
+          what: t("Git did not answer in time and was stopped."), todo: t("Try again; open [the log](log:last) to see what it printed.") });
         resolve({ code: null, stdout: String(stdout || ""), stderr: String(stderr || ""), reason: "timeout" });
         return;
       }

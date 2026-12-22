@@ -93,7 +93,7 @@ import { IdleRuns } from "./services/idleRuns";
 import { openStatusMenu } from "./services/statusMenu";
 import { RenderService } from "./services/render";
 import { buildScreenHtml, makeNonce } from "./webviewHtml";
-import { OPEN_PATH_COMMAND, diskKind, linkNotification } from "./pathLinks";
+import { OPEN_PATH_COMMAND, diskKind, linkNotification, linkTargets } from "./pathLinks";
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
@@ -322,8 +322,9 @@ class Extension {
       channel: (entry) => this.channel.error(entry),
       // Resolved on each report: the data folder is a setting the person can change while the window runs.
       logFile: () => errorLogFile(this.data()),
-      toast: (severity, text, labels) => (severity === "warning" ? vscode.window.showWarningMessage(text, ...labels)
-        : vscode.window.showErrorMessage(text, ...labels)),
+      // linkTargets: a message may name a screen or the log as link markup; the notification draws it as a link.
+      toast: (severity, text, labels) => (severity === "warning" ? vscode.window.showWarningMessage(linkTargets(text), ...labels)
+        : vscode.window.showErrorMessage(linkTargets(text), ...labels)),
       showOutput: () => this.channel.show(true),
       openLog: (file) => void safe("extension open errors log", () => this.openFile(file)),
       copyPath: (file) => void safe("extension copy errors log path", () => this.copyPath(file)),
@@ -480,7 +481,7 @@ class Extension {
       // Activity plan Step 5: a translation or redo a person clicks joins the helper's line. Not in fixture mode (no
       // run starts there) or the report build (no helper).
       ...(TRANSLATION_FEATURES && fixtures === null ? { queue: this.runQueue() } : {}),
-      fallbackNotice: (text) => void safe("extension fallback notice", () => vscode.window.showWarningMessage(text)),
+      fallbackNotice: (text) => void safe("extension fallback notice", () => vscode.window.showWarningMessage(linkTargets(text))),
     });
     this.helperService = new HelperService({ repo: () => this.repo(), python: () => this.python(), env: () => this.childBase(),
       // The restart decision reads the helper's last status (idle_check.refused, running jobs).
@@ -1824,7 +1825,7 @@ class Extension {
     // What failed and why, then what to do; the Open Log button holds the whole output.
     const failed = last ? t("The report could not be written: {reason}", { reason: last }) : t("The report could not be written.");
     // The notice and its button callback are trapped: a failing opener reports instead of vanishing.
-    void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${crash?.todo || t("Open the log for the cause, then write the report again.")}`,
+    void safe("extension openReport notice", () => vscode.window.showWarningMessage(linkNotification(`${failed} ${crash?.todo || t("Open [the log](log:last) for the cause, then write the report again.")}`,
       this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
       if (choice === open && file) {
         void safe("extension openReport", () => this.openFile(file));
@@ -2676,7 +2677,7 @@ class Extension {
         // The words name the switch on This PC > Background Helper, so the notice carries the button that opens that page
         // (it opened PC Settings, which no longer holds the switch).
         this.showFailure({ severity: "info", fix: { label: t("Open Background Helper"), tab: "helper" },
-          text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in This PC > Background Helper.") });
+          text: t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in [This PC > Background Helper](tab:helper).") });
       }
     }
   }
@@ -2915,7 +2916,8 @@ class Extension {
       { label: t("Show Details"), run: () => this.showRunDetails(run) },
       { label: t("Do not show again"), run: () => this.stopRunNotices() });
     // The click's action is wrapped: a failing action reports; a notice that failed to show is not worth a report.
-    void vscode.window.showInformationMessage(notice.text, ...actions.map((a) => a.label))
+    // linkTargets: the notice's words may name a screen or the log as link markup.
+    void vscode.window.showInformationMessage(linkTargets(notice.text), ...actions.map((a) => a.label))
       .then((label) => safe("extension finished notice action", () => actions.find((a) => a.label === label)?.run()), () => undefined);
   }
 
@@ -2932,7 +2934,7 @@ class Extension {
   private stopRunNotices(): Promise<void> {
     return turnOffRunNotice(t, {
       save: () => this.config().update("run.notifyOnEnd", false, vscode.ConfigurationTarget.Global),
-      warn: (text, labels) => vscode.window.showWarningMessage(text, ...labels),
+      warn: (text, labels) => vscode.window.showWarningMessage(linkTargets(text), ...labels),
       // Filtered to the one option, so the person lands on the switch itself.
       openSettings: () => vscode.commands.executeCommand("workbench.action.openSettings", "saropaTranslate.run.notifyOnEnd"),
       log: (line) => this.log.appendLine(line),
@@ -3152,7 +3154,7 @@ class Extension {
         : t("The translation setup could not be checked.");
       const open = t("Open Log");
       const copy = t("Copy Path");
-      void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${crash?.todo || t("Open the log for the cause, then check the setup again.")}`,
+      void safe("extension checkSetup notice", () => vscode.window.showWarningMessage(linkNotification(`${text} ${crash?.todo || t("Open [the log](log:last) for the cause, then check the setup again.")}`,
         this.projectFolder()), ...(file ? [open, copy] : [])).then((choice) => {
         if (choice === open && file) {
           void safe("extension checkSetup", () => this.openFile(file));
@@ -3325,7 +3327,7 @@ class Extension {
       return;
     }
     if (result.result === "failed") {
-      void safe("extension restartHelperByClick", () => vscode.window.showErrorMessage(t("The background helper could not be restarted. Press Stop Background Helper in This PC > Background Helper, then start the job again.")));
+      void safe("extension restartHelperByClick", () => vscode.window.showErrorMessage(linkTargets(t("The background helper could not be restarted. Press Stop Background Helper in [This PC > Background Helper](tab:helper), then start the job again."))));
       return;
     }
     if (result.result === "restarted") {

@@ -105,5 +105,5 @@
   "kit.run.queued_behind_line": "{label}: queued behind {project}. It starts when that job ends.",
   "kit.run.queued_behind_more_line": "{label}: queued behind {project} and {others} more. It starts when they end.",
   "kit.run.queued_behind_unnamed_line": "{label}: queued behind another job. It starts when that job ends.",
-  "kit.run.paused_line": "{label}: paused. Resume it on Activity."
+  "kit.run.paused_line": "{label}: paused. Resume it on [Activity](tab:activity)."
 }

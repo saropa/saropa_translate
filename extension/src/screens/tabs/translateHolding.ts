@@ -131,8 +131,8 @@ async function save(ctx: TabContext, found: HoldingStatus): Promise<void> {
   const parts = [written === 1 ? ctx.t("1 text saved.") : ctx.t("{count} texts saved.", { count: written })];
   // Held texts are listed on Problems with their own fixes.
   if (held) {
-    parts.push(held === 1 ? ctx.t("1 text failed a check and is listed under Problems.")
-      : ctx.t("{count} texts failed a check and are listed under Problems.", { count: held }));
+    parts.push(held === 1 ? ctx.t("1 text failed a check and is listed under [Problems](tab:problems).")
+      : ctx.t("{count} texts failed a check and are listed under [Problems](tab:problems).", { count: held }));
   }
   // Skipped texts changed since they were translated, so the next run translates them again.
   if (skipped) {

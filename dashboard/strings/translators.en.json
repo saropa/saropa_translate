@@ -13,5 +13,5 @@
   "translators.error.todo": "Correct the text or the choice and send it again. The button reopens the tool that failed on this row.",
   "translators.error.todo_meaning": "Press Try Again to check the meaning again.",
   "translators.error.reopen": "Reopen {tool}",
-  "translators.error.no_tool": "No tool is offered for this row now. Open the Problems tab and fix this text there."
+  "translators.error.no_tool": "No tool is offered for this row now. Open the [Problems tab](tab:problems) and fix this text there."
 }

@@ -266,7 +266,7 @@ async function change(ctx: TabContext, key: string, action: Action, term: string
     // What failed, why (the tool's own last line) and what to do; the log opens from the same line.
     const why = out.message || out.summary || "";
     m.lines[key] = { level: "problem", undo: null, logRef: out.log ? ctx.ref(out.log) : null,
-      text: ctx.t("{term} was not saved. {why} Try again; if it fails again, open the log.", { term, why }).replace(/\s{2,}/g, " ").trim() };
+      text: ctx.t("{term} was not saved. {why} Try again; if it fails again, open [the log](log:last).", { term, why }).replace(/\s{2,}/g, " ").trim() };
     return "failed";
   }
   // Rows read again: the word moves between the lists, and the count and suggestions follow.

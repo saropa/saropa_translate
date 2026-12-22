@@ -166,7 +166,7 @@ export function quickView(ctx: TabContext): object {
 /** The approval line of a result: it names Setup > Languages, where the switch is (its button opens it). */
 function approvalLine(ctx: TabContext, state: "needed" | "read_only"): string {
   return state === "read_only" ? approvalRefusal(ctx, state)
-    : ctx.t("Changes to this project are not approved yet. Allow them on Setup > Languages, then use these translations.");
+    : ctx.t("Changes to this project are not approved yet. Allow them on [Setup > Languages](tab:languages), then use these translations.");
 }
 
 /** The project results as the screen draws them: one block per model, for the open project only. */

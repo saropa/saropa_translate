@@ -387,7 +387,7 @@ export class HelperService implements HelperControl {
     } catch (err) {
       // A kill that throws (access denied) leaves the helper possibly running: report it and say it was not stopped.
       reportError("helper stop", err, { what: t("The background helper could not be stopped."),
-        todo: t("Stop it from the Activity tab, or close its terminal."), severity: "warning" });
+        todo: t("Stop it from the [Activity tab](tab:activity), or close its terminal."), severity: "warning" });
       return Promise.resolve({ ok: false, why: "not_stopped" });
     }
     return Promise.resolve({ ok: true, why: "" });

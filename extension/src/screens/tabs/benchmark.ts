@@ -911,7 +911,7 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
     if (added > 0) {
       // Preview first, then the click that stores them (owner ruling); the question names what will be added and the Undo.
       ctx.askConfirm({
-        text: t("Add {added} ratings to the Models page? {unchanged} are already there. Undo takes them back.", { added, unchanged }),
+        text: t("Add {added} ratings to the [Models page](tab:benchmark)? {unchanged} are already there. Undo takes them back.", { added, unchanged }),
         action: t("Add {added} Ratings", { added }), anchor: RATINGS_CARD,
         data: { kind: "ratingsApply", run: run.name } satisfies Pending,
       });
@@ -940,8 +940,8 @@ async function applyRatings(ctx: TabContext, run: BenchRun): Promise<void> {
     offerUndo(ctx, RATINGS_CARD, {
       run: `ratings-${run.name}`, project: ctx.project?.folder || "", recheck: ["engines"],
       command: ["models", "quality-undo", file, "--json"],
-      text: t("{added} ratings were added to the Models page. Undo takes them back.", { added }),
-      done: t("Undone: the ratings are no longer on the Models page."),
+      text: t("{added} ratings were added to the [Models page](tab:benchmark). Undo takes them back.", { added }),
+      done: t("Undone: the ratings are no longer on the [Models page](tab:benchmark)."),
     });
   }
   // The Engine and Models rows read the measured store again, so they show the new ratings.

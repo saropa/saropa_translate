@@ -501,7 +501,7 @@ describe("website: the German test run", () => {
       logRef: "ref:D:\\logs\\t.log", paused: false });
     const paused = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data, answers: [{ ok: false, reason: "paused" }] });
     await controller.confirm!("c1", paused.ctx);
-    assert.match(websiteState(paused.ctx).test.ended?.line || "", /Resume it on Activity/);
+    assert.match(websiteState(paused.ctx).test.ended?.line || "", /Resume it on \[Activity\]\(tab:activity\)/);
   });
 
   it("Check Result names the planned texts and shows pass or fail per text with each reason", async () => {

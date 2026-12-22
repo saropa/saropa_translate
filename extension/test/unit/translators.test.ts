@@ -66,7 +66,7 @@ describe("For Translators: the controller", () => {
     await controller.handle("fix", { ids: ["p-d68b22b2b420118f"] }, r.ctx);
     assert.equal(r.runs.length, 0);
     assert.equal(lines.length, 1);
-    assert.match(lines[0], /Use the Problems tab/);
+    assert.match(lines[0], /Use the \[Problems tab\]\(tab:problems\)/);
   });
 
   it("the refusal line carries an Open Problems button (no warning without its fix)", async () => {

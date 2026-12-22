@@ -570,6 +570,8 @@
       pausedBox.hidden = !p;
       if (!p) { return; }
       pausedLabel.textContent = t("kit.run.paused_line", { label: p.label || "" });
+      // The sentence names Activity as link markup; this label is drawn outside the tabs' own redraw, so it is linked here.
+      kit.linkPaths(pausedLabel);
     }
 
     /** Draw the run line from frame.run; hidden when there is no run or its summary was dismissed. */

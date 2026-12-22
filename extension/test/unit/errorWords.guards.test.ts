@@ -9,7 +9,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { causeText, screenFix } from "../../src/causes";
-import { findPathLinks, linkNotification, OPEN_PATH_COMMAND, PathKind, tooltipMarkdown } from "../../src/pathLinks";
+import { findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
+import { OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND } from "../../src/screens/protocol";
 import { foundManifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, EXTENSION } from "./helpers";
@@ -185,5 +186,56 @@ describe("the shared failure card and Copy Command on a screen", () => {
     const box = kit.fixButton({ label: "Copy Command", copy: "py -3 -m pip install yaml" }, {}) as FakeElement;
     (box.querySelectorAll("button")[0] as unknown as { click(): void }).click();
     assert.equal(box.querySelectorAll("code")[0].textContent, "py -3 -m pip install yaml");
+  });
+});
+
+describe("screen and log links in a message (owner rule: a pointer is a link)", () => {
+  it("turns [words](tab:id) and [words](log:last) into command links for a notification", () => {
+    const text = linkNotification("Open [the log](log:last), or use the [Problems tab](tab:problems).", null, disk());
+    assert.ok(text.includes(`[the log](command:${OPEN_LAST_LOG_COMMAND})`), text);
+    // The screen id travels as the command's one argument.
+    const link = /\[Problems tab\]\(command:([^)]+)\)/.exec(text)!;
+    const [command, argument] = link[1].split("?");
+    assert.equal(command, OPEN_SCREEN_COMMAND);
+    assert.deepEqual(JSON.parse(decodeURIComponent(argument)), ["problems"]);
+  });
+
+  it("keeps the words and drops the markup for a surface that cannot hold a link", () => {
+    assert.equal(plainTargets("Open [the log](log:last) now."), "Open the log now.");
+    assert.equal(linkTargets("No markup here."), "No markup here.");
+  });
+
+  it("makes a tooltip's screen link a command link and still escapes its other words", () => {
+    const text = tooltipMarkdown("Run *stopped*. Resume it on [Activity](tab:activity).", null, disk())!;
+    assert.ok(text.startsWith("Run \\*stopped\\*"), text);
+    assert.ok(text.includes(`[Activity](command:${OPEN_SCREEN_COMMAND}?`), text);
+    // A trusted tooltip may run exactly these commands.
+    assert.ok(targetCommands().includes(OPEN_SCREEN_COMMAND) && targetCommands().includes(OPEN_LAST_LOG_COMMAND));
+  });
+
+  it("draws the markup on a screen as links that open the screen or the log, words kept", () => {
+    const win = new FakeWindow();
+    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+    runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => m[1])
+      .filter((s) => /i18n\.js|kit\.js/.test(s)).map((s) => path.join(DASHBOARD, s)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const kit = (win as unknown as { SaropaKit: any }).SaropaKit;
+    const card = win.document.createElement("div");
+    const line = win.document.createElement("p");
+    line.textContent = "Fix these texts on the [Problems tab](tab:problems), or read [the log](log:last).";
+    card.appendChild(line);
+    const opened: string[] = [];
+    kit.setTargetOpener((kind: string, id: string) => opened.push(`${kind}:${id}`));
+    // No path table is set: markup must still become links (it used to stop on an empty table).
+    kit.linkPaths(card, () => undefined);
+    // A second pass over the same card adds nothing.
+    kit.linkPaths(card, () => undefined);
+    const links = card.querySelectorAll("a") as unknown as FakeElement[];
+    assert.equal(links.length, 2);
+    assert.equal(line.textContent, "Fix these texts on the Problems tab, or read the log.");
+    (links[0] as unknown as { click(): void }).click();
+    (links[1] as unknown as { click(): void }).click();
+    assert.deepEqual(opened, ["tab:problems", "log:last"]);
+    assert.equal(kit.plain("Open [the log](log:last)."), "Open the log.");
   });
 });

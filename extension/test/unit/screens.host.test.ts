@@ -1034,7 +1034,7 @@ describe("run service (contract C-C)", () => {
     const out = await bad;
     assert.equal(out.ok, false);
     // The error line itself is the reason shown (no traceback); the log is the backup.
-    assert.equal(out.summary, "The run did not finish: no key store. Press the button again. If it fails again, open the log.");
+    assert.equal(out.summary, "The run did not finish: no key store. Press the button again. If it fails again, open [the log](log:last).");
     assert.ok(logs[0].includes("ValueError: no key store"));
     assert.equal(logs.length, 1);
     assert.ok(!logs[0].includes("sk-secret-value"));
@@ -1080,7 +1080,7 @@ describe("run service (contract C-C)", () => {
     const failed = unwritten.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });
     unwritten.spawn.last.child.err("ValueError: no key store\n").close(2);
     assert.equal((await failed).summary,
-      "The run did not finish: no key store. Press the button again. If it fails again, open the log. The log file could not be written.");
+      "The run did not finish: no key store. Press the button again. If it fails again, open [the log](log:last). The log file could not be written.");
     // Python itself cannot be started: Setup is named, the system error goes to the log.
     const broken = service({ spawn: () => { throw new Error("spawn py ENOENT"); } });
     const out = await broken.s.start({ tab: "engines", label: "K", script: "translate", args: [], log: "onFailure" });

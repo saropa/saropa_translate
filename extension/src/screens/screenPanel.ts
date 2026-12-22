@@ -863,7 +863,7 @@ export class ScreenHost {
           // counted there). The screen itself shows nothing: a page script that failed has no card of its own to draw in.
           reportError(`screen ${screen.section} script${m.context ? ` ${m.context}` : ""}`, new Error(`${m.message}${where}`),
             { what: this.deps.t("A Saropa screen hit a script error, so part of it may not respond."),
-              todo: this.deps.t("Close the screen and open it again. If it keeps happening, open the log and report it."),
+              todo: this.deps.t("Close the screen and open it again. If it keeps happening, open [the log](log:last) and report it."),
               // Bug fix: the throttle keyed on the whole message, source and line included, so one error with a changing
               // number ("row 17", a new line number after a reload) raised a toast every time. The key drops digits.
               throttleKey: `${m.message}`.replace(/\d+/g, "#"),

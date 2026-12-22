@@ -283,7 +283,7 @@ function questionOf(ctx: TabContext, card: ActionCard, updateSource: boolean): {
 
 /** The failure of a run that never produced a document: the run's own line, with its log. */
 function ranFailure(ctx: TabContext, out: RunOutcome): { line: string; logRef: string | null } {
-  return { line: out.message || out.summary || ctx.t("The step did not finish. Open the log, fix what it says, then try again."),
+  return { line: out.message || out.summary || ctx.t("The step did not finish. Open [the log](log:last), fix what it says, then try again."),
     logRef: out.log ? ctx.ref(out.log) : null };
 }
 
@@ -418,7 +418,7 @@ function askTest(ctx: TabContext): void {
     return;
   }
   const data: ConfirmData = { kind: "test", project: plan.project, locale: plan.locale, args: plan.runArgs };
-  ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with the model? A backup is kept, and Undo This Run on Translate takes the run back.",
+  ctx.askConfirm({ text: ctx.t("Translate {count} texts into {language} with the model? A backup is kept, and Undo This Run on [Translate](tab:translate) takes the run back.",
     { count: plan.keys.length, language: plan.name }), action: ctx.t("Run {language} Test", { language: plan.name }), anchor: cardAnchor("test"), data,
     // Owner ruling: a backup is kept and Undo This Run takes the run back, so the button's click is the go-ahead.
     direct: true });
@@ -445,7 +445,7 @@ async function runTest(ctx: TabContext, data: Extract<ConfirmData, { kind: "test
   const out = await ctx.run({ label: ctx.t("Running the {language} test", { language: plan.name }), script: "translate", args: data.args, ownerGo: true,
     repeat: "confirm", writesProject: true, writesLocales: "args", log: "always", resultInTab: true });
   if (out.reason === "paused") {
-    mem.ended = { ok: true, line: ctx.t("The test run is paused. Resume it on Activity, then check the result."), logRef: null, paused: true };
+    mem.ended = { ok: true, line: ctx.t("The test run is paused. Resume it on [Activity](tab:activity), then check the result."), logRef: null, paused: true };
   } else if (out.reason === "cancel") {
     mem.ended = null;
   } else if (out.ok) {

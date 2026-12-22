@@ -115,7 +115,7 @@ export function isProtectedFolder(folder: string, tool: string | null, python: s
       const stderr = (err as { stderr?: Buffer | string }).stderr;
       reportError("protected-folder check", err, {
         what: t("Saropa Translate could not tell whether this folder is protected, so it writes no logs there."),
-        todo: t("Check that Python is installed and the tool folder is set; the log has what it printed."),
+        todo: t("Check that Python is installed and the tool folder is set; [the log](log:last) has what it printed."),
         command: [python[0], ...python.slice(1)].join(" "), paths: [folder], severity: "warning",
         stderrTail: stderr ? String(stderr).split(/\r?\n/).filter((l) => l.trim()).slice(-20).join("\n") : undefined });
     }

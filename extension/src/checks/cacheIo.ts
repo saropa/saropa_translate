@@ -83,7 +83,7 @@ export function describeWriteFailure(err: unknown, t: (text: string) => string):
   // Unknown cause: say so plainly and offer no guess.
   return {
     what: t("A check result could not be saved."),
-    todo: t("The check runs again next time. Open the log for the reason, then check again."),
+    todo: t("The check runs again next time. Open [the log](log:last) for the reason, then check again."),
   };
 }
 

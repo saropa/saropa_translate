@@ -43,7 +43,7 @@ describe("failure causes: words and fixes", () => {
     const text = causeText(t, cause, "benchmark");
     assert.match(text.line, /Qwen4 needs 18\.3 GB of free memory; 6\.1 GB is free\./);
     assert.match(text.fix, /Free 12\.2 GB: close Google Chrome, Slack\./);
-    assert.match(text.fix, /21\.3 GB size on This PC > Models, which needs 6\.2 GB/);
+    assert.match(text.fix, /21\.3 GB size on \[This PC > Models\]\(tab:benchmark\), which needs 6\.2 GB/);
     // Style guide 3.3: the file code of a size is never shown.
     assert.doesNotMatch(`${text.line} ${text.fix}`, /UD-|IQ\d/);
     // Choose a Size is on Models itself, so no button is offered there; elsewhere it opens Models.

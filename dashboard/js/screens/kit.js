@@ -1681,17 +1681,74 @@
     return pathTokens.get(path) || null;
   }
 
+  /*
+   * Owner rule: a message that points the user elsewhere carries a real link to that place, never a hint such as
+   * "the Translate tab shows why". A string names the place with link markup that survives translation: the words
+   * are the string's own ("[the Problems tab](tab:problems)", "[the log](log:last)"), the target is a fixed id.
+   * linkPaths draws the markup wherever a screen put it, as it does for paths, so no card builds its own link.
+   */
+  // "[words](tab:id)" opens that screen; "[words](log:last)" opens the last run log.
+  const TARGET_MARK = /\[([^\]\n]+)\]\((tab|log):([\w-]*)\)/;
+  // The host's open-a-target function (host.js), set once; null before that and in tests.
+  let targetOpener = null;
+
+  /** Remember how the host opens a screen or the last log; fn(kind, id, node). */
+  function setTargetOpener(fn) {
+    targetOpener = typeof fn === "function" ? fn : null;
+  }
+
+  /** The words of a string with its link markup reduced to the link words, for a place that cannot hold a link. */
+  function plain(text) {
+    return String(text === undefined || text === null ? "" : text).replace(new RegExp(TARGET_MARK.source, "g"), "$1");
+  }
+
+  /** One clickable screen or log link. It stops the click so a link inside a row does not also act on the row. */
+  function targetLink(words, kind, id) {
+    const node = el("a", { class: "kit-pathlink", href: "#", title: t("kit.path.open"), text: words });
+    listen(node, "click", "kit targetLink: node click", function (event) {
+      if (event && event.preventDefault) { event.preventDefault(); }
+      if (event && event.stopPropagation) { event.stopPropagation(); }
+      if (targetOpener) { targetOpener(kind, id, node); }
+    });
+    return node;
+  }
+
+  /** A text node's words as text, screen links and path links; null when it holds neither. */
+  function textPieces(doc, text, open) {
+    // A cheap guard: most text has no markup, and this runs over every text node after every redraw.
+    if (text.indexOf("](") < 0) { return linkedPieces(doc, text, open); }
+    const pieces = [];
+    let rest = text;
+    // Words between links may still name a path, so each stretch goes through the path linker.
+    const addPlain = function (stretch) {
+      if (!stretch) { return; }
+      const sub = linkedPieces(doc, stretch, open);
+      if (sub) { Array.prototype.push.apply(pieces, sub); } else { pieces.push(doc.createTextNode(stretch)); }
+    };
+    for (let hit = TARGET_MARK.exec(rest); hit; hit = TARGET_MARK.exec(rest)) {
+      addPlain(rest.slice(0, hit.index));
+      pieces.push(targetLink(hit[1], hit[2], hit[3]));
+      rest = rest.slice(hit.index + hit[0].length);
+    }
+    // No markup after all (a "](" in ordinary words): the path linker alone decides.
+    if (!pieces.length) { return linkedPieces(doc, text, open); }
+    addPlain(rest);
+    return pieces;
+  }
+
   /** Turn every known path under `scope` into a link; open(token, node) asks the extension to open it. */
   function linkPaths(scope, open) {
     // Remembered so a failure drawn later (showError) can link its paths with the host's own opener.
-    if (typeof open === "function") { pathOpener = open; }
-    if (!scope || !pathTokens.size) { return; }
+    if (typeof open === "function") { pathOpener = open; } else { open = pathOpener; }
+    // Fix: an empty path table used to stop here, so link markup in a message ("[words](tab:id)") was never drawn
+    // as a link on a screen with no file or folder to name. Markup needs no token, so only a missing scope stops.
+    if (!scope) { return; }
     const nodes = Array.prototype.slice.call(scope.childNodes || scope.children || []);
     if (NO_LINK_TAGS.indexOf(String(scope.tagName || "").toLowerCase()) >= 0) { return; }
     let changed = false;
     const next = [];
     nodes.forEach(function (child) {
-      const pieces = child.nodeType === 3 ? linkedPieces(scope.ownerDocument, child.textContent || "", open) : null;
+      const pieces = child.nodeType === 3 ? textPieces(scope.ownerDocument, child.textContent || "", open) : null;
       if (pieces) {
         changed = true;
         Array.prototype.push.apply(next, pieces);
@@ -2936,7 +2993,7 @@
 
   root.SaropaKit = {
     guard: guard, guardTick: guardTick, listen: listen, showError: showError,
-    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken,
+    setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,
     menu: menu, closeMenus: closeMenus,
     el: el, append: append, svg: svg, names: names,

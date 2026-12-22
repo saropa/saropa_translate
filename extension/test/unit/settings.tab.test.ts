@@ -6,6 +6,7 @@
  * The fixture folders test/fixtures/screens/settings-states/<state>/ are what screenshots are taken
  * from (SAROPA_SCREEN_FIXTURE); the last test draws every one of them.
  */
+import { plainTargets } from "../../src/pathLinks";
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
 import * as path from "path";
@@ -392,7 +393,7 @@ describe("settings controller", () => {
     assert.equal(lines.length, 1);
     assert.deepEqual(r.requested, ["pc"]);
     const drawn = screen(s);
-    const row = drawn.root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    const row = drawn.root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(plainTargets(s.fixResult.line)));
     assert.equal(row.length, 1);
     row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log")[0].click();
     assert.deepEqual(drawn.posted.at(-1), { type: "openRef", ref: "ref1" });
@@ -821,7 +822,7 @@ describe("settings screen", () => {
     const s = r.state();
     assert.equal(s.fixResult.level, "problem");
     assert.ok(s.fixResult.line.includes("Registry refused."), s.fixResult.line);
-    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(plainTargets(s.fixResult.line)));
     assert.equal(row.length, 1);
     assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
   });
@@ -962,7 +963,7 @@ describe("settings screen", () => {
     assert.equal(s.fixResult.level, "problem");
     assert.ok(s.fixResult.line.startsWith("Not fixed."), s.fixResult.line);
     assert.ok(s.fixResult.line.includes("translation job is running"), s.fixResult.line);
-    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(s.fixResult.line));
+    const row = screen(s).root.findAll((e) => e.classList.contains("set-item") && e.textContent.includes(plainTargets(s.fixResult.line)));
     assert.equal(row.length, 1);
     assert.equal(row[0].findAll((e) => e.tagName === "button" && e.textContent === "Open Log").length, 1);
   });
@@ -1081,9 +1082,9 @@ describe("settings screen", () => {
     // The failure survives although the note is not an open item.
     assert.equal(s.fixResult.level, "problem");
     assert.ok(s.fixResult.line.includes("The model table could not be written."), s.fixResult.line);
-    assert.ok(s.fixResult.line.includes("Open the log, then try again."), s.fixResult.line);
+    assert.ok(s.fixResult.line.includes("Open [the log](log:last), then try again."), s.fixResult.line);
     const drawn = screen(s);
-    const card = drawn.root.findAll((e) => e.classList.contains("set-note") && e.textContent.includes(s.fixResult.line));
+    const card = drawn.root.findAll((e) => e.classList.contains("set-note") && e.textContent.includes(plainTargets(s.fixResult.line)));
     assert.equal(card.length, 1);
     // The button stays, so the person can try again from the same card.
     assert.equal(card[0].findAll((e) => e.tagName === "button" && e.textContent === "Make Default").length, 1);

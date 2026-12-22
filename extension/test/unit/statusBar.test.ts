@@ -137,7 +137,7 @@ describe("the one status bar item (plan 4A.7)", () => {
       assert.equal(item.background, alone.background, JSON.stringify(over));
       assert.equal(item.click, click, JSON.stringify(over));
       assert.match(item.tooltip, /a translation is paused/);
-      assert.match(item.tooltip, /Resume it on Translate > Activity/);
+      assert.match(item.tooltip, /Resume it on \[Translate > Activity\]\(tab:activity\)/);
     }
     // A run under way on another screen keeps its spinner and shows the pause icon beside it too.
     const running = barItem(quiet({ paused, run: { label: "Translating", done: 1, total: 9 } }), t)!;

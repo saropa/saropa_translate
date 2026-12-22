@@ -180,7 +180,7 @@ export class LookupClient {
       if (code !== 0 && [...this.servers.values()].includes(server)) {
         reportError("lookup child exit", new Error(`lookup child ended with ${code}`), { quiet: true, severity: "warning",
           exitCode: code, command: [context.python[0], ...args].join(" "), what: t("The translation lookup stopped unexpectedly."),
-          todo: t("Open the log to see what it printed.") });
+          todo: t("Open [the log](log:last) to see what it printed.") });
       }
       this.stop(server, `ended with ${code}`);
     }, { quiet: true, severity: "warning", what: t("The end of the translation lookup could not be handled."),
@@ -197,7 +197,7 @@ export class LookupClient {
       this.deps.log(`lookup: unreadable reply ${line.slice(0, 200)}`);
       // Also in the error log with the head of the line: a reply that is not JSON means the child printed prose or a traceback.
       reportError("lookup reply parse", err, { severity: "warning", stderrTail: line.slice(0, 500),
-        what: t("The translation lookup printed a reply that could not be read."), todo: t("Open the log to see what it printed.") });
+        what: t("The translation lookup printed a reply that could not be read."), todo: t("Open [the log](log:last) to see what it printed.") });
       return;
     }
     const waiting = typeof reply?.id === "number" ? server.waiting.get(reply.id) : undefined;

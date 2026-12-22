@@ -152,6 +152,19 @@
     send(withCard({ type: "openRef", ref: token }));
   }
 
+  /**
+   * Open the place a message names with link markup (kit.linkPaths): a screen ("[words](tab:problems)") or the last
+   * run log ("[words](log:last)"). Both commands are on the screen command allow-list (protocol.ts SCREEN_COMMANDS).
+   */
+  function openTarget(kind, id) {
+    if (kind === "log") {
+      send({ type: "command", command: "saropaTranslate.openLastLog" });
+      return;
+    }
+    send({ type: "command", command: "saropaTranslate.openScreen", args: id });
+  }
+  kit.setTargetOpener(openTarget);
+
   /** Small per-tab view memory (a collapsed group) that survives the panel being hidden and shown. */
   function uiMemory(tab) {
     return {

@@ -687,7 +687,7 @@ function notify(ctx: TabContext, notice: Notice | null): void {
 
 /** The line for a folder not yet registered, with the button that opens the screen that registers it. */
 function unknownFolder(ctx: TabContext): Notice {
-  return { tone: "attention", text: ctx.t("Saropa Translate has not read this folder yet. Open Translate once, then try again."),
+  return { tone: "attention", text: ctx.t("Saropa Translate has not read this folder yet. Open [Translate](tab:translate) once, then try again."),
     fix: { label: ctx.t("Open Translate"), tab: "translate" } };
 }
 

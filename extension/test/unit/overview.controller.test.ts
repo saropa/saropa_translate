@@ -1051,7 +1051,7 @@ describe("overview and the project's write approval", () => {
     await controller.handle("save", null, ctx);
     await controller.handle("repairLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
-    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /use Allow Changes on this screen or the switch on Setup > Languages/);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /use Allow Changes on this screen or the switch on \[Setup > Languages\]\(tab:languages\)/);
   });
 
   // Hardening (review): Add to Project Languages is offered without the approval because `projconf change`

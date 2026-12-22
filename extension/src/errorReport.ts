@@ -452,7 +452,7 @@ function emit(s: ErrorSinks, context: string, err: unknown, options: ReportOptio
   };
   // The reference id is part of the default sentence, so the person can quote it.
   reported.todo = options.todo ?? (crash?.todo
-    || t("Open the log to see the details. If it keeps happening, report it with reference {id}.", { id }));
+    || t("Open [the log](log:last) to see the details. If it keeps happening, report it with reference {id}.", { id }));
   reported.text = [what, why, reported.todo].filter((x) => x).join(" ");
 
   // The file first, so the notification can offer Open Log only when the entry is really there.

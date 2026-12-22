@@ -21,6 +21,7 @@ import { DEEP_LINKS, isTab, parseFinding, parsePage, parseProject, parseRun, res
 import { reportError, safe, safeHandler, t } from "./errorReport";
 import { buildEnvelope, relativeFile, writeEnvelope } from "./envelope";
 import { isProtectedFolder } from "./logFile";
+import { linkTargets } from "./pathLinks";
 import { CAPTURE_EXTENSIONS, MAX_LOG_BYTES, captureProvider, usableCapture } from "./siblings/capture";
 import { CHATS_EXTENSION, ChatsApi, EditedBy, editedBy, usableChats } from "./siblings/chats";
 import { WORKSPACE_EXTENSION, boardGroup, usableWorkspace } from "./siblings/workspace";
@@ -256,7 +257,7 @@ export class SuiteHost {
       // screen family calls the same concept "problems" (the Problems tab). The internal
       // operation label above is a log tag, not user text, so it stays unchanged.
       reportError("findings envelope write", err, { what: this.deps.t("The problems file for other tools could not be written."),
-        todo: this.deps.t("The Problems tab still shows everything; fix the folder rights to share the problems."),
+        todo: this.deps.t("The [Problems tab](tab:problems) still shows everything; fix the folder rights to share the problems."),
         paths: [folder], severity: "warning", quiet: true });
     }
   }
@@ -291,7 +292,7 @@ export class SuiteHost {
   private openFinding(args: unknown): void {
     const link = parseFinding(args);
     if (!link) {
-      void safe("suite open finding link", () => vscode.window.showWarningMessage(this.deps.t("This link does not name a text to open. Find the text on the Problems page.")));
+      void safe("suite open finding link", () => vscode.window.showWarningMessage(linkTargets(this.deps.t("This link does not name a text to open. Find the text on the [Problems page](tab:problems)."))));
       return;
     }
     if (this.useProject(link.project)) {

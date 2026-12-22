@@ -190,7 +190,7 @@ function jsonOf(output: unknown): unknown {
     // The document was cut or damaged: the caller shows "could not be read", and the head of the output goes to the log so
     // the cause (a traceback printed mid-document, a truncated pipe) can be found. Quiet: the Review card is the notice.
     reportError("review attention output", err, { quiet: true, severity: "warning", stderrTail: output.slice(start, start + 1000),
-      what: t("The list of texts to review could not be read."), todo: t("Open the log to see what the tool printed.") });
+      what: t("The list of texts to review could not be read."), todo: t("Open [the log](log:last) to see what the tool printed.") });
     return null;
   }
 }

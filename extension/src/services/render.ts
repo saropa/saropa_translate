@@ -198,7 +198,7 @@ export class RenderService implements LineService {
       this.deps?.log?.(`render: unreadable reply ${line.slice(0, 200)}`);
       // Also in the error log with the head of the line: the render child printed prose or a traceback, not JSON.
       reportError("render reply parse", err, { severity: "warning", stderrTail: line.slice(0, 500),
-        what: t("The rendering helper printed a reply that could not be read."), todo: t("Open the log to see what it printed.") });
+        what: t("The rendering helper printed a reply that could not be read."), todo: t("Open [the log](log:last) to see what it printed.") });
       return;
     }
     const id = typeof reply.id === "number" ? reply.id : null;

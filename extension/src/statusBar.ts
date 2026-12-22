@@ -154,8 +154,8 @@ export function statusModel(doc: StatusDoc | null, failure: HubError | null, t: 
     return {
       state: "offline",
       text: `${ICONS.offline} ${t("Saropa: not running")}`,
-      tooltip: tokenRefused ? t("The background helper refused this window. Press Stop Background Helper in This PC > Background Helper.")
-        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in This PC > Background Helper."),
+      tooltip: tokenRefused ? t("The background helper refused this window. Press Stop Background Helper in [This PC > Background Helper](tab:helper).")
+        : t("The background helper is not running, so reports are read only. To start it, turn on Translate when the PC is idle in [This PC > Background Helper](tab:helper)."),
       alert: tokenRefused ? "warning" : null,
     };
   }
@@ -598,7 +598,7 @@ function pausedTooltip(input: BarInput, t: Translate): string {
   if (!input.paused) {
     return "";
   }
-  return [pausedHead(t), t("Resume it on Translate > Activity.")].join("\n");
+  return [pausedHead(t), t("Resume it on [Translate > Activity](tab:activity).")].join("\n");
 }
 
 /**

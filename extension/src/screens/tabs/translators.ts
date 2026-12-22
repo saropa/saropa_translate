@@ -85,7 +85,7 @@ export const controller: TabController = {
     if (!FORWARDED_OPS.includes(op)) {
       // A forged or stale op still gets a visible answer (no silent clicks); it names where the tool is.
       // The line alone had no fix (rule 7.11): Open Problems switches to the tab that owns the action, in the same card.
-      ctx.notice?.(ctx.t("That action is not part of For Translators. Use the Problems tab."),
+      ctx.notice?.(ctx.t("That action is not part of For Translators. Use the [Problems tab](tab:problems)."),
         { label: ctx.t("Open Problems"), tab: "problems" });
       ctx.refresh();
       return;

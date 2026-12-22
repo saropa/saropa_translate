@@ -120,7 +120,7 @@ describe("compare models: Add Ratings to Models", () => {
     assert.deepEqual(h.runs[1].args, ["models", "quality-import", RATING_FILE, "--dry-run", "--json"]);
     assert.ok(h.runs.every((r) => !r.ownerGo));
     assert.equal(h.asked.length, 1);
-    assert.match(h.asked[0].text, /Add 3 ratings to the Models page\? 1 are already there\. Undo takes them back\./);
+    assert.match(h.asked[0].text, /Add 3 ratings to the \[Models page\]\(tab:benchmark\)\? 1 are already there\. Undo takes them back\./);
     assert.equal(h.asked[0].action, "Add 3 Ratings");
     // The question opens in the card of the button (never at the top).
     assert.equal(h.asked[0].anchor, "ratings");
@@ -135,12 +135,12 @@ describe("compare models: Add Ratings to Models", () => {
     assert.deepEqual(store.args, ["models", "quality-import", RATING_FILE, "--json"]);
     assert.ok(h.checks.includes("engines"), "the model rows read the store again");
     const undo = h.state().ratingsUndo;
-    assert.match(undo.text, /3 ratings were added to the Models page\. Undo takes them back\./);
+    assert.match(undo.text, /3 ratings were added to the \[Models page\]\(tab:benchmark\)\. Undo takes them back\./);
     assert.equal(undo.token, "token");
     // Undo is the tool's own command for this file: it removes only the records this import added.
     await h.confirm({ kind: "undo", card: "ratings", run: `ratings-20261220_140000` });
     assert.deepEqual(h.runs[h.runs.length - 1].args, ["models", "quality-undo", RATING_FILE, "--json"]);
-    assert.match(h.state().ratingsUndo.text, /Undone: the ratings are no longer on the Models page\./);
+    assert.match(h.state().ratingsUndo.text, /Undone: the ratings are no longer on the \[Models page\]\(tab:benchmark\)\./);
   });
 
   it("nothing new is plain information in the card: no question, no warning", async () => {

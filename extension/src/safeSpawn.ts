@@ -155,7 +155,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
         const seconds = Math.round((o.timeoutMs ?? 0) / 1000);
         failWith("timeout", null, new Error(`timed out after ${seconds} s`), {
           why: t("It did not finish within {seconds} seconds and was stopped.", { seconds }),
-          todo: t("Try again; if it keeps timing out, open the log for what it printed.") }, tailOf(stderr));
+          todo: t("Try again; if it keeps timing out, open [the log](log:last) for what it printed.") }, tailOf(stderr));
         // A throw above must still end the run: the caller awaits this promise, so a hung result is the worse failure.
       }, { quiet: true, onError: () => finish({ ok: false, code: null, failure: "timeout" }) }), o.timeoutMs);
     }
@@ -190,7 +190,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
           why: code === null ? t("The program was stopped before it finished.")
             : reason ? t("The program stopped with an error: {reason}", { reason: ended(reason) })
               : t("The program stopped with an error."),
-          todo: t("Open the log to see what it printed.") }, tailOf(stderr) || tailOf(stdout));
+          todo: t("Open [the log](log:last) to see what it printed.") }, tailOf(stderr) || tailOf(stdout));
         return;
       }
       if (o.expectJson) {
@@ -198,7 +198,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
           finish({ ok: true, code, json: JSON.parse(stdout) as J });
         } catch (err) {
           failWith("json", code, err, { why: t("Its answer could not be read."),
-            todo: t("Open the log to see what it printed.") }, tailOf(stdout.slice(0, 2000)) || tailOf(stderr));
+            todo: t("Open [the log](log:last) to see what it printed.") }, tailOf(stdout.slice(0, 2000)) || tailOf(stderr));
         }
         return;
       }
@@ -211,7 +211,7 @@ export function safeSpawn<J = unknown>(o: SafeSpawnOptions): Promise<SafeSpawnRe
     // quiet, because the child's own exit code is reported as the failure the card shows).
     child.stdin?.on("error", safeHandler(`${o.context} stdin`, (err: Error) => {
       reportError(o.context, err, { quiet: true, severity: "warning", command,
-        what: t("A program stopped reading before all its input was sent."), todo: t("Open the log to see what it printed.") });
+        what: t("A program stopped reading before all its input was sent."), todo: t("Open [the log](log:last) to see what it printed.") });
     }, { quiet: true, severity: "warning" }));
 
     // Input last, after the listeners: a child that exits at once is not missed.

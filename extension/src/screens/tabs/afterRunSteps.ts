@@ -609,7 +609,7 @@ async function runStep(ctx: TabContext, step: AfterRunStep): Promise<void> {
     setNote(ctx, step.name, { level: ran.status === "done" ? "ok" : "problem", line: words, logRef: ctx.ref(ran.log),
       tail: (ran.tail || []).slice(-40) });
   } else if (out.reason !== "cancel") {
-    setNote(ctx, step.name, { level: "problem", line: out.summary || ctx.t("The step could not start. Open the log, then try again."),
+    setNote(ctx, step.name, { level: "problem", line: out.summary || ctx.t("The step could not start. Open [the log](log:last), then try again."),
       ...(out.log ? { logRef: ctx.ref(out.log) } : {}) });
   } else {
     setNote(ctx, step.name, null);
@@ -1018,7 +1018,7 @@ export async function runBeforeSteps(ctx: TabContext): Promise<BeforeOutcome> {
   const failed = doc?.runs.find((r) => r.status !== "done");
   const why = doc?.refused[0]?.reason || (failed ? `${failed.name}: ${failed.result}` : "") || doc?.skipped[0]?.reason || out.summary;
   return { ok: false, log: out.log,
-    line: ctx.t("Not translated: a step before translation did not finish ({why}). Fix it on Setup > After Translating, then translate again.", { why }) };
+    line: ctx.t("Not translated: a step before translation did not finish ({why}). Fix it on [Setup > After Translating](tab:after), then translate again.", { why }) };
 }
 
 /** Any other answer closes this section's question too, so its bar is not left open in a step's card. */

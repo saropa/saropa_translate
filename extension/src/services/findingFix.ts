@@ -220,7 +220,7 @@ export class FindingFix {
     if (!outcome.ok || written < 1) {
       // Exit 0 with nothing written: the text is already marked, locked or approved; the Problems row says which.
       if (outcome.ok) {
-        this.deps.notify("info", t("{key} in {language} was not marked: it is already marked, approved or locked. Open Problems to see why.",
+        this.deps.notify("info", t("{key} in {language} was not marked: it is already marked, approved or locked. Open [Problems](tab:problems) to see why.",
           { key: target.key, language: target.language }), [{ label: t("Open Problems"), run: () => this.deps.openProblems() }]);
         return;
       }
@@ -247,7 +247,7 @@ export class FindingFix {
     if (log) {
       actions.push({ label: t("Open Log"), run: () => this.deps.openLog(log) });
     }
-    this.deps.notify("hard", `${what} ${why} ${t("Open Problems: if changes are not allowed for this project, press Allow Changes there, then try again.")}`.replace(/\s+/g, " ").trim(), actions);
+    this.deps.notify("hard", `${what} ${why} ${t("Open [Problems](tab:problems): if changes are not allowed for this project, press Allow Changes there, then try again.")}`.replace(/\s+/g, " ").trim(), actions);
   }
 
   /** Undo of a rule fix: the tool puts back only the text that run wrote, and refuses when it changed since. */
@@ -275,7 +275,7 @@ export class FindingFix {
       return;
     }
     const why = typeof doc?.reason === "string" && doc.reason ? doc.reason : out.message || out.summary || "";
-    this.deps.notify("hard", `${t("{key} in {language} could not be put back.", { key: target.key, language: target.language })} ${why} ${t("Open Problems to edit the text by hand.")}`.replace(/\s+/g, " ").trim(),
+    this.deps.notify("hard", `${t("{key} in {language} could not be put back.", { key: target.key, language: target.language })} ${why} ${t("Open [Problems](tab:problems) to edit the text by hand.")}`.replace(/\s+/g, " ").trim(),
       [{ label: t("Open Problems"), run: () => this.deps.openProblems() }]);
   }
 }

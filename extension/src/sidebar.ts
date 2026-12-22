@@ -17,7 +17,7 @@
  */
 import * as vscode from "vscode";
 
-import { OPEN_PATH_COMMAND, tooltipMarkdown } from "./pathLinks";
+import { OPEN_PATH_COMMAND, targetCommands, tooltipMarkdown } from "./pathLinks";
 import { BADGE_VIEW, Entry, SIDEBAR_CLICK, Section, SidebarState, TRANSLATE_READY_CONTEXT, badgeFor, sectionOptions, sections } from "./sidebarModel";
 import { Translate } from "./types";
 
@@ -34,7 +34,8 @@ export function linkedTooltip(text: string, folder: string | null): string | vsc
     return text;
   }
   const tooltip = new vscode.MarkdownString(markdown);
-  tooltip.isTrusted = { enabledCommands: [OPEN_PATH_COMMAND] };
+  // The screen and log links of a message (pathLinks.targetCommands) run too; they open a screen or a log and change nothing.
+  tooltip.isTrusted = { enabledCommands: [OPEN_PATH_COMMAND, ...targetCommands()] };
   return tooltip;
 }
 

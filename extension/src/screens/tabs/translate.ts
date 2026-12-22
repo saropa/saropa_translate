@@ -1306,13 +1306,13 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     const language = name(r.locale);
     if (r.code === "duplicate_keys_not_allowed") {
       // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
-      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on Setup > Project Settings.", { language }));
+      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on [Setup > Project Settings](tab:projectSettings).", { language }));
     } else if (r.code === "merge_conflict") {
       // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
       parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
     } else if (r.code === "locale_not_registered") {
       // A language the project's own language lists cannot take: the job's log names the list file to edit.
-      parts.push(ctx.t("Skipped {language}: the project's own language lists cannot take it. Open the job's log to see which list file to edit, then queue the language again.", { language }));
+      parts.push(ctx.t("Skipped {language}: the project's own language lists cannot take it. Open [the job's log](log:last) to see which list file to edit, then queue the language again.", { language }));
     } else if (r.code === "duplicate_keys") {
       // A duplicate still skipped is one whose fix failed: the row's button tries it again. The row is named, not
       // placed ("below" depended on the layout).
@@ -2026,7 +2026,7 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
       // The tool's own reason, in plain words (what failed and why).
       failure = { line: change.refused[0].reason };
     } else if (!added.ok) {
-      failure = { line: added.summary || ctx.t("The languages could not be added. Open the log, then try again."), log: added.log };
+      failure = { line: added.summary || ctx.t("The languages could not be added. Open [the log](log:last), then try again."), log: added.log };
     }
     // The settings change lives in the tool's copy until saved; a project with its own settings file needs the save.
     if (!failure && change?.needs_save) {
@@ -2036,7 +2036,7 @@ async function addFoundRegional(ctx: TabContext): Promise<void> {
       if (doc?.refused?.length) {
         failure = { line: doc.refused[0].reason };
       } else if (!saved.ok) {
-        failure = { line: saved.summary || ctx.t("The languages were added but not saved to the project. Open the log, then try again."), log: saved.log };
+        failure = { line: saved.summary || ctx.t("The languages were added but not saved to the project. Open [the log](log:last), then try again."), log: saved.log };
       }
     }
     if (failure) {
@@ -2114,7 +2114,7 @@ function folderPreviewsOf(ctx: TabContext, previews: Record<string, FolderPrevie
       out[folder] = { lines: [], pinned: "", note: ctx.t("Only the first {count} folders are previewed, to keep the check quick. Set those up first, then use Refresh at the top of the screen to preview this one.", { count: String(FOLDER_PREVIEW_MAX) }) };
     } else {
       // Plain words; the command's own output is in the log the card links.
-      out[folder] = { lines: [], pinned: "", note: ctx.t("The check that builds this preview did not finish. Open the log to see why, then use Refresh at the top of the screen to try again."),
+      out[folder] = { lines: [], pinned: "", note: ctx.t("The check that builds this preview did not finish. Open [the log](log:last) to see why, then use Refresh at the top of the screen to try again."),
         ...(p.log ? { logRef: ctx.ref(p.log) } : {}) };
     }
   }
@@ -2169,10 +2169,10 @@ async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
       // The generic "invalid value" says nothing here; the card gives what failed, why and what to do in its own words.
       const r = change.refused[0];
       failure = { line: r.reason_key === "projconf.refused.invalid_value"
-        ? ctx.t("{where} could not be set up: no file set can be made from its files, or it was set up already. Open Languages and add the file set there.", { where })
+        ? ctx.t("{where} could not be set up: no file set can be made from its files, or it was set up already. Open [Languages](tab:languages) and add the file set there.", { where })
         : r.reason };
     } else if (!changed.ok) {
-      failure = { line: changed.summary || ctx.t("{where} could not be set up. Open the log, then try again.", { where }), log: changed.log };
+      failure = { line: changed.summary || ctx.t("{where} could not be set up. Open [the log](log:last), then try again.", { where }), log: changed.log };
     } else if (change?.backup_run) {
       runs.push(change.backup_run);
     }
@@ -2184,7 +2184,7 @@ async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
       if (doc?.refused?.length) {
         failure = { line: doc.refused[0].reason };
       } else if (!saved.ok) {
-        failure = { line: saved.summary || ctx.t("{where} was set up but not saved to the project. Open the log, then try again.", { where }), log: saved.log };
+        failure = { line: saved.summary || ctx.t("{where} was set up but not saved to the project. Open [the log](log:last), then try again.", { where }), log: saved.log };
       } else if (doc?.backup_run) {
         // Newest first: the save is taken back before the change it saved.
         runs.unshift(doc.backup_run);

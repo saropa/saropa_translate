@@ -316,8 +316,8 @@ export function doubledPluralTexts(result: CheckResult | null): number {
 /** The sidebar sentence for doubled plural forms; it names the button so the row carries its own fix. */
 function pluralReason(count: number, t: Translate): string {
   return count === 1
-    ? t("1 text has a doubled plural form. Open Problems and press Fix Plural Texts.")
-    : t("{count} texts have a doubled plural form. Open Problems and press Fix Plural Texts.", { count });
+    ? t("1 text has a doubled plural form. Open [Problems](tab:problems) and press Fix Plural Texts.")
+    : t("{count} texts have a doubled plural form. Open [Problems](tab:problems) and press Fix Plural Texts.", { count });
 }
 
 /** The two entries that read the project check: Problems and Translate. */
@@ -493,7 +493,7 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
       // The count line hides the reason, so the doubled-plural sentence (with its fix) is its own line on Problems.
       tab === "problems" && shown && input.folder && doubledPluralTexts(input.check("repairs")) > 0
         ? pluralReason(doubledPluralTexts(input.check("repairs")), t) : "",
-      stepWords ? `${stepWords.sentence} ${t("Open Translate for the step that fixes it.")}` : "",
+      stepWords ? `${stepWords.sentence} ${t("Open [Translate](tab:translate) for the step that fixes it.")}` : "",
       checked ? t("Checked {time}", { time: input.time(checked) }) : ""];
     entries[tab] = {
       tab, level,

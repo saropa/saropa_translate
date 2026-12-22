@@ -2105,7 +2105,7 @@ export class RunService {
     }
     // The hub crashed and said so in plain words (no cause line named it): those words are the cause, with its own fix.
     if (crash) {
-      return { code: crash.code, line: crashSentence(crash), fix: crash.todo || t("Open the log to see what happened.") };
+      return { code: crash.code, line: crashSentence(crash), fix: crash.todo || t("Open [the log](log:last) to see what happened.") };
     }
     if (own) {
       return undefined;

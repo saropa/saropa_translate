@@ -40,7 +40,7 @@ describe("errorReport", () => {
     const e = reportError("screen run op start", new Error("disk full\nsecond line"), { what: "The run did not start.", paths: ["C:\\p\\a.json"], command: "py x", exitCode: 2, stderrTail: "boom" });
     assert.equal(e.id, "abc12345");
     assert.equal(e.why, "disk full.");
-    assert.match(e.text, /^The run did not start\. disk full\. Open the log/);
+    assert.match(e.text, /^The run did not start\. disk full\. Open \[the log\]\(log:last\)/);
     assert.deepEqual(e.paths, ["C:\\p\\a.json"]);
     assert.equal(e.logFile, h.logFile);
     const file = fs.readFileSync(h.logFile, "utf8");
