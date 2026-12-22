@@ -42,11 +42,16 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Added
 
-- Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has a Copy Path button beside it that puts the same absolute path on the clipboard and says "Copied" on the button (or the card's own line when the click redraws it).
+- Command line: `daemon jobs` (list, show, pause, resume, cancel, kill, set-priority, run-now, reorder, cancel-stuck, cancel-idle, resume-line), `daemon logs` (list, show a job's log, helper record) and `daemon proposals` (list, accept, reject) drive the running helper headless with `--json`, stable exit codes and no prompts; actions that end a job or proposal for good need `--yes`.
+- Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 
 ### Fixed
 
+- Make Judging Sheets no longer writes an empty or English-less sheet and calls it ready: a comparison with no finished answers, only empty answers, or run with a different test set now stops with a plain message (what is missing, a link to This PC > Models to run or pick it), and empty answers are left off the sheet.
+- The Models tab's Go Back button now has a sentence above it saying which model is the default now, that Make Default changed it from the earlier one, and what Go Back does, instead of the bare "Go Back to Qwen 3.5, 9B".
+- The Models tab now shows a rating on the larger model's card too (its Ollama row skipped it, so the main model never showed a rating); a model with none says to tick Compare on one of its sizes and press Compare.
+- Models tab: a model on this PC that fits the graphics card now has a visible Use This Model button on its row (the choice was only in the hidden "..." menu, so clicking a model chose nothing), and the Translate screen's "choose a smaller model" lines link to the Models tab where it is chosen.
 - The Problems window no longer floods with about 20,000 false "wrong script" findings: Greek, Bulgarian and Tamil were checked as Latin-script languages, so every correct text was flagged; they are now judged by their own script. Each file also lists at most 25 entries (most severe first) with identical entries merged, and the rest become one entry that names the causes by rule and points to the Problems screen to review and fix them together.
 - The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (tsc, vsce, jest, npm run/publish and similar) count, Claude Code and language servers are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
@@ -63,6 +68,11 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
 - The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
 - Models: pressing Compare no longer ends in "could not be counted" while a translation or another model run is going; the request count loads no model, so it is no longer treated as a second model run.
+- The plural-forms scan's 30-second bound per file can no longer fail the whole check: a file stuck in one text is now read in its own worker and abandoned on timeout (no exception is injected into the scan any more), so a timeout landing just as a file finishes keeps that file's result and the other files are still checked.
+- A change to the brand list settings made in the same process (settings store, brand editor, project override) is now seen by the very next parse instead of after the one-second stat window.
+- The stopped-check sentences for the Failed texts and AI brief cards now say "Try Again", the name of the button on those cards, instead of "Refresh".
+- The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
+- Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 
 ### Updated
 

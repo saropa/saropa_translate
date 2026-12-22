@@ -638,6 +638,12 @@
           // Fix: with no target the command opened Check > Overview, not Review.
           onClick: function () { ctx.command("saropaTranslate.openScreen", "review"); } })]));
     }
+    // Fix: the Go Back button said only "Go Back to X". This sentence says what is the default now, why a way back
+    // exists (a Make Default replaced the earlier model) and what the one button does, in the same card.
+    if (f.goBack && f.goBackWhy) {
+      parts.push(el("p", { class: "engines-go-back-why", text: ctx.t(f.goBackWhy.auto ? "engines.follow.go_back_why_auto" : "engines.follow.go_back_why",
+        { current: f.goBackWhy.current, previous: f.goBackWhy.previous }) }));
+    }
     const actions = [];
     if (f.goBack) { actions.push(actionButton(ctx, view, f.goBack)); }
     f.remove.forEach(function (r) {
@@ -915,12 +921,14 @@
    * number shows the gray "not tested" and, in the same place, what gets one: on Setup > Models the row's own Compare
    * tick; elsewhere a button that opens Models. That is neutral information, so no warning icon is drawn (7.11).
    */
-  function modelRating(ctx, m) {
+  function modelRating(ctx, m, inCard) {
     const done = m.rating && typeof m.rating.value === "number";
     let after = null;
     if (!done) {
+      // Fix: the larger model's card has no title line and so no Compare tick of its own; "Tick Compare on this row"
+      // would point at nothing there. Its sizes carry the ticks, so the sentence says that instead.
       after = ctx.compareTick
-        ? el("p", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_here") })
+        ? el("p", { class: "kit-muted engines-small", text: ctx.t(inCard ? "engines.rating.fix_card" : "engines.rating.fix_here") })
         : el("div", { class: "kit-actions" }, [el("span", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_open") }),
           kit.button({ label: ctx.t("engines.rating.open"), kind: "secondary", busyOnClick: false,
             onClick: function () { ctx.send({ type: "switchTab", tab: "benchmark" }); } })]);
@@ -949,6 +957,16 @@
   }
 
   /**
+   * The visible Use This Model button of a row, or null. Not drawn in the larger model's card (it has its own use
+   * button), when the row already carries the same act as its fix (the suggested row), or when the row cannot be chosen.
+   */
+  function modelUse(ctx, m, inCard) {
+    if (inCard || !m.use || (m.fix && same(m.fix, m.use))) { return null; }
+    return el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.action.use_row"), kind: "secondary",
+      title: actionLabel(ctx, m.use), busyOnClick: true, onClick: function () { ctx.op(m.use.op, m.use.args || null); } })]);
+  }
+
+  /**
    * One model row's content (a table row that stacks under 600 px). *wayHead*: set when the row is the Ollama way of
    * the larger model's card, which already says the name and license, so both are left out and nothing is dimmed;
    * it is that way's title line, where the row's "..." button goes.
@@ -970,13 +988,18 @@
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
-      // The larger model's card is already dense and states its own numbers; every other row shows its rating.
-      inCard ? null : modelRating(ctx, m),
+      // Fix (owner bug: no ratings on the Models tab): the larger model's card used to skip its rating, so the model
+      // most people use showed none. Every row, the card's Ollama way included, now shows its rating or what gets one.
+      modelRating(ctx, m, inCard),
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
       // In the larger model's card the caller strips the fix: the card's default view already says it with its fix.
-      modelFix(ctx, m)
+      modelFix(ctx, m),
+      // Fix (owner bug: clicking a model did not choose it): the choice sat only in the hidden "..." menu. A model on
+      // this PC that fits the card now has a visible Use This Model button; the click runs the same make-default
+      // op as the menu item, and the outcome (with Undo) shows in the Models tab's own result card.
+      modelUse(ctx, m, inCard)
       // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
       // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);

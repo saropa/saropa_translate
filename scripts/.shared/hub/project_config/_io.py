@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -108,6 +109,13 @@ def write_json_atomic(path: Path, data: object) -> None:
         # Remove the temp file on any failure so no stray files accumulate.
         Path(tmp).unlink(missing_ok=True)
         raise
+    # Fix: the brand list trusts a file stamp for a short window to avoid a stat storm. A write made by this very
+    # process (settings store, brand editor, project override) must be seen by its next ask, not after the window.
+    # Every hub file is written here, so clearing at this one point covers every writer of the brand files without
+    # listing them. Looked up in sys.modules so a process that never loaded the brand list does not import it.
+    brand_list = sys.modules.get("hub.spans.brand_list")
+    if brand_list is not None:
+        brand_list.forget_stamps()
 
 
 def append_jsonl(path: Path, record: dict) -> None:

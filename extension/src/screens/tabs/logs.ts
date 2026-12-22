@@ -284,6 +284,9 @@ async function copyFolderPath(ctx: TabContext): Promise<void> {
   ctx.memory.note = undefined;
   if (!shown || !ctx.copyText) {
     ctx.log?.("logs: Copy Path with no log chosen or no clipboard; the tab is drawn again");
+    // Fix: this branch left no note, so the click ended in a silent redraw. The card now says the copy failed
+    // (same note the clipboard-refused case uses), keeping every tap visible.
+    ctx.memory.note = { code: "copy_failed" } satisfies Note;
     return;
   }
   // The redraw that follows every op replaces the button, so the outcome is a line in the card either way.

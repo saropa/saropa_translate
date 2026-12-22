@@ -8,6 +8,9 @@ Usage:
     py -3 scripts/translate.py daemon status --json                     # whether it runs, plus that file
     py -3 scripts/translate.py daemon signals                           # each signal and the start verdict (read only)
     py -3 scripts/translate.py daemon stop                              # end the running helper, whoever started it
+    py -3 scripts/translate.py daemon jobs list|show|pause|resume|cancel|kill|set-priority|run-now|reorder [--json]
+    py -3 scripts/translate.py daemon logs list|show JOB_ID|helper [--lines N] [--follow] [--json]
+    py -3 scripts/translate.py daemon proposals list|accept ID|reject ID [--json]
 
 ``serve`` runs until Ctrl+C. It serves the dashboard on 127.0.0.1 only
 (D27), keeps the job queue and writes ``status.json``. Jobs run through the
@@ -34,7 +37,7 @@ from pathlib import Path
 _SHARED = Path(__file__).resolve().parents[1]
 if str(_SHARED) not in sys.path:
     sys.path.insert(0, str(_SHARED))
-from daemon import admission, api, idle_jobs, locks, service, signals_windows  # noqa: E402
+from daemon import admission, api, cli_control, idle_jobs, locks, service, signals_windows  # noqa: E402
 from daemon import journal as daemon_journal, queue as daemon_queue  # noqa: E402
 from daemon import settings as daemon_settings  # noqa: E402
 from daemon import clock as daemon_clock  # noqa: E402
@@ -66,6 +69,8 @@ def _parser() -> argparse.ArgumentParser:
     status.add_argument("--json", action="store_true", help=t("daemon.cli.opt.json"))
     sub.add_parser("signals", help=t("daemon.cli.signals.help"))
     sub.add_parser("stop", help=t("daemon.cli.stop.help"))
+    # Headless control of the running helper: jobs, logs, proposals (daemon/cli_control.py).
+    cli_control.configure(sub)
     return parser
 
 
@@ -367,6 +372,9 @@ def main(argv: list[str] | None = None) -> int:
     """Run one daemon action."""
     args = _parser().parse_args(argv)
     root = paths.hub_root(args.settings_dir)
+    # jobs / logs / proposals talk to the running helper through its session file; they never start one.
+    if args.action in cli_control.GROUPS:
+        return cli_control.run(args, root)
     if args.action == "serve":
         return _serve(root, args)
     if args.action == "open":

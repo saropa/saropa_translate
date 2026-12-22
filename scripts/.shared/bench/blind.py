@@ -29,6 +29,15 @@ NATIVE_COLUMNS = ("item_id", "locale", "english", "context", "translation", "mea
 NATIVE_PER_LOCALE = 20
 
 
+class NothingToJudge(ValueError):
+    """The run holds no answer a judge could rate; ``key`` is the message id, ``params`` its values."""
+
+    def __init__(self, key: str, **params):
+        super().__init__(key)
+        self.key = key
+        self.params = params
+
+
 def load_results(run_dir: Path) -> list[dict]:
     """Every results.jsonl line of a run folder."""
     path = Path(run_dir) / "results.jsonl"
@@ -49,10 +58,28 @@ def final_answers(results: list[dict], phases: tuple[str, ...] = ("matrix", "ful
     return final
 
 
+def check_judgeable(run_dir: Path, rows_by_id: dict[str, dict]) -> dict[tuple, dict]:
+    """The final answers a judge can rate; raises NothingToJudge (with the fix in its message) when there are none."""
+    final = final_answers(load_results(run_dir))
+    # Bug fix: an answer with no text (a failed request) used to become a blank row the judge cannot rate, and a run
+    # with no final answers at all (stopped early, or only speed timings) wrote a header-only sheet and reported
+    # success. Blank answers are dropped here; an empty result is refused below with a plain message.
+    blank = [k for k, rec in final.items() if not (rec.get("translation") or "").strip()]
+    for ident in blank:
+        del final[ident]
+    if not final:
+        # Nothing to judge: say whether the run had no answers or only blank ones, so the fix is the right one.
+        raise NothingToJudge("bench.blind.none" if not blank else "bench.blind.blank", blank=len(blank))
+    # Bug fix: a test set that does not match the run left the English column blank, so the judge saw translations
+    # with no source. When no answer finds its row, the wrong set was passed; refuse instead of writing that sheet.
+    if not any(k[4] in rows_by_id for k in final):
+        raise NothingToJudge("bench.blind.set_mismatch")
+    return final
+
+
 def export(run_dir: Path, out_dir: Path, rows_by_id: dict[str, dict], seed: int | None = None) -> dict:
     """Write judgments.csv, native_<locale>.csv and blind_key.json; returns counts."""
-    results = load_results(run_dir)
-    final = final_answers(results)
+    final = check_judgeable(run_dir, rows_by_id)
     # A fresh random seed per export unless the owner fixes one; recorded in the key.
     seed = secrets.randbits(32) if seed is None else seed
     rng = random.Random(seed)

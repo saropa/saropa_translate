@@ -33,7 +33,6 @@ refuses a read-only project itself as well.
 """
 from __future__ import annotations
 
-import ctypes
 import json
 import threading
 import time
@@ -109,55 +108,75 @@ class SkippedFile:
 
 
 class _FileClock:
-    """The time bound of one file: a check between texts, and an interrupt for a text that never returns.
+    """The cooperative time bound of one file: ``check`` between two texts stops the file once its budget is used.
 
-    Why both: the check between texts is exact and free, but a single text stuck inside a parse never reaches it.
-    The timer therefore also raises ``FileTooSlow`` inside the scanning thread (pure-Python loops are interrupted at
-    their next step; a call stuck inside C code is interrupted when it returns).
+    Why only cooperative: an earlier version also injected ``FileTooSlow`` into the scanning thread from a timer
+    (async exception). That could land after the file had finished or inside the clean-up, outside every handler,
+    and fail the whole project's check. A text that never returns is now handled by ``_run_bounded``, which abandons
+    the worker thread instead of interrupting it, so no exception ever arrives at a point the code did not choose.
     """
 
     def __init__(self, budget: float, clock: Callable[[], float]) -> None:
         self.budget = budget
         self._clock = clock
         self._start = clock()
-        self._lock = threading.Lock()
-        self._live = True
-        self._fired = False
-        self._thread_id = threading.get_ident()
-        # A budget of 0 or less means no bound (a caller that wants the old behavior).
-        self._timer = threading.Timer(budget, self._fire) if budget > 0 else None
-        if self._timer is not None:
-            self._timer.daemon = True
-            self._timer.start()
-
-    def _fire(self) -> None:
-        """Timer thread: raise ``FileTooSlow`` in the scanning thread, but only while its file is still being read."""
-        with self._lock:
-            if self._live:
-                self._fired = True
-                ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self._thread_id), ctypes.py_object(FileTooSlow))
 
     def check(self) -> None:
-        """Between two texts: stop at once when the time is used up (needs no timer thread to have run)."""
+        """Between two texts: stop at once when the time is used up."""
         if self.budget > 0 and self._clock() - self._start > self.budget:
-            # Disarm the timer first: otherwise it could raise a second FileTooSlow while this one is being handled.
-            with self._lock:
-                self._live = False
             raise FileTooSlow()
 
-    def close(self) -> None:
-        """Stop the bound. A timer that fired just as the file finished has its exception delivered here, not later."""
-        with self._lock:
-            self._live = False
-        if self._timer is not None:
-            self._timer.cancel()
-        if self._fired:
-            # The pending exception is delivered within a few steps; absorbing it here keeps it out of the caller.
-            try:
-                for _ in range(10_000):
-                    pass
-            except FileTooSlow:
-                pass
+
+def _run_bounded(work: Callable[[_FileClock, TextProgress | None], FileFix | None], budget: float,
+                 clock: Callable[[], float], on_text: TextProgress | None,
+                 wait: Callable[[threading.Event, float], bool]) -> FileFix | None:
+    """Run one file's read in a worker thread and give up on it (not interrupt it) after *budget* seconds.
+
+    Returns the file's fix. Raises ``FileTooSlow(key, done, total)`` when the budget ran out, whether the worker
+    noticed (cooperative check) or never came back (the thread is left to finish on its own; it is a daemon and its
+    late result is dropped). Any other error of the worker (``ScanError``) is re-raised here unchanged.
+
+    Race-free by construction: the worker publishes its outcome under *lock* and the caller decides under the same
+    lock, so a worker that finishes exactly as the wait times out is either taken whole or dropped whole.
+    """
+    bound = _FileClock(budget, clock)
+    done_event = threading.Event()
+    lock = threading.Lock()
+    # outcome: None while running, else ("ok", fix) or ("err", exception); abandoned: the caller has given up.
+    state: dict = {"outcome": None, "abandoned": False, "last": ("", 0, 0)}
+
+    def heard(done: int, total: int, path: str, key: str) -> None:
+        """Remember the text being read (names the stuck text) and forward progress unless the file is abandoned."""
+        state["last"] = (key, done, total)
+        if on_text and not state["abandoned"]:
+            on_text(done, total, path, key)
+
+    def worker() -> None:
+        """Do the read; store the result or the error. Never lets an exception escape the thread."""
+        try:
+            outcome = ("ok", work(bound, heard))
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller, which re-raises it
+            outcome = ("err", exc)
+        with lock:
+            # Drop a result nobody is waiting for any more.
+            if not state["abandoned"]:
+                state["outcome"] = outcome
+        done_event.set()
+
+    thread = threading.Thread(target=worker, name="plural-forms-file", daemon=True)
+    thread.start()
+    wait(done_event, budget)
+    with lock:
+        outcome = state["outcome"]
+        if outcome is None:
+            # Still running past its budget: abandon it. Its late result and progress are ignored from here on.
+            state["abandoned"] = True
+    if outcome is None:
+        raise FileTooSlow(*state["last"])
+    kind, value = outcome
+    if kind == "err":
+        raise value
+    return value
 
 
 class ScanError(RuntimeError):
@@ -618,13 +637,15 @@ def _file_fix(project: ProjectRef, ref, source, english: dict[str, str], clock: 
 
 def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: TextProgress | None = None,
          skipped: list[SkippedFile] | None = None, budget: float | None = None,
-         clock: Callable[[], float] = time.monotonic) -> list[FileFix]:
+         clock: Callable[[], float] = time.monotonic,
+         wait: Callable[[threading.Event, float], bool] = lambda event, seconds: event.wait(seconds)) -> list[FileFix]:
     """Every language file with texts to fix or left for a hand edit, in path order; writes nothing.
 
     A file with only texts left (``values`` empty) is never written by ``apply``.
     A file that passes *budget* seconds is left out and added to *skipped* (when given), and the scan goes on with
     the next file: one slow file must not take the time of all the others. Without *skipped* a slow file is still
-    left out, so a caller that does not care keeps working.
+    left out, so a caller that does not care keeps working. *wait* is how the scan waits for a file's worker (tests
+    pass a fake so no real time is spent).
     """
     # Read at call time (not as a default) so a caller or test can change FILE_BUDGET_S for one run.
     budget = FILE_BUDGET_S if budget is None else budget
@@ -638,9 +659,14 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
         path = source.path if source is not None else ""
         if path not in sources:
             sources[path] = _english(project, source)
-        bound = _FileClock(budget, clock)
         try:
-            found = _file_fix(project, ref, source, sources[path], bound, on_text)
+            if budget > 0:
+                # Worker thread + abandon on timeout: see _run_bounded (no async exceptions, so no race).
+                found = _run_bounded(lambda bound, heard: _file_fix(project, ref, source, sources[path], bound, heard),
+                                     budget, clock, on_text, wait)
+            else:
+                # No bound requested: read inline, exactly as before the bound existed.
+                found = _file_fix(project, ref, source, sources[path], None, on_text)
         except FileTooSlow as slow:
             # Fix: a text that never returns used to hold the whole check; the file is flagged with the text it
             # stopped in and the others are still read. args are (key, done, total); empty when no text had started.
@@ -648,8 +674,6 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
             if skipped is not None:
                 skipped.append(SkippedFile(ref.path, ref.locale, str(key), int(texts_done), int(total), float(budget)))
             continue
-        finally:
-            bound.close()
         if found:
             out.append(found)
     return out

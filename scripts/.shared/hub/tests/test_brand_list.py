@@ -126,6 +126,15 @@ class StampWindowTests(_Hub):
             brand_list.effective("parser")
             self.assertEqual(len(calls), 2)
 
+    def test_a_settings_write_in_this_process_is_seen_at_once(self):
+        """A writer outside brand_list (the settings store writes shared.json) must not leave a stale stamp: the
+        very next ask inside the window sees the new tool-wide term."""
+        from hub.project_config._io import write_json_atomic
+        self.assertNotIn("Zorblax", brand_list.effective("parser"))
+        # Inside the same window: a stale stamp would answer from memory.
+        write_json_atomic(self.root / "settings" / "shared.json", {"shared": {"do_not_translate": ["Zorblax"]}})
+        self.assertIn("Zorblax", brand_list.effective("parser"))
+
     def test_a_save_in_this_process_is_seen_at_once(self):
         """accept() writes the state file; the very next ask sees it without waiting for the window."""
         before = brand_list.effective("parser", project="demo")

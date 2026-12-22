@@ -2,13 +2,14 @@
 
 Why: one stuck file used to hold the whole project check until its own limit. These tests pin that a file past its
 budget is skipped with the text it stopped in and the other files are still read, that a text that never returns
-is interrupted, that every text is announced, and that the console and JSON documents name the skipped file.
+is abandoned, that every text is announced, and that the console and JSON documents name the skipped file.
 Temp folders only.
 """
 from __future__ import annotations
 
 import json
 import sys
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,12 +33,14 @@ STUCK = "STUCK"
 PAIR = "{n, plural, =1{eins} one{ein} other{viele}}"
 
 
-def _hanging_reader(real):
-    """``extra_ranges`` that loops for ever on the STUCK text (pure Python, so the timer can interrupt it)."""
+def _hanging_reader(real, entered=None, release=None):
+    """``extra_ranges`` that blocks on the STUCK text until *release* is set (never, when None), standing in for a text
+    that takes forever. *entered* is set when the text is reached, so a test can wait for it without sleeping."""
     def reader(value, *args, **kwargs):
         if value == STUCK:
-            while True:
-                pass
+            if entered is not None:
+                entered.set()
+            (release or threading.Event()).wait()
         return real(value, *args, **kwargs)
     return reader
 
@@ -58,13 +61,49 @@ class BudgetTests(_Case):
         self.project = type(self.project).load(self.project.root, "app")
 
     def test_stuck_text_skips_its_file_and_the_other_file_is_read(self):
-        """The timer interrupts the stuck text; the file is flagged with the text; French is still scanned."""
+        """The worker is abandoned at its stuck text; the file is flagged with the text; French is still scanned."""
         skipped: list = []
-        with mock.patch.object(engine, "extra_ranges", _hanging_reader(engine.extra_ranges)):
+        release = threading.Event()
+        # Frees the abandoned worker at the end so no thread outlives the test.
+        self.addCleanup(release.set)
+        with mock.patch.object(engine, "extra_ranges", _hanging_reader(engine.extra_ranges, release=release)):
             fixes = engine.scan(self.project, skipped=skipped, budget=0.3)
         self.assertEqual([(s.path, s.key) for s in skipped], [("lib/l10n/app_de.arb", "b")])
         self.assertEqual(skipped[0].total, 3)
         # French has a pair to fix; German contributes nothing because it was skipped as a whole.
+        self.assertEqual([f.ref.path for f in fixes], ["lib/l10n/app_fr.arb"])
+
+    def test_timer_firing_at_the_boundary_never_fails_the_scan(self):
+        """The wait reports a timeout although the worker already finished (and, in the other case, the worker is still
+        stuck): the scan keeps the finished file whole, skips the stuck one, and returns French's result either way.
+        No sleeps: the fake wait decides when the 'timer' fires."""
+        # Case 1: every file finishes, but the wait still says "timed out" (the boundary race).
+        def late_timeout(event, seconds):
+            event.wait()
+            return False
+        skipped: list = []
+        fixes = engine.scan(self.project, skipped=skipped, budget=999, wait=late_timeout)
+        # German finished inside its boundary and is kept (its stuck text is not stuck here), as is French.
+        self.assertEqual(skipped, [])
+        self.assertEqual(sorted(f.ref.path for f in fixes), ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"])
+
+        # Case 2: German's worker is blocked when the 'timer' fires; French is still returned and the late worker
+        # finishing afterwards raises nothing anywhere.
+        entered, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        def fire_when_stuck(event, seconds):
+            # German (first file) blocks on its stuck text: fire the 'timer' once it is reached. Every later file
+            # is waited for until it finishes, as a real wait would that stays inside its budget.
+            if not entered.is_set():
+                entered.wait()
+                return False
+            return event.wait()
+        skipped = []
+        with mock.patch.object(engine, "extra_ranges", _hanging_reader(engine.extra_ranges, entered, release)):
+            fixes = engine.scan(self.project, skipped=skipped, budget=999, wait=fire_when_stuck)
+            release.set()
+        self.assertEqual([(s.path, s.key) for s in skipped], [("lib/l10n/app_de.arb", "b")])
         self.assertEqual([f.ref.path for f in fixes], ["lib/l10n/app_fr.arb"])
 
     def test_check_between_texts_names_the_text_and_counts(self):
@@ -93,7 +132,9 @@ class BudgetTests(_Case):
     def test_json_and_console_name_the_skipped_file(self):
         """The preview document lists the skipped file and the console prints a plain row for it."""
         real = engine.extra_ranges
-        with mock.patch.object(engine, "extra_ranges", _hanging_reader(real)), \
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(engine, "extra_ranges", _hanging_reader(real, release=release)), \
                 mock.patch.object(engine, "FILE_BUDGET_S", 0.3):
             _code, doc = self.run_cli("--preview")
             _code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.project.name, "--preview"])

@@ -26,7 +26,7 @@ function checks(approved = true) {
 describe("Problems: doubled plural forms", () => {
   it("shows the count, the files with each change before and after, and nothing when there is nothing to fix", () => {
     const s = rig({ checks: checks() }).state();
-    assert.deepEqual(s.plurals, { texts: 3, left: 2, readOnly: false,
+    assert.deepEqual(s.plurals, { texts: 3, left: 2, readOnly: false, skipped: [],
       files: [{ file: "lib/l10n/app_bn.arb", locale: "bn", texts: 2, more: 1,
         changes: [{ key: "k", before: "{n, plural, =1{a} one{{n} b} other{c}}", after: "{n, plural, one{{n} b} other{c}}" }] },
       // An older tool sends no rows: nothing was left out of a list, so the card shows the file and count alone.
@@ -38,7 +38,7 @@ describe("Problems: doubled plural forms", () => {
     const r = rig({ checks: checks() });
     // The fix ran against this check's counts (doPlurals records the check time it acted on).
     (r.ctx.memory as Record<string, unknown>).pluralsDoneAt = AT;
-    assert.deepEqual(r.state().plurals, { texts: 0, files: [], left: 2, readOnly: false });
+    assert.deepEqual(r.state().plurals, { texts: 0, files: [], left: 2, readOnly: false, skipped: [] });
     // With nothing left for a hand edit the card goes.
     const none = { ...PLURALS, left: 0 };
     const r2 = rig({ checks: { ...checks(), repairs: passed("repairs", repairsData({ plurals: none })) } });
@@ -49,7 +49,7 @@ describe("Problems: doubled plural forms", () => {
   it("keeps the card for texts left for a hand edit alone, and its button then asks nothing", async () => {
     const leftOnly = { schema: "plural-forms.v1" as const, texts: 0, files: [], left: 4 };
     const r = rig({ checks: { ...checks(), repairs: passed("repairs", repairsData({ plurals: leftOnly })) } });
-    assert.deepEqual(r.state().plurals, { texts: 0, left: 4, readOnly: false, files: [] });
+    assert.deepEqual(r.state().plurals, { texts: 0, left: 4, readOnly: false, files: [], skipped: [] });
     await controller.handle("fixPlurals", {}, r.ctx);
     assert.equal(r.confirms.length, 0);
     assert.equal(r.runs.length, 0);

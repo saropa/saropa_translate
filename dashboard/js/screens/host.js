@@ -96,7 +96,6 @@
         return false;
       }
       msg = Object.assign({}, msg, { copy: true });
-      kit.copySent();
     }
     const channel = api();
     if (!channel) {
@@ -110,6 +109,11 @@
     } catch (err) {
       kit.reportError("post message to the extension (" + msg.type + ")", err);
       return false;
+    }
+    // Fix: the Copy Path check mark was set before the channel check, so a missing or closed channel still showed
+    // "Copied". It is now set only once the copy message was actually posted.
+    if (kit.copying()) {
+      kit.copySent();
     }
     return true;
   }
@@ -153,15 +157,23 @@
   }
 
   /**
-   * Open the place a message names with link markup (kit.linkPaths): a screen ("[words](tab:problems)") or the last
-   * run log ("[words](log:last)"). Both commands are on the screen command allow-list (protocol.ts SCREEN_COMMANDS).
+   * Open the place a message names with link markup (kit.linkPaths): a screen ("[words](tab:problems)"), a screen for
+   * one project ("tab:languages?project=NAME", the project arrives decoded), the last run log ("log:last") or the exact
+   * file a token names ("ref:TOKEN", a failing job's own log). A part of the same screen ("here:ID") never reaches here
+   * (kit.showAnchor handles it). Every command is on the screen command allow-list (protocol.ts SCREEN_COMMANDS).
    */
-  function openTarget(kind, id) {
+  function openTarget(kind, id, node, project) {
+    if (kind === "ref") {
+      // The exact file: the same path the path links open, by the token the extension issued.
+      openPath(id, node);
+      return;
+    }
     if (kind === "log") {
       send({ type: "command", command: "saropaTranslate.openLastLog" });
       return;
     }
-    send({ type: "command", command: "saropaTranslate.openScreen", args: id });
+    // A project-scoped screen: the focus object carries the project (extension.ts openScreen routes it).
+    send({ type: "command", command: "saropaTranslate.openScreen", args: project ? [id, { inProject: project }] : id });
   }
   kit.setTargetOpener(openTarget);
 
