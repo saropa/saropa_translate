@@ -45,6 +45,7 @@ import { TailBuffer } from "../tailBuffer";
 import { Translate } from "../types";
 import { reportError, safe, safeHandler } from "../errorReport";
 import { HubCrash, crashFromValue, crashSentence } from "../hubCrash";
+import { FIXTURE_ENV } from "./fixtures";
 import { START_OLLAMA_ARGS } from "./ollamaStart";
 import { NOTHING_WRITTEN, wroteNothing } from "./wroteNothing";
 import { CHOOSE_TOOL_COMMAND, LanguageTally, PauseAt, RunFix, RunState, SectionId, TabId, isTabId, panelTab, sectionOf, sidebarRun } from "./protocol";
@@ -969,6 +970,18 @@ function isOllamaStart(request: RunRequest): boolean {
   return request.script === "translate" && START_OLLAMA_ARGS.every((arg, i) => request.args[i] === arg);
 }
 
+/**
+ * The line shown when a run is refused because the window is in sample-data mode (fixtures.ts). UI rule 7.11: a warning
+ * needs its fix. This mode has no in-app switch: the environment variable is read once when the editor starts, so no
+ * button or setting can clear it from inside the window. The fix is therefore one plain sentence saying what to do and
+ * where (close this window, start the editor without the variable). One function keeps the Review notice, the paused
+ * bar and the run bar on the same words.
+ */
+export function sampleModeText(t: Translate): string {
+  return t("Runs are off because this window shows sample data. Close the window and open the editor again without {name} in its environment.",
+    { name: FIXTURE_ENV });
+}
+
 export class RunService {
   private readonly live = new Map<string, Live>();
   /** The newest run of each screen, kept after it ends so the summary stays on the run bar. */
@@ -1184,7 +1197,7 @@ export class RunService {
       return refuse(reason, summary);
     };
     if (this.deps.disabled?.()) {
-      return keep("disabled", t("Runs are off while the screens show sample data."));
+      return keep("disabled", sampleModeText(t));
     }
     // W6: a paused run is always a model run (readPaused), and Resume starts it again, so it waits like any start
     // while another model run goes. Checked before the screen's own busy rule, so the line names the real cause.
@@ -1481,7 +1494,7 @@ export class RunService {
     const refuse = (reason: RunReason, summary: string): Promise<RunOutcome> =>
       Promise.resolve({ ok: false, code: null, reason, json: null, log: null, summary });
     if (this.deps.disabled?.()) {
-      return refuse("disabled", t("Runs are off while the screens show sample data."));
+      return refuse("disabled", sampleModeText(t));
     }
     // Activity plan Step 5: a translation or redo a person clicked joins the helper's line, which runs one job at a
     // time, so the helper's own work is not in its way. A model run of this window that has not moved to the line yet

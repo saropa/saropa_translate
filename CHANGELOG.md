@@ -96,6 +96,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The Activity memory-database repair lines now name the file (`tm.sqlite`), say the service changed nothing, and say to put a good copy back in the folder it was in, instead of pointing at the data folder (the database can live in another folder).
 - A failed command's JSON `what` line no longer prints "exit code" in English ("'x' did not finish."); the number stays in `exit_code`, and the check log line reads "stopped with an error (code N)".
 - The background helper now waits for builds it missed (webpack's command line, `npm publish --tag dev`, `npm run build -w`, `jest -w 4`, tools started after `node --require`) and no longer waits for watchers it took for builds (`jest --watchAll`, `npm run watch:ts`, `run dev:server`, `esbuild --watch=forever`).
+- The Review notice "Runs are off while the screens show sample data" now says what to do and where: close the window and open the editor again without the `SAROPA_SCREEN_FIXTURE` environment variable (sample mode has no in-app switch, so no button can clear it). The paused bar and the run bar use the same sentence.
+- `engines --help` shows a sentence for `data-root` instead of the raw key `engines.data_root.help`
 
 ### Updated
 

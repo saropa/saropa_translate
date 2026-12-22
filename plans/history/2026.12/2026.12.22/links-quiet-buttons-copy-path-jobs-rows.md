@@ -136,6 +136,7 @@ Owner-authorized fixes that close the gaps and failures listed above.
 - Memory repair wording: `tm/README.md` and `tm/API.md` say a refused service leaves the file untouched and a table over 1% below the manifest stops writes until the owner decides; they name no restore step and no accept command. The database sits in the folder set by `shared.tm.database` or the storage settings (default the hub folder), so "Saropa Translate data folder" was inaccurate. The lines now name `tm.sqlite`, say nothing was changed, and say to put a good copy back in the folder it was in, then restart the helper. A command to accept a lowered row count does not exist; whether the owner needs one is unverified.
 - Quiet buttons: `.run-actions` and `p.kit-log` joined the quiet-row selector in `dashboard/css/buttons.css` (existing tokens, no new class). Visual result unverified (no browser run).
 - Guards: `style.guards` fails a screen file that builds its own Copy Path control (kit.js is the only allowed file); `screens.kit` pins the check and cross swap of the newest-repair-log Copy Path (Overview and Problems build it through `copyPath: true`, and the command has a copy twin in `COPY_TWIN_COMMANDS`).
+- Sample-data notice: sample (fixture) mode is switched on only by the `SAROPA_SCREEN_FIXTURE` environment variable when the editor starts, so no setting, command or button can leave it from inside the window. The refusal (Review notice, paused bar, run bar; one `sampleModeText` in `runService.ts`) now says to close the window and open the editor again without that variable. `review.screen` pins the sentence and the run service's refusal (58 tests pass).
 - Tests (all pass): style.guards 52, errorWords.guards 27, screens.kit 85, screens.host 64, review.screen 57, activity.screen 33, problems.screen 86, translate.screen 102, checks.scheduler 58, review.controller 76, runService.queue 19, Python test_cli_json 19.
 
 ### Warnings on the touched screens, each with its fix
@@ -146,7 +147,7 @@ Owner-authorized fixes that close the gaps and failures listed above.
 | Run bar (paused) | Resume refused: tool files missing | Choose Tool Folder button beside the line |
 | Run bar | Start Ollama refused: tool files missing | Choose Tool Folder button beside the line |
 | Review | Another run is under way (problem notice) | The sentence says to stop it or wait; no button can clear it |
-| Review | Runs are off while the screens show sample data (problem notice) | No button and no sentence naming the act: open |
+| Review | Runs are off because this window shows sample data (problem notice) | Sentence: close the window and open the editor again without `SAROPA_SCREEN_FIXTURE` (no in-app switch exists) |
 | Activity | Memory refused | Sentence (reworded) and Open Background Helper |
 | Activity | Memory writes stopped | Sentence (reworded) and Open Background Helper |
 | Activity | Memory failed | Sentence and Open Background Helper |
