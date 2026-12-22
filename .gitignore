@@ -115,3 +115,5 @@ node_modules/
 scripts/claude-mode.ps1
 /.saropa/translate
 bugs/lints.json
+.saropa/translate/levels.jsonl
+.saropa/translate/parked.jsonl
