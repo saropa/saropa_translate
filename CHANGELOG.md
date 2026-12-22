@@ -60,6 +60,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The plural-forms scan of a big project (contacts, 33 files) no longer spends most of its time asking the disk for the brand list on every one of 28,000 texts; it asks once a second, so the scan is about 2.4 times faster and no longer stalls behind busy disks until the check limit.
 - Fullwidth punctuation (the CJK comma, brackets and full stop) in non-CJK translations is now found by the new `script.fullwidth_punct` check and replaced with the ordinary marks and spacing by the `normalize_fullwidth_punct` rule repair, with backup and Undo like the other rule repairs; it cleared the 18 values in the Bengali, Bulgarian, Greek and Hindi catalogs that blocked the commit hook.
 - Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
+- The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
+- The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
 
 ### Updated
 
@@ -74,6 +76,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The automatic model pick and the newer-model offer now fit a model to the card memory a load can really get (total minus the desktop's 1 GB and the 0.5 GB load headroom) instead of the card's total, so a model the load would refuse as too big is no longer recommended
 - A check that hits the watchdog limit now writes the "Last step reached" line to its log, as a single-command timeout does.
 - Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
+- Per-file time bound and skipped-file tests (`test_plural_forms_budget.py`) and held-entry age tests (`problemsPanel.test`, `problems.controller.test`) cover the new behavior; the multi-root folder mismatch was traced through 12 code paths and no path mixes folders, so it stays unproven.
 
 ---
 
