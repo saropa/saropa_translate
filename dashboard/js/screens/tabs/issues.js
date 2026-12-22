@@ -319,7 +319,7 @@
       slots.search = el("input", { type: "search", class: "is-input is-search", placeholder: t("issues.filter.search"),
         "aria-label": t("issues.filter.search") });
       kit.listen(slots.search, "input", "issues build: slots.search input", function () { view.search = slots.search.value; draw(); });
-      slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", busyOnClick: false, onClick: clearFilters });
+      slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", icon: "clear-all", busyOnClick: false, onClick: clearFilters });
       const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
       // One holder for the filter controls, so they leave together when there is nothing to filter.
       slots.filters = el("div", { class: "is-filters" }, [slots.chips.node, tools]);

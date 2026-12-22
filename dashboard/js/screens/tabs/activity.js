@@ -23,6 +23,8 @@
   const TAIL_MS = 2000;
   // Row state to status level: running a spinner, waiting neutral, done green, failed red, stopped neutral.
   const LEVELS = { running: "checking", queued: "neutral", paused: "neutral", done: "ok", failed: "problem", stopped: "neutral" };
+  // Verdict words that only restate a Done chip (the helper's fixed verdict for a finished job is "finished").
+  const REPEATS_DONE = new Set(["finished", "done", "complete", "completed"]);
   // The three lists, in the order they are drawn.
   const LISTS = ["now", "waiting", "finished"];
 
@@ -52,10 +54,25 @@
     return item.pace.endsAt ? t("activity.tab.pace_ends", { pace: per, time: kit.clock(item.pace.endsAt) }) : per;
   }
 
+  /**
+   * True when a verdict only restates the row's status chip ("finished" under "Done"). Words compared: the verdict
+   * stripped of case and end punctuation against the state's own word and the helper's fixed "finished" verdict.
+   */
+  function repeatsStatus(item, verdict) {
+    const plain = String(verdict || "").trim().replace(/[.!\s]+$/, "").toLowerCase();
+    if (!plain) { return true; }
+    const own = t("activity.tab.state." + item.state).toLowerCase();
+    return plain === own || (item.state === "done" && REPEATS_DONE.has(plain));
+  }
+
   /** The one-line text that changes as a row runs: the item under way, or a finished row's verdict. */
   function detailLine(item) {
     if (item.state === "running") { return item.item || ""; }
-    if (item.state === "done" || item.state === "failed" || item.state === "stopped") { return item.verdict || ""; }
+    if (item.state === "done" || item.state === "failed" || item.state === "stopped") {
+      // Fix (owner: "finished" printed under the Done chip said nothing new): a verdict that repeats the status is
+      // not drawn; real detail (a failure's cause, a result summary) still is.
+      return repeatsStatus(item, item.verdict) ? "" : item.verdict;
+    }
     return whyLine(item);
   }
 
@@ -63,6 +80,10 @@
   function controlLabel(control) {
     return t("activity.tab.control." + control);
   }
+
+  // The icon of each control (style guide 5.2: a quiet row button carries its icon, the at-rest cue that it is an action).
+  const CONTROL_ICONS = { pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
+    cancel: "close", resume: "debug-continue", runNext: "arrow-up", up: "chevron-up", down: "chevron-down", openLog: "go-to-file" };
 
   /** What one control does when clicked: a window run's message, or the helper job op. */
   function act(item, control, ctx) {
@@ -140,9 +161,9 @@
       kit.append(list, left.map(function (l) {
         const when = l.at && !Number.isNaN(Date.parse(l.at)) ? new Date(l.at).toLocaleString() : "";
         return el("li", { class: "kit-row" }, [
-          // A navigation link (style guide 5.2): it only opens a log in the editor, so it carries the arrow-right mark
-          // and no busy state, which is how the link-kind guard tells it from a standalone choice.
-          kit.button({ label: l.label, kind: "link", icon: "arrow-right", busyOnClick: false,
+          // Fix (links-vs-quiet-buttons rule 4): several adjacent open-file links read as one phrase, so each is a
+          // quiet row button (the row rule draws it) with the go-to-file icon; opening a log shows no busy state.
+          kit.button({ label: l.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
             title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); } }),
           when ? el("span", { class: "kit-muted", text: when }) : null
         ]);
@@ -181,7 +202,7 @@
             // Pause and Stop look pressed at once (7.9); the next state ends it.
             // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
             // tooltip says beforehand what it ends and what happens to the text in flight.
-            return kit.button({ label: controlLabel(control), kind: "secondary", busyOnClick: control !== "openLog",
+            return kit.button({ label: controlLabel(control), kind: "secondary", icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog",
               title: control === "forceStop" ? t("activity.tab.control.forceStop.hint") : undefined,
               onClick: function () { act(item, control, ctx); } });
           }));

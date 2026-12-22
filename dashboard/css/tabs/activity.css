@@ -21,16 +21,23 @@
 .activity-memory-state { display: flex; align-items: center; gap: var(--space-2); }
 .activity-memory[hidden], .activity-memory p[hidden] { display: none; }
 
-/* A row: the part that selects its log, then its controls. Fixed parts keep their place as numbers change. */
-.activity-row { display: grid; gap: var(--space-1); padding: var(--space-1) 0; }
-.activity-pick { display: grid; gap: var(--space-1); width: 100%; padding: var(--space-1) var(--space-2); text-align: start; }
-.activity-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); min-width: 0; }
+/* A row: the part that selects its log, with its controls trailing on the same line (owner: Open Log sat on a separate
+   line below the title and status). Flex with wrap, so a narrow sidebar drops the controls under the row instead of
+   squeezing the title. Notes and the "log removed" block span the full width under both. */
+.activity-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) 0; }
+.activity-pick { display: grid; flex: 1 1 12em; min-width: 0; gap: var(--space-1); padding: var(--space-1) var(--space-2); text-align: start; }
+/* Fix (owner: the Done/Failed chip sat raised like a superscript): the line used baseline alignment, which lifts a
+   chip whose line-height differs from the title's. Center alignment and ONE line-height for icon, status, title,
+   project and origin keep them on one axis. */
+.activity-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; line-height: 18px; }
+.activity-line > * { line-height: 18px; }
 .activity-label { font-weight: 600; overflow-wrap: anywhere; }
 .activity-detail, .activity-pace { font-size: var(--text-small); overflow-wrap: anywhere; }
 .activity-detail:empty, .activity-pace:empty { display: none; }
 .activity-pick .kit-bar-box[hidden] { display: none; }
-.activity-actions { padding: 0 var(--space-2); }
+.activity-actions { flex: 0 0 auto; margin-top: 0; padding: 0 var(--space-2); gap: var(--space-1); }
 .activity-actions:empty { display: none; }
+.activity-row > .activity-note-line, .activity-row > .activity-gone, .activity-row > .run-slot { flex: 1 0 100%; }
 
 /* The log beside the list scrolls inside its own area; the page never scrolls sideways. */
 .activity-log { display: grid; gap: var(--space-2); min-width: 0; }

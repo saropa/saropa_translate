@@ -42,6 +42,17 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 ### Fixed
 
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
+- Finished jobs in Activity no longer print a detail line that only repeats the status chip (such as "finished" under Done); real detail like a failure's cause still shows.
+- The Done, Failed and other status chips in Activity rows now sit on the same center line as the title and "Started by" words instead of raised like a superscript.
+- Open Log and the other row controls in Activity now sit on the same line as the title and status, trailing the row, for running, waiting and finished jobs alike; a narrow sidebar wraps them below.
+
+### Updated
+
+- Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
+
+### Internal
+
+- The style guard now expects the row rule to use the foreground color and toolbar hover (not the link color), and style guide 5.2 documents the quiet button tier and the links-versus-quiet-buttons rules.
 - Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
 
 ---

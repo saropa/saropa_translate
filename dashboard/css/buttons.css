@@ -13,8 +13,8 @@
  *                   be a toggle or navigation, an action is a real op with a busy state.
  *   .tool-btn       VS Code's toolbar icon look for icon-only buttons ("...", x, Refresh): no fill, the
  *                   icon color, the toolbar hover. A native look like .pick and .list-btn, not a fourth .btn.
- *   row action      a .btn inside a list row or group header (not the tab's primary) is drawn as text,
- *                   the link look, so rows carry no boxed buttons (rule below).
+ *   row action      a .btn inside a list row or group header (not the tab's primary, not a link) is a quiet
+ *                   button: icon plus foreground text, no fill or edge at rest, toolbar hover (rule below).
  *
  * style.guards.test.ts fails on a fourth .btn look, a second rule for one look, or a raw color.
  */
@@ -62,28 +62,38 @@ body.vscode-high-contrast .btn.btn-link,
 body.vscode-high-contrast .btn.btn-text-action { border-color: transparent; }
 
 /*
- * Row actions (style guide 5.2): inside a list row, a group header or a language row, every button that is
- * not the tab's marked primary is a text action: no fill and no edge, the link color, underlined on hover.
- * Fix (owner: "many bordered buttons of equal weight", "filled blue squares"): each Problems row drew four
- * or five boxed buttons and each Review group a blue one, so a list of 50 rows held 200 buttons of the
- * same weight as the one real next step. VS Code's own rows (Settings "Edit in settings.json", the
- * Problems panel's quick fixes) act through text and icons. Same height as a row, not a 26 px control.
+ * Row actions = quiet buttons (style guide 5.2, plans: docs/analysis/links-vs-quiet-buttons.md): inside a list row,
+ * a group header or a language row, every button that is not the tab's marked primary and is not an inline
+ * link/toggle is a quiet button: no fill and no edge at rest, the foreground text color, a 16 px icon in the
+ * toolbar icon color, and VS Code's toolbar hover and press fills (the action-bar look).
+ * Fix (owner: "many bordered buttons of equal weight", then "adjacent link text is hard to read"): rows first drew
+ * four or five boxed buttons each, then the same four as blue words side by side that fused into one phrase
+ * ("Pause Stop Open Log"). Quiet buttons keep rows boxless while the icon and hover fill mark where each action
+ * starts and ends, so the affordance is not color alone. .btn-link (prose, toggles, lone navigation) is excluded
+ * on purpose: it keeps the link look. Same height as a row, not a 26 px control.
  * .engines-size: a row of the llama.cpp size list (Use This Size is a row action, not a boxed button).
+ * .screen-fresh: the header line, where Stop and Check Again sit side by side (adjacent controls are never links).
  */
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn:not(.btn-primary) {
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link) {
   min-height: var(--row-height);
-  padding: 0 4px;
+  padding: 0 var(--space-2);
   border-color: transparent;
   background: transparent;
-  color: var(--screen-link);
+  color: var(--screen-fg);
 }
-:is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn:not(.btn-primary):hover:enabled {
-  background: transparent;
-  color: var(--screen-link-active);
-  text-decoration: underline;
+/* The icon is the at-rest cue that this is an action: the toolbar icon color, not the status or link color. */
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link) .codicon {
+  color: var(--toolbar-icon-fg);
 }
-/* High contrast gives every .btn an edge; a row action stays text, as a link does. */
-body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size) .btn.btn:not(.btn-primary) { border-color: transparent; }
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link):hover:enabled {
+  background: var(--toolbar-hover-bg);
+  color: var(--screen-fg);
+}
+:is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn:not(.btn-primary):not(.btn-link):active:enabled {
+  background: var(--toolbar-active-bg);
+}
+/* High contrast gives every .btn an edge; a quiet row action keeps none at rest. */
+body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size, .screen-fresh) .btn.btn:not(.btn-primary):not(.btn-link) { border-color: transparent; }
 
 /* Toolbar icon look (plan 5.2): icon-only buttons were the filled blue .btn, so every info and x icon read as an
    alert. Native VS Code draws its toolbar icons with no fill: --vscode-icon-foreground, and the toolbar hover
