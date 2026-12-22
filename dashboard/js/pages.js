@@ -344,7 +344,7 @@
       return otherList(name, rows, gaps, shown);
     });
     return ui.section(t("section.other"), el("div", null,
-      [el("p", { class: "muted", text: t("other.intro") })].concat(sections)));
+      [el("p", { class: "muted" }, ui.rich(t("other.intro")))].concat(sections)));
   }
 
   /** Findings page: the full list with filters by project, locale, severity and check. */
@@ -357,7 +357,8 @@
       }
       const names = projectNames(meta, view.filters.project);
       const chosen = { project: currentProject(names), locale: "", severity: "", check_id: "" };
-      const holder = el("div");
+      // data-anchor: the target of "[list above](here:other-list)" in the Also-on-Problems-screen intro.
+      const holder = el("div", { dataset: { anchor: "other-list" } });
       const count = el("p", { class: "muted", role: "status" });
       // The other problems follow the project and language filters (severity and check are findings-only).
       const otherHolder = el("div");
@@ -1284,7 +1285,7 @@
     // Says the top of a long log is not shown; empty (and hidden by CSS) for a log read whole.
     const cutNote = el("p", { class: "log-path" });
     const node = el("div", { class: "log-reader" }, [
-      el("p", { class: "log-path", text: t("logs.path", { path: row.path }) }), note, cutNote, text
+      el("p", { class: "log-path", text: t("logs.path", { path: row.path }), dataset: { anchor: "log-path" } }), note, cutNote, text
     ]);
     let offset = 0;
     // True until an answer says the log is no longer running; the first read always happens.
@@ -1324,7 +1325,7 @@
         }
         // The first read shows only the newest part of a long log; say so, so nothing looks lost.
         if (offset === 0 && got.cut) {
-          cutNote.textContent = t("logs.cut");
+          cutNote.replaceChildren.apply(cutNote, ui.rich(t("logs.cut")));
         }
         // Follow the end only when the reader is already at the end, so scrolling back is not interrupted.
         const atEnd = text.scrollTop + text.clientHeight >= text.scrollHeight - 4;
@@ -1438,7 +1439,7 @@
       if (!view) {
         return el("div", null, page.concat([ui.message("empty", t("logs.static"))]));
       }
-      const list = el("ul", { class: "log-list", "aria-label": t("page.logs") });
+      const list = el("ul", { class: "log-list", "aria-label": t("page.logs"), dataset: { anchor: "log-list" } });
       const stale = el("div");
       const rows = new Map();
       const chosen = { filter: "" };

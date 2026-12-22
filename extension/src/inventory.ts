@@ -424,7 +424,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("keys.list", "engines", { by: "checks/kinds/keys.ts" }),
   control("keys.set", "engines"),
   control("keys.delete", "engines"),
-  // One row per action of docs/ENGINES_CLI.md, in its order.
+  // One row per action of docs/CLI_REFERENCE.md, in its order.
   auto("engines.status", "engines", { also: ["translate"] }),
   // Goes to the network for version numbers only: by itself at most once a day (setup.onlineModelCheck).
   auto("engines.online", "engines"),

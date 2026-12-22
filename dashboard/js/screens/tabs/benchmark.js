@@ -206,19 +206,43 @@
 
   // ---------------------------------------------------------------- the sizes of one model
 
-  /** A size's plain name with its exact name small beside it (style guide 3.3: the file code is only the tooltip's detail). */
+  /**
+   * A size's exact name with its quality as a bracketed suffix, e.g. "UD-IQ4_XS (Best)". Fix: the row used to carry a
+   * separate "Best quality" label line besides the code; the suffix says the same in one place (each fact once). The
+   * suffix word comes from the strings (one source), so it stays translation-ready.
+   */
+  function sizeCode(quant, quality, ctx) {
+    return ctx.t("benchmark.size.code", { quant: quant, level: ctx.t("benchmark.size.level." + quality) });
+  }
+
+  /**
+   * The memory warning of a size that is not the chosen one: one inline marker, no box around it. Only the issue detail
+   * (the numbers) is in its tooltip; the fix is never hidden there, it is drawn in the same row by `smallerFix`
+   * (style guide 7.11: every warning shows its fix visibly).
+   */
+  function slowMarker(s, ctx) {
+    const known = typeof s.needGb === "number" && typeof s.freeGb === "number";
+    const tip = known ? ctx.t("benchmark.size.slow_tip", { need: gb(s.needGb), free: gb(s.freeGb) }) : ctx.t("benchmark.size.slow_tip_plain");
+    // role img + aria-label: a screen reader reads the same sentence the tooltip shows; the emoji is the single marker.
+    return el("span", { class: "bench-size-warn", role: "img", title: tip, "aria-label": tip, text: "\u26A0\uFE0F" });
+  }
+
+  /** A size's name (code with quality suffix), download size, memory pill and, when memory is short now, the warning marker. */
   function sizeName(s, ctx) {
     return el("span", { class: "bench-model-cells" }, [
-      el("span", { class: "bench-model-name", text: ctx.t("benchmark.size.level." + s.quality) }),
-      el("span", { class: "kit-muted bench-model-tag", text: s.quant, title: ctx.t("benchmark.size.code_why") }),
+      el("span", { class: "bench-model-name", text: sizeCode(s.quant, s.quality, ctx), title: ctx.t("benchmark.size.code_why") }),
       el("span", { class: "bench-model-size", text: ctx.t("benchmark.size.download", { size: gb(s.downloadGb) }) }),
-      // Memory is plain information here: closing apps clears it and the model still runs, so it is no warning.
-      typeof s.needGb === "number" ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.need", { need: gb(s.needGb) }) }) : null,
-      s.slowNow && !s.chosen ? el("span", { class: "kit-muted", text: ctx.t("benchmark.size.slow_now") }) : null]);
+      // Memory is plain information here (a pill, not a sentence): closing apps clears it and the model still runs.
+      typeof s.needGb === "number" ? el("span", { class: "kit-pill", text: ctx.t("benchmark.size.memory_pill", { need: gb(s.needGb) }) }) : null,
+      // The chosen size has its own warning line (with Check Again) below the row, so it gets no second marker here.
+      s.slowNow && !s.chosen ? slowMarker(s, ctx) : null]);
   }
 
   /** Where a size stands, in one phrase: the chosen one says whether it is on this PC. */
   function sizeState(s, ctx) {
+    // Fix: "Not downloaded" stood beside the Download button that already says it; status text stays only where it adds
+    // information (Chosen, On this PC, a chosen size that is missing).
+    if (!s.chosen && s.state !== "downloaded" && s.get === "download") { return null; }
     const key = s.chosen ? (s.state === "downloaded" ? "chosen" : "chosen_missing") : s.state === "downloaded" ? "on_pc" : "not_pc";
     return el("span", { class: "kit-muted", text: ctx.t("benchmark.size.state." + key) });
   }
@@ -232,6 +256,44 @@
     const known = typeof s.needGb === "number" && typeof s.freeGb === "number";
     return warning(known ? ctx.t("benchmark.size.slower", { need: gb(s.needGb), free: gb(s.freeGb) })
       : ctx.t("benchmark.size.slower_plain"), checkAgain(ctx, "again-" + s.id, locked));
+  }
+
+  /**
+   * The visible fix of a slow (not chosen) size's warning marker. The sizes are listed best first, so the sizes after
+   * this one are the smaller ones; the first of them that is on this PC (canUse) and whose memory need fits the free
+   * memory now is the largest that fits. It reuses the existing useSize op, so no new backend. With no such size
+   * (including the smallest size, which has none below it) a plain sentence says what to do instead; a button is never
+   * offered for a size that would not clear the warning.
+   * CONSTRAINT: the "Use a smaller size" button only ever considers sizes that are ON THIS PC (canUse). Choosing a size
+   * that is not downloaded would leave the model unable to run, so such a size is never the button's target.
+   * Second step: when no size on this PC fits but a smaller size NOT yet downloaded does, a "Download a smaller size"
+   * button is offered instead. It only wires the row's existing Download op; it never starts a download by itself.
+   */
+  function smallerFix(m, s, ctx, locked) {
+    if (!s.slowNow || s.chosen) { return null; }
+    const at = m.sizes.indexOf(s);
+    // A size whose need or the free memory is unknown cannot be judged to fit, so it is never offered as the fix.
+    const fits = typeof s.freeGb === "number" ? function (c) { return typeof c.needGb === "number" && c.needGb <= s.freeGb; } : function () { return false; };
+    const smaller = at < 0 ? [] : m.sizes.slice(at + 1);
+    const target = smaller.filter(function (c) { return c.canUse && fits(c); })[0] || null;
+    if (!target) {
+      // Largest smaller size that fits memory but is not on this PC yet (offered by the same Download the row has).
+      const get = smaller.filter(function (c) { return !c.canUse && c.get === "download" && fits(c); })[0] || null;
+      if (get) {
+        // The label names the size and its download size so the user sees what they would download and why (smaller = fits memory).
+        return act("smaller-get-" + s.id, ctx.t("benchmark.size.download_smaller",
+          { size: sizeCode(get.quant, get.quality, ctx), gb: gb(get.downloadGb) }), false,
+        function () { ctx.op("download", { id: get.id }); });
+      }
+      // The free-memory figure is a snapshot taken when the screen was drawn (see sizeRows), so this sentence can be
+      // stale (or based on no figure at all). A non-chosen size has no other refresh path, so Check Again sits beside
+      // the sentence: style guide 7.11 wants the warning's fix, including re-reading the memory, visible in the row.
+      return el("span", { class: "bench-line" }, [el("span", { class: "kit-muted", text: ctx.t("benchmark.size.no_smaller") }),
+        checkAgain(ctx, "again-" + s.id, locked)]);
+    }
+    // The target is named in the label so the button never acts on a value the user cannot see.
+    return act("smaller-" + s.id, ctx.t("benchmark.size.smaller", { size: sizeCode(target.quant, target.quality, ctx) }), locked,
+      function () { ctx.op("useSize", { id: target.id, at: s.id }); });
   }
 
   /** The buttons of one size: Download, Use This Size, and for a chosen size that is missing, the size that is here. */
@@ -249,9 +311,11 @@
     if (s.canUse) {
       out.push(act("use-size-" + s.id, ctx.t("benchmark.size.use"), locked, function () { ctx.op("useSize", { id: s.id, at: s.id }); }));
     }
+    // The fix of the warning marker, in the same row as the marker.
+    out.push(smallerFix(m, s, ctx, locked));
     if (s.usePc) {
       // The value the button acts on is in its label, so it never reads as an orphan control.
-      out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: ctx.t("benchmark.size.level." + s.usePc.quality) + ", "
+      out.push(act("use-pc-" + s.id, ctx.t("benchmark.size.use_pc", { size: sizeCode(s.usePc.quant, s.usePc.quality, ctx) + ", "
         + gb(s.usePc.downloadGb) + " GB" }), locked, function () { ctx.op("useSize", { id: m.id + "@" + s.usePc.quant, at: s.id }); }));
     }
     return out;
@@ -443,10 +507,10 @@
     parts = {
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
-      setup: el("div", { class: "kit-card bench-card" }),
+      setup: el("div", { class: "kit-card bench-card", dataset: { anchor: "bench-setup" } }),
       // The verdict on the sizes compared; empty (and hidden) until a compare that fixed a size has results.
       verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
-      results: el("div", { class: "kit-card bench-card bench-results" })
+      results: el("div", { class: "kit-card bench-card bench-results", dataset: { anchor: "bench-results" } })
     };
     advanced = kit.fold({ id: "benchmark.advanced", class: "bench-advanced" });
     parts.advanced = advanced.body;
@@ -503,6 +567,8 @@
       // The confirmation bar carries the primary action while it is open.
       compare.hidden = Boolean(state.confirm);
       compare.dataset.key = "compare";
+      // The target of "[Compare](here:bench-compare)" in the empty-result and engine-row lines.
+      compare.dataset.anchor = "bench-compare";
       return [
         el("h2", { class: "bench-title", text: t("benchmark.title") }),
         texts, languages,
@@ -649,7 +715,10 @@
       m.verdictText ? el("div", { class: "bench-line", role: "status" },
         [level ? kit.status({ level: level, compact: true }).node : null, el("span", { text: m.verdictText })]) : null,
       m.worseIn ? el("p", { class: "kit-muted", text: m.worseIn }) : null,
-      m.nextAction ? el("p", { text: m.nextAction }) : null
+      m.nextAction ? el("p", { text: m.nextAction })
+        // Fix: a worse-than-default verdict (yellow warning) without a next action from the tool had no fix at all; a plain sentence names one.
+        // Only when the verdict line (and so the warning itself) is drawn; a sentence without a warning would be noise.
+        : level === "attention" && m.verdictText ? el("p", { text: ctx.t("benchmark.verdict.no_next") }) : null
     ]);
   }
 
@@ -883,7 +952,7 @@
       short ? warning(short.needGb !== null && short.freeGb !== null
         ? t("benchmark.quick.memory", { model: short.name, need: gb(short.needGb), free: gb(short.freeGb) })
         : t("benchmark.quick.memory_plain", { model: short.name }), checkAgain(ctx, "again-quick", locked)) : null,
-      q.result ? el("p", { role: "status", text: t("benchmark.quick.result", { model: q.chosenName,
+      q.result ? el("p", { role: "status", dataset: { anchor: "bench-quick-result" }, text: t("benchmark.quick.result", { model: q.chosenName,
         new: kit.number(q.result.newPassed), old: kit.number(q.result.oldPassed), total: kit.number(q.result.total),
         current: q.inUseName || "" }) }) : null,
       el("div", { class: "kit-actions" }, [

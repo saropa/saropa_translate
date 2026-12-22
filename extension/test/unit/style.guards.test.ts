@@ -1016,4 +1016,34 @@ describe("Copy Path pair layout", () => {
     assert.match(rule[2], /display:\s*inline-flex/);
     assert.match(rule[2], /gap:\s*0/);
   });
+
+  it("Copy Path is icon-only: its label is visually hidden in css and no screen file labels a button with it", () => {
+    // Owner rule: Copy Path never shows visible text. The label moves into title/aria-label; a text label comes back
+    // only by a new button built with the string, so the string may be used in kit.js (iconOnlyCopy) and nowhere else.
+    const css = fs.readFileSync(path.join(DASHBOARD, "css", "screens.css"), "utf8");
+    const hidden = /(^|\n)\.kit-copy-label,[^{]*\{([^}]*)\}/.exec(css);
+    assert.ok(hidden, ".kit-copy-label has no hiding rule in screens.css");
+    assert.match(hidden[2], /position:\s*absolute/);
+    assert.match(hidden[2], /clip-path:\s*inset\(50%\)/);
+    const offenders: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) { walk(full); continue; }
+        if (!entry.name.endsWith(".js") || entry.name === "kit.js") { continue; }
+        if (/copy_path|"Copy Path"/.test(fs.readFileSync(full, "utf8"))) { offenders.push(path.relative(DASHBOARD, full)); }
+      }
+    };
+    walk(path.join(DASHBOARD, "js"));
+    assert.deepEqual(offenders, [], "a screen file builds its own Copy Path label: use copyPath: true or fixButton({ isPath: true })");
+    // And no catalog carries a second Copy Path string beside kit.copy_path (single source).
+    const dupes: string[] = [];
+    for (const name of fs.readdirSync(path.join(DASHBOARD, "strings")).filter((n) => n.endsWith(".en.json"))) {
+      const catalog = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", name), "utf8")) as Record<string, string>;
+      for (const [key, value] of Object.entries(catalog)) {
+        if (value === "Copy Path" && key !== "kit.copy_path") { dupes.push(name + ":" + key); }
+      }
+    }
+    assert.deepEqual(dupes, []);
+  });
 });

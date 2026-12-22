@@ -173,21 +173,75 @@ function commandArg(file: string): string {
 }
 
 /**
- * Link markup a message may carry (owner rule: a message that points elsewhere links to that place): "[words](tab:id)"
- * opens that screen, "[words](log:last)" opens the last run log. The words are the string's own, so a translation keeps
- * its own wording; only the target id is fixed. The screens draw the same markup (kit.linkPaths).
+ * Link markup a message may carry (owner rule: a message that points elsewhere links to that place):
+ *   - "[words](tab:id)" opens that screen; "[words](tab:id?project=NAME)" opens it for that project (NAME is
+ *     URI-encoded: a project's name or folder, as the deep link openPage takes it);
+ *   - "[words](log:last)" opens the last run log; "[words](ref:TOKEN)" opens the exact file a screen issued a token for
+ *     (a failing job's own log, see pinLog);
+ *   - "[words](here:ID)" scrolls to and highlights that part of the same screen (a screen only; a notification has no
+ *     screen to scroll, so it shows the words);
+ *   - "[words](https://...)" is an ordinary web link.
+ * The words are the string's own, so a translation keeps its own wording; only the target is fixed. The screens draw
+ * the same markup (kit.linkPaths).
  */
-const TARGET_MARK = /\[([^\]\n]+)\]\((tab|log):([\w-]*)\)/g;
+const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?|(https?:\/\/[^)\s]+))\)/g;
 
-/** The command URI (without "command:") a markup target runs. */
-function targetCommand(kind: string, id: string): string {
-  // The log target takes no argument; a screen target takes its id.
-  return kind === "log" ? OPEN_LAST_LOG_COMMAND : `${OPEN_SCREEN_COMMAND}?${commandArg(id)}`;
+/** Same as the screens' kit.enc: a project's name or folder as one safe word of link markup (no ")" or space). */
+export function encodeProject(project: string): string {
+  // encodeURIComponent leaves ! ' ( ) * alone; ")" would end the markup, so all five are escaped.
+  return encodeURIComponent(project).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
-/** The message with each link markup as a Markdown command link (a notification or a tooltip draws it). */
-export function linkTargets(message: string): string {
-  return message.replace(TARGET_MARK, (_all, words: string, kind: string, id: string) => `[${words}](command:${targetCommand(kind, id)})`);
+/** The arguments of a command link: the list as JSON, URI-encoded with parentheses escaped. */
+function commandArgList(args: unknown[]): string {
+  return encodeURIComponent(JSON.stringify(args)).replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
+/** The project of a markup target, decoded; null when it is absent or not decodable. */
+function decodeProject(project: string | undefined): string | null {
+  if (!project) {
+    return null;
+  }
+  try {
+    return decodeURIComponent(project);
+  } catch {
+    // A malformed escape (a hand-written string): the target opens the screen without a project rather than nothing.
+    return null;
+  }
+}
+
+/**
+ * The command URI (without "command:") a markup target runs, or null when a notification cannot run it (a "here"
+ * target needs the screen; a "ref" target's token belongs to a screen's store).
+ */
+function targetCommand(kind: string, id: string, project?: string, log?: string | null): string | null {
+  if (kind === "log") {
+    // Fix: log:last always opened the newest log, even when the message came from a job whose own log is known. The
+    // exact file wins when the caller has it.
+    return log ? `${OPEN_PATH_COMMAND}?${commandArg(log)}` : OPEN_LAST_LOG_COMMAND;
+  }
+  if (kind !== "tab") {
+    return null;
+  }
+  // A project-scoped screen: openScreen takes {inProject} as its focus (extension.ts openScreen routes it).
+  const inProject = decodeProject(project);
+  return inProject ? `${OPEN_SCREEN_COMMAND}?${commandArgList([id, { inProject }])}` : `${OPEN_SCREEN_COMMAND}?${commandArg(id)}`;
+}
+
+/**
+ * The message with each link markup as a Markdown command link (a notification or a tooltip draws it). *log* is the
+ * exact log of the job the message is about: when given, "(log:last)" opens that file instead of the newest log.
+ */
+export function linkTargets(message: string, log: string | null = null): string {
+  return message.replace(TARGET_MARK, (_all, words: string, kind: string | undefined, id: string, project: string | undefined, url: string | undefined) => {
+    // A web link is already Markdown.
+    if (url) {
+      return `[${words}](${url})`;
+    }
+    const command = targetCommand(kind as string, id, project, log);
+    // No command to run (see targetCommand): the words stay, so the sentence still reads.
+    return command ? `[${words}](command:${command})` : words;
+  });
 }
 
 /** The message with each link markup reduced to its words, for a surface that cannot hold a link (a log line, a test). */
@@ -196,19 +250,27 @@ export function plainTargets(message: string): string {
 }
 
 /**
+ * The text with its "(log:last)" targets pinned to one exact file: a screen's message about a failed job whose own log
+ * is known (the token is ctx.ref(log)). The link then opens that job's log, never whichever log is newest.
+ */
+export function pinLog(text: string, token: string | null | undefined): string {
+  return token ? text.replace(/\]\(log:last\)/g, `](ref:${token})`) : text;
+}
+
+/**
  * The commands a link made by linkTargets or tooltipMarkdown may run (a trusted Markdown string enables exactly these).
  * A function, not a constant: protocol.ts may still be loading when this module is (an import cycle through errorReport),
  * so the ids are read at the moment of use.
  */
 export function targetCommands(): string[] {
-  return [OPEN_SCREEN_COMMAND, OPEN_LAST_LOG_COMMAND];
+  return [OPEN_SCREEN_COMMAND, OPEN_LAST_LOG_COMMAND, OPEN_PATH_COMMAND];
 }
 
 /**
  * A notification's sentence with each path it names as a link (VS Code draws "[words](command:...)" in a
  * notice). The path stays the link's words, so the sentence reads the same.
  */
-export function linkNotification(message: string, folder: string | null = null, kind: PathKind = diskKind): string {
+export function linkNotification(message: string, folder: string | null = null, kind: PathKind = diskKind, log: string | null = null): string {
   // Longest first, so a folder's link never lands inside a longer file path that starts with it.
   const links = findPathLinks(message, folder, kind).sort((a, b) => b.text.length - a.text.length);
   const done: string[] = [];
@@ -227,7 +289,7 @@ export function linkNotification(message: string, folder: string | null = null, 
     done.push(`[${text}](command:${OPEN_PATH_COMMAND}?${commandArg(file)})`);
   });
   // The screen and log targets are turned into links last, so a path search never reads inside a link already made.
-  return linkTargets(done.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), out));
+  return linkTargets(done.reduce((s, link, i) => s.replace(`\u0000${i}\u0000`, () => link), out), log);
 }
 
 /** Every character Markdown could read as formatting, so a tooltip's words stay as written. */
@@ -242,8 +304,15 @@ export function tooltipMarkdown(text: string, folder: string | null = null, kind
   const made: string[] = [];
   // Screen and log targets first: each becomes a placeholder, so the escaping below leaves the finished link alone.
   let targets = 0;
-  let out = text.replace(TARGET_MARK, (_all, words: string, targetKind: string, id: string) => {
-    made.push(`[${escape(words)}](command:${targetCommand(targetKind, id)})`);
+  let out = text.replace(TARGET_MARK, (_all, words: string, targetKind: string | undefined, id: string, project: string | undefined, url: string | undefined) => {
+    const command = url ? null : targetCommand(targetKind as string, id, project);
+    // A screen-only target (here, ref) cannot be run from a tooltip: its words stay as plain text.
+    if (!url && !command) {
+      // Counted as a target too, so the tooltip still goes through the Markdown path and the markup never shows raw.
+      targets += 1;
+      return words;
+    }
+    made.push(`[${escape(words)}](${url ? url : `command:${command}`})`);
     targets += 1;
     return `\u0000${made.length - 1}\u0000`;
   });

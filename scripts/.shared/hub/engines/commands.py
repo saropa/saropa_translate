@@ -1,4 +1,4 @@
-"""Command lines and engine rows for the Engines page (owner rulings 2026-11-29; docs/ENGINES_CLI.md).
+"""Command lines and engine rows for the Engines page (owner rulings 2026-11-29; docs/CLI_REFERENCE.md).
 
 Owner ruling: anything out of date (Ollama, a model) shows, on its own row,
 (a) the exact command line that updates it, selectable with Copy, (b) a button

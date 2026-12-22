@@ -4,7 +4,7 @@
 
 **Status (2026-11-30): B1-B3 and B5-B10 built** and on `main` (2f73eb6, Python:
 `scripts/.shared/hub/engines/`, `hub/cli/engines.py`, `hub/models/model_pick.py`; JSON in
-`docs/ENGINES_CLI.md`) and the Engines page on `build/w2-8`, with the Engines visual pass (5c05d8e). Tested with fakes only. Open: B4's manual proof that the registry hash equals the local digest
+`docs/CLI_REFERENCE.md`) and the Engines page on `build/w2-8`, with the Engines visual pass (5c05d8e). Tested with fakes only. Open: B4's manual proof that the registry hash equals the local digest
 (network; `digest_check.proven` is false, so the same-tag newer-build check stays off); decision D7
 (switch the default to qwen3.5:9b); the first real trial and download (owner click). Originally a draft of 2026-11-29.
 

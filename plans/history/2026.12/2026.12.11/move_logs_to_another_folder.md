@@ -27,6 +27,6 @@ Ollama has no setting or variable for its log or update-download paths: both are
 
 ## Resolution
 
-Built: Setup > Engine > Folders and disk > "Ollama logs and downloads". Move Ollama Logs and Downloads moves the whole %LOCALAPPDATA%\Ollama folder behind a junction, with Undo Move; the card also shows the sizes and offers Clean Up. CLI: `engines ollama-data-move` and `engines ollama-data` (docs/ENGINES_CLI.md).
+Built: Setup > Engine > Folders and disk > "Ollama logs and downloads". Move Ollama Logs and Downloads moves the whole %LOCALAPPDATA%\Ollama folder behind a junction, with Undo Move; the card also shows the sizes and offers Clean Up. CLI: `engines ollama-data-move` and `engines ollama-data` (docs/CLI_REFERENCE.md).
 
 Not yet verified on a real Ollama: a live move, undo and cleanup, and what the Ollama uninstaller does to the moved folder.

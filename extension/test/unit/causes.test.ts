@@ -163,7 +163,7 @@ describe("failure causes: words and fixes", () => {
     assert.deepEqual(card.action, { label: "Start Ollama", token: "tok", slot: "cause" });
     assert.deepEqual(issued, [{ key: "startOllama:cause", data: { kind: "startOllama", anchor: "cause" } }]);
     // No start command, on the Engine tab: no button, so the sentence points at that tab's Ollama step.
-    assert.match(causeText(t, cause, "engines").fix, /Ollama step on this tab/);
+    assert.match(causeText(t, cause, "engines").fix, /\[the Ollama step\]\(here:step-ollama\)/);
     // No token store (an older host) or no start command on this PC: Open Engine instead.
     assert.deepEqual(causeCard({ t, project: null, ref: () => "r" }, cause)!.action, { label: "Open Engine", tab: "engines" });
     const manual = { ...startable, data: { cli: { ollama_commands: { start: { line: null, argv: [] } } } } };
@@ -306,7 +306,7 @@ describe("a thrown value in words", () => {
   it("words the clean-up after a run with the hand-over file's full path and Copy Path", () => {
     const both = causeText(t, { code: "run_cleanup", facts: { fixed: 12, left: 3, file: "D:/data/failed.md" } });
     assert.equal(both.line, "12 broken texts were fixed by rule after the run. 3 texts still fail. They are listed in the hand-over file: D:/data/failed.md");
-    assert.deepEqual(both.action, { label: "Copy Path", copy: "D:/data/failed.md" });
+    assert.deepEqual(both.action, { label: "Copy Path", copy: "D:/data/failed.md", isPath: true });
     const one = causeText(t, { code: "run_cleanup", facts: { fixed: 0, left: 1, file: "D:/data/failed.md" } });
     assert.equal(one.line, "1 text still fails. It is listed in the hand-over file: D:/data/failed.md");
     const clean = causeText(t, { code: "run_cleanup", facts: { fixed: 1, left: 0 } });

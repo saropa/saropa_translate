@@ -103,6 +103,8 @@ class FakeSignals:
 
 # Share of readings in a cap window that must show the block for it to count as held (see ``busy_for``).
 CAP_SHARE = 0.5
+# Leading part of a cap window in which at least one reading must show the block (see ``_held``).
+CAP_ONSET_SHARE = 0.2
 
 
 class SignalHistory:
@@ -147,8 +149,7 @@ class SignalHistory:
         wait never reached its cap and a job sat behind node.exe for 11+ minutes. A share of ``CAP_SHARE``
         tolerates those flips while a block that really ended (mostly idle readings) still clears.
         """
-        window = self._window(seconds)
-        return bool(window) and self._share(window, lambda s: bool(s.busy_processes))
+        return self._held(seconds, lambda s: bool(s.busy_processes))
 
     def input_active_for(self, seconds: float, idle_limit: float) -> bool:
         """True when the user was active (idle time known and under *idle_limit*) in most readings of the last *seconds*.
@@ -156,9 +157,28 @@ class SignalHistory:
         Why: a person at the PC all day would otherwise hold a start wait for ever; this lets the caller cap
         the "PC in use" wait the same way as the busy-process wait, with the same tolerance for flips.
         """
+        return self._held(seconds, lambda s: s.idle_seconds is not None and s.idle_seconds < idle_limit)
+
+    def _held(self, seconds: float, test) -> bool:
+        """True when *test* held across the WHOLE last *seconds*, tolerating flips.
+
+        Fix: the share rule alone counted only readings inside the window, so a block that began 2.5 minutes
+        into a 5-minute window already passed the 50% share and ended "wait 5 minutes" after ~2.5. Now the
+        reading at or before the window start (the anchor) or one reading in the first ``CAP_ONSET_SHARE`` of
+        the window must also pass *test*: the block was already there when the window opened. The share then
+        tolerates later flips.
+        """
         window = self._window(seconds)
-        return bool(window) and self._share(
-            window, lambda s: s.idle_seconds is not None and s.idle_seconds < idle_limit)
+        if not window:
+            return False
+        start = self.last().time - timedelta(seconds=seconds)
+        onset_end = start + timedelta(seconds=seconds * CAP_ONSET_SHARE)
+        # The latest reading at or before the start; _window guarantees one exists.
+        anchor = [s for s in self._items if s.time <= start][-1:]
+        onset = anchor + [s for s in window if s.time <= onset_end]
+        if not any(test(s) for s in onset):
+            return False
+        return self._share(window, test)
 
     @staticmethod
     def _share(window: list[Snapshot], test) -> bool:

@@ -49,7 +49,7 @@
   "handover.rules.untranslated": "Translate the whole text. Words that are brand names or technical terms from the brand list stay as they are.",
   "handover.verify.1": "After the edit this tool checks the files again with the same checks that found these problems: brand names, placeholders, script, English left and label rules.",
   "handover.verify.2": "A text counts as fixed only when none of those checks reports it any more. The check cannot confirm that the meaning is right.",
-  "handover.verify.3": "Do not run any check yourself that starts a model. A person reads the result in the project's Problems screen.",
+  "handover.verify.3": "Do not run any check yourself that starts a model. A person reads the result in the project's [Problems screen](tab:problems).",
   "handover.md.title": "Brief for AI tool: {title}, {language}",
   "handover.md.part": "Part {part} of {parts}. {items} texts. Brief ID {id}.",
   "handover.md.task": "Task",

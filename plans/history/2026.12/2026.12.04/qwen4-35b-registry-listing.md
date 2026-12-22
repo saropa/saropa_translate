@@ -92,7 +92,7 @@ Run file by file, with cache isolation and no owner go-ahead set. All passed.
 - `extension/src/causes.ts`: words `ollama_too_old` with Ollama's own text; Open Engine off the Engine tab, no button on it.
 - `extension/src/screens/tabs/engines.ts`, `dashboard/js/screens/tabs/engines.js`: after a download fails with `ollama_too_old`, the tab runs `engines online --refresh` by itself (run bar "Looking for a newer Ollama" in the same card), then the refused download's card (upgrade card, Model step or model table) shows the refusal and one result: Update Ollama (op `ollama` step `update` with the card name, so the existing inline confirmation and its run bar open in that card), the Ollama page link (newer release but no update command; or no newer release), or Look Again (no answer). A successful update or a new download clears the block.
 - Strings: `dashboard/strings/engines.en.json` (`engines.too_old.*`, `engines.action.look_again`), `hub/l10n/locales/en/engines.json` (`engines.pull.looking_for_update`, `update_*`), `extension/l10n/bundle.l10n.json` (regenerated). "Setup > Engines" in the new sentences follows the tab's rename to Engine.
-- Docs: `docs/ENGINES_CLI.md`, `docs/analysis/run_failure_causes.md`.
+- Docs: `docs/CLI_REFERENCE.md`, `docs/analysis/run_failure_causes.md`.
 - The 43 GB need stays an estimate, marked as such in the registry and shown with its source on the page. No per-model Ollama minimum or version gate was added.
 
 ### Fixes from the independent review

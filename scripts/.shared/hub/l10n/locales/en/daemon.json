@@ -22,7 +22,7 @@
   "daemon.cli.queue.busy": "A job is running in the line ({job}); run without --no-queue to add yours.",
   "daemon.cli.queue.done": "Finished. The log: {log}",
   "daemon.cli.queue.failed": "The job failed: {reason} The log: {log}",
-  "daemon.cli.queue.lost": "Job {job} is no longer in the line. See Activity or the helper's log.",
+  "daemon.cli.queue.lost": "Job {job} is no longer in the line. See [Activity](tab:activity) or the [helper's log](tab:helper).",
   "daemon.cli.queue.no_answer": "Could not confirm that the job was added: the background helper did not answer within {seconds} s. It may still have added the job. Check Activity, or the job list at {journal}, before running this command again.",
   "daemon.cli.queue.no_helper": "The background helper did not start, so nothing was added to the line. Run `translate.py daemon serve` to see why, or add --no-queue to run here.",
   "daemon.cli.queue.no_job_number": "it accepted the request but returned no job number",

@@ -1567,7 +1567,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (!doc.changes.length) {
       // Every text was left as it is (damaged files or an ambiguous line): the card's own fix sentence still says what to edit by hand.
       setResult(ctx, "manifestText", { level: "neutral", line: doc.skipped.length
-        ? ctx.t("None of the texts can be moved without guessing. Edit them by hand as described above.")
+        ? ctx.t("None of the texts can be moved without guessing. Edit them by hand as [described above](here:prev).")
         : ctx.t("No text in package.json still needs moving. The notes refresh by themselves.") });
       // Fix: the line asked to "Check again", a button that does not exist; the stale note is rechecked here.
       if (!doc.skipped.length) {

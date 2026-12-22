@@ -336,6 +336,16 @@ describe("benchmark tab: the model list", () => {
     assert.deepEqual([model.state, model.selected, model.blocked], ["downloaded", false, { why: "memory", needGb: 20.5, freeGb: 4.7 }]);
   });
 
+  it("a llama.cpp model with no size on this PC is not downloaded, even with the program ready (it stood under Downloaded)", () => {
+    const q4 = "qwen4-35b-a3b@llama.cpp";
+    const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };
+    const llamacpp = { model: q4, next: "ready", in_use: false, ram: { free_gb: 20 }, disk: { enough: true },
+      quants: [{ quant: "UD-IQ4_XS", chosen: true, download_gb: 32, downloaded: false, fits: true }] };
+    const model = harness({ data: data({ plans: { small: plan, full: plan } }), engines: { ...status(), llamacpp } }).state()
+      .models.find((m: { id: string }) => m.id === "Q4");
+    assert.deepEqual([model.state, model.get, model.selected], ["not_downloaded", "download", false]);
+  });
+
   it("Qwen 4 on disk is ticked and compared while other apps hold memory (owner: Compare Models refused it)", async () => {
     const q4 = "qwen4-35b-a3b@llama.cpp";
     const plan = { counts: { A: 40, Q4: 40 }, tags: { A: "qwen3.5:9b", Q4: q4 }, languages: ["de"] };

@@ -2,7 +2,7 @@
 
 The command bodies of ``hub.cli.engines``, kept apart so that module does not grow further. The work is in
 ``hub.engines.data_clean`` and ``hub.engines.data_move``; this module words the results and asks for the owner go-ahead
-before anything that closes or starts Ollama. JSON shapes: docs/ENGINES_CLI.md.
+before anything that closes or starts Ollama. JSON shapes: docs/CLI_REFERENCE.md.
 """
 from __future__ import annotations
 

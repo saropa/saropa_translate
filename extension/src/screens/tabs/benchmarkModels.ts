@@ -82,19 +82,26 @@ export function factsOf(data: EnginesData | null, tag: string, offload: readonly
     if (!llama || llama.model !== tag) {
       return facts;
     }
-    const quant = llama.quants.find((q) => q.chosen);
+    // Fix: a model counted as downloaded whenever the llama.cpp program was ready, even with no size on this PC, so a
+    // model that was not downloaded stood under "Downloaded". It is downloaded only when at least one size is on disk.
+    const chosenQuant = llama.quants.find((q) => q.chosen);
+    // The size whose files are here: the chosen one when it is on disk, else the best other size that is (the tool
+    // lists sizes best first), so the memory check and the size figure describe files that really exist.
+    const here = chosenQuant?.downloaded === true ? chosenQuant : llama.quants.find((q) => q.downloaded === true && q.fits !== false)
+      || llama.quants.find((q) => q.downloaded === true) || null;
+    const quant = here || chosenQuant;
     facts.bytes = quant ? quant.download_gb * 1e9 : null;
     const ready = llama.next === "ready";
-    if (ready || quant?.downloaded === true) {
+    if (here) {
       facts.state = "downloaded";
       if (!ready) {
         // The files are here but the program that runs them is missing or too old.
         facts.blocked = { why: "program", update: llama.next === "upgrade" };
-      } else if (quant?.fits === false) {
+      } else if (here.fits === false) {
         // The load's own memory check, said before a run instead of the run skipping the model. Fix (owner: Compare
         // Models refused Qwen4): only a size too big for this PC's memory blocks it. Less free memory now does not:
         // the model file is memory-mapped, so it runs, slower, and the load no longer refuses it.
-        facts.blocked = { why: "memory", needGb: quant.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null };
+        facts.blocked = { why: "memory", needGb: here.need_now_gb ?? null, freeGb: llama.ram?.free_gb ?? null };
       }
       return facts;
     }

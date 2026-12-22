@@ -21,3 +21,5 @@ A dismissal holds for the exact translated text; a changed text warns again. Exi
 without `--kind`), sets `check` to null for a whole kind, and names the id on each item:
 `{"resource", "key", "locale", "check": "english.leftover"}`. Undo is `findings unaccept
 --select FILE --check ID`, one run per id (`--check` takes any check id); no translation file changes either way.
+
+A `--kind` accept that records something also adds `backup_run`: the whole-file backup run of `protected.jsonl` taken before the write (null when nothing was recorded or the run could not be recorded). `restore <project> --run ID --apply` puts the file back as it was (removing it when it did not exist), and refuses when the file changed since. No backup, no write: when the copy cannot be made the command fails with nothing kept.

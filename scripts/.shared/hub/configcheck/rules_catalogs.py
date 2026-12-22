@@ -337,6 +337,51 @@ PLURAL_OVERLAP = Rule(
     summary="Template plural with =N and its keyword form, so one text is overridden",
     applies=_has_l10n_yaml, check=_check_plural_overlap)
 
+def crlf_arb_by_folder(root: Path) -> dict[Path, list[Path]]:
+    """The ARB files under *root* that hold CRLF line endings, grouped by folder (test folders left out).
+
+    One scan for two callers: the ``arb.crlf_line_endings`` check below and the one-click fix of that
+    finding (``hub.issues.setting_fixes``), so the fix rewrites exactly the files the finding names and a
+    change to what counts as "CRLF" is made in one place. Call inside ``files.session()`` like a rule.
+    """
+    by_folder: dict[Path, list[Path]] = {}
+    for path in files.walk(root, frozenset({".arb"})):
+        # Fixture catalogs in test folders are not the project's files.
+        if files.is_test_path(files.rel(root, path)):
+            continue
+        try:
+            # Same size guard as _read_arb: a runaway file is not opened.
+            if path.stat().st_size > ARB_MAX_BYTES:
+                continue
+            raw = path.read_bytes()
+        except OSError:
+            # An unreadable file cannot be judged here; _read_arb reports it where it matters.
+            continue
+        if b"\r\n" in raw:
+            by_folder.setdefault(path.parent, []).append(path)
+    return by_folder
+
+
+def _check_arb_crlf(root: Path) -> list[ConfigFinding]:
+    """One finding per folder whose ARB files hold CRLF line endings (the consumers' rule is LF).
+
+    Why: a Windows text-mode writer turns every line break into CRLF; git then warns once per file on each
+    diff, status and commit and the working copy never matches the stored LF form. The finding is per folder
+    so 20 bad files in ``lib/l10n`` are one line, with the first file named.
+    """
+    out = []
+    for folder, bad in sorted(crlf_arb_by_folder(root).items()):
+        out.append(finding(ARB_CRLF, files.rel(root, bad[0]),
+                           f"{len(bad)} ARB file(s) in {files.rel(root, folder)} use CRLF line endings: "
+                           f"{_names([p.name for p in bad])}"))
+    return out
+
+
+ARB_CRLF = Rule(
+    rule_id="arb.crlf_line_endings", severity="low",
+    summary="ARB files with CRLF line endings",
+    applies=_has_l10n_yaml, check=_check_arb_crlf)
+
 # A placeholder or plural/select argument used in a message: "{name}" or "{count, plural, ...}".
 # A branch body ("other{items}") that happens to equal a declared name reads as a use: a missed
 # finding, never a false one, which is the safe side for a rule that asks a person to delete a name.
@@ -438,4 +483,4 @@ RESX_EMPTY = Rule(
     audit_refs={"web.app.dotnet": "web.app.dotnet N4"})
 
 RULES = [NO_METADATA, NO_DESCRIPTION, EMPTY_VALUE, PLURAL_OVERLAP, PLACEHOLDER_UNUSED, COUNT_NO_PLURAL,
-         UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY]
+         UNTRANSLATED_UNSET, IOS_LOCALES, ANDROID_LOCALES, RESX_EMPTY, ARB_CRLF]

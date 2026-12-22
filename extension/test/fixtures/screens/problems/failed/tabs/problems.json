@@ -2547,7 +2547,7 @@
   "removeUnusedClick": "tok:removeUnused",
   "error": {
     "line": "The check did not finish: a translation file cannot be read.",
-    "fix": "Save the translation file again, or use Try Again.",
+    "fix": "[The list below](here:next) is from an earlier check, so it may be out of date. Press Try Again to check again.",
     "log": "D:\\src\\my_app\\reports\\20261130_140500_saropa_translate.log",
     "logRef": "ref24"
   },

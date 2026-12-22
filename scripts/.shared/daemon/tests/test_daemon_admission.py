@@ -177,7 +177,7 @@ class AdmissionTableTests(unittest.TestCase):
         plan = ["fullscreen", "user_input", "gpu_busy", "ram", "busy_process", "daily_cap", "window"]
         self.assertEqual(sorted(plan, key=st.REASONS.index), plan)
         self.assertEqual(decision.reason, "owner_record")
-        self.assertEqual(decision.params["busy_process"], {"process": "dart test"})
+        self.assertEqual(decision.params["busy_process"]["process"], "dart test")
 
 
 class RunningRuleTests(unittest.TestCase):
@@ -215,7 +215,7 @@ class RunningRuleTests(unittest.TestCase):
         self.assertEqual(gpu.reasons, ("gpu_busy",))
         busy = self._poll(loaded, idle_seconds=4000.0, other_gpu_process_bytes={}, busy_processes=None)
         self.assertEqual(busy.reasons, ("busy_process",))
-        self.assertEqual(busy.params["busy_process"], {"process": None})
+        self.assertIsNone(busy.params["busy_process"]["process"])
         self.assertTrue(self._poll(loaded, idle_seconds=4000.0, busy_processes=()).admitted)
 
     def test_run_now_exemptions(self):

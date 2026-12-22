@@ -124,6 +124,33 @@ class KeepAllKindTests(unittest.TestCase):
         write_json(self.project / "lib/l10n/app_de.arb", dict(GERMAN, pick="Bitte choose the folder before you continue right now"))
         self.assertEqual([k for k in self.rows("english_left") if k[0] == "de"], [("de", "pick")])
 
+    def test_keep_all_takes_a_file_backup_and_restore_undoes_it(self):
+        """Keep All copies protected.jsonl first (the whole-file backup other reversible writes use); the run id the
+        screen can hand to ``restore --run`` puts the file back, here removing it because it did not exist before."""
+        self.assertTrue(self.rows("english_left"))
+        self.approve()
+        store = self.project / ".saropa/translate/protected.jsonl"
+        self.assertFalse(store.exists())
+        done = self.keep("accept", "english_left")
+        self.assertTrue(done["count"] > 0)
+        self.assertTrue(store.is_file())
+        run_id = done["backup_run"]
+        self.assertTrue(run_id and run_id.startswith("keep-all"), run_id)
+        # The backup lives in the isolated data folder (never the real one); restore reads it by run id.
+        undone = self.run_cli("restore", self.arg, "--run", run_id, "--apply", "--json")
+        self.assertFalse(store.exists(), undone)
+        self.assertEqual({loc for loc, _ in self.rows("english_left")}, {"de", "fr"})
+        # A second Keep All after the Undo makes its own run and works again.
+        again = self.keep("accept", "english_left")
+        self.assertNotEqual(again["backup_run"], run_id)
+
+    def test_keep_all_with_nothing_to_keep_takes_no_backup(self):
+        """Nothing chosen means nothing written, so no backup run is made and the document says null."""
+        self.rows("garbage")
+        self.approve()
+        done = self.keep("accept", "garbage")
+        self.assertIsNone(done["backup_run"])
+
     def test_short_label_kind_equals_the_old_default(self):
         """``--kind short_label`` dismisses the same warnings the old ``--check label.suspicious`` did, with Undo."""
         self.assertTrue(self.rows("short_label"))

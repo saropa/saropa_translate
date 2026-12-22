@@ -35,6 +35,7 @@ import { RunOutcome } from "../runService";
 import { setupLevel, StatusLevel } from "../status";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { stepped } from "../steps";
+import { encodeProject, pinLog } from "../../pathLinks";
 import { BACKUPS_ROW, CleanupView, cleanBackups, cleanupView } from "./settingsBackups";
 
 /**
@@ -1052,7 +1053,8 @@ function projectRefusal(ctx: TabContext, open: OpenProject): string | null {
   if (!open.entry) {
     // The tool has not checked this folder yet, so it has no settings to change. W9: the Translate home runs the
     // project check that records it (Overview did before).
-    return ctx.t("{name} is not in the tool's project list yet. Open Translate to check it first.", { name: open.name });
+    // The link opens the Translate page of this very project (owner rule: a pointer carries a real link to its place).
+    return ctx.t("{name} is not in the tool's project list yet. [Open Translate](tab:translate?project={ref}) to check it first.", { name: open.name, ref: encodeProject(open.name) });
   }
   // The tool refuses a change to a project that does not allow changes; the row says so before the click.
   // The fix is the Allow Changes button at the top of the same "This project" section.
@@ -2239,7 +2241,7 @@ function fixOutcome(ctx: TabContext, item: SetupItemData, outcome: RunOutcome): 
   if (outcome.cause && outcome.cause.code !== "unknown") {
     return { ...base, level: "problem", line: ctx.t("Not fixed. {reason}", { reason }) };
   }
-  const line = logRef ? ctx.t("Not fixed. {reason} Open [the log](log:last), then try again.", { reason })
+  const line = logRef ? pinLog(ctx.t("Not fixed. {reason} Open [the log](log:last), then try again.", { reason }), logRef)
     : ctx.t("Not fixed. {reason} Try again.", { reason });
   return { ...base, level: "problem", line };
 }
@@ -2325,7 +2327,7 @@ async function makeDefault(ctx: TabContext, id: string): Promise<void> {
       const reason = outcome.message || outcome.summary;
       // What failed, why, and what to do: the log opens from the same line.
       memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
-        line: ctx.t("The default was not changed. {reason} Open [the log](log:last), then try again.", { reason }) };
+        line: pinLog(ctx.t("The default was not changed. {reason} Open [the log](log:last), then try again.", { reason }), outcome.log ? ctx.ref(outcome.log) : null) };
     }
   } catch (err) {
     ctx.log?.(`make default ${tag} threw: ${String((err as Error)?.message || err)}`);
@@ -2371,7 +2373,7 @@ async function undoMakeDefault(ctx: TabContext, id: string): Promise<void> {
     } else {
       const reason = outcome.message || outcome.summary;
       memory.fixResult = { id, level: "problem", logRef: outcome.log ? ctx.ref(outcome.log) : null,
-        line: ctx.t("Not undone. {reason} Open [the log](log:last), then try again.", { reason }) };
+        line: pinLog(ctx.t("Not undone. {reason} Open [the log](log:last), then try again.", { reason }), outcome.log ? ctx.ref(outcome.log) : null) };
     }
   } catch (err) {
     ctx.log?.(`undo make default threw: ${String((err as Error)?.message || err)}`);

@@ -36,6 +36,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from hub import linkmark
 from hub.l10n import t
 
 from . import access, bridge, requests, schema_check
@@ -260,7 +261,8 @@ def explain_check(ctx: Context, args: dict) -> dict:
         raise ToolError(t("mcp.error.check", check=check))
     return {"check_id": check, "severity": vf.CHECKS[check], "blocks_write": vf.CHECKS[check] == vf.HARD,
             "since_validator": vf.HARD_CHECK_VERSIONS.get(check), "what": t(f"mcp.check.{check}.what"),
-            "fix": t(f"mcp.check.{check}.fix")}
+            # The answer is read in an MCP client, which draws Markdown: a place the fix names (Problems) is a link.
+            "fix": linkmark.render(t(f"mcp.check.{check}.fix"), linkmark.MARKDOWN)}
 
 
 def doctor(ctx: Context, args: dict) -> dict:

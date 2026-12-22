@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 
 import { BarInput, barItem, catalogReasons, paintBar, progress, menuHeading, endTime, runEndMs, sparkline, statusModel, Trend } from "../../src/statusBar";
 import { DaemonBlock, HubError, StatusDoc } from "../../src/types";
+import { plainTargets } from "../../src/pathLinks";
 import { REPO, t } from "./helpers";
 
 const REASONS = catalogReasons([{ "daemon.reason.gpu_busy": "GPU busy ({program} {size})" }, { "daemon.reason.ram": "not enough free memory" }]);
@@ -271,8 +272,8 @@ describe("status bar helper waits", () => {
   it("a wait that needs someone says what to do", () => {
     const cases: [string, RegExp][] = [
       ["cancel_job", /Waiting job: web_two \(fr\)\nThis job cannot start\.\nUse Cancel This Job in the status menu\./],
-      ["agent_access", /Restore it on This PC > PC Settings\.\nOr use Cancel This Job in the status menu\./],
-      ["set_up_engine", /Set up an engine on This PC > Engine, then restart the helper\.\nOn Background Helper, turn off idle runs/],
+      ["agent_access", /Restore it on \[This PC > PC Settings\]\(tab:settings\)\.\nOr use Cancel This Job in the status menu\./],
+      ["set_up_engine", /Set up an engine on \[This PC > Engine\]\(tab:engines\), then restart the helper\.\nOn Background Helper, turn off idle runs/],
       ["fix_reading", /A reading keeps failing for this check: power\nWaiting job: web_two \(fr\)\nOn Background Helper, turn off idle runs[^\n]*\nIf that does not help/],
       ["memory_never", /This PC lacks the memory this job needs\.\nUse Cancel This Job in the status menu\./],
       ["memory_long", /Memory short for over an hour\. Close other apps\.\nIf that does not help, use Cancel a job/],
@@ -330,7 +331,7 @@ describe("status bar helper waits", () => {
       models.push(statusModel(doc({ state }), null, t, REASONS));
     }
     for (const daemon of models) {
-      const heading = menuHeading(barItem(quiet({ daemon }), t));
+      const heading = plainTargets(menuHeading(barItem(quiet({ daemon }), t)));
       assert.ok(heading.length > 0 && heading.length <= 70 && !heading.includes("\n"), heading);
       assert.doesNotMatch(heading, /click/i);
       assert.doesNotMatch(daemon.tooltip, /click/i);

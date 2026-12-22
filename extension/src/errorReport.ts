@@ -127,7 +127,7 @@ export interface ErrorSinks {
   /** The rotating log file, or a function that finds it (the data folder can change); null/absent: no file. */
   logFile?: string | (() => string | null) | null;
   /** Shows a notification and resolves with the clicked label (undefined when closed). */
-  toast(severity: "error" | "warning", text: string, labels: string[]): PromiseLike<string | undefined>;
+  toast(severity: "error" | "warning", text: string, labels: string[], log?: string): PromiseLike<string | undefined>;
   /** Reveals the Output channel. */
   showOutput(): void;
   /** Opens the log file in an editor. */
@@ -524,7 +524,7 @@ function notify(s: ErrorSinks, e: ReportedError, severity: "error" | "warning", 
   const labels = [showOutput, ...(e.logFile ? [openLog] : []), ...(copyOffered ? [copyPath] : []), ...(e.fix ? [e.fix.label] : [])];
   // A failure that came back after the window says so, so a long-running problem reads as one, not as new.
   const text = suppressed > 0 ? t("{text} It happened {count} more times since the last notice.", { text: e.text, count: suppressed }) : e.text;
-  const shown = safeCall(() => s.toast(severity, text, labels));
+  const shown = safeCall(() => s.toast(severity, text, labels, e.logFile ?? undefined));
   if (!shown) {
     return;
   }

@@ -342,7 +342,7 @@
     ].concat(step ? stepBody(ctx, view, node) : [], node.id === "ollama" || node.id === "models"
       ? [refused, node.id === "models" ? tooOldIn(ctx, view, "models", confirming(view, "models"), node.level === "attention" || node.level === "problem") : null,
         node.id === "models" ? llamaKeptIn(ctx, view, "models", node.level === "attention" || node.level === "problem") : null, slot(node.id)] : []);
-    const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id } }, body);
+    const card = el("li", { class: kit.names("engines-node", step && "has-step"), dataset: { id: node.id, anchor: "step-" + node.id } }, body);
     if (node.level !== "waiting") { kit.statusFrame(card, node.level); } else { card.classList.add("is-waiting"); }
     return card;
   }
@@ -1464,15 +1464,20 @@
       const above = [];
       const fixes = f.fixes.filter(function (b) {
         const key = b.op + ":" + b.label;
-        if (drawn[key]) { above.push(ctx.t(b.label, b.params || {})); return false; }
+        if (drawn[key]) { above.push({ text: ctx.t(b.label, b.params || {}), ref: kit.aid(key) }); return false; }
         drawn[key] = true;
         return true;
       });
       return el("div", { class: "engines-llamastatus-fact", dataset: { level: f.level } }, [
         el("p", { role: f.level === "problem" || f.level === "attention" ? "alert" : "status", text: ctx.t(f.key, f.params) }),
-        fixes.length ? el("div", { class: "kit-actions" }, fixes.map(function (b) { return llamaButton(ctx, b, hold); })) : null,
+        fixes.length ? el("div", { class: "kit-actions" }, fixes.map(function (b) {
+          // The target of "The fix is [X](here:...)": the first place this fix is offered.
+          const button = llamaButton(ctx, b, hold);
+          button.setAttribute("data-anchor", kit.aid(b.op + ":" + b.label));
+          return button;
+        })) : null,
         hold && fixes.length ? el("p", { class: "kit-muted", text: hold }) : null,
-        !fixes.length && above.length ? el("p", { class: "kit-muted", text: ctx.t("engines.llamastatus.fix_above", { action: above[0] }) }) : null]);
+        !fixes.length && above.length ? el("p", { class: "kit-muted", text: ctx.t("engines.llamastatus.fix_above", { action: above[0].text, ref: above[0].ref }) }) : null]);
     });
     // The first read: no facts yet, so the spinner badge is joined by one plain line saying what is being read.
     if (!rows.length) { rows.push(el("p", { class: "kit-muted", role: "status", text: ctx.t("engines.llamastatus.checking") })); }
@@ -2164,7 +2169,7 @@
       // The "engines-part-" prefix keeps a part's class apart from its content's classes: with the
       // plain "engines-" prefix the "flow" part got the flowchart's own grid class, so the title and
       // the step list became two cramped grid columns and the four steps were crushed to slivers.
-      if (!parts[name]) { parts[name] = el(tag || "div", { class: "engines-part engines-part-" + name }); }
+      if (!parts[name]) { parts[name] = el(tag || "div", { class: "engines-part engines-part-" + name, dataset: { anchor: "part-" + name } }); }
       return parts[name];
     }
 

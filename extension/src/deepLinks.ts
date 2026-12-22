@@ -120,3 +120,18 @@ export function resolveProject(project: string, open: readonly string[], registe
     ?? open.find((f) => (registered(f) || "").toLowerCase() === lower)
     ?? null;
 }
+
+/**
+ * The tab a browser-page link names: "vscode://saropa.saropa-translate/open?tab=problems" (the dashboard's
+ * "[words](tab:problems)" links, which a browser page cannot run as a command). Only the path "/open" and a plain tab
+ * id are read, never an argument or a path, so a link from anywhere can do no more than show a screen. Null otherwise.
+ */
+export function parseUriTab(path: string, query: string): string | null {
+  // Only the one address is served.
+  if (path !== "/open") {
+    return null;
+  }
+  const tab = new URLSearchParams(query).get("tab");
+  // A tab id is letters only; the caller checks it against the real tab list.
+  return tab && /^[A-Za-z]+$/.test(tab) ? tab : null;
+}

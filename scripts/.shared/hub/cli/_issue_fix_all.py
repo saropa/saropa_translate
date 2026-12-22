@@ -253,7 +253,9 @@ def _print(doc: dict, args, emit: Callable[[dict], None], unwritten: bool = Fals
             print(t("issues.fix_all.line", number=item["number"], title=item["title"],
                     status=t(f"issues.fix_all.status.{item['status']}")))
             for change in item["changes"]:
-                print(t("issues.summary.fix_line", file=change["file"], line=change["line"], after=change["after"]))
+                # A whole-file change (line None) prints the file without a line number.
+                key = "issues.summary.fix_line" if change["line"] is not None else "issues.summary.fix_file"
+                print(t(key, file=change["file"], line=change["line"], after=change["after"]))
             for file in item["settings_files"]:
                 print(t("issues.fix_all.settings_file", file=file))
             if item["reason"]:

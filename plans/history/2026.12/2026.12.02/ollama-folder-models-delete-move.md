@@ -16,7 +16,7 @@ Owner report: Setup > Engines > Free up disk space > "Ollama folders on this PC"
 - `hub/cli/engines.py`: `--model`, `--leftovers`, `--replace`, `--close-pid`; scan marks `only_here`; summaries say what went, what remains, why, and who holds the files.
 - `hub/pc_profile/active_store.py`: saved-scope reading, `env_folders_in_force`, `live_ollama_env`.
 - Extension `enginesBlobs.ts` and dashboard `engines.js`: per-folder model list, native checkboxes with All models, Delete N Models / Move N Models confirmed in place, Move to select (folder Ollama uses first, Other folder… opens the picker), row verdicts with Try Again, Close (program) and Try Again, Replace and Move, Remove Leftover Files.
-- Strings: hub `engines.json`, `dashboard/strings/engines.en.json`, `extension/l10n/bundle.l10n.json`. Docs: `docs/ENGINES_CLI.md`.
+- Strings: hub `engines.json`, `dashboard/strings/engines.en.json`, `extension/l10n/bundle.l10n.json`. Docs: `docs/CLI_REFERENCE.md`.
 
 ## Warnings on this card and their fixes
 

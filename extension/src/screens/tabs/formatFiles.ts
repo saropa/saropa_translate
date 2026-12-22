@@ -158,7 +158,7 @@ export async function formatFiles(ctx: TabContext): Promise<void> {
       next: readOnly ? ctx.t("Saropa Translate never changes this project, so its files were only checked.")
         // The tool refused though the screen thought it allowed (state unknown): the same sentence, its button is in this part.
         : refused ? approvalRefusal(ctx, state === "ok_or_unknown" ? "needed" : state, "here")
-        : invalid.length ? ctx.t("Correct each file listed below by hand, then press Format Files again.")
+        : invalid.length ? ctx.t("Correct each [file listed below](here:next) by hand, then press Format Files again.")
           : writeProblem ? ctx.t("Make sure the project's backup folder can be written to, then press Format Files again.") : "" } satisfies Held;
     // Only a pass that wrote and kept its backup record can be undone.
     if (formatted > 0 && doc.backup_run) {
