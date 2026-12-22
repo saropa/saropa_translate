@@ -23,6 +23,7 @@ detail; they do not repeat them.
 | 13 | [MEASURED_QUALITY.md](MEASURED_QUALITY.md) | Every quality figure measured so far, with test, date, sample size and judge |
 | 14 | [SIDEBAR_UNWIRED_FUNCTIONS.md](SIDEBAR_UNWIRED_FUNCTIONS.md) | Command-line functions no screen offers; a test keeps it in step with `extension/src/inventory.ts` |
 | 15 | [contracts/README.md](contracts/README.md) and [analysis/README.md](analysis/README.md) | JSON documents the CLI prints; dated research snapshots |
+| 16 | [analysis/cli-and-remote-coverage.md](analysis/cli-and-remote-coverage.md) and [analysis/all-language-test-run.md](analysis/all-language-test-run.md) | What the command line and remote control cover; the all-language test run |
 
 ## Labels used
 

@@ -38,7 +38,6 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ## [0.14.0] - Unreleased
 
 Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
-- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
 
 ### Added
 
@@ -50,6 +49,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 ### Fixed
 
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
+- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
 - Make Judging Sheets no longer writes an empty or English-less sheet and calls it ready: a comparison with no finished answers, only empty answers, or run with a different test set now stops with a plain message (what is missing, a link to This PC > Models to run or pick it), and empty answers are left off the sheet.
 - The Models tab's Go Back button now has a sentence above it saying which model is the default now, that Make Default changed it from the earlier one, and what Go Back does, instead of the bare "Go Back to Qwen 3.5, 9B".
 - The Models tab now shows a rating on the larger model's card too (its Ollama row skipped it, so the main model never showed a rating); a model with none says to tick Compare on one of its sizes and press Compare.
