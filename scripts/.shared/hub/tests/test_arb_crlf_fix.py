@@ -31,7 +31,7 @@ from hub import cli  # noqa: E402
 from hub.adapters import arb  # noqa: E402
 from hub.cli import issues as cli_issues  # noqa: E402
 from hub.configcheck import files, rules_catalogs  # noqa: E402
-from hub.issues import setting_fixes, sync  # noqa: E402
+from hub.issues import setting_fixes, sync, ts_fix_list  # noqa: E402
 from hub.l10n import t  # noqa: E402
 from hub.settings import register  # noqa: E402
 from hub.write import file_undo  # noqa: E402
@@ -202,13 +202,19 @@ class WriteGateTests(_Base):
 class WritesLocalesPinTests(_Base):
     """The extension declares every language written for the translation-writing fixes; both sides must agree."""
 
-    def test_every_translation_writing_fix_is_declared_by_the_extension(self):
-        """setting_fixes.TRANSLATION_FILE_FIXES equals the set parsed from issuesModel.ts, so neither side drifts."""
+    def test_generated_ts_fix_list_is_not_stale(self):
+        """The committed translationFileFixes.generated.ts equals what ts_fix_list renders from setting_fixes.
+
+        Replaces the old regex comparison of two hand-kept lists: the TypeScript list is generated, so the
+        only way to drift is a stale file, and build.py check regenerates it (guard generated_ts_fixes).
+        """
+        self.assertFalse(ts_fix_list.is_stale(), "run scripts/.shared/hub/issues/ts_fix_list.py to regenerate")
+
+    def test_issues_model_imports_the_generated_list(self):
+        """issuesModel.ts takes the list from the generated file and keeps no second literal copy."""
         ts = (_REPO / "extension/src/screens/tabs/issuesModel.ts").read_text(encoding="utf-8")
-        found = re.search(r"TRANSLATION_FILE_FIXES[^=]*=\s*new Set\(\[(.*?)\]\)", ts, re.S)
-        self.assertIsNotNone(found, "TRANSLATION_FILE_FIXES not found in issuesModel.ts")
-        declared = set(re.findall(r'"([^"]+)"', found.group(1)))
-        self.assertEqual(declared, set(setting_fixes.TRANSLATION_FILE_FIXES))
+        self.assertIn("translationFileFixes.generated", ts)
+        self.assertNotIn("new Set([", ts.split("translationFileFixes.generated", 1)[1].split("fixWritesTranslations")[0])
 
     def test_declared_fixes_exist_and_really_write_arb_files(self):
         """Each declared rule is a known fix, and the ARB fix writes .arb files only."""

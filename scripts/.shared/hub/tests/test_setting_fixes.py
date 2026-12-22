@@ -579,7 +579,7 @@ class FixedRulesPinTests(unittest.TestCase):
 
         These fixes write ignore files, requirements.txt and the "pt" label in source or config
         files; only the ARB line-ending fix writes translation files, and the Issues tab declares
-        every language for it (issuesModel.ts TRANSLATION_FILE_FIXES). A new fixable rule must say
+        every language for it (setting_fixes.TRANSLATION_FILE_FIXES, generated into the extension). A new fixable rule must say
         which translation files it writes there before this list grows.
         """
         self.assertEqual(set(setting_fixes.CHOICES),

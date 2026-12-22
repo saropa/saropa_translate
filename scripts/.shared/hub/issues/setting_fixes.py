@@ -35,9 +35,9 @@ UNDECLARED = "requirements.translation_package_undeclared"
 PT_VARIANT = "locales.pt_without_variant"
 ARB_CRLF = "arb.crlf_line_endings"
 
-# The fixes that rewrite translation (ARB) files. The extension declares every language written for a run of
-# one of these (issuesModel.ts TRANSLATION_FILE_FIXES); test_arb_crlf_fix pins that both lists agree, so a new
-# translation-writing fix cannot skip the declaration.
+# The fixes that rewrite translation (ARB) files: the single source of truth. The extension declares every
+# language written for a run of one of these; its list (translationFileFixes.generated.ts) is generated from
+# this set by hub.issues.ts_fix_list, and the generated_ts_fixes guard of build.py check fails when stale.
 TRANSLATION_FILE_FIXES: frozenset[str] = frozenset({ARB_CRLF})
 
 # The choices of each rule that needs one; a rule with a single fix has the one id "apply".

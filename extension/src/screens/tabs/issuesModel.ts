@@ -15,6 +15,7 @@ import { Issue, IssueEvent, IssueSample, IssuesDoc, IssuesFixAllItem } from "../
 import { ProjectCheck, ProjectConfig } from "../../checks/types";
 import { ApprovalState, ApprovalSwitch } from "../approval";
 import { QaStateView } from "./problemsModel";
+import { TRANSLATION_FILE_FIXES } from "./translationFileFixes.generated";
 
 /** One issue row as the screen draws it. */
 export interface IssueRowView {
@@ -465,12 +466,7 @@ export function toolFixable(rows: IssueRowView[]): IssueRowView[] {
   return rows.filter((r) => isActive(r) && r.source === "settings" && (r.rule === MANIFEST_RULE || r.fixChoices.length > 0));
 }
 
-/**
- * The settings rules whose fix rewrites translation files (ARB catalogs), so a run of it must declare every
- * language written (RunRequest.writesLocales "all"). The other fixes write ignore files, requirements.txt and
- * source labels, never a translation file. test_setting_fixes pins both lists.
- */
-const TRANSLATION_FILE_FIXES: ReadonlySet<string> = new Set(["arb.crlf_line_endings"]);
+// The rules whose fix writes translation files: generated from setting_fixes.py (translationFileFixes.generated.ts).
 
 /** True when the fix of *rule* writes translation files. */
 export function fixWritesTranslations(rule: string | undefined): boolean {

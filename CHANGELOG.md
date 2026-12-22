@@ -100,6 +100,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
 - The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
 - The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
+- The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
 
 ---
 

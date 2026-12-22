@@ -502,6 +502,18 @@ def repair_config_resources() -> list[Path]:
     return [mod.CONFIG]
 
 
+def repair_generated_ts_fixes() -> list[Path]:
+    """Regenerate translationFileFixes.generated.ts from setting_fixes.TRANSLATION_FILE_FIXES when stale."""
+    sys.path.insert(0, str(SHARED))
+    from hub.issues import ts_fix_list
+    # Already current: no rewrite means no backup and no staging.
+    if not ts_fix_list.is_stale():
+        return []
+    # The repair saves the old bytes first, like every other repair here.
+    _write(ts_fix_list.TARGET, ts_fix_list.render())
+    return [ts_fix_list.TARGET]
+
+
 # ── guards ────────────────────────────────────────────────────────────────────────────────────────
 @dataclass
 class Guard:
@@ -580,6 +592,11 @@ GUARDS: tuple[Guard, ...] = (
           "extension/test/fixtures/screens/settings.ok.json no longer equals the settings catalog.",
           "Regenerate catalog.rows and catalog.groups in that fixture from `settings show`.",
           repairs=(repair_settings_fixture,)),
+    Guard("generated_ts_fixes", _HUB_T, ("test_arb_crlf_fix.WritesLocalesPinTests.test_generated_ts_fix_list_is_not_stale",),
+          ("scripts/.shared/hub/issues/", "extension/src/screens/tabs/translationFileFixes.generated.ts"),
+          "extension/src/screens/tabs/translationFileFixes.generated.ts no longer equals setting_fixes.TRANSLATION_FILE_FIXES.",
+          "Regenerate it with scripts/.shared/hub/issues/ts_fix_list.py (done for you).",
+          repairs=(repair_generated_ts_fixes,)),
     Guard("contract_fixtures", _HUB_T, ("test_contract_fixtures",),
           ("docs/contracts/", "extension/test/fixtures/", "scripts/.shared/hub/l10n/locales/en/"),
           "A fixture or reason key is not covered by a contract or the catalog.",
