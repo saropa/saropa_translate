@@ -42,7 +42,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 
 ### Added
 
-- Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has a Copy Path button beside it that puts the same absolute path on the clipboard and says "Copied" on the button (or the card's own line when the click redraws it).
+- Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 
 ### Fixed
@@ -62,6 +62,11 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
 - The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
 - The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
+- The plural-forms scan's 30-second bound per file can no longer fail the whole check: a file stuck in one text is now read in its own worker and abandoned on timeout (no exception is injected into the scan any more), so a timeout landing just as a file finishes keeps that file's result and the other files are still checked.
+- A change to the brand list settings made in the same process (settings store, brand editor, project override) is now seen by the very next parse instead of after the one-second stat window.
+- The stopped-check sentences for the Failed texts and AI brief cards now say "Try Again", the name of the button on those cards, instead of "Refresh".
+- The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
+- Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
 
 ### Updated
 
