@@ -1,6 +1,6 @@
 # BUG: Package step failed on three extension tests (v0.10.1 -> 0.11.0 publish)
 
-**Status: Fix Ready**
+**Status: Fixed**
 
 Created: 2026-12-16
 Area: Tooling (publish, extension tests)
@@ -59,6 +59,13 @@ No further code change if the 9:11 PM retry passes. The fix is already in HEAD:
 - `D:\src\saropa_translate\dashboard\js\screens\tabs\languages.js` (Open File link with arrow-right and `busyOnClick: false`)
 
 Next step: press R in the publish run (or run `build.py package`) and confirm the package step passes with 0 failed tests. If any of the three tests still fails, re-read its assertion above against the current files.
+
+---
+
+## Verification
+
+2026-12-23, at `61627082`: the three tests above pass. Their files (`engines.density`, `engines.screen`, `style.guards`)
+ran 173 tests: 173 passed, 0 failed. The full package step was not run for this check.
 
 ---
 
