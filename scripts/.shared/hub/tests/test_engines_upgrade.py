@@ -793,6 +793,23 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("Refused", err)
 
+    def test_trial_is_refused_before_any_contact_for_the_missing_go_ahead_alone(self):
+        """``engines trial`` asks Ollama nothing without the go-ahead, also when no model is named.
+
+        Fix: without --old and --new the command read the installed models from the server before it refused.
+        """
+        contacted = AssertionError("model or server contacted")
+        for tags in ((), ("--old", "qwen3:8b"), ("--old", "qwen3:8b", "--new", "qwen3.5:9b")):
+            with self.subTest(tags=tags), _hub_env.only_go_ahead_missing(), \
+                    mock.patch.object(engines_cli, "_read_client", side_effect=contacted) as reads, \
+                    mock.patch.object(engines_cli, "_action_client", side_effect=contacted) as actions_, \
+                    mock.patch.object(engines_cli, "_backend_for", side_effect=contacted) as backends:
+                code, _out, err = self.cli("trial", *tags)
+                for watched in (reads, actions_, backends):
+                    watched.assert_not_called()
+                self.assertEqual(code, 2)
+                self.assertIn("SAROPA_TRANSLATE_OWNER_GO", err)
+
     def test_a_refused_page_run_says_why_in_the_summary(self):
         """The run bar reads the JSON summary: it names the agent variable and the fix."""
         with mock.patch.dict("os.environ", {"CLAUDE_AGENT_SDK_VERSION": "0.3.332"}):

@@ -727,6 +727,13 @@ def _ollama_update_hint() -> None:
 def _trial(args, root: Path) -> int:
     """``trial``: old against new on the sample (owner go-ahead; writes no project file)."""
     old, new = args.old, args.new
+    try:
+        # Checked first, so a refused trial contacts nothing and loads nothing. Fix: it came after the status
+        # read below, so without --old and --new the server was asked for its models before the refusal.
+        GoAhead.owner_run()
+    except NoGoAhead as exc:
+        _no_go(args, exc)
+        return _common.USAGE
     # Without both tags, the status's default and replacement are the pair.
     if not (old and new):
         status = gather_status(args, root)
@@ -734,12 +741,6 @@ def _trial(args, root: Path) -> int:
         new = new or (status["default"]["replacement"] or {}).get("tag")
     if not new or new.lower() == old.lower():
         _common.err(t("engines.trial.no_new"))
-        return _common.USAGE
-    try:
-        # Checked before any model work, so a refused trial loads nothing.
-        GoAhead.owner_run()
-    except NoGoAhead as exc:
-        _no_go(args, exc)
         return _common.USAGE
     settings = engine_settings.load(root)
     _models, meta = _registry(args)
