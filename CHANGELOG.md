@@ -49,11 +49,17 @@ Fixes the commit check that could stop every commit after an update. [log](https
 - Messages that named screens under Setup now name the real ones under This PC (Engine, Models, PC Settings, Background Helper, Projects), and their links open them.
 - A model whose memory need is not known, such as Hy-MT3-7B, is no longer reported as needing more graphics card memory than the PC has.
 - A comparison in which every model gets the same result now says no difference was found and links to the judging sheets, instead of showing a pass and a replacement offer for each model.
+- Pressing **Add Results to Models** no longer removes the Undo of the previous import when nothing new is stored; only a new stored import replaces it.
+- `engines trial` without the go-ahead is now refused before it asks the model server anything, also when the models to compare are not named.
 
 ### Updated
 
 - The Models tab shows one collapsed section per model with its status, holding its downloads, fit check, rating, comparison result, license and actions.
 - Ratings show one line per language and call a full score "no broken output"; repeated counts and notes moved into closed details.
+
+### Internal
+
+- Tests now show that a Try leaves the cache folder and the measured model sizes unchanged, and that runs, previews, trials and both benchmarks are refused without the go-ahead.
 
 ---
 

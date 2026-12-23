@@ -152,3 +152,11 @@ Checked with no defect found: a try writes no project file, memory, parked, leve
 Tests run, by file: `test_try_texts`, `test_engine_run`, `test_engines_commands`, `test_engines_upgrade`, `test_daemon_logging`, `test_held_reasons`, `test_plural_number_hardening`, `test_daemon_child_args`, `test_guard`, the extension unit files covering the changed screens and strings, and `build.py check`.
 
 Unverified: no model, translation or speed run was made; the refusal of `run`, `engines trial` and the benchmark commands without the go-ahead was checked by reading the code, not from a shell; no screen was opened in VS Code; the extension was compiled with another checkout's compiler, which reports unresolved `typescript` and `@vscode/test-electron` in three test files and still emits them.
+
+## Follow-up to the review (2026-12-23)
+
+- Add Results to Models keeps the earlier import's Undo until a new import has stored something (`screens/tabs/benchmark.ts`). Each import of a run now writes its own file of added records, because the tool writes that file before the store. A finished "Undone" line is still cleared by the next press, and pressing Undo removes a note about the import from the card.
+- The proof that a try saves nothing now compares the project, the hub folder with the measured model sizes, the cache folder, the default settings folder and the rating store, on pass, fail, refused load and stop. No file is excluded. No defect was found in Try.
+- The refusal of `run`, `run --preview`, `engines trial`, `bench_run` and `bench_speed` without the go-ahead is now proved by test, with agent variables removed so that only the go-ahead is missing. One defect: `engines trial` without both model tags read the installed models from the server before refusing; fixed.
+
+Unverified: no model, translation or speed run was made; no screen was opened in VS Code; the extension was compiled with another checkout's compiler.
