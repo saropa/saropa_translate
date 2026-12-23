@@ -12,10 +12,13 @@ Why each step:
 """
 from __future__ import annotations
 
+import contextlib
+import os
 import socket
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 if "_isolation" not in sys.modules:
     raise RuntimeError("import _isolation before _bench_env (repo test isolation rule)")
@@ -51,6 +54,30 @@ class _NoPopen:
 socket.socket = _NoSocket
 socket.create_connection = _no_connection
 subprocess.Popen = _NoPopen
+
+
+@contextlib.contextmanager
+def only_go_ahead_missing():
+    """A shell where the owner's go-ahead is the one thing missing, with every way out watched.
+
+    Agent variables are taken away for the block: with them a command is refused for being run by an agent, which
+    proves nothing about the go-ahead. The go-ahead is removed, never set. Sockets and processes already raise in
+    bench tests, but a command could swallow that error, so they are also checked for having been tried at all.
+    """
+    from bench import gates  # noqa: PLC0415 - its gate module import also puts the i18n folder on the path
+
+    target_paths = gates._target_paths()  # noqa: SLF001
+
+    drop = {*target_paths.agent_variables(dict(os.environ)), target_paths.OWNER_GO_ENV}
+    env = {name: value for name, value in os.environ.items() if name not in drop}
+    tried = RuntimeError("contacted without the owner's go-ahead")
+    with mock.patch.dict(os.environ, env, clear=True), \
+            mock.patch.object(socket, "socket", side_effect=tried) as sockets, \
+            mock.patch.object(socket, "create_connection", side_effect=tried) as connections, \
+            mock.patch.object(subprocess, "Popen", side_effect=tried) as processes:
+        yield
+    for watched in (sockets, connections, processes):
+        watched.assert_not_called()
 
 
 def source_text(body: dict) -> str:

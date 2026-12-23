@@ -231,6 +231,23 @@ class CommandTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()),                 mock.patch.object(bench_speed.engine_settings, "load", return_value=EngineSettings()):
             bench_speed.main(["--slots", "1"])
 
+    def test_real_run_refused_for_the_missing_go_ahead_alone(self):
+        """``bench_speed`` with --i-said-run-it: exit 2 naming the go-ahead, before any client exists."""
+        err = io.StringIO()
+        contacted = AssertionError("model client contacted")
+        with _bench_env.only_go_ahead_missing(), contextlib.redirect_stderr(err), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(bench_speed.engine_settings, "load", return_value=EngineSettings()), \
+                mock.patch("bench.ollama_client.OllamaClient", side_effect=contacted) as client, \
+                mock.patch.object(bench_speed, "execute", side_effect=contacted) as execute, \
+                self.assertRaises(SystemExit) as refused:
+            bench_speed.main(["--slots", "1", "--i-said-run-it", "--out", tempfile.gettempdir()])
+        client.assert_not_called()
+        execute.assert_not_called()
+        self.assertEqual(refused.exception.code, 2)
+        self.assertIn("SAROPA_TRANSLATE_OWNER_GO", err.getvalue())
+        self.assertIn("bench_speed", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

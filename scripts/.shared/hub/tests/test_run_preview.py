@@ -211,6 +211,19 @@ class CliTests(_Case):
         self.assertIn("Run refused", err)
         self.assertEqual(tree(self.tmp), before)
 
+    def test_preview_per_language_refused_for_the_missing_go_ahead_alone(self):
+        """``run --preview --per-language N``: refused before a backend or client exists; nothing kept or written."""
+        wp.approve(self.hub, self.project)
+        before = tree(self.tmp)
+        contacted = AssertionError("model backend contacted")
+        with _hub_env.only_go_ahead_missing(), \
+                mock.patch.object(run_cli, "build_backend", side_effect=contacted) as backend:
+            code, _out, err = self.cli("--preview", "--model", MODEL, "--per-language", "2")
+        backend.assert_not_called()
+        self.assertEqual(code, run_cli.EXIT_USAGE)
+        self.assertIn("SAROPA_TRANSLATE_OWNER_GO", err)
+        self.assertEqual(tree(self.tmp), before)
+
     def test_preview_json_then_accept_then_undo(self):
         """Preview keeps the answers outside the project; accept writes them; restore --run takes them back."""
         wp.approve(self.hub, self.project)

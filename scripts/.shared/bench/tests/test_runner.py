@@ -14,6 +14,7 @@ import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
 from contextlib import redirect_stderr, redirect_stdout  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from bench import blind, gates, paths, report, runner, testset  # noqa: E402
 from bench.adapters import CANDIDATES, INDEX_TAG, resolve  # noqa: E402
@@ -215,6 +216,23 @@ class GateTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             bench_run.main(["--candidates", "A", "--locales", "de", "--phases", "full", gates.RUN_IT_FLAG,
                             "--out", tempfile.gettempdir()])
+
+    def test_real_run_refused_for_the_missing_go_ahead_alone(self):
+        """``bench_run`` with --i-said-run-it: exit 2 naming the go-ahead, before any client or server exists."""
+        err = io.StringIO()
+        contacted = AssertionError("model client contacted")
+        with _bench_env.only_go_ahead_missing(), redirect_stderr(err), redirect_stdout(io.StringIO()), \
+                mock.patch("bench.ollama_client.OllamaClient", side_effect=contacted) as client, \
+                mock.patch.object(bench_run, "llamacpp_client", side_effect=contacted) as llamacpp, \
+                mock.patch.object(bench_run, "execute", side_effect=contacted) as execute, \
+                self.assertRaises(SystemExit) as refused:
+            bench_run.main(["--candidates", "A", "--locales", "de", "--phases", "full", gates.RUN_IT_FLAG,
+                            "--out", tempfile.gettempdir()])
+        for watched in (client, llamacpp, execute):
+            watched.assert_not_called()
+        self.assertEqual(refused.exception.code, 2)
+        self.assertIn("SAROPA_TRANSLATE_OWNER_GO", err.getvalue())
+        self.assertIn("bench_run", err.getvalue())
 
     def test_output_paths(self):
         """Temp and reports\\ allowed; repo source, saropa_lints and .cache refused."""

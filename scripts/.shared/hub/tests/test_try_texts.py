@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -20,16 +21,22 @@ sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 
 from daemon import cli_queue, runner as child_runner  # noqa: E402
+import target_paths  # noqa: E402 - scripts/.shared/i18n (on the path through _hub_env)
+
 # "try" is a Python keyword, so the command module is loaded by name, as discovery loads it.
 try_cli = importlib.import_module("hub.cli.try")
 from hub.engines import settings as es  # noqa: E402
 from hub.engines.fake import FakeBackend  # noqa: E402
+from hub.engines.loaded_sizes import LoadedSizes  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.models import model_quality  # noqa: E402
 from hub.translate import tm_reuse, try_texts  # noqa: E402
 
 MODEL = "fake-model:9b"
 ENGLISH = {f"k{n}": f"Save the file number {n}" for n in range(8)}
+# The command's own backend factory, kept before any test replaces it: it chooses the measured-size store.
+REAL_BACKEND = try_cli._backend  # noqa: SLF001
+DIGEST = "sha256:abc"
 
 
 def snapshot(folder: Path) -> dict[str, bytes]:
@@ -45,6 +52,21 @@ class Refusing(FakeBackend):
         from hub.engines.ollama import ModelNotPulled  # noqa: PLC0415
 
         raise ModelNotPulled(model)
+
+
+class Measuring(FakeBackend):
+    """A fake that keeps model sizes as the real backend does: it records one and drops one on every load."""
+
+    sizes: LoadedSizes | None = None
+
+    def prepare(self, model, num_ctx, keep_alive):
+        """Write through the store the command chose, then load: the plain fake has no load step of its own."""
+        held = {"digest": DIGEST, "size": 5_000, "size_vram": 5_000}
+        self.sizes.record(model, DIGEST, num_ctx, held)
+        self.sizes.failed("seeded-model", DIGEST, 2048)
+        load = getattr(super(), "prepare", None)
+        # A refusing fake behind this one still refuses; otherwise the asked window is what loaded.
+        return load(model, num_ctx, keep_alive) if load else num_ctx
 
 
 class _Case(unittest.TestCase):
@@ -153,16 +175,68 @@ class VerdictTests(_Case):
         self.assertIn("Nothing was saved", out)
 
 
-class NeverSavedTests(_Case):
-    """Project folder, tool data folder and the rating store are byte for byte what they were."""
+def _isolation_settings() -> Path:
+    """The throwaway default settings folder of this test process (code that names no folder writes there)."""
+    return Path(_isolation._SETTINGS.name)  # noqa: SLF001
 
-    def assert_untouched(self, script, *args):
+
+class NeverSavedTests(_Case):
+    """Everything a later real run reads is byte for byte what it was.
+
+    Compared: the project, the hub folder (with the measured model sizes), the whole cache folder, the default
+    settings folder and the rating store. Nothing is left out: in these folders a try is meant to write no file
+    (its graphics card lock is faked here, its progress goes to stderr, its run log is the entry point's).
+    """
+
+    def setUp(self):
+        """Seed the sizes store, and let the command build its own size store around a fake backend."""
+        super().setUp()
+        seeded = LoadedSizes(self.hub)
+        seeded.record("seeded-model", DIGEST, 2048, {"digest": DIGEST, "size": 4_000, "size_vram": 4_000})
+        self.assertTrue(seeded.path.is_file())
+
+        def build(_settings, _go, _root, sizes=None):
+            """Stands in for the real factory: the fake gets the store the command chose."""
+            self.backend.sizes = sizes
+            return self.backend
+
+        for patch in (mock.patch.object(try_cli, "_backend", REAL_BACKEND),
+                      mock.patch.object(try_cli.run_command, "build_backend", build),
+                      # The sizes are read from the settings folder of this run, the same one the test seeded.
+                      mock.patch.dict(os.environ, {"SAROPA_TRANSLATE_SETTINGS_DIR": str(self.hub)})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def state(self):
+        """Every file a later run could read, by folder."""
+        cache = Path(target_paths.CACHE_DIR)
+        # The cache under test must be the throwaway one the variable names, never the repository's own.
+        self.assertEqual(cache.resolve(), Path(os.environ["SAROPA_TRANSLATE_CACHE_DIR"]).resolve())
+        return snapshot(self.tmp), snapshot(cache), snapshot(_isolation_settings()), model_quality.STORE_PATH.read_bytes()
+
+    def assert_untouched(self, script, *args, backend=Measuring):
         """Run with *script* as the fake model and compare every file before and after."""
-        self.backend = FakeBackend(script)
-        before = snapshot(self.tmp), model_quality.STORE_PATH.read_bytes()
+        self.backend = backend(script)
+        before = self.state()
         result = self.cli("--json", *args)
-        self.assertEqual((snapshot(self.tmp), model_quality.STORE_PATH.read_bytes()), before)
+        self.assertEqual(self.state(), before)
         return result
+
+    def test_the_measuring_fake_really_writes_a_writable_store(self):
+        """The proof is not empty: the same calls on the normal store change the file."""
+        backend = Measuring(["ok"])
+        backend.sizes = LoadedSizes(self.hub)
+        before = backend.sizes.path.read_bytes()
+        backend.prepare(MODEL, 2048, "5m")
+        self.assertNotEqual(backend.sizes.path.read_bytes(), before)
+
+    def test_model_that_cannot_load_saves_nothing(self):
+        """A refused load (not downloaded) fails the command and writes nothing either."""
+        class RefusingAfterMeasuring(Measuring, Refusing):
+            """Measures, then refuses as an absent model does."""
+
+        code, _out, _err = self.assert_untouched(["ok"], backend=RefusingAfterMeasuring)
+        self.assertEqual(code, 1)
 
     def test_passing_failing_and_echoed_answers_save_nothing(self):
         """A pass would write, a fail would park, an echo accepted twice would be remembered: none does."""

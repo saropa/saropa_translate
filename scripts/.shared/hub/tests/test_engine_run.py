@@ -272,6 +272,19 @@ class DryRunTests(_ProjectCase):
         self.assertIn("Run refused", err)
         self.assertEqual(tree(self.tmp), before)
 
+    def test_real_run_refused_for_the_missing_go_ahead_alone(self):
+        """No agent variable to hide behind: the missing go-ahead refuses before a backend or client exists."""
+        name = wp.approve(self.hub, self.project)
+        before = tree(self.tmp)
+        contacted = AssertionError("model backend contacted")
+        with _hub_env.only_go_ahead_missing(), \
+                mock.patch.object(run_cli, "build_backend", side_effect=contacted) as backend:
+            code, _out, err = self.cli("--locale", "de", "--model", "m:1", project=name)
+        backend.assert_not_called()
+        self.assertEqual(code, run_cli.EXIT_USAGE)
+        self.assertIn("SAROPA_TRANSLATE_OWNER_GO", err)
+        self.assertEqual(tree(self.tmp), before)
+
     def test_real_run_refused_without_approval(self):
         """Fix: a real run wrote into any registered project; unapproved or named by folder, it stops first."""
         name = wp.approve(self.hub, self.project, approved=False)
