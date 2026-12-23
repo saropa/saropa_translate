@@ -1046,7 +1046,9 @@ export interface EnginesStatus {
   ollama: { installed: boolean; running: boolean; version: string | null };
   gpu: { vram_gb: number | null };
   default: { model: string; state: "current" | "old" | "not_installed" | "too_big"; replaced_by: string | null; evidence: unknown[] };
-  models: { tag: string; name: string; size_gb: number; installed: boolean; fits: boolean; vram_need_gb: number | null;
+  models: { tag: string; name: string; size_gb: number; installed: boolean;
+    // Null when the model's memory need or the card is unknown; only false means "does not fit this PC".
+    fits: boolean | null; vram_need_gb: number | null;
     need_source: string; license: string; quality: unknown; in_use: boolean; state: string }[];
   list_date: string;
   list_age_days: number;

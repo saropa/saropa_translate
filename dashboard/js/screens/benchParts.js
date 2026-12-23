@@ -218,57 +218,58 @@
     return el("span", { class: "bench-info", title: text, tabindex: "0", role: "img", "aria-label": text }, kit.icon("info"));
   }
 
-  /** One language's line inside the details: flag and name, its rating or the gray words, the strings behind it, then its notes. */
+  /** "9.6/10 (160 of 167 texts)"; a clean 10 says it means no broken output, never good translation. */
+  function ratingText(ctx, item) {
+    if (typeof item.value !== "number" || !isFinite(item.value)) { return { text: ctx.t("kit.not_tested"), untested: true }; }
+    if (typeof item.tested !== "number" || typeof item.passed !== "number") { return ratingWords(ctx, item.value); }
+    return { untested: false, text: ctx.t(item.value === 10 ? "benchmark.rating.line_clean" : "benchmark.rating.line",
+      { value: ratingNumber(item.value), passed: kit.number(item.passed), tested: kit.number(item.tested) }) };
+  }
+
+  /** One language's line: flag, name and its rating with the texts behind it, stated once. */
   function ratingLanguage(ctx, lang) {
-    const words = ratingWords(ctx, lang.value);
-    const counts = typeof lang.tested === "number" && typeof lang.passed === "number"
-      ? ctx.t("benchmark.rating.counts", { passed: kit.number(lang.passed), tested: kit.number(lang.tested) }) : null;
-    return el("li", { class: "bench-rating-lang" }, [
-      el("div", { class: "bench-line" }, [
-        el("span", { class: "bench-lang" }, [kit.flag(lang.locale), el("span", { text: languageName(lang.locale) })]),
-        el("span", { class: words.untested ? "is-untested" : null, text: words.text }),
-        counts ? el("span", { class: "engines-small kit-muted", text: counts }) : null]),
-      lang.notes.length ? el("ul", { class: "bench-rating-notes" }, lang.notes.map(function (n) { return el("li", { text: n }); })) : null]);
+    const words = ratingText(ctx, lang);
+    return el("li", { class: "bench-rating-lang" }, el("div", { class: "bench-line" }, [
+      el("span", { class: "bench-lang" }, [kit.flag(lang.locale), el("span", { text: languageName(lang.locale) })]),
+      el("span", { class: words.untested ? "is-untested" : null, text: words.text })]));
   }
 
   /**
-   * The details of a rating, in one fold of the same card (owner ruling: the (i) holds one sentence; the per-language
-   * ratings and the finding sentences go here, nothing is hidden). A language's sentences are listed under that
-   * language only: the overall note repeats them, so it is drawn only when no language is listed (each fact once).
-   * The pill counts the languages inside, 0 included (style guide 7.17).
+   * The closed details of a rating: the finding sentences of each language and the measured date. Null when there is
+   * neither, so no empty section is drawn. The counts are on the lines above and are not repeated here.
    */
   function ratingDetails(ctx, view, id) {
     const languages = view.languages || [];
-    const body = [
-      // An overall figure that pooled no language (tested 0) has no basis line: the languages below say why.
-      view.tested > 0 && typeof view.passed === "number"
-        ? el("p", { class: "kit-muted", text: ctx.t("benchmark.rating.basis",
-          { passed: kit.number(view.passed), tested: kit.number(view.tested) }) }) : null,
-      languages.length ? el("ul", { class: "bench-rating-langs" }, languages.map(function (l) { return ratingLanguage(ctx, l); }))
-        : (view.notes || []).length ? el("ul", { class: "bench-rating-notes" }, view.notes.map(function (n) { return el("li", { text: n }); })) : null,
-      view.date ? el("p", { class: "engines-small kit-muted", text: ctx.t("benchmark.rating.measured", { date: day(view.date, ctx) }) }) : null
-    ];
-    return kit.fold({ id: id, title: ctx.t("benchmark.rating.details"), count: languages.length,
-      countLabel: kit.tp("benchmark.rating.languages", languages.length), class: "bench-rating-fold", children: body });
+    const notes = languages.length
+      ? languages.reduce(function (all, l) { return all.concat(l.notes || []); }, []) : view.notes || [];
+    if (!notes.length && !view.date) { return null; }
+    return kit.fold({ id: id, title: ctx.t("benchmark.rating.details"), count: notes.length,
+      countLabel: kit.tp("benchmark.rating.findings", notes.length), class: "bench-rating-fold", children: [
+        notes.length ? el("ul", { class: "bench-rating-notes" }, notes.map(function (n) { return el("li", { text: n }); })) : null,
+        view.date ? el("p", { class: "engines-small kit-muted", text: ctx.t("benchmark.rating.measured", { date: day(view.date, ctx) }) }) : null] });
   }
 
   /**
-   * One model's rating: the label, "9.6/10" (or the gray "not tested"), the (i) with the one fixed sentence, and the
-   * details fold. `view` is the extension's RatingView (screens/ratingView.ts) or null (nothing measured).
-   * opts: {id: the fold's remembered id, after: a node drawn under it (the way to get a rating when there is none)}.
+   * One model's rating: the label with its (i), one line per tested language (or the overall figure when the source
+   * names no language), then the details fold. `view` is the extension's RatingView (screens/ratingView.ts) or null
+   * (nothing measured). opts: {id: the fold's remembered id, after: a node drawn under it (the way to get a rating)}.
    * Vendor figures never come here: the extension builds the view from measured records only.
    */
   function rating(ctx, view, opts) {
     const o = opts || {};
-    const words = ratingWords(ctx, view ? view.value : null);
+    const languages = (view && view.languages) || [];
+    const overall = ratingText(ctx, view || {});
     // No view at all means nothing was ever rated: the (i) says so; a view always carries the fixed sentence.
     const info = view && view.scope ? view.scope : ctx.t("benchmark.rating.info_none");
+    const details = view ? ratingDetails(ctx, view, o.id || "bench.rating") : null;
     return el("div", { class: "bench-rating" }, [
       el("div", { class: "bench-rating-head" }, [
         el("span", { class: "engines-small", text: ctx.t("benchmark.rating.label") }),
-        el("strong", { class: words.untested ? "is-untested" : null, text: words.text }),
+        // With languages listed below, an overall figure would only repeat them.
+        languages.length ? null : el("strong", { class: overall.untested ? "is-untested" : null, text: overall.text }),
         infoMark(info)]),
-      view ? ratingDetails(ctx, view, o.id || "bench.rating").node : null,
+      languages.length ? el("ul", { class: "bench-rating-langs" }, languages.map(function (l) { return ratingLanguage(ctx, l); })) : null,
+      details ? details.node : null,
       o.after || null]);
   }
 

@@ -87,7 +87,11 @@ describe("benchmark screen", () => {
 
   it("lists each model once with its size, grouped by downloaded or not; only a downloaded one has a checkbox", () => {
     const s = show(fixture("success"));
-    assert.deepEqual(s.all("bench-group-title").slice(0, 2).map((e) => e.textContent), ["Downloaded", "Not downloaded"]);
+    // One closed section per model, the one in use first.
+    const sections = s.all("bench-model-section");
+    assert.equal(sections.length, 6);
+    assert.ok(sections.every((e) => !e.hasAttribute("open")));
+    assert.match(sections[0].textContent, /Qwen 3\.5.*In use/);
     for (const [name, size] of [["Qwen 3.5", "6.6 GB"], ["Qwen 4", "32.0 GB"], ["Index-Translate", "5.8 GB"], ["Hy-MT2", "4.6 GB"],
       ["TranslateGemma", "3.3 GB"], ["Qwen 3 (older)", "5.2 GB"]]) {
       const row = rowOf(s, name);
@@ -96,7 +100,7 @@ describe("benchmark screen", () => {
     }
     const boxes = (name: string) => rowOf(s, name).findAll((e) => e.tagName === "input").length;
     assert.deepEqual([boxes("Qwen 3.5"), boxes("Qwen 4"), boxes("Index-Translate")], [1, 1, 0]);
-    assert.match(rowOf(s, "Qwen 3.5").textContent, /In use now/);
+    assert.doesNotMatch(rowOf(s, "Qwen 3.5").textContent, /In use/);
     assert.match(rowOf(s, "Index-Translate").textContent, /Translation only/);
     assert.match(rowOf(s, "Qwen 3 (older)").textContent, /General/);
   });
@@ -146,7 +150,7 @@ describe("benchmark screen", () => {
     const state = fixture("success");
     state.result.models[1] = { ...state.result.models[1], use: "other:9b", inUse: false };
     const s = show(state);
-    const results = s.all("bench-results")[0];
+    const results = s.screen;
     assert.match(results.textContent, /Translated wrongly/);
     results.findAll((e) => e.tagName === "button" && e.textContent === "Use This Model")[0].click();
     assert.deepEqual(s.last(), op("useDefault", { tag: "other:9b", at: "results" }));
@@ -157,7 +161,7 @@ describe("benchmark screen", () => {
     const state = fixture("success");
     state.result.models[1] = { ...state.result.models[1], use: "other:9b", inUse: false, verdict: "fail",
       reasons: ["hard failures after retry: FAIL (3.7%)"] };
-    const results = show(state).all("bench-results")[0];
+    const results = show(state).screen;
     const cell = results.findAll((e) => e.classList.contains("bench-quality"))[0];
     assert.match(cell.textContent, /Not passed/);
     assert.match(cell.textContent, /Compare another model before using this one\./);
@@ -188,14 +192,16 @@ describe("benchmark screen", () => {
     const tab = s.screen.findAll((e) => e.classList.contains("bench-tab"))[0];
     const folds = tab.findAll((e) => e.tagName === "details");
     // Two closed sections side by side (the languages of "Compare with", then Advanced); neither is inside the other.
-    assert.deepEqual(folds.map((f) => f.dataset.fold), ["benchmark.quick.languages", "benchmark.advanced"]);
-    assert.ok(folds.every((f) => f.findAll((e) => e.tagName === "details" && e !== f).length === 0), "no section inside a section");
-    assert.ok(!folds[1].hasAttribute("open"));
+    const tools = folds.filter((f) => !/^benchmark\.(model|numbers|rating):/.test(f.dataset.fold));
+    assert.deepEqual(tools.map((f) => f.dataset.fold), ["benchmark.quick.languages", "benchmark.sample", "benchmark.advanced"].filter((id) => tools.some((f) => f.dataset.fold === id)));
+    const advanced = tools.filter((f) => f.dataset.fold === "benchmark.advanced")[0];
+    assert.ok(!advanced.hasAttribute("open"));
     for (const label of ["Rate Models in Every Language", "Count Requests", "Make Judging Sheets", "Write Report", "Score Results Again"]) {
-      assert.ok(folds[1].findAll((e) => e.tagName === "button" && e.textContent === label).length, label);
+      assert.ok(advanced.findAll((e) => e.tagName === "button" && e.textContent === label).length, label);
     }
-    assert.match(folds[1].textContent, /Qwen 3\.5 without repeat penalty/);
-    assert.match(folds[1].textContent, /Translates every sample text in every language/);
+    // A setting variant sits in its model's section.
+    assert.match(s.all("bench-model-section")[0].textContent, /Qwen 3\.5 without repeat penalty/);
+    assert.match(advanced.textContent, /Translates every sample text in every language/);
     // The exact tag is a tooltip, never a list of its own.
     assert.ok(!/Exact model names|Model details/.test(s.screen.textContent));
   });

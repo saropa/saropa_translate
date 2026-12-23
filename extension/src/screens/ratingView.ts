@@ -14,6 +14,8 @@ import type { CliRating } from "../checks/kinds/engines";
 
 /** The line key of the fixed sentence ("The score measures that placeholders, plural forms and structure survive..."). */
 export const SCOPE_KEY = "bench.rating.scope";
+/** The "all N strings passed" line: the rating line already says it, so it is not listed again. */
+const CLEAN_KEY = "bench.rating.clean";
 
 /** One language's rating with its note sentences. */
 export interface RatingLanguageView {
@@ -45,7 +47,7 @@ export interface RatingView {
 
 /** The sentences of note lines without the fixed sentence (the (i) holds that one). */
 function sentences(lines: readonly RatingNoteLine[] | undefined): string[] {
-  return (lines || []).filter((l) => l.key !== SCOPE_KEY && l.text).map((l) => l.text);
+  return (lines || []).filter((l) => l.key !== SCOPE_KEY && l.key !== CLEAN_KEY && l.text).map((l) => l.text);
 }
 
 /** The fixed sentence of a note, or "" when the note has none. */

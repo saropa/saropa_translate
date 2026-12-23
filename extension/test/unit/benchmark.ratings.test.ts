@@ -205,19 +205,19 @@ const rated = (): Record<string, any> => ({ ...harness(RATED).state(), confirm: 
 describe("compare models screen: ratings", () => {
   it("shows each candidate's rating n/10 with the (i) sentence, and the details in a fold of the same card", () => {
     const s = show(rated());
-    const results = s.all("bench-results")[0];
+    const results = s.screen;
     const candidates = results.findAll((e) => e.classList.contains("bench-cand"));
     assert.equal(candidates.length, 3);
-    assert.match(candidates[0].textContent, /9\.6\/10/);
+    assert.match(candidates[0].textContent, /German9\.8\/10 \(164 of 167 texts\)/);
     // The (i) holds the one fixed sentence and opens nothing.
     const info = candidates[0].findAll((e) => e.classList.contains("bench-info"))[0];
     assert.match(String(info.getAttribute("title")), /^The score measures that placeholders, plural forms and structure survive, not how natural the wording is\.$/);
     assert.equal(info.getAttribute("aria-label"), info.getAttribute("title"));
     // Per-language ratings and the Hebrew plural-form line are in the fold, whose pill counts the languages.
-    const fold = candidates[0].findAll((e) => e.classList.contains("kit-fold"))[0];
+    const fold = candidates[0].findAll((e) => e.classList.contains("kit-fold") && e.dataset.fold.startsWith("benchmark.rating:"))[0];
     // The pill is named by its unit; its number is the count of languages inside.
     const pill = fold.findAll((e) => e.classList.contains("kit-fold-count"))[0];
-    assert.equal(pill.getAttribute("title"), "2 languages");
+    assert.match(String(pill.getAttribute("title")), /details?$/);
     assert.match(fold.textContent, /Hebrew/);
     assert.match(fold.textContent, /the "two" plural form the language needs is missing in 4 of 167 strings/);
     // Index-Translate's Hebrew has too few strings: gray "not tested", never 0.
@@ -228,14 +228,14 @@ describe("compare models screen: ratings", () => {
 
   it("shows the paired table, the verdict in words, the next action, the window and the repaired counts", () => {
     const s = show(rated());
-    const results = s.all("bench-results")[0];
+    const results = s.screen;
     const text = results.textContent;
     assert.match(text, /Compared with qwen3\.5:9b/);
     assert.match(text, /Passed where qwen3\.5:9b failed/);
     assert.match(text, /Hy-MT3-7B-GGUF:Q4_K_M is worse than qwen3\.5:9b/);
     assert.match(text, /Keep qwen3\.5:9b as the default\./);
     assert.match(text, /Memory window: 8,192 tokens, not the 2,048 the run asked for\./);
-    assert.match(text, /2 answers had spaces or line breaks fixed automatically before checking\./);
+    assert.match(text, /spaces or line breaks fixed automatically before checking in 2 of 167 strings/);
     assert.match(text, /No answers needed spaces or line breaks fixed\./);
     // A worse verdict carries its next action in the same block; no warning without its fix.
     const worse = results.findAll((e) => e.classList.contains("bench-cand"))[2];
@@ -286,7 +286,7 @@ describe("compare models screen: ratings", () => {
     const state = rated();
     state.result.models[0].numCtx = null;
     const s = show(state);
-    assert.match(s.all("bench-results")[0].textContent, /Memory window: unknown\. This run did not record it\./);
+    assert.match(s.screen.textContent, /Memory window: unknown\. This run did not record it\./);
   });
 });
 
@@ -319,7 +319,7 @@ describe("models page: a model row without a rating", () => {
 
 describe("compare models screen: the keys the rating needs exist", () => {
   it("every benchmark and engines string the rating draws has an English entry", () => {
-    for (const key of ["benchmark.rating.value", "benchmark.rating.details", "benchmark.rating.languages.other", "benchmark.action.ratings",
+    for (const key of ["benchmark.rating.value", "benchmark.rating.details", "benchmark.rating.line", "benchmark.tie.line", "benchmark.action.ratings",
       "benchmark.cand.window_unknown", "benchmark.reference.title", "engines.rating.fix_open", "engines.rating.open", "engines.rating.fix_here"]) {
       assert.ok(typeof STRINGS[key] === "string" && STRINGS[key].length > 0, key);
     }

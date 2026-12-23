@@ -446,7 +446,9 @@ export function legacyView(cli: CliStatus, online: CliOnline | null, oldStrings:
       name: r.version || r.name || r.tag,
       size_gb: (r.installed_size_bytes ?? r.download_bytes ?? null) === null ? 0 : Number(r.installed_size_bytes ?? r.download_bytes) / 1e9,
       installed: r.installed === true,
-      fits: r.fits === true,
+      // Fix: `r.fits === true` turned an unknown fit (null: the list has no memory need for this model, e.g. Hy-MT3-7B)
+      // into false, and every screen then said the model needs more graphics card memory than this PC has.
+      fits: r.fits,
       vram_need_gb: r.vram_need_gb,
       need_source: r.vram_source,
       license: r.license?.name || "",

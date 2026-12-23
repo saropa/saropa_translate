@@ -1003,12 +1003,14 @@
     const box = el("div", { class: kit.names("engines-model", inCard ? "is-way" : m.role === "too_big" && "is-dim") }, [
       title,
       el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.on_pc") }), el("span", { text: onPc(ctx, m) })]),
-      el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
+      // Setup > Models: the model's check card states fit and speed, so the row does not state fit again.
+      m.hide && m.hide.fit ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.fit") }), el("span", { text: fit(ctx, m) })]),
       measure(ctx, m.brokenPct, "engines.table.broken"),
       measure(ctx, m.goodPct, "engines.table.good"),
       // Fix (owner bug: no ratings on the Models tab): the larger model's card used to skip its rating, so the model
       // most people use showed none. Every row, the card's Ollama way included, now shows its rating or what gets one.
-      modelRating(ctx, m, inCard),
+      // Skipped when the comparison result of the same section carries the rating (each fact once).
+      m.hide && m.hide.rating ? null : modelRating(ctx, m, inCard),
       inCard ? null : el("span", { class: "engines-model-fact" }, [el("span", { class: "engines-small", text: ctx.t("engines.table.license") }),
         el("span", { class: m.license ? null : "is-untested", text: m.license || ctx.t("engines.table.unknown") })]),
       m.sample ? el("span", { class: "engines-small engines-model-test", text: ctx.t("engines.table.tested", { sample: kit.number(m.sample), date: m.testDate || "" }) }) : null,
@@ -1017,12 +1019,13 @@
       // Fix (owner bug: clicking a model did not choose it): the choice sat only in the hidden "..." menu. A model on
       // this PC that fits the card now has a visible Use This Model button; the click runs the same make-default
       // op as the menu item, and the outcome (with Undo) shows in the Models tab's own result card.
-      modelUse(ctx, m, inCard)
+      m.hide && m.hide.use ? null : modelUse(ctx, m, inCard)
       // Density limit: an installed model's backup models and main-memory switch moved out of the row to the
       // "Backup models and memory" expander of the Models section (modelSettingsPart), so a row stays one line of facts.
     ]);
     if (title) {
-      kit.append(title, [el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
+      // Setup > Models: the section header already names the model.
+      kit.append(title, [ctx.sectionHide ? null : el("strong", { text: m.version }), el("span", { class: "engines-tag", text: m.tag }),
         tags.map(function (tag) { return el("span", { class: "engines-role", text: tag }); }),
         // Setup > Models: the "Compare" tick of this model sits on its title line, beside the name it acts on.
         ctx.compareTick ? ctx.compareTick(m) : null]);
@@ -1667,8 +1670,9 @@
   }
 
   /** One model's card in the Model checks section: version, verdict, the checks, what to do next, Check This Model. */
-  function checkCard(ctx, c) {
-    const kids = [el("h3", { class: "engines-section-title", text: c.version })];
+  function checkCard(ctx, c, heading) {
+    // Inside a model's own section the card is headed by what it holds, since the section already names the model.
+    const kids = [el("h3", { class: "engines-section-title", text: heading || c.version })];
     if (c.unchecked) {
       // No record yet: one neutral sentence says when checks run and what the button does.
       kids.push(el("p", { class: "kit-muted", role: "status", text: ctx.t("engines.checks.none") }));
@@ -2154,6 +2158,10 @@
     let confirmKey = null;
 
     const contents = {};
+    // Setup > Models: the nodes of the newest draw, for the per-model sections.
+    let modelNodes = null;
+    // True when the host draws one section per model (benchmark.js): the rows, the larger model and the checks go to it.
+    let hosted = false;
 
     /**
      * A row's content node, made again only when the row's own data changed. The list puts the same
@@ -2221,7 +2229,41 @@
 
     /** The run slots drawn by this screen's own parts (not the compare cards that Setup > Models draws between them). */
     function ownSlots() {
-      return Array.prototype.slice.call(holder.querySelectorAll(".run-slot")).filter(function (n) { return !between || !between.contains(n); });
+      return Array.prototype.slice.call(holder.querySelectorAll(".run-slot")).filter(function (n) {
+        // Fix: a model row's slots moved into the compare screen's sections, so "not inside it" no longer means "mine":
+        // a slot under a node this screen handed over (engines-owned) is still this screen's.
+        for (let up = n; up; up = up.parentNode) {
+          if (up.classList && up.classList.contains("engines-owned")) { return true; }
+          if (up === between) { return false; }
+        }
+        return true;
+      });
+    }
+
+    /** A node of this screen in a wrapper that marks its question slots as this screen's own. */
+    function owned(id, node) {
+      if (!contents["own:" + id] || contents["own:" + id].node.firstChild !== node) {
+        contents["own:" + id] = { node: el("div", { class: "engines-owned" }, [node]) };
+      }
+      return contents["own:" + id].node;
+    }
+
+    /** What the compare screen puts into its per-model sections: the lines above them, each row, the larger model and the checks. */
+    function sectionNodes(ctx, view, ordered, wholeRow, withSettings) {
+      const rows = ordered.map(function (m) {
+        const row = Object.assign(withSettings(m), { hide: ctx.sectionHide ? ctx.sectionHide(m) : null });
+        return { data: row, node: owned("model:" + m.tag, cached("model:" + m.tag, row, function () { return modelContent(ctx, row, menuFor(ctx)); })) };
+      });
+      const checks = (view.checks ? view.checks.cards : []).map(function (c) {
+        return { data: c, node: owned("check:" + c.tag, cached("check:" + c.tag, c, function () { return checkCard(ctx, c, ctx.t("engines.checks.title")); })) };
+      });
+      // The checks' one question slot stays above the sections, with the table's own lines.
+      if (!parts.checkSlot) { parts.checkSlot = el("div", { class: "engines-part" }, slot("checks")); }
+      return {
+        top: [owned("tableTop", part("tableTop")), owned("machine", part("machine")), owned("checkSlot", parts.checkSlot)],
+        rows: rows, checks: checks,
+        llama: view.llamacpp ? { data: view.llamacpp, merged: wholeRow ? wholeRow.tag : null, node: owned("llamacpp", part("llamacpp")) } : null
+      };
     }
 
     /** The row menu of a model: what applies to it, plus copying its download command (kit context menu). */
@@ -2668,10 +2710,12 @@
         folded.push({ id: "more", title: ctx.t("engines.models.more"), detail: ctx.t("engines.models.more_detail"), count: laterRows.length,
           countLabel: kit.tp("engines.count.models", laterRows.length), tone: null, collapsed: true, rows: laterRows.map(toRow) });
       }
-      models.update(groups);
+      models.update(hosted ? [] : groups);
       // No closed group: the whole part is left out, so it takes no space in the section.
       parts["models-folded"].hidden = !folded.length;
-      foldedModels.update(folded);
+      foldedModels.update(hosted ? [] : folded);
+      // Setup > Models: the same row and check nodes are handed to benchmark.js, one section per model.
+      if (hosted) { modelNodes = sectionNodes(ctx, view, ordered, wholeRow, withSettings); }
       // Backup models and memory of each installed model: their own expander, no longer inside each row.
       const settingRows = view.models.filter(function (m) { return Boolean(settings && settings.models[m.tag]); }).map(withSettings);
       redraw("modelSettings", settingRows.length ? settingRows : null, function (rows) { return modelSettingsPart(ctx, rows, cached); });
@@ -2683,7 +2727,7 @@
         function (d) { return llamaStatusPart(ctx, d); });
       // The larger model's card, under the model table; its confirmation anchor is in the key, as the program card's.
       const llamaAsked = asked === "llamacpp" || asked === "llamacppOllama" ? asked : null;
-      redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && withSettings(wholeRow),
+      redraw("llamacpp", view.llamacpp ? { llamacpp: view.llamacpp, asked: llamaAsked, row: wholeRow && Object.assign(withSettings(wholeRow), { hide: ctx.sectionHide ? ctx.sectionHide(wholeRow) : null }),
         tooOld: view.tooOld, kept: view.llamaKept, changed: view.defaultChange, primary: view.primary } : null,
         function (d) { return llamaPart(ctx, view, d.llamacpp, d.asked, d.row ? { row: d.row, menuFor: menuFor(ctx) } : null); });
       // Setup > Engine, "How models run": the way each model runs, the memory it needs and the llama.cpp program line.
@@ -2697,7 +2741,7 @@
         function (d) { return dataPart(ctx, d.data, d.asked); });
       redraw("signin", view.signin ? { signin: view.signin, asked: asked === "signin" } : null,
         function (d) { return signinPart(ctx, d.signin, d.asked); });
-      redraw("checks", view.checks || null, function (v) { return checksPart(ctx, v); });
+      redraw("checks", !hosted && view.checks || null, function (v) { return checksPart(ctx, v); });
       // The model list's background facts, under their own plain heading (no section inside a section).
       redraw("aboutHead", true, function () { return [el("h3", { class: "engines-section-title", text: ctx.t("engines.about.title") }), slot("about")]; });
       // Read Model Licenses and what the last click recorded.
@@ -2754,6 +2798,7 @@
     return {
       /** Called once: the parts in their fixed order, and the first-check skeleton until data arrives. */
       mount: function (node, ctx) {
+        hosted = MODELS && Boolean(ctx.sectionHide);
         // A new init mounts this same object again: start from nothing, so no old signature skips a draw.
         [parts, drawn, contents, menus].forEach(function (store) { Object.keys(store).forEach(function (k) { delete store[k]; }); });
         confirmNode = null;
@@ -2794,15 +2839,20 @@
           ["error", "engineLine", "changed", "follow", "upgrade"].forEach(function (name) { holder.appendChild(part(name)); });
           between = el("div", { class: "engines-models-between" });
           holder.appendChild(between);
-          ["models", "checks", "speed", "about"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          (hosted ? ["speed", "about"] : ["models", "checks", "speed", "about"]).forEach(function (name) { holder.appendChild(sections[name].node); });
           // The usable models, then the larger model under its own title, then the closed groups.
-          ["tableTop", "machine", "models-list", "models-folded"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
-          sections.models.body.appendChild(mores.llama.node);
-          mores.llama.body.appendChild(part("llamacpp"));
-          parts["models-list"].appendChild(models.node);
-          parts["models-folded"].appendChild(foldedModels.node);
-          sections.checks.body.appendChild(part("checks"));
+          if (hosted) {
+            // Made now, drawn into by draw(), and placed by the host in its per-model sections.
+            ["tableTop", "machine", "llamacpp"].forEach(function (name) { part(name); });
+          } else {
+            ["tableTop", "machine", "models-list", "models-folded"].forEach(function (name) { sections.models.body.appendChild(part(name)); });
+            sections.models.body.appendChild(mores.llama.node);
+            mores.llama.body.appendChild(part("llamacpp"));
+          }
+          part("models-list").appendChild(models.node);
+          part("models-folded").appendChild(foldedModels.node);
           sections.speed.body.appendChild(part("speed"));
+          if (!hosted) { sections.checks.body.appendChild(part("checks")); }
           // The model list's background facts, under their own plain heading (no section inside a section).
           ["aboutHead", "licenses", "list", "online"].forEach(function (name) { sections.about.body.appendChild(part(name)); });
         } else {
@@ -2871,6 +2921,10 @@
       },
       /** Setup > Models: the node where its compare cards are mounted, between the top parts and the sections. */
       between: function () { return between; },
+      /** Setup > Models: the nodes for the per-model sections; null before the first draw. */
+      modelNodes: function () { return modelNodes; },
+      /** Place the open question again, after the compare screen has put these nodes into the page. */
+      place: function (ctx) { if (lastView) { placeConfirm(ctx, lastView); } },
       /**
        * True when the open question's card is drawn by this screen's own parts, so the compare cards next to it leave
        * the question to it (one question is drawn once, in the card of the button that asked).

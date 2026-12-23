@@ -25,6 +25,7 @@
   const kit = root.SaropaKit;
   const el = kit.el;
   const shared = root.SaropaBench;
+  const sectionsOf = root.SaropaModelSections;
   const languageName = shared.languageName;
   const day = shared.day;
   const choice = shared.choice;
@@ -366,8 +367,8 @@
     const size = el("span", { class: "bench-model-size", text: modelSize(m, ctx) });
     let head;
     if (downloaded) {
-      const label = el("span", { class: "bench-model-cells" }, [name, modelTag(m, ctx), size,
-        m.inUse ? el("span", { class: "kit-muted", text: ctx.t("benchmark.model.in_use") }) : null]);
+      // "In use" is on the section header, so the row does not repeat it.
+      const label = el("span", { class: "bench-model-cells" }, [name, modelTag(m, ctx), size]);
       head = choice("checkbox", "bench-model", "model-" + m.id, m.selected, locked || Boolean(m.blocked), label,
         function (on) { ctx.op("model", { id: m.id, on: on }); });
     } else {
@@ -386,13 +387,6 @@
       m.failed ? kit.failure({ line: m.failed.text, fix: ctx.t("benchmark.model.failed_fix"),
         onOpenLog: m.failed.logRef ? function () { ctx.openRef(m.failed.logRef); } : null }) : null,
       kit.runSlot("model-" + m.id)]);
-  }
-
-  /** One group of rows under its heading; nothing when the group is empty. */
-  function modelGroup(heading, models, ctx, locked, state) {
-    if (!models.length) { return null; }
-    return el("div", { class: "bench-group" }, [el("h3", { class: "bench-group-title", text: ctx.t(heading) }),
-      el("ul", { class: "bench-models" }, models.map(function (m) { return modelRow(m, ctx, locked, state); }))]);
   }
 
   /**
@@ -462,16 +456,11 @@
     }
     // Models the list below draws have their tick and notes there; only the others (the larger model, a model the
     // Engine does not list) stay in this card, so each model is listed once.
-    const mine = state.models.filter(function (m) { return !drawnBelow(m, state); });
-    const of = function (kind) { return mine.filter(function (m) { return m.state === kind; }); };
     // Not checked is judged over every candidate: the one fix (Start Ollama, Check Again) covers the rows below too.
     const unknown = state.models.filter(function (m) { return m.state === "unknown"; });
     return [
-      mine.length < state.models.length
-        ? el("p", { class: "kit-muted", text: t("benchmark.models.tick_below") }) : null,
-      modelGroup("benchmark.group.downloaded", of("downloaded"), ctx, locked, state),
-      modelGroup("benchmark.group.not_downloaded", of("not_downloaded"), ctx, locked, state),
-      modelGroup("benchmark.group.unknown", of("unknown"), ctx, locked, state),
+      // The models are the sections above; this card only says where their Compare ticks are.
+      el("p", { class: "kit-muted", text: t("benchmark.models.tick_above") }),
       unknown.length ? warning(t("benchmark.models.unknown_fix"),
         [checkAgain(ctx, "again-unknown", locked), openTab(ctx, "engine-unknown", "engines")]) : null
     ];
@@ -495,6 +484,9 @@
   let outerCtx = null;
   let parts = null;
   let advanced = null;
+  // The closed section of the sample test, and each model's section by its key (kept, so it stays open across refreshes).
+  let trySection = null;
+  let sections = {};
   let drawn = {};
   let last = null;
   // The last "show Compare with" request seen, so each request scrolls to it once.
@@ -508,6 +500,8 @@
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
       tryTexts: el("div", { class: "kit-card bench-card" }),
+      // One collapsed section per model.
+      models: el("div", { class: "bench-model-sections" }),
       // What stands in for the comparison cards while their data is missing (still reading, failed, unavailable).
       status: el("div", { class: "bench-slot" }),
       setup: el("div", { class: "kit-card bench-card", dataset: { anchor: "bench-setup" } }),
@@ -521,7 +515,12 @@
     shownQuick = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
-    holder.replaceChildren(parts.problem, parts.confirm, parts.tryTexts, parts.status, parts.setup, parts.verdict, parts.results, advanced.node);
+    // The sample test is a page tool, not about one model, so it is closed and below the models.
+    trySection = kit.fold({ id: "benchmark.sample", class: "bench-advanced" });
+    trySection.body.appendChild(parts.tryTexts);
+    sections = {};
+    holder.replaceChildren(parts.problem, parts.confirm, parts.status, parts.models, parts.setup, parts.verdict, parts.results,
+      trySection.node, advanced.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -614,6 +613,14 @@
         noteIn("verdict", state, ctx), kit.runSlot("verdict")];
     }
     const win = v.winner;
+    // Every size broke the same share: the test cannot rank them, so one neutral line replaces the verdict.
+    if (v.scores.length > 1 && v.scores.every(function (r) { return r.broken === v.scores[0].broken; })) {
+      return [title, tieLine(ctx), kit.fold({ id: "benchmark.verdict.numbers", title: t("benchmark.tie.numbers"), count: v.scores.length,
+        countLabel: kit.tp("benchmark.reference.models", v.scores.length), class: "bench-details",
+        children: table([t("benchmark.table.model"), t("benchmark.table.broken")], v.scores.map(function (r) {
+          return [contestant(r, ctx), share(r.broken, ctx)];
+        })) }).node, noteIn("verdict", state, ctx), kit.runSlot("verdict")];
+    }
     const step = win.use
       ? act("verdict-use", t("benchmark.action.use"), locked,
         function () { ctx.op("useDefault", { tag: win.use, at: "verdict", quant: win.quant || undefined }); })
@@ -641,13 +648,13 @@
 
   // ---------------------------------------------------------------- results
 
-  /** "Use This Model" for a model that is on this PC and not in use; "In use now" for the one that is. */
+  /** "Use This Model" for a model that is on this PC and not in use; the one in use says so on its section header. */
   function useStep(row, at, ctx, locked) {
     if (row.use) {
       return act("use-" + at + "-" + row.use, ctx.t("benchmark.action.use"), locked,
         function () { ctx.op("useDefault", { tag: row.use, at: at }); });
     }
-    return row.inUse ? el("span", { class: "kit-muted", text: ctx.t("benchmark.model.in_use") }) : null;
+    return null;
   }
 
   /** A table in its own scrolling box. head: column texts; rows: arrays of cells (text or node). */
@@ -707,28 +714,47 @@
       text: m.repaired ? kit.tp("benchmark.cand.repaired", m.repaired) : ctx.t("benchmark.cand.repaired_none") });
   }
 
+  /** The line of a comparison that could not rank its models, with the way to rate meaning (the judging sheets). */
+  function tieLine(ctx) {
+    return el("div", { class: "bench-line", role: "status" }, [el("span", { text: ctx.t("benchmark.tie.line") }),
+      act("tie-sheets", ctx.t("benchmark.tie.open"), false, function () { kit.showAnchor("bench-tools"); })]);
+  }
+
   /**
-   * One candidate: its name, the model it is compared with, its rating n/10 with the (i) and the details fold, the window
-   * it ran at, the automatic fixes, then the verdict in words and the next action (the report's `ratings.models[]`). The
-   * verdict carries its icon: green when no worse than the default, yellow when worse, with the next action beside it as
-   * the fix (style guide 7.11); not compared and the default itself are plain text.
+   * One model's comparison result, inside its own section: its rating (or how often it broke a text), Use This Model,
+   * the verdict in words with the next action, and the neutral trivia in a closed details fold. On a tie no verdict is
+   * drawn per model: the one tie line of the results card says it. A worse verdict carries its icon with the next
+   * action beside it as the fix (style guide 7.11).
    */
   function candidate(m, state, ctx, locked) {
     const result = state.result;
-    const level = m.ratingVerdict === "pass" ? "ok" : m.ratingVerdict === "fail" ? "attention" : null;
+    const even = sectionsOf.tie(result.models);
+    const rated = Boolean(result.ratings) && Boolean(m.rating);
+    const inUseFailed = result.models.some(function (x) { return x.inUse && x.verdict === "fail"; });
+    const level = even ? null : m.ratingVerdict === "pass" ? "ok" : m.ratingVerdict === "fail" ? "attention" : null;
+    const numbers = [["broken", share(m.broken, ctx)], ["good", share(m.good, ctx)],
+      ["sample", typeof m.sample === "number" ? kit.number(m.sample) : ctx.t("kit.not_tested")], ["verdict", verdictWord(m, ctx)]];
     return el("section", { class: "bench-cand" }, [
-      el("div", { class: "bench-line" }, [el("h3", { class: "bench-heading", text: m.name }),
+      el("div", { class: "bench-line" }, [el("h3", { class: "bench-heading", text: ctx.t("benchmark.section.result") }),
         useStep(m, "results", ctx, locked)]),
-      shared.rating(ctx, m.rating, { id: "benchmark.rating:" + m.id }),
-      windowLine(m, result, ctx),
-      repairedLine(m, ctx),
-      m.verdictText ? el("div", { class: "bench-line", role: "status" },
+      rated ? shared.rating(ctx, m.rating, { id: "benchmark.rating:" + m.id })
+        : el("div", { class: "bench-line" }, [el("span", { text: ctx.t("benchmark.table.broken") + ": " + share(m.broken, ctx) })]),
+      !even && !rated ? qualityCell(m, ctx, inUseFailed) : null,
+      !even && rated && m.verdictText ? el("div", { class: "bench-line", role: "status" },
         [level ? kit.status({ level: level, compact: true }).node : null, el("span", { text: m.verdictText })]) : null,
-      m.worseIn ? el("p", { class: "kit-muted", text: m.worseIn }) : null,
-      m.nextAction ? el("p", { text: m.nextAction })
+      !even && rated && m.worseIn ? el("p", { class: "kit-muted", text: m.worseIn }) : null,
+      even || !rated ? null : m.nextAction ? el("p", { text: m.nextAction })
         // Fix: a worse-than-default verdict (yellow warning) without a next action from the tool had no fix at all; a plain sentence names one.
         // Only when the verdict line (and so the warning itself) is drawn; a sentence without a warning would be noise.
-        : level === "attention" && m.verdictText ? el("p", { text: ctx.t("benchmark.verdict.no_next") }) : null
+        : level === "attention" && m.verdictText ? el("p", { text: ctx.t("benchmark.verdict.no_next") }) : null,
+      kit.fold({ id: "benchmark.numbers:" + m.id, title: ctx.t("benchmark.tie.numbers"), count: numbers.length,
+        countLabel: kit.tp("benchmark.paired.rows", numbers.length), class: "bench-details",
+        // A rated model's finding sentences already count its fixed answers, so that line is for unrated ones only.
+        children: [windowLine(m, result, ctx), rated && m.repaired ? null : repairedLine(m, ctx),
+          // Lines, not a table: a table would scroll sideways in a narrow panel.
+          el("ul", { class: "bench-numbers" }, numbers.map(function (n) {
+            return el("li", { class: "bench-line" }, [el("span", { class: "kit-muted", text: ctx.t("benchmark.table." + n[0]) }), el("span", { text: n[1] })]);
+          }))] }).node
     ]);
   }
 
@@ -802,23 +828,27 @@
           result.models.map(function (m) { return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed)]; }))] }).node;
   }
 
-  /** The ratings view of a finished comparison: basis, one block per candidate, the paired table, the import button, the reference. */
+  /** The comparison as a whole: what it was rated on, the tie line or the differences, the import and the reference. */
   function ratingsView(state, ctx, locked, inUseFailed) {
     const t = ctx.t;
     const result = state.result;
     const info = result.ratings;
+    const even = sectionsOf.tie(result.models);
+    const paired = pairedTable(result, ctx);
     return [
       el("p", { class: "kit-muted", text: t(info.sameRows ? "benchmark.ratings.basis" : "benchmark.ratings.basis_uneven",
         { rows: kit.number(info.rows), default: info.defaultName }) }),
-      result.models.map(function (m) { return candidate(m, state, ctx, locked); }),
-      pairedTable(result, ctx),
+      // Models that differ lead with the differences; on a tie the all-even counts move into a closed fold.
+      even ? tieLine(ctx) : paired,
+      even && paired ? kit.fold({ id: "benchmark.tie.paired", title: t("benchmark.tie.numbers"), count: result.models.length,
+        countLabel: kit.tp("benchmark.reference.models", result.models.length), class: "bench-details", children: paired }).node : null,
       pluralRules(result, ctx),
       ratingsImport(state, ctx, locked),
       referenceLimits(result, ctx, inUseFailed)
     ];
   }
 
-  /** The sample comparison: how often each model translated wrongly, and the button that uses one. */
+  /** The comparison of the sample texts; each model's own result is in its section. */
   function sampleResults(state, ctx, locked) {
     const t = ctx.t;
     const result = state.result;
@@ -832,13 +862,8 @@
     } else if (rated) {
       body = ratingsView(state, ctx, locked, inUseFailed);
     } else {
-      // No ratings in this run (the sample texts alone make none): the earlier table stands, with the sentence that says
-      // where ratings come from.
-      body = [el("p", { class: "kit-muted", text: t("benchmark.ratings.none") }),
-        table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality"), ""],
-          result.models.map(function (m) {
-            return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed), useStep(m, "results", ctx, locked) || ""];
-          })),
+      // No ratings in this run (the sample texts alone make none): the sentence says where ratings come from.
+      body = [sectionsOf.tie(result.models) ? tieLine(ctx) : null, el("p", { class: "kit-muted", text: t("benchmark.ratings.none") }),
         ratingsImport(state, ctx, locked)];
     }
     return [
@@ -925,7 +950,8 @@
       return [
         el("h2", { class: "bench-title", text: t("benchmark.results.title") }),
         !project ? sampleResults(state, ctx, locked)
-          : state.previews.length ? state.previews.map(function (p) { return previewBlock(p, state, ctx, locked); })
+          // Each model's translations of the project are in that model's section.
+          : state.previews.length ? el("p", { class: "kit-muted", text: t("benchmark.results.in_sections") })
             : kit.empty(t("benchmark.results.none_project")),
         noteIn("results", state, ctx),
         kit.runSlot("results")
@@ -940,17 +966,15 @@
     return el("section", { class: "bench-part" }, [el("h3", { class: "bench-heading", text: title }), children]);
   }
 
-  /** The setting variants: the same models run another way, or a larger build. */
-  function variants(state, ctx, locked) {
-    return part(ctx.t("benchmark.advanced.variants"), el("ul", { class: "bench-models" }, state.variants.map(function (m) {
-      // A setting variant uses its model's files: until those are here, it only says which to download.
-      if (!m.ownFiles && m.state === "not_downloaded") {
-        const base = state.models.filter(function (b) { return b.tag === m.tag; })[0];
-        return el("li", { class: "bench-model", title: m.tag }, el("span", { class: "kit-muted",
-          text: ctx.t("benchmark.advanced.variant_needs", { variant: m.name, model: base ? base.name : m.name }) }));
-      }
-      return modelRow(m, ctx, locked);
-    })));
+  /** A setting variant (the same model run another way), inside its model's section. */
+  function variantRow(m, state, ctx, locked) {
+    // A setting variant uses its model's files: until those are here, it only says which to download.
+    if (!m.ownFiles && m.state === "not_downloaded") {
+      const base = state.models.filter(function (b) { return b.tag === m.tag; })[0];
+      return el("li", { class: "bench-model", title: m.tag }, el("span", { class: "kit-muted",
+        text: ctx.t("benchmark.advanced.variant_needs", { variant: m.name, model: base ? base.name : m.name }) }));
+    }
+    return modelRow(m, ctx, locked);
   }
 
   /** Rate Models in Every Language (the full-size test) and its request count; both belong to the sample texts. */
@@ -1017,7 +1041,7 @@
     ]);
   }
 
-  /** Every number of the shown results, and the picker of earlier results. */
+  /** The picker of earlier results. */
   function numbers(state, ctx) {
     const t = ctx.t;
     const result = state.result;
@@ -1026,12 +1050,8 @@
         const name = t("benchmark.run." + (r.size === "full" ? "full" : "small"), { date: day(r.started, ctx) });
         return [r.name, r.rescored ? t("benchmark.run.rescored", { run: name }) : name];
       }), result.name, false, function (value) { ctx.op("show", { value: value }); })]) : null;
-    return part(t("benchmark.advanced.numbers"), [picker, unreadable(result, ctx),
-      result.models.length ? table(["model", "broken", "good", "sample", "verdict"].map(function (k) { return t("benchmark.table." + k); }),
-        result.models.map(function (m) {
-          return [m.name, share(m.broken, ctx), share(m.good, ctx), kit.number(m.sample), verdictWord(m, ctx)];
-        })) : null
-    ]);
+    // Each model's numbers are in its section; only the choice of an earlier result is about the whole comparison.
+    return picker || result.error ? part(t("benchmark.advanced.numbers"), [picker, unreadable(result, ctx)]) : null;
   }
 
   /** What to do next about results that are not complete: unrated meaning needs the sheets, anything else a new run. */
@@ -1050,7 +1070,8 @@
     const open = function (ref, key) {
       return ref ? act(key, t(key), false, function () { ctx.openRef(ref); }, true) : null;
     };
-    return part(t("benchmark.tools.title"), [
+    // The tie line's link lands here.
+    return el("div", { dataset: { anchor: "bench-tools" } }, part(t("benchmark.tools.title"), [
       el("p", { class: "kit-muted", text: t("benchmark.tools.intro") }),
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
         : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
@@ -1062,7 +1083,7 @@
       // Add Results to Models is drawn once: with the sample results, or here while the project's results are shown.
       state.textsFrom === "project" ? ratingsImport(state, ctx, locked)
         : el("p", { class: "kit-muted", text: t("benchmark.tools.add_above") })
-    ]);
+    ]));
   }
 
   /** The developer block: every other comparison choice. */
@@ -1106,19 +1127,16 @@
   function asksInAdvanced(state) {
     const anchor = state.confirm && state.confirm.anchor;
     if (!anchor) { return false; }
-    return ["count", "tools"].indexOf(anchor) >= 0 || (anchor === "ratings" && state.textsFrom === "project")
-      || state.variants.some(function (m) { return "model-" + m.id === anchor; });
+    return ["count", "tools"].indexOf(anchor) >= 0 || (anchor === "ratings" && state.textsFrom === "project");
   }
 
   /** The one closed section with everything else. */
   function drawAdvanced(state, ctx, locked) {
     advanced.update({ title: ctx.t("benchmark.advanced.title") });
-    const note = state.note && (["count", "tools", "ratings"].indexOf(state.note.card) >= 0
-      || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
+    const note = state.note && ["count", "tools", "ratings"].indexOf(state.note.card) >= 0 ? state.note : null;
     redraw("advanced", [state.models, state.variants, state.textsFrom, state.selected, state.fullRequests,
       state.translation, state.runs, state.result, state.dev, state.ratingsUndo, locked, note], function () {
       return [
-        state.engines.state === "ready" ? variants(state, ctx, locked) : null,
         size(state, ctx, locked),
         state.result ? numbers(state, ctx) : null,
         state.result ? tools(state, ctx, locked) : null,
@@ -1132,6 +1150,122 @@
       shownQuick = state.openQuick;
       kit.showAnchor("bench-quick");
     }
+  }
+
+  /** Everything the page knows, merged by model: comparison candidates and results, model rows, checks, the larger model. */
+  function merged(state) {
+    const models = sectionsOf.registry();
+    const byId = {};
+    const view = inner && state.engine ? inner.modelNodes() : null;
+    (view ? view.rows : []).forEach(function (r) {
+      const entry = models.add(r.data.tag, r.data.version);
+      entry.row = r.data;
+      entry.rowNode = r.node;
+    });
+    const llama = view && view.llama;
+    (state.models || []).forEach(function (c) {
+      // The larger model's Ollama row is the same model as its llama.cpp candidate.
+      const isLlama = llama && /@llama\.cpp$/.test(String(c.tag));
+      const entry = models.add(isLlama && llama.merged ? llama.merged : c.tag, c.name);
+      entry.candidate = c;
+      entry.name = c.older ? modelLabel(c, outerCtx) : c.name;
+      byId[c.id] = entry;
+      if (isLlama) { entry.llamaNode = llama.node; entry.llamaLevel = llama.data.level; }
+    });
+    // A larger model no candidate names still gets its section.
+    if (llama && !models.list.some(function (e) { return e.llamaNode; })) {
+      const entry = models.add(llama.merged, llama.data.name);
+      entry.llamaNode = llama.node;
+      entry.llamaLevel = llama.data.level;
+    }
+    (view ? view.checks : []).forEach(function (c) {
+      const entry = models.add(c.data.tag, c.data.version);
+      entry.check = c.data;
+      entry.checkNode = c.node;
+    });
+    const sample = state.textsFrom !== "project" && state.result;
+    (sample ? state.result.models : []).forEach(function (m) { (byId[m.id] || models.add(m.tag, m.name)).result = m; });
+    (state.textsFrom === "project" ? state.previews : []).forEach(function (p) {
+      models.add(p.tag || p.use, p.name).preview = p;
+    });
+    (state.variants || []).forEach(function (v) { models.add(v.tag, null).variants.push(v); });
+    return models.list;
+  }
+
+  /** What a model's row leaves out because its section states it elsewhere (engines.js asks per row). */
+  function sectionHide(row) {
+    if (!last) { return null; }
+    const key = sectionsOf.key(row.tag);
+    const candidate = (last.models || []).filter(function (c) { return sectionsOf.key(c.tag) === key; })[0];
+    const result = candidate && last.textsFrom !== "project" && last.result
+      ? last.result.models.filter(function (m) { return m.id === candidate.id; })[0] : null;
+    const checks = last.engine && last.engine.checks ? last.engine.checks.cards : [];
+    return {
+      rating: Boolean(result && result.rating && last.result.ratings),
+      use: Boolean(result && result.use),
+      fit: checks.some(function (c) { return !c.unchecked && sectionsOf.key(c.tag) === key; })
+    };
+  }
+
+  /** Put exactly these nodes into `node`, leaving it alone when it already holds them (focus and typing survive). */
+  function place(node, children) {
+    const now = Array.prototype.slice.call(node.children);
+    if (now.length === children.length && children.every(function (c, i) { return now[i] === c; })) { return; }
+    node.replaceChildren.apply(node, children);
+  }
+
+  /** In use first, then the models on this PC, then the rest; the order within each stays the tool's. */
+  function rank(e) {
+    if ((e.candidate && e.candidate.inUse) || (e.row && e.row.inUse)) { return 0; }
+    return (e.candidate && e.candidate.state === "downloaded") || (e.row && e.row.installed === true) ? 1 : 2;
+  }
+
+  /** The size of a section header's pill when the model is not the one in use. */
+  function sizeFact(e, ctx) {
+    if (e.candidate) { return modelSize(e.candidate, ctx); }
+    return (e.row && e.row.sizeText) || ctx.t("benchmark.model.size_unknown");
+  }
+
+  /** One collapsed section per model, holding everything about it. A section opens by itself only to show a click's answer. */
+  function drawModels(state, ctx, locked) {
+    const entries = merged(state).map(function (e, i) { return { e: e, i: i }; })
+      .sort(function (a, b) { return rank(a.e) - rank(b.e) || a.i - b.i; }).map(function (x) { return x.e; });
+    const view = inner && state.engine ? inner.modelNodes() : null;
+    const run = ctx.frame() && ctx.frame().run;
+    const nodes = entries.map(function (e) {
+      const s = sections[e.key] || (sections[e.key] = { fold: kit.fold({ id: "benchmark.model:" + e.key, class: "bench-model-section" }),
+        own: el("div", { class: "bench-section-own" }), after: el("div", { class: "bench-section-own" }), drawn: null });
+      const state_ = sectionsOf.status(e);
+      const inUse = rank(e) === 0;
+      s.fold.update({ title: e.name, level: state_.level, word: ctx.t("benchmark.status." + state_.word),
+        fact: inUse ? ctx.t("benchmark.section.in_use") : sizeFact(e, ctx) });
+      const c = e.candidate;
+      // A candidate the model row already draws (its tick and blocked line) is not listed a second time.
+      const ownRow = c && !e.rowNode;
+      const note = state.note && state.note.card && (c && (state.note.card === "model-" + c.id)
+        || (e.preview && state.note.card === e.preview.card)) ? state.note : null;
+      const signature = JSON.stringify([c, ownRow, e.result, e.preview, e.variants, state.textsFrom, state.result && state.result.ratings,
+        state.result && state.result.models, locked, note, state.confirm && state.confirm.anchor, run && [run.anchor, run.phase]]);
+      if (s.drawn !== signature) {
+        s.drawn = signature;
+        s.own.replaceChildren();
+        kit.append(s.own, ownRow ? el("ul", { class: "bench-models" }, modelRow(c, ctx, locked, state)) : null);
+        s.after.replaceChildren();
+        kit.append(s.after, [
+          e.variants.length ? el("ul", { class: "bench-models" }, e.variants.map(function (v) { return variantRow(v, state, ctx, locked); })) : null,
+          e.preview ? previewBlock(e.preview, state, ctx, locked) : null,
+          e.result ? candidate(e.result, state, ctx, locked) : null]);
+      }
+      place(s.fold.body, [s.own, e.rowNode, s.after, e.checkNode, e.llamaNode].filter(Boolean));
+      // A question, a run or a click's line inside a closed section opens it: a click is answered in view.
+      const anchor = state.confirm && state.confirm.anchor;
+      const wanted = Array.prototype.slice.call(s.fold.body.querySelectorAll(".run-slot")).some(function (n) {
+        return n.dataset.anchor === anchor || Boolean(run && run.anchor === n.dataset.anchor);
+      });
+      if (wanted || note) { s.fold.reveal(); }
+      return s.fold.node;
+    });
+    place(parts.models, (view ? view.top : []).concat(nodes));
   }
 
   /** The stand-in for the comparison cards: no tool or Python, a failed check, or the first read. */
@@ -1171,11 +1305,18 @@
     // "Try {count} Texts" leads the tab: does the chosen model work, before which one is better. It does not depend
     // on the comparison's data, so it is drawn in every state. Fix: a failed check of that data hid the card.
     parts.tryTexts.hidden = !state.tryTexts;
+    trySection.node.hidden = !state.tryTexts;
+    trySection.update({ title: t("benchmark.sample.title"), fact: t("benchmark.sample.fact") });
+    // A question or run of the sample test opens its section, so the click is answered in view.
+    if (state.confirm && state.confirm.anchor && Array.prototype.slice.call(parts.tryTexts.querySelectorAll(".run-slot"))
+      .some(function (n) { return n.dataset.anchor === state.confirm.anchor; })) {
+      trySection.reveal();
+    }
     redraw("tryTexts", [state.tryTexts, locked], function () { return root.SaropaTryTexts.card(state.tryTexts, ctx, locked, "benchmark"); });
     // The three states with nothing to choose from stand in for the comparison cards only.
     const ready = state.status === "ready";
     parts.status.hidden = ready;
-    [parts.problem, parts.setup, parts.results, advanced.node].forEach(function (node) { node.hidden = !ready; });
+    [parts.problem, parts.models, parts.setup, parts.results, advanced.node].forEach(function (node) { node.hidden = !ready; });
     if (!ready) {
       parts.verdict.hidden = true;
       redraw("status", [state.status, state.prereq, state.failure, ctx.frame() && ctx.frame().rechecking],
@@ -1191,6 +1332,9 @@
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
     drawSetup(state, ctx, locked);
+    drawModels(state, ctx, locked);
+    // The model tools' questions have their slots in the sections just drawn, so they are placed again.
+    if (inner && state.engine) { inner.place(innerCtx); }
     drawVerdict(state, ctx, locked);
     drawResults(state, ctx, locked);
     drawAdvanced(state, ctx, locked);
@@ -1209,7 +1353,8 @@
       // The model rows are the one model list: they ask this screen for each row's Compare tick, its blocked line and the
       // key that redraws the row when either changes (see engines.js modelContent).
       innerCtx = Object.create(ctx, { op: { value: function (op, args) { return ctx.op("engine:" + op, args); } },
-        compareTick: { value: compareTick }, compareNote: { value: compareNote }, compareKey: { value: compareKey } });
+        compareTick: { value: compareTick }, compareNote: { value: compareNote }, compareKey: { value: compareKey },
+        sectionHide: { value: sectionHide } });
       inner = root.SaropaEnginesTab.create("models");
       inner.mount(node, innerCtx);
       holder = el("div", { class: "kit-tab bench-tab" });

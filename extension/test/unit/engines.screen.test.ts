@@ -1464,15 +1464,16 @@ describe("engines screen: the rating n/10 of a model row", () => {
   it("shows n/10 with the (i) sentence, and per-language ratings and sentences in a fold of the same row", () => {
     const { row } = rows();
     const r = row("rated:9b");
-    assert.match(r.textContent, /Rating/);
-    assert.match(r.textContent, /9\.6\/10/);
+    assert.match(r.textContent, /Broken output check/);
+    // One line per language, each fact once; no overall figure beside them.
+    assert.match(r.textContent, /German9\.8\/10 \(164 of 167 texts\)/);
     const info = byClass(r, "bench-info")[0];
     assert.equal(info.getAttribute("title"), SCOPE);
     const fold = byClass(r, "kit-fold").find((e) => e.dataset.fold === "engines.rating:rated:9b")!;
-    assert.equal(byClass(fold, "kit-fold-count")[0].getAttribute("title"), "2 languages");
+    assert.equal(byClass(fold, "kit-fold-count")[0].getAttribute("title"), "2 details");
     assert.match(fold.textContent, /German: placeholders lost in 3 of 167 strings\./);
     // A language under the minimum is gray "not tested", never 0.
-    assert.ok(byClass(fold, "is-untested").some((n) => n.textContent === "not tested"));
+    assert.ok(byClass(r, "is-untested").some((n) => n.textContent === "not tested"));
   });
 
   it("a model with no rating shows gray not tested, says how to get one, and has its button; no warning icon", () => {

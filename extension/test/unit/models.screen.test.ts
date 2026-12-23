@@ -11,6 +11,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
+import { legacyView } from "../../src/checks/kinds/engines";
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { controller as engines } from "../../src/screens/tabs/engines";
 import { llamaView } from "../../src/screens/tabs/enginesLlamacpp";
@@ -69,7 +70,6 @@ const buttons = (root: FakeElement, label: string) => root.findAll((el) => el.ta
 /** The position of a node in the page's document order, to say what stands above what. */
 const orderOf = (screen: FakeElement, node: FakeElement) => screen.findAll(() => true).indexOf(node);
 const section = (screen: FakeElement, name: string) => byClass(screen, "engines-section-" + name)[0];
-const isOpen = (screen: FakeElement, name: string) => byClass(section(screen, name), "kit-fold")[0].hasAttribute("open");
 
 /** The larger model's view (the same status the Engine tests use), with the model's Ollama row. */
 function llamaState() {
@@ -100,7 +100,8 @@ describe("models screen: the model tools around the compare cards", () => {
     const compare = byClass(s.screen, "bench-tab")[0];
     assert.ok(line && compare, "the status line and the compare cards are drawn");
     assert.ok(orderOf(s.screen, line) < orderOf(s.screen, compare), "status line above the compare cards");
-    for (const name of ["models", "checks", "speed", "about"]) {
+    assert.ok(byClass(s.screen, "bench-model-section").length, "one section per model");
+    for (const name of ["speed", "about"]) {
       assert.ok(section(s.screen, name), name + " section");
       assert.ok(orderOf(s.screen, compare) < orderOf(s.screen, section(s.screen, name)), name + " below the compare cards");
     }
@@ -108,8 +109,8 @@ describe("models screen: the model tools around the compare cards", () => {
     assert.equal(byClass(s.screen, "engines-node").length, 0);
     for (const name of ["signin", "online", "folders", "how", "backup"]) { assert.equal(section(s.screen, name), undefined, name + " is Engine's"); }
     assert.equal(byClass(s.screen, "engines-upgrade").length, 1, "the upgrade offer is drawn here");
-    // The model list starts open; Compare is still the screen's one blue button.
-    assert.equal(isOpen(s.screen, "models"), true);
+    // Every model section starts closed; Compare is still the screen's one blue button.
+    assert.ok(byClass(s.screen, "bench-model-section").every((e) => !e.hasAttribute("open")));
     assert.deepEqual(blueButtons(s.screen).map((b) => b.textContent), ["Compare Models"]);
   });
 
@@ -132,17 +133,43 @@ describe("models screen: the model tools around the compare cards", () => {
     const bench = benchState();
     bench.models = bench.models.map((m: { id: string }) => (m.id === "A" ? { ...m, tag } : m));
     const s = show(engine as unknown as Record<string, unknown>, null, bench);
-    const rows = byClass(section(s.screen, "models"), "engines-model");
+    const rows = byClass(s.screen, "engines-model");
     const mine = rows.filter((r) => r.textContent.includes(tag));
     assert.equal(mine.length, 1, "one row for the model");
     const tick = mine[0].findAll((e) => e.tagName === "input" && e.getAttribute("name") === "bench-model");
     assert.equal(tick.length, 1, "the tick is on the model's own row");
     // The compare card no longer lists that candidate a second time.
     const card = byClass(s.screen, "bench-tab")[0];
-    assert.equal(card.findAll((e) => e.tagName === "input" && e.dataset.key === "model-A").length, 0);
+    assert.equal(card.findAll((e) => e.tagName === "input" && e.dataset.key === "model-A").length, 1, "one tick on the whole page");
     tick[0].checked = !tick[0].checked;
     tick[0].dispatch("change");
     assert.deepEqual(s.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "benchmark", op: "model", args: { id: "A", on: !bench.models.find((m: { id: string }) => m.id === "A").selected } });
+  });
+
+  it("merges every alias of one model into one section, and keeps sizes apart", () => {
+    const win = new FakeWindow();
+    runScripts(win, [path.join(DASHBOARD, "js", "screens", "modelSections.js")]);
+    const rules = win.SaropaModelSections as { registry(): { list: unknown[]; add(tag: string | null, name: string | null): unknown };
+      status(e: object): { level: string; word: string }; tie(m: object[]): boolean };
+    const models = rules.registry();
+    const first = models.add("hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M", "Hy-MT3-7B");
+    assert.equal(models.add(null, "Hy-MT3-7B"), first);
+    assert.equal(models.add("Hy-MT3-7B-GGUF:Q4_K_M", null), first);
+    assert.notEqual(models.add("qwen3:8b", "Qwen 3"), models.add("qwen3:14b", "Qwen 3"));
+    assert.equal(models.list.length, 3);
+    // No data is unknown, never good; an unknown fit is not "does not fit".
+    assert.deepEqual({ ...rules.status({ row: { installed: true, fits: null } }) }, { level: "neutral", word: "unknown" });
+  });
+
+  it("a comparison where every model got the same result shows one neutral line that leads to the judging sheets", () => {
+    const bench = benchState();
+    const models = bench.result.models.slice(0, 2).map((m: object) => ({ ...m, broken: 0, good: null, rating: null }));
+    const s = show(engineState("current"), null, { ...bench, result: { ...bench.result, ratings: null, models } });
+    assert.equal((s.screen.textContent.match(/No difference found\./g) || []).length, 1);
+    assert.equal(buttons(s.screen, "Rate meaning with judging sheets").length, 1);
+    const different = [models[0], { ...models[1], broken: 0.5 }];
+    const other = show(engineState("current"), null, { ...bench, result: { ...bench.result, ratings: null, models: different } });
+    assert.ok(!other.screen.textContent.includes("No difference found."));
   });
 
   it("sends the tools' ops under the engine: prefix for this tab, and the compare ops unchanged", () => {
@@ -202,5 +229,14 @@ describe("models screen: every moved question opens in its own card, section ope
   it("a question with no card anywhere still shows at the top, so none is lost", () => {
     const s = show(engineState("download"), { id: "c9", text: "Unplaced?", action: "Do It" });
     assert.equal(byClass(s.screen, "kit-confirm").length, 1);
+  });
+});
+
+describe("models: the graphics card message", () => {
+  it("keeps an unknown fit unknown, so a model with no memory figure is never called too big", () => {
+    const row = (tag: string, fits: boolean | null) => ({ tag, fits, installed: true, is_default: false, vram_need_gb: null, vram_source: "unknown" });
+    const view = legacyView({ ollama: { state: "running", version: null }, card: { total_gb: 8 }, default: { tag: "a", state: "current" },
+      models: [row("hf.co/tencent/Hy-MT3-7B-GGUF:Q4_K_M", null), row("big:70b", false)], model_list: {} } as unknown as Parameters<typeof legacyView>[0], null, null);
+    assert.deepEqual(view.models.map((m) => m.fits), [null, false]);
   });
 });
