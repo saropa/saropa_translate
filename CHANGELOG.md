@@ -35,230 +35,118 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.14.1] - Unreleased
+## [0.15.0] - Unreleased
 
-Fixes the commit check that could stop every commit after an update. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-1)
+Shows the active translation model and picker at the top of a folded Models tab, and fixes the commit check after updates, slow project checks that lost progress at the time limit, background job notifications and paused-run counts, and edge cases in Try, Compare Models and Add Results to Models. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-15-0)
 
 ### Fixed
 
-- The project check, the failed translations report and the AI brief list no longer start from nothing each time on a large project: each text's verdict is saved as it is checked, so a check stopped at its time limit continues where it stopped on the next run. The first check after an update can still pass the limit once.
-- A translate or redo job that was paused and resumed in the background now counts the texts of every part, so its finished notification and result no longer show only the last part or go missing.
-- The notification for a finished or failed background job no longer shows an unfilled `{project}`, empty parentheses or `0 of 0`: a translation shows its project and real counts, a run with nothing to translate shows no notification, and other background work is no longer called a translation.
-- The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
+- The project check, the failed translations report and the AI brief list no longer start from nothing each time on a large project: every finding is saved to the validator record at least every few seconds as texts are judged (emptied when validator code changes, and refreshed on brand-list changes) so a check stopped at its time limit continues where it left off on the next run, and the repeated-word loop check skips its backtracking pattern on texts where no word recurs within three words. The first check after an update can still pass the 10-minute limit once.
+- The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts (`guard <folder> refresh`, only when a newer version changes behavior and changes are allowed, never touching foreign or absent hooks), records naming removed files are skipped, `guard status` and the Finish card report an out-of-date check or missing tool record with **Repair Commit Check**, `guard install` writes a per-user record when a committed hook cannot reach the active data folder, and a refused commit names the record it read and the exact repair command.
+- The finished or failed notification for a background job, the "In between, this ran in this window" notice and the background helper's alerts no longer show an unfilled `{project}`, empty parentheses or `0 of 0`: a translation names its project (or "Translate everything"), leaves out the language parentheses when there are none and reads the real counts across every translate and redo kind, a run with nothing to translate or a finished non-translation job shows no translation notification, and a failed non-translation job names what failed, why and that the log has every step.
+- A translate or redo job paused and resumed in the background now totals the counts of every part, including when Resume is pressed before the paused part finishes closing and when the last part had nothing left to translate, so the finish notification, the window's finish notice and the result card no longer undercount or go missing.
+- A model whose memory need is not known, such as Hy-MT3-7B, is no longer reported as needing more graphics card memory than the PC has.
+- A comparison in which every model gets the same result now shows one neutral line saying no difference was found (because the test only finds broken output) and links to the judging sheets, instead of showing a green OK, a replacement offer per model and an all-zero comparison table outside details.
+- The Models tab no longer says "No other model is downloaded" when other models are on disk, no longer tells an undownloaded model row to "Tick Compare on this row" (it now says to download the model first, with **Download**), keeps a fix button on the missing larger-model warning, and no longer says "in use" twice on an open model row.
 - `run --per-language N` no longer sends more than N texts in a language: texts held from an earlier run and sent after all now count against the cap, so a run without `--preview` writes no more than was asked for.
 - A **Try** refused because another run holds the graphics card no longer replaces the earlier result with every language marked as stopped.
 - **Compare with** the model in use now asks and counts with the number of sample texts really sent: one language gets 60 texts at most, not 100.
 - A language cut off by a stopped Try now says how to run it again.
 - Messages that named screens under Setup now name the real ones under This PC (Engine, Models, PC Settings, Background Helper, Projects), and their links open them.
-- A model whose memory need is not known, such as Hy-MT3-7B, is no longer reported as needing more graphics card memory than the PC has.
-- A comparison in which every model gets the same result now says no difference was found and links to the judging sheets, instead of showing a pass and a replacement offer for each model.
-- Pressing **Add Results to Models** no longer removes the Undo of the previous import when nothing new is stored; only a new stored import replaces it.
+- Pressing **Add Results to Models** no longer removes the Undo of the previous import when nothing is new, the preview fails or the prompt is declined: each import writes its own record of added rows so a failed store cannot corrupt the earlier Undo, and pressing Undo clears any "already on the Models page" note from the card.
 - `engines trial` without the go-ahead is now refused before it asks the model server anything, also when the models to compare are not named.
-- An open model on the Models tab no longer says "in use" twice.
-- The Models tab no longer says no other model is downloaded while others are, and a model that is not downloaded says to download it first instead of to tick Compare.
 
 ### Updated
 
-- The Models tab shows one collapsed section per model with its status, holding its downloads, fit check, rating, comparison result, license and actions.
-- Ratings show one line per language and call a full score "no broken output"; repeated counts and notes moved into closed details.
-- The Models tab starts with "Translating with" and the model's name, with a drop-down to change it and switch back; the model in use leads the list and is highlighted.
-- Everything about testing models is in one closed section, "Test for broken output", below the model list, and an unknown size is said inside the model's section only.
+- The Models tab now starts with **Translating with: {model}** in heading-size text (read from the setting translation uses, noting any project override or offering the fix when no downloaded model is ready), paired with a **Change model** selector for downloaded usable models and inline **Go Back** Undo; the model in use stands first in the list with an accented **In use** tag.
+- The Models tab groups every model into one collapsed section (merging aliases by model ID, keeping open sections across refreshes, fitting narrow panels without sideways scrolling, and moving "Size unknown" inside the expanded view) holding its downloads, sizes, fit and speed check, rating, comparison result, license and actions, and folds all comparison, full-size and judging-sheet tools below the list into one collapsed **Test for broken output** section (replacing "Which model should translate?", staying visible while a test runs, and opening when linked).
+- Ratings show one line per language (such as `German: 10/10 (40 of 40 texts)`) and call a full score "no broken output"; repeated counts, memory windows, whitespace-repair notes and measured dates moved into closed details.
 
 ### Internal
 
-- Tests now show that a Try leaves the cache folder and the measured model sizes unchanged, and that runs, previews, trials and both benchmarks are refused without the go-ahead.
+- Validator memo (`hub/validate/memo.py`): `FullMemo` stores both hard and soft findings in a `full` table alongside `hard`, flushes every 20,000 rows or 5 seconds with a 64 MB SQLite page cache so random-hash inserts avoid disk read storms, refreshes cached context keys on `brand_list.generation` or after 1 second (`test_validate_memo.py`), and archives the verified package-step report for `engines.density`, `engines.screen` and `style.guards` (`b097cb53`).
+- Tests now prove that a Try leaves the project, cache folder, measured model sizes, default settings folder and rating store unchanged on pass, fail, refused load and stop, and that `run`, `run --preview`, `engines trial` (with or without model tags), `bench_run` and `bench_speed` are refused without the go-ahead before contacting any model server.
 
 ---
 
-## [0.14.0] - 2026-12-22
+## [0.14.0] - 2026-12-23
 
-Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
+Adds Try 5 Texts across every project language, gives every model test on Models one clear name, adds headless helper commands and `--json` output across the command line, and fixes stalled checks, false script findings and blocked helper queues. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)
 
 ### Added
 
-- **Try {count} Texts** on Translate (in This run) and on Models translates 5 or 20 texts in every language of the project and reports per language whether it works, with the next step; nothing is saved, and the checks find broken output, not wrong meaning (command: `try <project>`).
+- **Try {count} Texts** on Translate (in This run) and on Models translates 5 or 20 texts in every language of the project and reports per language whether it works, with the next step and a link to **Check Meaning in Problems** (the checks find broken output, not wrong meaning); nothing is saved, and the Try controls stay disabled while a run is active (command: `try <project>`).
+- **Compare Models** with this project's texts can do **All languages** at once (the default): a few texts of each, shown per language; the command line has `run --per-language N`.
+- **Compare with** the model in use now stands under Compare Models, with a choice of 20, 50 or 100 sample texts and of languages.
 - Command line: `daemon jobs` (list, show, pause, resume, cancel, kill, set-priority, run-now, reorder, cancel-stuck, cancel-idle, resume-line), `daemon logs` (list, show a job's log, helper record) and `daemon proposals` (list, accept, reject) drive the running helper headless with `--json`, stable exit codes and no prompts; actions that end a job or proposal for good need `--yes`.
+- Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
 - Every Open Log, Open Report, Open File and Open Folder button on the screens, in the notifications and in the sidebar menus now has an icon-only Copy Path button joined to it that puts the same absolute path on the clipboard, swaps its icon to a check and says "Copied" to screen readers (or the card's own line when the click redraws it).
 - Problems tab: Keep All as They Are on the English-left, unreadable and short-label groups (one language or all) keeps every listed text as it is in one click, with Undo in the same card and no dialog; the CLI is `findings accept --all --kind english_left|garbage|short_label`.
 - The "ARB files with CRLF line endings" finding now has a Normalize Line Endings button on the Issues screen: one click rewrites every CRLF ARB file it counts with LF (byte order mark and all other bytes kept), keeps a backup, shows Undo in the same card, and reports the file count with a link to each file.
-- Command line: every `translate.py` subcommand and every `daemon` command now takes `--json` and prints one document on stdout (`ok`, `command`, `exit_code`, `data`, `error` with what, why, fix and absolute paths) while the text for people goes to stderr; commands that already had their own `--json` keep their shape, and one exit-code table (0 ok, 1 refused, 2 usage, 3 already running, 4 no helper, 5 not found, 6 needs --yes, 7 no go-ahead) is shared by all of them.
-- Extension opens message link targets through the URI handler.
-- Dashboard messages link to the tab, log or file they name.
-- Shared link marker module and en catalogs so messages carry clickable targets.
-- One-click Normalize Line Endings fix for the ARB CRLF finding.
-- Publish.py installs extension node_modules itself when missing or stale.
-- Publish.py installs extension node_modules itself when missing or stale.
-- One --json envelope and exit-code table for every subcommand.
-- Daemon jobs, logs and proposals commands drive the running helper headless.
-- Run the fast static guards in the pre-commit hook and build.py check.
-- Explain a stopped check once, keep Problems tab and panel in step, add Keep All for a rule code.
-- Make the Copy Path pair one joined control with an icon-only twin.
-- Add Copy Path beside every Open Log, Open File and Open Folder action.
-- Quiet row buttons, Activity row layout and no repeated status detail.
-- Runs send Index-Translate-9B and Hy-MT models the format they were rated in, from one shared profile.
-- Show check ratings n/10 on Models, Engine and Compare Models, with the paired comparison, windows and Add Ratings to Models.
-- Model rows carry the measured check rating, quality-import and quality-undo answer in JSON, the report names each model's window.
-- Check ratings n/10 per model and language with a paired comparison against the default.
-- Quality store accepts the check rating metric with a null value under 40 strings.
-- Bench_rescore applies the whitespace and line-break repair to stored answers.
-- List every kind of log, end each terminal command with its log path, use the 12-hour clock in logs.
-- Job rows and run logs give reasons with numbers; held line and parked strings name what happened.
-- Wait lines every minute with numbers, the limit, the holder and what ends the wait.
-- Name who holds the graphics card lock and stop the helper leaking it.
-- Repair edge whitespace and line-break form on every engine answer before validation.
-- A Try result links to **Check Meaning in Problems**, since the checks do not judge meaning.
-**Compare Models** with this project's texts can do **All languages** at once (the default): a few texts of each, shown per language; the command line has `run --per-language N`.
-**Compare with** the model in use now stands under Compare Models, with a choice of 20, 50 or 100 sample texts and of languages.
-- One name for each model test.
-- Add Try {count} Texts to Translate and Models.
-- Add the try subcommand, a few texts in every language with nothing saved.
-- Update scripts (204 files).
 
 ### Fixed
-- A model with no rating on Models no longer repeats a Compare link on its row, so the list shows fewer controls.
-- Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
-- Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
-- A `--json` command whose output is piped to a program that has already closed, or that runs with no output at all, now ends without an error dump and with an exit code that tells the result, and stray buffered text no longer lands on stdout beside the JSON document.
 
+- Models keeps the Try card when the comparison data cannot be read or is still being read, and after **Stop** a Try shows the texts of the languages that finished instead of their verdicts alone.
+- An unrated model on Models now keeps **Go to Compare Models** in its row menu (moving to the button that rates it) instead of repeating a Compare link inline on the row, keeping the list within six controls.
+- Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
+- A text made only of placeholders and unit symbols, such as "{count} ms", is no longer held as an English copy; a translation that matches the English and was accepted is no longer lost (and held on the next run) when a run stops before writing it; and a sentence of a longer text is no longer left in English just because that sentence has fewer than three words.
+- Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
+- `--json` now keeps stdout to exactly one JSON document even when piped to a closed program, run with no stdout, or buffered: output from child processes and raw writes to file descriptor 1 go to stderr, `daemon serve --json` prints its envelope as soon as the helper is up (then exits with the helper's code), the log tail no longer drops a line at a read-chunk boundary, and a lost document exits without an error dump with a code that tells the result.
 - The Models tab no longer lists a llama.cpp model that is not downloaded under "Downloaded" (it counted as downloaded whenever the program was ready; now at least one size must be on disk), and each size row reads "UD-IQ4_XS (Best)" with a "18.8 GB memory" pill, a single warning marker whose tooltip says what to do when memory is short, and no "Not downloaded" text beside its Download button.
+- A size row's slow-memory warning on the Models tab now shows its fix in the row: a "Use a smaller size" button for the largest smaller size on this PC that fits the free memory, or, when none does but a smaller size that fits is not downloaded yet, a "Download a smaller size" button that names the size and its download size (it only offers the download, never starts one), or a plain sentence with Check Again when nothing smaller fits; the tooltip keeps only the numbers.
 - The pre-commit guards no longer crash with a missing-file error when a commit is made from a linked git worktree; they export the staged files the same way as in the main checkout.
-- The helper no longer holds jobs behind python.exe, py.exe or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
-- `--json` now keeps stdout to exactly one JSON document: output from child processes and raw writes to file descriptor 1 goes to stderr, `daemon serve --json` prints its envelope as soon as the helper is up (then exits with the helper's code), and the log tail no longer drops a line at a read-chunk boundary.
+- The helper no longer holds jobs behind `python.exe`, `py.exe` or a busy-looking PC for ever, and no longer stops a running job at 7.8 GB free: a build or PC-in-use wait now ends by itself after 5 minutes even when the readings flip, Run Now skips both waits, a started job pauses only below 5 GB free (60% of the start threshold), and each wait says what it waits for and how to clear it.
+- The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (`tsc`, `vsce`, `jest`, `webpack`'s command line, `npm publish --tag dev`, `npm run build -w`, `jest -w 4`, tools started after `node --require` and similar) count, Claude Code, language servers and watchers (`jest --watchAll`, `npm run watch:ts`, `run dev:server`, `esbuild --watch=forever`) are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - Make Judging Sheets no longer writes an empty or English-less sheet and calls it ready: a comparison with no finished answers, only empty answers, or run with a different test set now stops with a plain message (what is missing, a link to This PC > Models to run or pick it), and empty answers are left off the sheet.
 - The Models tab's Go Back button now has a sentence above it saying which model is the default now, that Make Default changed it from the earlier one, and what Go Back does, instead of the bare "Go Back to Qwen 3.5, 9B".
 - The Models tab now shows a rating on the larger model's card too (its Ollama row skipped it, so the main model never showed a rating); a model with none says to tick Compare on one of its sizes and press Compare.
 - Models tab: a model on this PC that fits the graphics card now has a visible Use This Model button on its row (the choice was only in the hidden "..." menu, so clicking a model chose nothing), and the Translate screen's "choose a smaller model" lines link to the Models tab where it is chosen.
 - Models: Use This Model and Make Default on a model row now say "Default is now ..." with Undo in the row's own card (the model table or the larger model's card); before, the notice appeared only at the top of the page, far from the button, so the click looked like it did nothing.
+- Models: pressing Compare no longer ends in "could not be counted" while a translation or another model run is going; the request count loads no model, so it is no longer treated as a second model run.
+- The automatic model pick and the newer-model offer now fit a model to the card memory a load can really get (total minus the desktop's 1 GB and the 0.5 GB load headroom) instead of the card's total, so a model the load would refuse as too big is no longer recommended.
 - The Problems window no longer floods with about 20,000 false "wrong script" findings: Greek, Bulgarian and Tamil were checked as Latin-script languages, so every correct text was flagged; they are now judged by their own script. Each file also lists at most 25 entries (most severe first) with identical entries merged, and the rest become one entry that names the causes by rule and points to the Problems screen to review and fix them together.
-- The helper's job queue no longer waits for every `node.exe` on the PC: only real builds, tests and publishes (tsc, vsce, jest, npm run/publish and similar) count, Claude Code and language servers are ignored, the wait names the process and how to clear it, and a busy block ends by itself after 5 minutes.
 - The helper no longer prints a `ConnectionAbortedError` traceback in its log when a dashboard tab closes or reloads mid-response; the response is dropped quietly and the server keeps running.
 - Finished jobs in Activity no longer print a detail line that only repeats the status chip (such as "finished" under Done); real detail like a failure's cause still shows.
-- The Done, Failed and other status chips in Activity rows now sit on the same center line as the title and "Started by" words instead of raised like a superscript.
-- Open Log and the other row controls in Activity now sit on the same line as the title and status, trailing the row, for running, waiting and finished jobs alike; a narrow sidebar wraps them below.
+- The Done, Failed and other status chips in Activity rows now sit on the same center line as the title and "Started by" words instead of raised like a superscript, and Open Log and the other row controls sit on the same line trailing the row (wrapping below in a narrow sidebar).
+- Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
+- The Activity memory-database repair lines now name the file (`tm.sqlite`), say the service changed nothing, and say to put a good copy back in the folder it was in, instead of pointing at the data folder (the database can live in another folder).
 - A failed project check is now explained in the Files card itself (what failed, why, Open Log, Check Again) instead of pointing at the Translate tab, and failure logs now carry the command, folder, child process id, exit code or signal, duration, last progress step and last 20 stderr lines, with time zones on every stamp, repeats summarized as "x N (first, last)", job logs that keep one progress line every 2 seconds, and the helper's start and end lines naming both process ids.
+- A stopped project check now says what failed, why and what to do (no more translation-run wording or "Press the button again"), the Failed texts and AI brief cards show their own reason once instead of "could not be made: <same sentence>" and say "Try Again" instead of "Refresh", and Open Log, Copy Path and Try Again stay together on one row.
+- The Problems tab and the VS Code Problems panel now list the same findings after a failed check (both show the last good rows, or both are empty), the card says the rows are from an earlier check, and one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
 - Translate runs no longer park nearly every string whose answer equals the English: invariant texts (`x{multiplier}`, codes) and listed brands are accepted, a word or two in a Latin-script language (Standard, Messenger, Alex Morgan) is accepted when two separate asks return it and is remembered in `echoes.jsonl` so later runs and the write gate do not ask again, sentences and non-Latin languages still park, and a "format" park now names its failing problem in the park row and the job note.
-- A stopped project check now says what failed, why and what to do (no more translation-run wording or "Press the button again"), the Failed texts and AI brief cards show their own reason once instead of "could not be made: <same sentence>", and Open Log, Copy Path and Try Again stay together on one row.
-- The Problems tab and the VS Code Problems panel now list the same findings after a failed check (both show the last good rows, or both are empty) and the card says the rows are from an earlier check.
-- The plural-forms scan of a big project (contacts, 33 files) no longer spends most of its time asking the disk for the brand list on every one of 28,000 texts; it asks once a second, so the scan is about 2.4 times faster and no longer stalls behind busy disks until the check limit.
-- Fullwidth punctuation (the CJK comma, brackets and full stop) in non-CJK translations is now found by the new `script.fullwidth_punct` check and replaced with the ordinary marks and spacing by the `normalize_fullwidth_punct` rule repair, with backup and Undo like the other rule repairs; it cleared the 18 values in the Bengali, Bulgarian, Greek and Hindi catalogs that blocked the commit hook.
-- Messages that point to another screen or to the log now carry a real link to that place (Problems, Translate, Review, Activity, Languages and the other Setup and This PC pages, the last run log) on screens, in notifications and in sidebar and status bar tooltips, instead of naming it in plain words; each string marks the link in its own words as `[words](tab:id)` or `[words](log:last)`.
-- The Problems check no longer stalls on one slow language file: the plural-forms scan gives each file 30 seconds, skips a file that passes it and checks the others, shows "Reading <file>, text <key>: done of total texts (percent), seconds" while it works so a stall names the file and text, and the Doubled plural forms card lists each skipped file with Open File, the text it stopped in and Try Again.
-- The VS Code Problems panel now says how old its entries are when the newest check did not finish: one note on the English file reads "These problems are from the check at 3:41 PM, 12 minutes ago" and opens the Problems screen, where Try Again is.
-- Models: pressing Compare no longer ends in "could not be counted" while a translation or another model run is going; the request count loads no model, so it is no longer treated as a second model run.
-- The plural-forms scan's 30-second bound per file can no longer fail the whole check: a file stuck in one text is now read in its own worker and abandoned on timeout (no exception is injected into the scan any more), so a timeout landing just as a file finishes keeps that file's result and the other files are still checked.
-- A change to the brand list settings made in the same process (settings store, brand editor, project override) is now seen by the very next parse instead of after the one-second stat window.
-- The stopped-check sentences for the Failed texts and AI brief cards now say "Try Again", the name of the button on those cards, instead of "Refresh".
-- The plural-forms scan leaves at most 3 stuck file readers running: after that it stops starting files and lists the rest as "Not checked" with Open File and Try Again in the same card, each abandoned reader is written to the run's log with its file and seconds, and the card says each file gets 30 seconds.
+- The plural-forms scan of a big project (contacts, 33 files) no longer asks the disk for the brand list on every one of 28,000 texts (it asks once a second, about 2.4 times faster, while an in-process brand-list change is still seen by the very next parse), gives each file 30 seconds in its own worker without failing the whole check on timeout, leaves at most 3 stuck file readers running before listing the rest as "Not checked" with Open File and Try Again, and shows per-text reading progress while it works.
+- Fullwidth punctuation (the CJK comma, brackets and full stop), fullwidth letters and digits, and a fullwidth colon between digits (`10：30` to `:` with no space) in non-CJK translations are now found by the new `script.fullwidth_punct` check and repaired by `normalize_fullwidth_punct` with backup and Undo, clearing the 18 values in the Bengali, Bulgarian, Greek and Hindi catalogs that blocked the commit hook; the key scan also reads `_t(` calls.
+- Messages that point to another screen, section ("above", "below", "the Ollama step", a menu path), project, file or log now carry a real link to that place across screens, notifications, tooltips, Problems-panel entries, finish-details rows and Python terminal/report output; `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` open in the extension, and "Open the log" in error toasts and failure cards opens that failure's own log rather than the newest one.
 - Keep All now copies `protected.jsonl` into a run backup before writing (the same whole-file backup the manifest write uses) and returns its `backup_run`, so `restore <project> --run ID --apply` can put the file back; if the copy cannot be made nothing is kept and the card says why.
 - The pre-commit locale gate now scans only the catalogs staged in the commit (`check_locale_garbage.py --files`), so an old finding in a file the commit never touched no longer blocks unrelated commits.
 - Copy Path no longer shows "Copied" when no message reached the extension, a second click no longer has its check mark reset early by the first click's timer, each Copy Path button names the file it copies for screen readers, and Copy Path beside Open Folder in Logs now says in its card when no log was chosen.
-- Activity now says what to do for its warnings: a failed job with no log says to start it again from its screen, and the memory states "refused", "writes stopped" and "failed" carry a sentence and an Open Background Helper button; a stopped run bar is plain information, a failed run bar with no fix or log says to press the same button again, and a too-long Issues note says to shorten it and press Save Note again.
 - ARB files are now always written with LF line endings: the ARB writer no longer keeps CRLF from an existing file or English template, the tool's JSON writer no longer adds CRLF on Windows, and a new `arb.crlf_line_endings` check lists CRLF ARB files per folder with the fix beside it.
-- A size row's slow-memory warning on the Models tab now shows its fix in the row: a "Use a smaller size" button for the largest smaller size on this PC that fits the free memory, or, when none does but a smaller size that fits is not downloaded yet, a "Download a smaller size" button that names the size and its download size (it only offers the download, never starts one), or a plain sentence with Check Again when nothing smaller fits; the tooltip keeps only the numbers.
-- Every Python message that points to a screen, the log or a file now carries a link: clickable in a terminal, a Markdown link in written reports, and the full address in plain text and log files; the log line and printed paths are hyperlinks in a terminal.
-- Messages that say above, below, "the Ollama step" or name a menu path now link to and scroll to that place, and Problems-panel entries, finish-details rows and messages about another project link to their place.
-- "Open the log" in error toasts and failure cards now opens that failure's own log, not the newest one.
-- `vscode://saropa.saropa-translate/openScreen/<id>` and `/openLastLog` links now open in the extension (the manifest activates on `onUri`, and the handler serves both paths).
-- Check failures no longer show an exit code ("its command failed" with the log linked), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
-- Fullwidth check and repair: fullwidth letters and digits now get their ASCII fix (no finding without a fix), and a fullwidth colon between digits (`10：30`) maps to `:` with no space; the key scan also reads `_t(` calls
+- Check failures and failed commands' JSON `what` lines no longer show an exit code in the user-facing sentence ("its command failed" with the log linked; the number stays in `exit_code` and the check log reads "stopped with an error (code N)"), and the daemon `--json` option help says "with the reason" instead of "with the exit code".
 - "The Saropa Translate tool files are not on this PC." on Review, a paused run's bar and a refused Start Ollama now has a Choose Tool Folder button in the same card (it opens the folder picker; nothing is installed).
-- The Activity memory-database repair lines now name the file (`tm.sqlite`), say the service changed nothing, and say to put a good copy back in the folder it was in, instead of pointing at the data folder (the database can live in another folder).
-- A failed command's JSON `what` line no longer prints "exit code" in English ("'x' did not finish."); the number stays in `exit_code`, and the check log line reads "stopped with an error (code N)".
-- A text made only of placeholders and unit symbols, such as "{count} ms", is no longer held as an English copy.
-- A translation that matches the English and was accepted is no longer lost, and held on the next run, when a run stops before writing it.
-- A sentence of a longer text is no longer left in English just because that sentence has fewer than three words.
-- The background helper now waits for builds it missed (webpack's command line, `npm publish --tag dev`, `npm run build -w`, `jest -w 4`, tools started after `node --require`) and no longer waits for watchers it took for builds (`jest --watchAll`, `npm run watch:ts`, `run dev:server`, `esbuild --watch=forever`).
-- The Review notice "Runs are off while the screens show sample data" now says what to do and where: close the window and open the editor again without the `SAROPA_SCREEN_FIXTURE` environment variable (sample mode has no in-app switch, so no button can clear it). The paused bar and the run bar use the same sentence.
-- `engines --help` shows a sentence for `data-root` instead of the raw key `engines.data_root.help`
-- Keep --json stdout to one document when stdout is closed, absent or buffered.
-- Unit-only texts, pending echo acceptances and the short-text echo rule.
-- Judge node builds by tool and package, and read watch flags per tool.
-- Key scan reads _t( calls and data-root has a help sentence.
-- Sample-data refusal says what to do and where.
-- Closing fixes for plain error words, missing-tool fix button, quiet run bar and Copy Path guards.
-- --json keeps stdout to exactly one JSON document.
-- Copy Path is icon-only in Problems report cards too, with a guard against text labels.
-- Fullwidth letters and digits get their ASCII fix.
-- Busy-build and PC-in-use waits no longer end early or show the wrong time.
-- Identical-English acceptance needs the two-ask rule for short real words.
-- Pre-commit guards work from a linked worktree.
-- Whole-file ARB line-ending preview shows no line number; pin write gate and writesLocales.
-- Write ARB files with LF only and flag CRLF ARB files.
-- Quiet buttons for row openers and adjacent links, a next step for every warning, Copy Path tests.
-- Models tab groups a model as Downloaded only when a size is on disk, and size rows show code with quality suffix, memory pill and one warning marker.
-- Quiet buttons for row openers and adjacent links, a next step for every warning, Copy Path tests.
-- Cap leaked plural scan workers, back up protected.jsonl before Keep All, and test the Problems screen model.
-- Show the Make Default notice in the card of the click on Models.
-- Static guards judge staged content, stage repairs as their own hunk, and self-heal renamed commands, config positions and new contract fixtures.
-- Static guards judge staged content, stage repairs as their own hunk, and self-heal renamed commands, config positions and new contract fixtures.
-- Compare's request count is no longer refused as a second model run.
-- A model on the Models tab can be chosen from its row, and the smaller-model lines link there.
-- Show the rating on the larger model's card on the Models tab.
-- Models tab Go Back says what it goes back from and why.
-- Judging sheets refuse runs with nothing to judge.
-- Make the plural scan's per-file time bound race-free, clear the brand stamp on in-process writes.
-- Copy Path reports only a real copy, keeps its check for a full window and names its file.
-- Every message that points elsewhere links to that place.
-- Bound the plural scan per file, report per-text progress, show the age of held Problems panel entries.
-- Stop the helper admission gates blocking jobs for ever.
-- Stop unrelated node.exe processes blocking the helper queue.
-- Replace fullwidth punctuation in non-CJK translations with a rule repair.
-- Stop the brand-list stat storm that slowed the plural scan on busy disks.
-- Accept valid identical answers instead of parking nearly every string.
-- Explain a failed project check in its own card and log enough to debug every failed child.
-- Stop the Problems window flood: judge Greek, Bulgarian and Tamil by their own script and cap each file's entries.
-- Pick and offer models by the card memory a load can really get, not the card total.
-- Pre-commit locale-garbage check scans only the staged catalogs.
-- Run heavy project checks one at a time, back off after a timeout, and show progress in the unused scan.
-- Run heavy project checks one at a time, back off after a timeout, and show progress in the unused scan.
-- Stop sending --i-said-run-it to engine trial jobs.
-- Drop helper responses quietly when the dashboard client disconnects.
-- List Activity after Translate in the sidebar, matching the screen tabs.
-- Guard Add Ratings to Models as a stepped action; align stale tests with current behavior.
-- Status bar item shows only its icon in every state.
-- GPU holder cleanup never deletes a new holder's record, status beat reads the queue under its lock.
-- Stamp profiled models' prompt version and share the edge-space line between hub and benchmark.
-- Report the real count of answers that passed before the automatic repair, and two helper error paths.
-- An installed default with no memory figure in the model list shows current, not unknown.
-- Name the real cause when a terminal command could not queue its job.
-- Keep status.json current during a run and say how old it is in daemon status.
-- After **Stop**, a Try shows the texts of the languages that finished, not their verdicts alone.
-- Models keeps the Try card when the comparison data cannot be read or is still being read.
-- An unrated model's menu on Models has **Go to Compare Models**, which moves to the button that rates it.
-- Keep the Try card, its texts and the way to Compare.
-- Keep the Models list within six controls.
-- Hold the Try Texts controls during a run.
+- The Review notice "Runs are off while the screens show sample data" (and the paused bar and run bar) now says what to do and where: close the window and open the editor again without the `SAROPA_SCREEN_FIXTURE` environment variable.
+- `engines --help` shows a sentence for `data-root` instead of the raw key `engines.data_root.help`.
 
 ### Updated
 
+- The model tests have one name each: **Compare Models**, **Compare with** (the model in use), **Rate Models in Every Language** (in Advanced), **Time Settings**, **Time One at a Time**, **Count Requests**, **Check This Model** (under **Fit and speed on this PC**) and **Rate meaning yourself**; the sections are **Speed** and **Fit and speed on this PC**, and command titles, tooltips and walkthrough text now use the Models screen names instead of Engine.
+- **Show Scores on Engine** and **Add Ratings to Models** are now one button, **Add Results to Models**, with one preview and one Undo covering both result files (measured scores and check ratings) all-or-nothing.
+- Round 1 check ratings imported for `qwen3.5:9b`, `Index-Translate-9B` and `Hy-MT3-7B`.
 - `docs/ENGINES_CLI.md` is now `docs/CLI_REFERENCE.md` and covers the whole command line: the `saropa-cli.v1` `--json` envelope and exit-code table, `daemon jobs|logs|proposals`, extension commands with a CLI equivalent, remote-operation facts, the benchmark commands and a "Testing it" section of commands that need no model and no helper.
-- `publish.py` now installs `extension/node_modules` itself before the checks, tests and package when it is missing, empty, older than `package.json` or `package-lock.json`, or lacks tsc or vsce: `npm ci` with a lock file, else `npm install`, skipped when current, and a failure says what failed, why and what to do with the folder and log as links.
-- Actions in rows, group headers and the header status line (Open Log, Pause, Stop, Resume, Show in Folder, open-file lists) are now quiet buttons with an icon, foreground text and a toolbar hover fill instead of adjacent link-colored words; prose links and Show/Hide toggles stay links.
-- File openers in rows (Problems, Review, Issues, Languages, Overview, Translate), adjacent links in the Overview causes, the run bar, the guided Problems flow, Website language rows and Problems > Missing are now quiet or gray buttons with an icon instead of text links; toggles and lone navigation links stay links.
+- `publish.py` now installs `extension/node_modules` itself before the checks, tests and package when it is missing, empty, older than `package.json` or `package-lock.json`, or lacks `tsc` or `vsce`: `npm ci` with a lock file, else `npm install`, skipped when current, and a failure says what failed, why and what to do with the folder and log as links.
+- Actions in rows, group headers, the header status line, the run bar and the Translate folder-opener line, along with file openers in rows and adjacent links on Overview, Problems, Review, Issues, Languages and Website, are now quiet or gray buttons with an icon, foreground text and a toolbar hover fill instead of link-colored words or gray boxed buttons; prose links, lone navigation links and Show/Hide toggles stay links.
 - Copy Path is now an icon-only button on every screen, including the Problems report paths that still showed a text label; its name moved into the tooltip and screen-reader label, and the check or cross icon still says whether the path was copied.
-- The run bar's buttons (Open Log, Show in Activity, the fix) and the folder-opener line on Translate are now quiet buttons like the rows, not gray boxed buttons.
-- V0.13.0.
-- Import round 1 check ratings for qwen3.5:9b, Index-Translate-9B and Hy-MT3-7B.
-The model tests have one name each: **Compare Models**, **Compare with** (the model in use), **Rate Models in Every Language** (in Advanced), **Time Settings**, **Time One at a Time**, **Count Requests** and **Rate meaning yourself**; the sections are **Speed** and **Fit and speed on this PC**.
-**Show Scores on Engine** and **Add Ratings to Models** are one button, **Add Results to Models**, with one preview and one Undo for both result files.
 
 ### Internal
 
+- `models quality-import` takes several files as one all-or-nothing import and `--added FILE` records what it added for `quality-undo`; `engines status` carries `trial_locales`.
 - The package step (`build.py package`, so publish too) and `build.py test` (so publish's Tests only too) regenerate the extension's English string bundle before the extension tests and say whether it was current or refreshed; publish commits it with the release files, so a stale bundle no longer stops a release.
 - The runs of one Compare Models confirm moved into their own `stepped()` function, which the multi-step guard test requires; behavior is unchanged.
-- The pre-commit hook and `build.py check` now run the fast static guards that used to fail only at publish (direct catalog write, drive path in shipped code, literal language list, report text, command and README tables, config resources, settings fixture, contract fixtures, CHANGELOG text) through `scripts/.shared/hooks/static_guards.py`; a failure with a mechanical fix (README table, config resource, settings fixture, contract fixture name) is repaired, re-checked and staged by path, with a backup and `--undo`.
-- The style guard now expects the row rule to use the foreground color and toolbar hover (not the link color), and style guide 5.2 documents the quiet button tier and the links-versus-quiet-buttons rules.
+- The pre-commit hook and `build.py check` now run the fast static guards that used to fail only at publish (direct catalog write, drive path in shipped code, literal language list, report text, command and README tables, config resources, settings fixture, contract fixtures, CHANGELOG text) through `scripts/.shared/hooks/static_guards.py`, judging the staged index rather than the working folder and staging mechanical self-repairs as their own hunk with a backup and `--undo` (`test_static_guards.py`).
+- The style guard now expects row actions to use the foreground color and toolbar hover (documented in style guide 5.2) and fails any screen file that builds its own Copy Path control instead of using `kit.button({ copyPath: true })` or `kit.fixButton({ isPath: true })`; `screens.kit` pins the check/cross swap and `screens.host` pins the missing-tool fix and link markup.
 - Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
-- Project checks no longer hit the 10-minute limit over and over: the project, failed-texts, handover and review checks now run one at a time instead of up to nine together, a check that times out waits 5 minutes (doubling to an hour) before focus, timers or file changes start it again while Refresh still runs it at once, its failure card says what failed, why and what to do with the log to open, the unused-text scan counts repeated places in constant time, and it prints a progress line per resource so a stall shows where it is.
-- The automatic model pick and the newer-model offer now fit a model to the card memory a load can really get (total minus the desktop's 1 GB and the 0.5 GB load headroom) instead of the card's total, so a model the load would refuse as too big is no longer recommended
-- A check that hits the watchdog limit now writes the "Last step reached" line to its log, as a single-command timeout does.
-- Keep All tests (`test_keep_all_kind.py`), brand-list stamp window tests and watchdog and failure-reason tests (`checks.watchdog`, `checks.failure_reason`) cover the new behavior.
-- Per-file time bound and skipped-file tests (`test_plural_forms_budget.py`) and held-entry age tests (`problemsPanel.test`, `problems.controller.test`) cover the new behavior; the multi-root folder mismatch was traced through 12 code paths and no path mixes folders, so it stays unproven.
-- The static guards in the pre-commit hook now judge the staged files (an export of the index) instead of the working folder, stage a self-repair as its own hunk so unstaged edits stay unstaged, keep a renamed command's README wording, place new config resources by the file's own order, and create the Fixtures entry and catalog key for a new contract fixture (`test_static_guards.py`).
-- The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
-- The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
-- `style.guards` now fails a screen file that builds its own Copy Path control (twin classes, the icon-only helper, a text label) instead of using `kit.button({ copyPath: true })` or `kit.fixButton({ isPath: true })`; `screens.kit` pins the check and cross swap of the newest-repair-log Copy Path on Overview and Problems; `screens.host` pins the missing-tool fix and its link-markup assertion was brought in line with the code.
-`models quality-import` takes several files as one all-or-nothing import and `--added FILE` records what it added for `quality-undo`; `engines status` carries `trial_locales`.
+- Project checks no longer hit the 10-minute limit over and over: the project, failed-texts, handover and review checks now run one at a time instead of up to nine together, a check that times out writes "Last step reached" to its log and waits 5 minutes (doubling to an hour) before focus, timers or file changes start it again while Refresh still runs it at once, and the unused-text scan counts repeated places in constant time with a progress line per resource.
+- The preview of the ARB line-ending fix lists each file without a made-up "line 1" (`issues-fix.v1` `line` is `null`), the Issues tab list of translation-writing fixes is generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`translationFileFixes.generated.ts`, checked and regenerated by `build.py check`), and tests pin the write gate on protected/unregistered projects.
+- New tests cover Keep All (`test_keep_all_kind.py`), the brand-list stamp window, check watchdog and failure reasons (`checks.watchdog`, `checks.failure_reason`), the plural-forms per-file time bound and skipped files (`test_plural_forms_budget.py`), and held-entry ages (`problemsPanel.test`, `problems.controller.test`).
 
 ---
 

@@ -1,0 +1,154 @@
+{
+  "kit": {
+    "approval": {
+      "allowing": "अनुमति दे रहा है...",
+      "button": "परिवर्तनों की अनुमति दें",
+      "read_only": "Saropa Translate इस प्रोजेक्ट को कभी नहीं बदलता है।",
+      "text": "इस प्रोजेक्ट की अनुवाद फ़ाइलों में किए गए बदलाव अभी तक मंज़ूर नहीं हुए हैं। उन्हें अनुवाद करने, ठीक करने और सहेजने की अनुमति दें।"
+    },
+    "busy": {
+      "why": "वर्तमान रन के पूरा होने की प्रतीक्षा करता है।"
+    },
+    "chip": {
+      "filters": "फ़िल्टर",
+      "remove": "फ़िल्टर {label} हटाएँ"
+    },
+    "confirm": {
+      "backup": "एक बैकअप रखा गया है: {name}",
+      "cancel": "रद्द करें"
+    },
+    "copy": {
+      "done": "कॉपी किया गया",
+      "failed": "नीचे दिए गए कमांड का चयन करें"
+    },
+    "count": {
+      "items": {
+        "one": "{count} आइटम",
+        "other": "{count} आइटम"
+      }
+    },
+    "error": {
+      "fix": "बटन को फिर से दबाएँ। यदि यह फिर से विफल हो जाता है, तो विवरण एक्सटेंशन लॉग में हैं।",
+      "line": "यह पूरा नहीं हुआ: {reason}",
+      "unknown": "एक अप्रत्याशित त्रुटि"
+    },
+    "failure": {
+      "retry": "फिर से जाँचें"
+    },
+    "fmt": {
+      "pct": "{value}%"
+    },
+    "header": {
+      "activity_count": "{step} ({done} में से {total})",
+      "activity_step": "{activity} · {total} में से चरण {index}: {name}",
+      "activity_time": "{activity} · {time}",
+      "check_again": "फिर से जाँचें",
+      "check_done": "जाँच पूरी हुई।",
+      "checked": "जाँचा गया {time}",
+      "expand_all_hint": "इस टैब पर हर बंद सेक्शन को खोलें",
+      "failed": "जाँच विफल हो गई: {name}",
+      "failed_at": "विफल {time}",
+      "no_project": "कोई फ़ोल्डर खुला नहीं है",
+      "not_checked": "अभी तक जाँचा नहीं गया",
+      "refresh": "अब फिर से जाँचें",
+      "sections_opened": {
+        "one": "{count} सेक्शन खोला गया",
+        "other": "{count} सेक्शन खोले गए"
+      },
+      "stop": "रोकें",
+      "stopped": "रुका गया: {name}",
+      "stopped_at": "रुक गया {time}",
+      "stopped_help": "कुछ भी नहीं बदला गया। पिछला परिणाम तब तक बना रहता है जब तक चेक फिर से नहीं चलता।",
+      "try_again": "फिर से कोशिश करें"
+    },
+    "list": {
+      "next": "अगला",
+      "page": "पृष्ठ {page} / {pages}",
+      "previous": "पिछला",
+      "select_all_group": "इस समूह में सभी {count} चुनें",
+      "select_group": "{group} में हर पंक्ति चुनें",
+      "select_row": "{row} चुनें",
+      "show_more": "{count} और दिखाएँ",
+      "showing": "{from}–{to} को {total} में दिखा रहा है"
+    },
+    "menu": {
+      "more": "अधिक क्रियाएँ"
+    },
+    "not_tested": "परीक्षण नहीं किया गया",
+    "path": {
+      "open": "खोलें"
+    },
+    "ring": {
+      "aria": "{language}: {pct} साफ़, {broken} गलत अनुवादित, {warnings} गलत हो सकते हैं, {missing} अभी तक अनुवादित नहीं हुआ है",
+      "clean": "साफ़ करें",
+      "none": "कोई टेक्स्ट नहीं"
+    },
+    "run": {
+      "dismiss": "इस सारांश को बंद करें",
+      "done": "हो गया",
+      "done_only": "{done} हो गया",
+      "of": "{done} में से {total}",
+      "open_log": "लॉग खोलें",
+      "paused": "रोका गया: {label}",
+      "paused_line": "{label}: रुका हुआ है। इसे गतिविधि पर फिर से शुरू करें।",
+      "phase": {
+        "done": "पूरा हुआ: {label}",
+        "failed": "विफल: {label}",
+        "stopped": "रुका गया: {label}"
+      },
+      "queued_behind_line": "{label}: {project} के बाद कतार में है। यह तब शुरू होता है जब वह जॉब समाप्त हो जाती है।",
+      "queued_behind_more_line": "{label}: {project} और {others} आदि के बाद कतार में है। यह तब शुरू होता है जब वे समाप्त होते हैं।",
+      "queued_behind_unnamed_line": "{label}: किसी अन्य कार्य के पीछे कतार में है। यह तब शुरू होता है जब वह कार्य समाप्त हो जाता है।",
+      "queued_line": "{label}: लाइन में जोड़ दिया गया है।",
+      "running_line": "{label}: चल रहा है।",
+      "show_activity": "गतिविधि में दिखाएँ",
+      "started": "शुरू हुआ: {label}",
+      "stop": "रोकें"
+    },
+    "section": {
+      "pc": "यह PC"
+    },
+    "state": {
+      "first_check": "पहली बार जाँच की जा रही है...",
+      "first_check_count": "पहली बार जाँच की जा रही है: {step} ({done} में से {total})",
+      "first_check_held": "जब यह विंडो सामने होगी तो जाँच की जाएगी",
+      "first_check_project": "इस प्रोजेक्ट की पहली बार जाँच कर रहा हूँ।",
+      "first_check_step": "पहली बार जाँच कर रहे हैं: {step}",
+      "last_good": "पिछली अच्छी जाँच: {time}",
+      "nothing": "कुछ भी करने को नहीं है।"
+    },
+    "status": {
+      "attention": "ध्यान देने की आवश्यकता है",
+      "neutral": "परीक्षण नहीं किया गया",
+      "ok": "ठीक है",
+      "problem": "समस्या"
+    },
+    "tabs": {
+      "label": "{section} टैब्स",
+      "with_count": {
+        "one": "{label}, {count} पर ध्यान देने की आवश्यकता है",
+        "other": "{label}, {count} पर ध्यान देने की आवश्यकता है"
+      }
+    },
+    "time": {
+      "date": "{date}",
+      "hour": {
+        "one": "{count} घंटे पहले",
+        "other": "{count} घंटे पहले"
+      },
+      "min": {
+        "one": "{count} मिनट पहले",
+        "other": "{count} मिनट पहले"
+      },
+      "yesterday": "कल"
+    },
+    "unchanged": {
+      "line": "कुछ भी नहीं बदला गया: टूल ने इस सेटिंग को वैसा ही छोड़ दिया जैसा वह था। कंट्रोल अपने सहेजे गए मान पर वापस आ गया है।"
+    },
+    "undo": {
+      "button": "अनडू",
+      "undoing": "अनडू हो रहा है..."
+    },
+    "unknown": "अज्ञात"
+  }
+}

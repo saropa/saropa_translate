@@ -33,7 +33,14 @@
         "one": "تم فتح قسم {count}",
         "other": "تم فتح {count} أقسام"
       },
-      "try_again": "حاول مرة أخرى"
+      "try_again": "حاول مرة أخرى",
+      "activity_step": "{activity} · الخطوة {index} من أصل {total}: {name}",
+      "activity_time": "{activity} · {time}",
+      "check_again": "التحقق مرة أخرى",
+      "stop": "إيقاف",
+      "stopped": "توقف: {name}",
+      "stopped_at": "توقف بعد {time}",
+      "stopped_help": "لم يتم تغيير أي شيء. تظل النتيجة الأخيرة كما هي حتى يتم تشغيل الفحص مرة أخرى."
     },
     "list": {
       "next": "التالي",
@@ -93,19 +100,29 @@
       "started": "بدأ في: {label}",
       "started_at": "بدأت {time}",
       "stop": "إيقاف",
-      "stopping": "إيقاف..."
+      "stopping": "إيقاف...",
+      "paused_line": "{label}: متوقف مؤقتًا. استأنفه من النشاط.",
+      "queued_behind_line": "{label}: في قائمة الانتظار خلف {project}. سيبدأ عندما ينتهي ذلك العمل.",
+      "queued_behind_more_line": "{label}: في قائمة الانتظار خلف {project} و{others} والمزيد. يبدأ عندما ينتهون.",
+      "queued_behind_unnamed_line": "{label}: مُجدول بعد مهمة أخرى. يبدأ عندما تنتهي تلك المهمة.",
+      "queued_line": "تمت إضافة {label} إلى السطر.",
+      "running_line": "{label}: قيد التشغيل.",
+      "show_activity": "عرض في النشاط"
     },
     "section": {
       "audit": "تحقق",
       "run": "ترجم",
-      "setup": "الإعداد"
+      "setup": "الإعداد",
+      "pc": "هذا PC"
     },
     "state": {
       "first_check": "التحقق لأول مرة...",
       "first_check_count": "التحقق لأول مرة: {step} ({done} من أصل {total})",
       "first_check_step": "التحقق لأول مرة: {step}",
       "last_good": "آخر فحص ناجح: {time}",
-      "nothing": "لا يوجد شيء للقيام به."
+      "nothing": "لا يوجد شيء للقيام به.",
+      "first_check_held": "سيتم التحقق عندما تكون هذه النافذة في المقدمة",
+      "first_check_project": "التحقق من هذا المشروع لأول مرة."
     },
     "status": {
       "attention": "يحتاج إلى الانتباه",
@@ -132,12 +149,38 @@
         "one": "منذ {count} دقيقة",
         "other": "منذ {count} دقيقة"
       },
-      "yesterday": "أمس"
+      "yesterday": "أمس",
+      "date": "{date}"
     },
     "undo": {
       "button": "تراجع",
       "undoing": "إلغاء العملية..."
     },
-    "unknown": "غير معروف"
+    "unknown": "غير معروف",
+    "busy": {
+      "why": "ينتظر انتهاء التشغيل الحالي."
+    },
+    "copy": {
+      "done": "تم النسخ",
+      "failed": "حدد الأمر أدناه"
+    },
+    "count": {
+      "items": {
+        "one": "عنصر واحد من أصل {count}",
+        "other": "عناصر {count}"
+      }
+    },
+    "error": {
+      "fix": "اضغط على الزر مرة أخرى. إذا فشل مرة أخرى، فستجد التفاصيل في سجل الامتداد.",
+      "line": "لم يكتمل هذا: {reason}",
+      "unknown": "خطأ غير متوقع"
+    },
+    "explain": "اشرح",
+    "fmt": {
+      "pct": "{value}%"
+    },
+    "unchanged": {
+      "line": "لم يتم تغيير أي شيء: تركت الأداة هذا الإعداد كما هو. وعاد عنصر التحكم إلى القيمة المحفوظة الخاصة به."
+    }
   }
 }

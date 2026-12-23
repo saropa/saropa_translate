@@ -1,0 +1,157 @@
+{
+  "kit": {
+    "approval": {
+      "allowing": "Изчакване...",
+      "button": "Позволяване на промени",
+      "read_only": "Saropa Translate никога не променя този проект.",
+      "text": "Промените в файловете с преводи на този проект все още не са одобрени. Позволете им да бъдат преведени, поправени и запазени."
+    },
+    "busy": {
+      "why": "Изчаква текущото изпълнение да приключи."
+    },
+    "chip": {
+      "filters": "Филтри",
+      "remove": "Премахнете филтъра {label}"
+    },
+    "confirm": {
+      "backup": "Пазится резервно копие: {name}",
+      "cancel": "Отмяна"
+    },
+    "copy": {
+      "done": "Копирано",
+      "failed": "Изберете командата по-долу"
+    },
+    "count": {
+      "items": {
+        "one": "{count} елемента",
+        "other": "{count} елемента"
+      }
+    },
+    "error": {
+      "fix": "Натиснете бутона отново. Ако отново не успее, подробностите се намират в журнала на разширението.",
+      "line": "Това не завърши: {reason}",
+      "unknown": "неочаквана грешка"
+    },
+    "failure": {
+      "retry": "Проверете отново"
+    },
+    "fmt": {
+      "pct": "{value}%"
+    },
+    "header": {
+      "activity_count": "{step} ({done} от {total})",
+      "activity_step": "{activity} · стъпка {index} от {total}: {name}",
+      "activity_time": "{activity} · {time}",
+      "check_again": "Проверете отново",
+      "check_done": "Проверката е завършена.",
+      "checked": "Проверено {time}",
+      "expand_all": "Разгъни всичко",
+      "expand_all_hint": "Отворете всеки затворен раздел на тази разделка",
+      "failed": "Проверката не успя: {name}",
+      "failed_at": "Неуспешно {time}",
+      "no_project": "Няма отворена папка",
+      "not_checked": "Още не е проверено",
+      "refresh": "Проверете отново сега",
+      "sections_opened": {
+        "one": "Отворен е {count} раздел",
+        "other": "Отворени са {count} раздела"
+      },
+      "stop": "Спиране",
+      "stopped": "Спрено: {name}",
+      "stopped_at": "Спрено {time}",
+      "stopped_help": "Нищо не беше променено. Последният резултат остава валиден, докато проверката не се изпълни отново.",
+      "try_again": "Опитайте отново"
+    },
+    "list": {
+      "next": "Следващо",
+      "page": "Страница {page} от {pages}",
+      "previous": "Предишен",
+      "select_all_group": "Изберете всичко {count} в тази група",
+      "select_group": "Изберете всеки ред в {group}",
+      "select_row": "Изберете {row}",
+      "show_more": "Покажи още {count}",
+      "showing": "Показване на {from}–{to} от общо {total}"
+    },
+    "menu": {
+      "more": "Повече действия"
+    },
+    "not_tested": "не е тествано",
+    "path": {
+      "open": "Отваране"
+    },
+    "ring": {
+      "aria": "{language}: {pct} чисти, {broken} преведени погрешно, {warnings} може да са погрешни, {missing} още не са преведени",
+      "clean": "почистване",
+      "none": "няма текстове"
+    },
+    "run": {
+      "dismiss": "Затворете този обзор",
+      "done": "Готово",
+      "done_only": "{done} готово",
+      "of": "{done} от {total}",
+      "open_log": "Отваряне на дневника",
+      "paused": "Павзано: {label}",
+      "paused_line": "{label}: спряна. Подновете я в Activity.",
+      "phase": {
+        "done": "Завършено: {label}",
+        "failed": "Неуспешно: {label}",
+        "stopped": "Спрено: {label}"
+      },
+      "queued_behind_line": "{label}: е в опашката след {project}. Той започва, когато тази задача приключи.",
+      "queued_behind_more_line": "{label}: е в опашката след {project} и още {others}. Започва, когато те приключат.",
+      "queued_behind_unnamed_line": "{label}: е поставен в опашката след друга задача. Той започва, когато тази задача приключи.",
+      "queued_line": "{label}: добавено към реда.",
+      "running_line": "{label}: работи.",
+      "show_activity": "Покажи в дейността",
+      "started": "Стартирано: {label}",
+      "stop": "Спиране"
+    },
+    "section": {
+      "pc": "Това PC"
+    },
+    "state": {
+      "first_check": "Проверка за първи път...",
+      "first_check_count": "Проверка за първи път: {step} ({done} от {total})",
+      "first_check_held": "Ще провери, когато това прозорец е отпред",
+      "first_check_project": "Проверявам този проект за първи път.",
+      "first_check_step": "Проверка за първи път: {step}",
+      "last_good": "Последна успешна проверка: {time}",
+      "nothing": "Няма какво да се направи."
+    },
+    "status": {
+      "attention": "Изисква внимание",
+      "neutral": "Не е тествано",
+      "ok": "Добре",
+      "problem": "Проблем",
+      "running": "Изпълнение"
+    },
+    "tabs": {
+      "label": "{section} раздели",
+      "with_count": {
+        "one": "{label}, {count} се нуждаят от внимание",
+        "other": "{label}, {count} се нуждаят от внимание"
+      }
+    },
+    "time": {
+      "date": "{date}",
+      "hour": {
+        "one": "преди {count} часа",
+        "other": "преди {count} часа"
+      },
+      "just_now": "току-що",
+      "min": {
+        "one": "преди {count} минути",
+        "other": "преди {count} минути"
+      },
+      "yesterday": "вчера"
+    },
+    "unchanged": {
+      "line": "Нищо не беше променено: инструментът остави тази настройка такава, каквато беше. Контролният елемент се върна към запазената си стойност."
+    },
+    "undo": {
+      "button": "Отмяна",
+      "undoing": "Отмяна..."
+    },
+    "unknown": "неизвестно"
+  }
+}
