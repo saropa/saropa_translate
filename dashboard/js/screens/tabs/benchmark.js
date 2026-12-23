@@ -520,7 +520,8 @@
   function downloadFromTop(tag, name, state, ctx, locked) {
     const c = (state.models || []).filter(function (m) { return m.tag && sectionsOf.key(m.tag) === sectionsOf.key(tag); })[0];
     const larger = /@llama\.cpp$/i.test(tag);
-    if (larger && !c) { return null; }
+    // Without its own row op, Setup > Engine holds the larger model's download: the warning is never left without a fix.
+    if (larger && !c) { return openTab(ctx, "using-engine", "engines"); }
     return act("using-download", ctx.t("benchmark.using.download", { model: name }), locked, function () {
       if (larger) { ctx.op("download", { id: c.id }); } else { ctx.op("engine:download", { tag: tag, card: "top" }); }
     });
