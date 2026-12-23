@@ -42,6 +42,13 @@ Fixes the commit check that could stop every commit after an update. [log](https
 ### Fixed
 
 - The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
+- A model whose memory need is not known, such as Hy-MT3-7B, is no longer reported as needing more graphics card memory than the PC has.
+- A comparison in which every model gets the same result now says no difference was found and links to the judging sheets, instead of showing a pass and a replacement offer for each model.
+
+### Updated
+
+- The Models tab shows one collapsed section per model with its status, holding its downloads, fit check, rating, comparison result, license and actions.
+- Ratings show one line per language and call a full score "no broken output"; repeated counts and notes moved into closed details.
 
 ---
 
