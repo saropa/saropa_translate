@@ -38,7 +38,8 @@ function data(report: unknown): BenchData {
 const files: BenchFiles = { folders: () => [], files: () => [], read: () => null, exists: () => false };
 
 /** A controller context that records the runs and questions; `answer` gives each run's outcome from its arguments. */
-function harness(report: unknown, answer: (args: string[]) => Partial<RunOutcome> = () => ({}), enginesData?: unknown) {
+function harness(report: unknown, answer: (args: string[]) => Partial<RunOutcome> = () => ({}), enginesData?: unknown,
+  disk: BenchFiles = files) {
   const runs: { args: string[]; label: string; ownerGo?: boolean }[] = [];
   const asked: ConfirmRequest[] = [];
   const checks: string[] = [];
@@ -63,7 +64,7 @@ function harness(report: unknown, answer: (args: string[]) => Partial<RunOutcome
     ref: (file: string) => "ref:" + path.basename(file),
     refresh: () => undefined, memory: {},
   } as unknown as TabContext;
-  const controller = benchmarkController(files, () => new Date(2026, 11, 20, 15, 0, 0));
+  const controller = benchmarkController(disk, () => new Date(2026, 11, 20, 15, 0, 0));
   return { ctx, runs, asked, checks, controller,
     state: () => controller.state(ctx) as Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any
     op: (op: string, args: unknown = null) => controller.handle(op, args, ctx),
@@ -163,6 +164,93 @@ describe("compare models: Add Results to Models", () => {
     assert.deepEqual([note.level, note.card, note.key], ["problem", "ratings", "benchmark.note.tool_failed"]);
     assert.match(note.params.reason, /Import refused/);
     assert.ok(h.runs.every((r) => !(r.args.includes("quality-import") && !r.args.includes("--dry-run"))));
+  });
+
+  /**
+   * A card holding the Undo of a first stored import; `next` then decides what the tool answers. The fake disk
+   * remembers each file of added records an import wrote (the tool writes one only when it adds something).
+   */
+  async function imported() {
+    const next = { preview: { json: { ok: true, added: 3, unchanged: 0 } } as Partial<RunOutcome>, added: 3 };
+    const written = new Set<string>();
+    const h = harness(RATED, (args) => {
+      if (args.includes("--dry-run")) { return next.preview; }
+      if (!args.includes("quality-import")) { return {}; }
+      if (next.added > 0) { written.add(args[args.indexOf("--added") + 1]); }
+      return { json: { ok: true, added: next.added, unchanged: 0 } };
+    }, undefined, { ...files, exists: (file: string) => written.has(file) });
+    await h.op("ratings");
+    await h.confirm();
+    const offered = h.state().ratingsUndo;
+    assert.equal(offered.token, "token");
+    return { h, next, offered };
+  }
+
+  /** Press the card's Undo and give back the arguments of the command it ran. */
+  async function pressUndo(h: ReturnType<typeof harness>) {
+    await h.confirm({ kind: "undo", card: "ratings", run: "ratings-20261220_140000" });
+    return h.runs[h.runs.length - 1].args;
+  }
+
+  it("nothing new keeps the earlier Undo, and Undo takes back that import and drops the note", async () => {
+    const { h, next, offered } = await imported();
+    next.preview = { json: { ok: true, added: 0, unchanged: 3 } };
+    await h.op("ratings");
+    assert.equal(h.state().note.key, "benchmark.note.ratings_present");
+    assert.deepEqual(h.state().ratingsUndo, offered);
+    assert.deepEqual(await pressUndo(h), ["models", "quality-undo", ADDED, "--json"]);
+    // "These results are already on the Models page" would be false beside "Undone".
+    assert.equal(h.state().note, null);
+    assert.match(h.state().ratingsUndo.text, /^Undone:/);
+  });
+
+  it("a failed preview keeps the earlier Undo", async () => {
+    const { h, next, offered } = await imported();
+    next.preview = { ok: false, code: 1, summary: "Import refused", json: { ok: false } };
+    await h.op("ratings");
+    assert.equal(h.state().note.key, "benchmark.note.tool_failed");
+    assert.deepEqual(h.state().ratingsUndo, offered);
+    assert.deepEqual(await pressUndo(h), ["models", "quality-undo", ADDED, "--json"]);
+  });
+
+  it("a declined question keeps the earlier Undo", async () => {
+    const { h, next, offered } = await imported();
+    next.preview = { json: { ok: true, added: 2, unchanged: 3 } };
+    await h.op("ratings");
+    // Cancel reaches no controller: the question is simply never answered.
+    assert.equal(h.asked.length, 2);
+    assert.deepEqual(h.state().ratingsUndo, offered);
+    assert.deepEqual(await pressUndo(h), ["models", "quality-undo", ADDED, "--json"]);
+  });
+
+  it("a second import that stores nothing keeps the earlier Undo and its file", async () => {
+    const { h, next, offered } = await imported();
+    next.preview = { json: { ok: true, added: 2, unchanged: 3 } };
+    next.added = 0;
+    await h.op("ratings");
+    await h.confirm();
+    // The import had its own file, so the earlier Undo's records were not written over.
+    const tried = h.runs.filter((r) => r.args.includes("--added")).pop()!.args;
+    assert.equal(tried[tried.indexOf("--added") + 1], path.join(RUN, "added_to_models_2.v1.json"));
+    assert.deepEqual(h.state().ratingsUndo, offered);
+    assert.deepEqual(await pressUndo(h), ["models", "quality-undo", ADDED, "--json"]);
+  });
+
+  it("a new stored import replaces the earlier Undo with its own", async () => {
+    const { h, next } = await imported();
+    next.preview = { json: { ok: true, added: 2, unchanged: 3 } };
+    next.added = 2;
+    await h.op("ratings");
+    await h.confirm();
+    assert.match(h.state().ratingsUndo.text, /^2 results were added/);
+    assert.deepEqual(await pressUndo(h), ["models", "quality-undo", path.join(RUN, "added_to_models_2.v1.json"), "--json"]);
+  });
+
+  it("a finished Undone line is cleared by the next press, so it never sits beside a new question", async () => {
+    const { h } = await imported();
+    await pressUndo(h);
+    await h.op("ratings");
+    assert.equal(h.state().ratingsUndo, null);
   });
 
   it("is one declared control, so the button has its function (R34)", () => {

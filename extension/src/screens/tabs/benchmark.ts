@@ -44,7 +44,7 @@ import { RunOutcome } from "../runService";
 import { plan, skipped, stepped } from "../steps";
 import { TabContext, TabController } from "../tab";
 import { fromReport, infoOf, pairedView } from "../ratingView";
-import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
+import { UndoLine, clearUndo, isUndoData, offeredRun, offerUndo, runUndo, undoLine } from "../undo";
 import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard,
   modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
 import { ALL_LANGUAGES, ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
@@ -939,8 +939,13 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
   // stepped, so it shares that action's Stop; the guard test requires it here because it starts more than one run.
   ctx = stepped(ctx);
   const t = ctx.t;
-  // A new import replaces the earlier Undo line of this card: the newest write is the one Undo takes back.
-  clearUndo(ctx, RATINGS_CARD);
+  // The earlier import's Undo stays: this click may store nothing (nothing new, a failed preview, a declined
+  // question). Fix: it was cleared here, so those cases lost it. Only a stored import replaces it (applyRatings).
+  // A finished line with no offer left ("Undone: these results are no longer...") is cleared, since it would sit
+  // beside a new note or question about the same results.
+  if (offeredRun(ctx, RATINGS_CARD) === null) {
+    clearUndo(ctx, RATINGS_CARD);
+  }
   plan(ctx, [t("Writing the report"), t("Checking the results")].map((label) => ({ id: label, name: label })));
   const written = await step(ctx, t("Writing the report"), reportArgs(files, run), RATINGS_CARD);
   const checked = written
@@ -969,12 +974,18 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
 /**
  * Add Results to Models, step two (the click on the question): store both files' results and offer Undo. The import
  * writes the records it added to a file of the run, and Undo (`models quality-undo`) removes exactly those, so
- * figures that were stored before this click stay. The result stays in this card: the Undo line says what was added;
+ * figures that were stored before this click stay. Each import has its own file of added records: the earlier
+ * import's Undo stays until this one has stored something, so its file must not be overwritten. The result stays in this card: the Undo line says what was added;
  * a failure says why and keeps the log link.
  */
-async function applyRatings(ctx: TabContext, run: BenchRun): Promise<void> {
+async function applyRatings(ctx: TabContext, files: BenchFiles, run: BenchRun): Promise<void> {
   const t = ctx.t;
-  const addedFile = path.join(run.folder, ADDED_FILE);
+  // The first unused name. Fix: a second import of one run reused the file, and the tool writes it before the
+  // store, so a store that then failed left the standing Undo naming records that were never stored.
+  let addedFile = path.join(run.folder, ADDED_FILE);
+  for (let n = 2; files.exists(addedFile); n++) {
+    addedFile = path.join(run.folder, ADDED_FILE.replace(/^([^.]+)/, `$1_${n}`));
+  }
   memoryOf(ctx).note = null;
   const outcome = await stepOutcome(ctx, t("Adding the results to Models"),
     ["models", "quality-import", ...resultFiles(run), "--added", addedFile, "--json"], RATINGS_CARD);
@@ -1344,6 +1355,12 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       // The Undo of used translations, the two model runs of benchmarkTrial.ts and a llama.cpp step work without
       // the comparison's results, so they are answered before that data is asked for.
       if (isUndoData(pending)) {
+        // A note about the import ("These results are already on the Models page") can now stand beside its
+        // Undo, and would be false once the results are taken back, so it goes with the click.
+        const memory = memoryOf(ctx);
+        if ((ctx.confirmData() as { card?: string }).card === RATINGS_CARD && memory.note?.card === RATINGS_CARD) {
+          memory.note = null;
+        }
         await runUndo(ctx, pending);
         return;
       }
@@ -1371,7 +1388,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
           say(ctx, { level: "attention", key: "benchmark.note.no_results", card });
         } else if (pending.kind === "ratingsApply") {
           // The click that answers the preview's question: store the ratings.
-          await applyRatings(ctx, run);
+          await applyRatings(ctx, files, run);
         } else {
           await tool(ctx, files, pending.kind, run, now);
         }
