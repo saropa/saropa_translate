@@ -35,7 +35,7 @@ import { DIAGNOSTIC_SOURCE, RULE_SETTINGS_UNREADABLE } from "./diagnosticCodes";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
-import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, TallyAction, TallyRow, ToastLimiter, brokenByLanguage,
+import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, TallyAction, TallyRow, ToastLimiter, brokenByLanguage, endedJobLabel,
   jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice } from "./notifier";
 import { helperJobOn } from "./running";
 import { realProbe, setTempRoot } from "./rootProbe";
@@ -2715,7 +2715,8 @@ class Extension {
     for (const job of doc?.jobs || []) {
       const prev = this.lastStatus?.jobs?.find((j) => j.job_id === job.job_id);
       if (prev && !FINAL_JOB_STATES.has(prev.state) && FINAL_JOB_STATES.has(job.state)) {
-        this.recordEnded(`job:${job.job_id}`, { label: t("the background helper's translation of {project}", { project: job.project }),
+        // Named by notifier.endedJobLabel: not every helper job is a translation or has a project.
+        this.recordEnded(`job:${job.job_id}`, { label: endedJobLabel(job, t),
           endedAt: job.updated_at || doc!.generated_at });
       }
     }

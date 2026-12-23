@@ -6,7 +6,7 @@ import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, RunNoticeOff, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
-  finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice, writtenCount }
+  endedJobLabel, finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice, writtenCount }
   from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
 import { RunState } from "../../src/screens/protocol";
@@ -156,6 +156,40 @@ describe("events from status changes", () => {
     assert.equal(done[0].text, "Translation finished: app_one (de), 100 of 100.");
     const failed = statusEvents(doc([{}]), doc([{ state: "failed" }]), t);
     assert.equal(failed[0].severity, "hard");
+  });
+
+  it("a finished job never shows a raw placeholder, empty parentheses or 0 of 0", () => {
+    const end = (job: Partial<JobRow>) => statusEvents(doc([{}]), doc([{ state: "done", ...job }]), t).map((e) => e.text);
+    // The reported toast: tool-wide work has no project, no languages and no texts. It is not a translation.
+    const download = { kind: "download_model", project: null as unknown as string, locales: [], total: 0, label: "Download the model" };
+    assert.deepEqual(end(download), []);
+    // A translation with nothing to translate says nothing, from the helper's worker or a child job.
+    assert.deepEqual(end({ total: 0 }), []);
+    assert.deepEqual(end({ kind: "translate", total: 0, result: { written: 0, held: 0, failed: 0 } }), []);
+    assert.deepEqual(end({ kind: "redo", total: 0 }), []);
+    // A child job's counts are in its result; its row's done and total stay 0.
+    assert.deepEqual(end({ kind: "translate", total: 0, result: { written: 5, held: 1, failed: 0 } }),
+      ["Translation finished: app_one (de), 5 of 6."]);
+    // No languages: no parentheses. No project: the job's label stands in.
+    assert.deepEqual(end({ kind: "translate", locales: [], project: null as unknown as string, label: "Translate everything",
+      result: { written: 2 } }), ["Translation finished: Translate everything, 2 of 2."]);
+  });
+
+  it("a failed job without a project or languages names itself, and only a translation is called one", () => {
+    const fail = (job: Partial<JobRow>) => statusEvents(doc([{}]), doc([{ state: "failed", ...job }]), t)[0].text;
+    const bare = { project: null as unknown as string, locales: [] };
+    assert.equal(fail({ ...bare, kind: "download_model", label: "Download the model", cause: "Disk full" }),
+      "The background helper could not finish Download the model: Disk full. The log has every step.");
+    assert.equal(fail({ ...bare, kind: "speed_test" }), "The background helper could not finish unnamed job. The log has every step.");
+    assert.equal(fail({ locales: [] }), "Translation failed: app_one. The log has every step.");
+  });
+
+  it("an ended job is named without a raw placeholder", () => {
+    const row = (job: Partial<JobRow>) => doc([job]).jobs![0];
+    assert.equal(endedJobLabel(row({}), t), "the background helper's translation of app_one");
+    assert.equal(endedJobLabel(row({ kind: "download_model", project: null as unknown as string, label: "Download the model" }), t),
+      "Download the model");
+    assert.equal(endedJobLabel(row({ kind: "commit" }), t), "the background helper's job");
   });
 
   it("a failed job a run in this window follows raises no second toast; an unfollowed one still does", () => {

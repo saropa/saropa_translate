@@ -41,6 +41,7 @@ Fixes the commit check that could stop every commit after an update. [log](https
 
 ### Fixed
 
+- The notification for a finished or failed background job no longer shows an unfilled `{project}`, empty parentheses or `0 of 0`: a translation shows its project and real counts, a run with nothing to translate shows no notification, and other background work is no longer called a translation.
 - The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
 - `run --per-language N` no longer sends more than N texts in a language: texts held from an earlier run and sent after all now count against the cap, so a run without `--preview` writes no more than was asked for.
 - A **Try** refused because another run holds the graphics card no longer replaces the earlier result with every language marked as stopped.
@@ -51,6 +52,7 @@ Fixes the commit check that could stop every commit after an update. [log](https
 - A comparison in which every model gets the same result now says no difference was found and links to the judging sheets, instead of showing a pass and a replacement offer for each model.
 - Pressing **Add Results to Models** no longer removes the Undo of the previous import when nothing new is stored; only a new stored import replaces it.
 - `engines trial` without the go-ahead is now refused before it asks the model server anything, also when the models to compare are not named.
+- An open model on the Models tab no longer says "in use" twice.
 
 ### Updated
 
