@@ -996,7 +996,8 @@
     const tags = [];
     // Each card states its status once: a role chip only when the row has no status badge saying it.
     // (The suggested row always has one, so it needs no chip at all.)
-    if (!m.word && m.role === "current") { tags.push(ctx.t("engines.table.role.current")); }
+    // Setup > Models: the section header already says "In use", so the chip would state it twice.
+    if (!m.word && m.role === "current" && !ctx.sectionHide) { tags.push(ctx.t("engines.table.role.current")); }
     // The "Older models" group title moved into the one "More models" group, so each older row names itself.
     if (m.role === "older" && !inCard) { tags.push(ctx.t("engines.table.role.older")); }
     // A too-big model gets no chip: its graphics card column says "too big", and the row is dimmed.

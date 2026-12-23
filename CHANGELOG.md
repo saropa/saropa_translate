@@ -50,6 +50,7 @@ Fixes the commit check that could stop every commit after an update. [log](https
 - Messages that named screens under Setup now name the real ones under This PC (Engine, Models, PC Settings, Background Helper, Projects), and their links open them.
 - A model whose memory need is not known, such as Hy-MT3-7B, is no longer reported as needing more graphics card memory than the PC has.
 - A comparison in which every model gets the same result now says no difference was found and links to the judging sheets, instead of showing a pass and a replacement offer for each model.
+- An open model on the Models tab no longer says "in use" twice.
 
 ### Updated
 
