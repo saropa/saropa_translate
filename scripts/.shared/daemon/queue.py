@@ -605,7 +605,8 @@ def v2_fields(entry: JobEntry, done: int, failed: int, now: datetime, current: M
     running = entry.state == st.RUNNING
     return {"kind": kind, "label": job.get("label"), "chain": job.get("chain"),
             "consent": {"by": consent.get("by"), "at": consent.get("at")} if consent else None,
-            "result": dict(entry.result) if entry.result else None,
+            # "unwritten" is the runner's own bookkeeping for the next part; no reader of the status needs it.
+            "result": {k: v for k, v in entry.result.items() if k != "unwritten"} if entry.result else None,
             "progress": {"done": p_done, "total": p_total, "item": item,
                          # A pace only while running and measured; a child that counts words reports its own.
                          "pace": (dict(live["pace"]) if isinstance(live.get("pace"), Mapping) else

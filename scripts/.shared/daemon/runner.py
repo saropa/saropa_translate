@@ -66,6 +66,10 @@ REFUSAL_PREFIX = "saropa-refusal:"
 # Cause codes that report counts or notes, never why a run ended: the job's own cause is the last other one.
 NOTE_CAUSES = frozenset({"run_tally", "duplicates_fixed", "placeholders_cleaned", "locales_registered",
                          "files_checked"})
+# The cause line that carries one language's counts (hub/cli/run.py _report_tally).
+TALLY_CODE = "run_tally"
+# Causes that say a part wrote nothing (the extension's screens/wroteNothing.ts).
+NOTHING_WRITTEN_CODES = frozenset({"all_held", "writes_refused"})
 # Most cause, refusal and plain lines kept in a job's result (it is journaled once, at the end; plan 5.2).
 MAX_CAUSES = 100
 MAX_REFUSALS = 20
@@ -172,6 +176,39 @@ def _count(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _add_counts(into: dict, locale: str, counts: Mapping) -> None:
+    """Add the written, held and failed numbers of *counts* to *locale*'s entry of *into*; a bad number adds 0."""
+    entry = into.setdefault(locale, dict.fromkeys(OUTCOMES, 0))
+    for name in OUTCOMES:
+        entry[name] += _count(counts.get(name)) or 0
+
+
+def merge_parts(earlier: Mapping, reading: "Reading") -> tuple[dict, list]:
+    """The counts of every part of a job: (per-language counts, the texts still held or failed).
+
+    Fix: each resumed part started from zero, so a finished job reported only its last part: the finish notice
+    undercounted, or did not appear when that part had nothing left to do. *earlier* is the result of the parts before.
+    """
+    totals: dict = {}
+    stored = earlier.get("languages")
+    if not isinstance(stored, Mapping):
+        # A job paused under an older helper kept only the three sums; they still count, under no language.
+        stored = {"": earlier} if any(_count(earlier.get(name)) for name in OUTCOMES) else {}
+    for locale, counts in stored.items():
+        _add_counts(totals, locale, counts)
+    unwritten = {(row[0], row[1]): row[2] for row in earlier.get("unwritten") or []}
+    # A text held or failed before and done again in this part leaves its old count; only the new outcome stays.
+    for text in reading.seen:
+        name = unwritten.pop(text, None)
+        if name is not None and totals.get(text[0], {}).get(name):
+            totals[text[0]][name] -= 1
+    # run_tally when the part sent it; a part that was ended by force has only its progress lines.
+    for locale, counts in (reading.tallies or reading.by_language).items():
+        _add_counts(totals, locale, counts)
+    unwritten.update({text: name for text, name in reading.seen.items() if name != "written"})
+    return totals, [[locale, key, name] for (locale, key), name in unwritten.items()]
+
+
 @dataclass
 class Reading:
     """What the child said so far: progress, tallies, the backup run and the cause it reported."""
@@ -189,6 +226,13 @@ class Reading:
     # The child's stdout, when it is read apart from stderr: the --json document a screen reads (Step 6).
     out: list = field(default_factory=list)
     out_chars: int = 0
+    # What became of each text of this part, (language, text ID) -> outcome, so a later part that does a held or
+    # failed text again does not count it twice.
+    seen: dict = field(default_factory=dict)
+    # Counts per language from the progress lines, and from the run_tally lines, which are the final word (a write can
+    # still refuse a text after its progress line). Kept apart from ``causes``, whose length is capped.
+    by_language: dict = field(default_factory=dict)
+    tallies: dict = field(default_factory=dict)
 
     def take(self, kind: str, record: Mapping) -> None:
         """Fold one parsed line into the reading."""
@@ -197,6 +241,8 @@ class Reading:
                 self.refusals.append(dict(record))
             return
         if kind == "cause":
+            if record.get("code") == TALLY_CODE and isinstance(record.get("locale"), str):
+                _add_counts(self.tallies, record["locale"], record)
             if len(self.causes) < MAX_CAUSES:
                 self.causes.append(dict(record))
             # The last cause wins: a child reports the one that ended it last. A count or a note (run_tally) is
@@ -221,6 +267,10 @@ class Reading:
             self.run = record["run"]
         if record.get("outcome") in OUTCOMES:
             self.tally[record["outcome"]] += 1
+            locale = item if isinstance(item, str) else ""
+            _add_counts(self.by_language, locale, {record["outcome"]: 1})
+            if isinstance(record.get("key"), str):
+                self.seen[(locale, record["key"])] = record["outcome"]
 
 
 # Progress lines are written to the job log at most this often (seconds). Fix: a 9 GB download wrote two lines per
@@ -517,14 +567,27 @@ class ChildRunner:
         parts = [p for p in earlier.get("parts") or [] if isinstance(p, str)]
         if reading.run and reading.run not in parts:
             parts.append(reading.run)
-        result = {"code": code, "cause_code": cause_code, "written": reading.tally["written"],
-                  "held": reading.tally["held"], "failed": reading.tally["failed"], "words": reading.words,
+        totals, unwritten = merge_parts(earlier, reading)
+        sums = {name: sum(counts[name] for counts in totals.values()) for name in OUTCOMES}
+        causes = reading.causes
+        # The screen that queued the job counts from the run_tally lines, so they carry every part's totals too.
+        if reading.tallies or (earlier and totals):
+            causes = [c for c in causes if c.get("code") != TALLY_CODE]
+            causes += [{"v": 1, "code": TALLY_CODE, "locale": locale, **totals[locale]}
+                       for locale in sorted(totals) if locale]
+        # A last part that wrote nothing must not say so about a job whose earlier parts wrote.
+        if sums["written"]:
+            causes = [c for c in causes if c.get("code") not in NOTHING_WRITTEN_CODES]
+        result = {"code": code, "cause_code": cause_code, **sums,
+                  "words": (_count(earlier.get("words")) or 0) + reading.words,
+                  # Kept for the next part: the counts per language and the texts it may do again.
+                  "languages": totals, "unwritten": unwritten,
                   # The backup run of this run or resumed part: Undo This Run restores it (plan 8, risk list).
                   "backup_run": reading.run,
                   # Every part's backup run, oldest first: a resumed job's Undo This Run takes back all of them.
                   "parts": parts,
                   # The child's cause and refusal lines and its last plain lines, for the screen that queued it.
-                  "causes": reading.causes, "refusals": reading.refusals, "tail": reading.tail,
+                  "causes": causes, "refusals": reading.refusals, "tail": reading.tail,
                   # The child's --json document (a preview's rows, a trial's counts), when small enough to keep.
                   "json": json_document(reading)}
         if asked == "stop":

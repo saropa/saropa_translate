@@ -1007,7 +1007,10 @@ class Service:
             extra.update(cause=outcome.cause, cause_code=outcome.cause_code)
         current = self.queue.entries.get(entry.job_id)
         try:
-            if current is not None and current.state == outcome.state:
+            # Fix: a Resume pressed before the paused child had exited left the job queued, and this part's result (its
+            # counts and backup run) was dropped.
+            resumed = outcome.state == st.JOB_PAUSED and current is not None and current.state == st.QUEUED
+            if current is not None and (current.state == outcome.state or resumed):
                 # Already paused or stopped by the person's click: only the result is added, on the same state.
                 self.queue.record(jn.JOB_STATE, job_id=entry.job_id, state=current.state, reason=current.reason,
                                   **extra)

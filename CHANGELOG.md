@@ -41,6 +41,7 @@ Fixes the commit check that could stop every commit after an update. [log](https
 
 ### Fixed
 
+- A translate or redo job that was paused and resumed in the background now counts the texts of every part, so its finished notification and result no longer show only the last part or go missing.
 - The notification for a finished or failed background job no longer shows an unfilled `{project}`, empty parentheses or `0 of 0`: a translation shows its project and real counts, a run with nothing to translate shows no notification, and other background work is no longer called a translation.
 - The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
 - `run --per-language N` no longer sends more than N texts in a language: texts held from an earlier run and sent after all now count against the cap, so a run without `--preview` writes no more than was asked for.

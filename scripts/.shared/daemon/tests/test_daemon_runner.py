@@ -175,6 +175,41 @@ class RunnerTests(unittest.TestCase):
         # The helper's stray click signal (any case) never reaches the child; the job's own click sets it.
         self.assertNotIn("saropa_translate_click", child_env)
 
+    def test_a_resumed_job_counts_every_part_and_a_retried_text_once(self):
+        def tally(written, held):
+            return runner.CAUSE_PREFIX + (' {"v":1,"code":"run_tally","locale":"de","written":%d,"held":%d,"failed":0}\n'
+                                          % (written, held))
+
+        def part(entry, *lines):
+            """One part of the job: its child's lines, and the result kept on the job as the service keeps it."""
+            rig.process = FakeProcess(lines=lines)
+            entry.result = rig.run(entry).result
+            return entry.result
+
+        rig = Rig(self)
+        entry = rig.add()
+        part(entry, progress(item="de", key="a", outcome="written"), progress(item="de", key="b", outcome="held"),
+             tally(1, 1))
+        # The held text is done again and written; one new text is written.
+        second = part(entry, progress(item="de", key="b", outcome="written"),
+                      progress(item="de", key="c", outcome="written"), tally(2, 0))
+        self.assertEqual((second["written"], second["held"]), (3, 0))
+        # A last part with nothing left still reports the totals, and not that nothing was written.
+        nothing = runner.CAUSE_PREFIX + ' {"v":1,"code":"all_held","count":1}\n'
+        last = part(entry, nothing)
+        self.assertEqual((last["written"], last["held"], last["failed"]), (3, 0, 0))
+        self.assertEqual(last["causes"], [{"v": 1, "code": "run_tally", "locale": "de", "written": 3, "held": 0,
+                                           "failed": 0}])
+
+    def test_a_part_ended_by_force_counts_from_its_progress_lines(self):
+        rig = Rig(self, lines=[progress(item="fr", key="a", outcome="written")])
+        entry = rig.add()
+        # A job paused under an older helper has only the sums.
+        entry.result = {"written": 4, "held": 1}
+        result = rig.run(entry).result
+        self.assertEqual((result["written"], result["held"]), (5, 1))
+        self.assertEqual([c["locale"] for c in result["causes"]], ["fr"])
+
     def test_a_failed_child_says_its_cause(self):
         rig = Rig(self, lines=[runner.CAUSE_PREFIX + ' {"v":1,"code":"ollama_down","detail":"Ollama is not running"}\n'],
                   code=1)

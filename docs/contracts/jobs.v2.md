@@ -19,7 +19,7 @@ The `job.v1` fields (`job_id`, `created_at`, `owner`, `scope`, `priority`, `wind
 | `command` | object or null | `{script, args}` for every kind but `strings`: `script` is `translate` (scripts/translate.py, the only script a job may run), `args` 1 to 200 arguments without control characters, passed as argv, never through a shell |
 | `consent` | object or null | The go-ahead: `{by, surface, at}`; `by` is `click` (dashboard, extension), `terminal` (cli), `schedule` (any owner surface) or `agent` (mcp), and `surface` must equal the owner record's. A `jobs.queue_job` records `click` by default; it may ask for `schedule` (a step the owner set to run by itself, such as the steps after translation), whose child gets no owner go-ahead. Null: the job waits for the owner's Allow This Run |
 | `log` | string or null | The job's dated log (`log_layout.py`) |
-| `result` | object or null | What the ended job did (verdict, counts, next action, backup id for Undo This Run) |
+| `result` | object or null | What the ended job did (verdict, counts, next action, backup id for Undo This Run). The counts (`written`, `held`, `failed`, `words`, `languages`, the `run_tally` causes) cover every part of a paused and resumed job |
 | `chain` | string or null | The id of the job this one follows (an after-run step behind its translation) |
 | `reason_text` | string or null | Additive. Why a queued job is not running, in plain words with the numbers ("Waiting for memory: 7.99 GB free, needs 8.0 GB"); for a job paused by the helper's stop, why the whole line is stopped, which job holds it and what Resume Line will start. Null when nothing waits; an older helper omits it |
 
