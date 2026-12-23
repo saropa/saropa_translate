@@ -1,5 +1,5 @@
 /*
- * Setup > Compare Models (tab id benchmark): the "bench" check kind and the tab controller. The point of most tests is the safety
+ * This PC > Models (tab id benchmark): the "bench" check kind and the tab controller. The point of most tests is the safety
  * rule: the request count is always shown before a comparison can be confirmed, and only the confirm
  * click hands on the run flag and the owner go-ahead.
  *
@@ -255,17 +255,42 @@ describe("benchmark tab: the count comes before any confirm", () => {
   it("refuses a confirm after the choices changed", async () => {
     const h = harness();
     await h.op("compare");
-    await h.op("full", { on: true });
+    await h.op("model", { id: "B", on: false });
     await h.confirm();
     assert.equal(h.runs.length, 1);
     assert.equal(h.state().note.key, "benchmark.note.changed");
   });
 
+  it("Rate Models in Every Language counts and runs the full size, and the next comparison is small again", async () => {
+    const h = harness();
+    await h.op("rate");
+    assert.deepEqual(h.runs[0].args, ["bench_run", "--size", "full", "--candidates", "A,B", "--dry-run"]);
+    assert.ok(!h.runs[0].ownerGo);
+    assert.equal(h.controller.anchor!("rate", null, h.ctx), "count");
+    await h.confirm();
+    assert.ok(h.runs[1].args.includes("--i-said-run-it") && h.runs[1].args.includes("full"));
+    await h.op("compare");
+    assert.ok(h.runs[2].args.join(" ").includes("--size small"));
+  });
+
+  it("refuses a rating whose choices changed, naming its own button", async () => {
+    const h = harness();
+    await h.op("rate");
+    await h.op("model", { id: "B", on: false });
+    await h.confirm();
+    assert.equal(h.runs.length, 1);
+    assert.deepEqual([h.state().note.key, h.state().note.card], ["benchmark.note.rate_changed", "count"]);
+  });
+
   it("previews on its own button without asking anything", async () => {
     const h = harness();
-    await h.op("preview");
+    await h.op("preview", { size: "small" });
     assert.equal(h.asked.length, 0);
-    assert.deepEqual(h.state().note, { level: "ok", key: "benchmark.note.previewed", params: { count: 80 }, card: "count" });
+    assert.deepEqual(h.state().note, { level: "ok", key: "benchmark.note.previewed", params: { count: 80 }, card: "setup" });
+    // The full-size test's button counts the full size, in its own card.
+    await h.op("preview", { size: "full" });
+    assert.ok(h.runs[1].args.join(" ").includes("--size full"));
+    assert.equal(h.state().note.card, "count");
   });
 });
 
@@ -618,15 +643,16 @@ describe("benchmark tab: choices", () => {
 });
 
 describe("benchmark tab: result tools", () => {
-  it("writes the report, scores again and sends to Engines with offline commands only", async () => {
+  it("writes the report, scores again and adds results to Models with offline commands only", async () => {
     const h = harness();
     await h.op("report");
     await h.op("rescore");
-    await h.op("send");
+    await h.op("ratings");
     assert.deepEqual(h.runs.map((r) => r.args.slice(0, 2).join(" ")),
       ["bench_report --in", "bench_rescore --in", "bench_report --in", "models quality-import"]);
     assert.ok(h.runs.every((r) => !r.ownerGo));
-    assert.ok(h.checks.includes("engines"));
+    // The comparison results are read again (the Models rows are read once the results are stored).
+    assert.ok(h.checks.includes("bench"));
   });
 
   it("asks before replacing judging sheets", async () => {
@@ -639,9 +665,9 @@ describe("benchmark tab: result tools", () => {
     assert.equal(h.runs[0].args[0], "bench_blind_export");
   });
 
-  it("stops the send when the report fails", async () => {
+  it("stops adding results when the report fails", async () => {
     const h = harness({ outcome: { ok: false, summary: "no" } });
-    await h.op("send");
+    await h.op("ratings");
     assert.equal(h.runs.length, 1);
     assert.equal(h.state().note.level, "problem");
   });

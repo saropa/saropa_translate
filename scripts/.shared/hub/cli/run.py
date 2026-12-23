@@ -8,7 +8,7 @@ row aliases), because the first WS10 runs and docs used that name.
 Command (``scripts/translate.py run ...``)::
 
     run <project> [--locale TAG ...] [--level missing|failed|outdated ...] [--key PATTERN ...]
-                  [--limit N] [--model TAG] [--dry-run] [--json [--summary [--all-held]]] [--backup-root DIR]
+                  [--limit N | --per-language N] [--model TAG] [--dry-run] [--json [--summary [--all-held]]] [--backup-root DIR]
                   [--pause-file PATH] [--preview | --accept-preview ID]
 
 Preview (UI plan 4.8, owner ruling): ``--preview`` runs the model on the
@@ -126,7 +126,11 @@ def configure(parser) -> None:
     parser.add_argument("--key", action="append", default=[], metavar="PATTERN", help=t("engine.run.opt.key"))
     # One language file (its path, or the resource name): with --key it names exactly one text (Translate Again).
     parser.add_argument("--resource", action="append", default=[], metavar="PATH", help=t("engine.run.opt.resource"))
-    parser.add_argument("--limit", type=int, default=None, metavar="N", help=t("engine.run.opt.limit"))
+    # One cap over the whole run, or one per language; a preview of every language needs the second.
+    cap = parser.add_mutually_exclusive_group()
+    cap.add_argument("--limit", type=int, default=None, metavar="N", help=t("engine.run.opt.limit"))
+    cap.add_argument("--per-language", dest="per_language", type=int, default=None, metavar="N",
+                     help=t("engine.run.opt.per_language"))
     parser.add_argument("--model", default=None, metavar="TAG", help=t("engine.run.opt.model"))
     parser.add_argument("--dry-run", dest="dry_run", action="store_true", help=t("engine.run.opt.dry_run"))
     parser.add_argument("--json", action="store_true", help=t("engine.run.opt.json"))
@@ -228,6 +232,7 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
                                                            own.get("glossary") or []),
                            skip_locales=_rule_locales(project),
                            limit=args.limit,
+                           per_language=getattr(args, "per_language", None),
                            # The project's nearby texts choice (extension project settings, default on).
                            nearby=nearby.enabled(own),
                            # Fix: the screens' read-only count (--dry-run --json) failed outright on a

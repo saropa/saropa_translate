@@ -229,7 +229,7 @@ describe("engines density: each section opened to its first level", () => {
     const sec = byClass(d.screen, "engines-section-speed")[0];
     sec.findAll((e) => e.tagName === "summary")[0].click();
     const labels = visibleControls(sec).map((c) => c.textContent);
-    assert.ok(labels.includes("Test choices") || labels.some((x) => x.startsWith("Test choices")), labels.join(" | "));
+    assert.ok(labels.some((x) => x.startsWith("Timing choices")), labels.join(" | "));
     assert.ok(labels.some((x) => x.startsWith("Result details and rating sheets")), labels.join(" | "));
     assert.equal(visibleControls(sec).filter((c) => c.tagName === "select" || c.tagName === "input").length, 0);
   });
@@ -291,7 +291,7 @@ describe("engines density: every moved item is still in an expander named for it
   it("the speed test's choices and result details are in their own expanders", () => {
     const d = opened("models");
     const choices = byClass(d.screen, "bench-set")[0];
-    assert.ok(expanders(choices).some((x) => x.startsWith("Test choices")), expanders(choices).join(" | "));
+    assert.ok(expanders(choices).some((x) => x.startsWith("Timing choices")), expanders(choices).join(" | "));
     assert.equal(byClass(d.screen, "bench-select").length, 3);
     const table = byClass(d.screen, "bench-table-box")[0];
     assert.ok(expanders(table).some((x) => x.startsWith("Result details and rating sheets")));

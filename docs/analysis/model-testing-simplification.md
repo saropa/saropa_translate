@@ -9,7 +9,7 @@
 - Plan: one action, **Try {count} Texts** (a few texts in every project language, nothing saved), with a verdict and next step per language.
 - Everything else stays, under one verb per purpose: Try, Compare, Time, Rate.
 
-Status: approved. Built: the **Try {count} Texts** action (step 1 and the button on both tabs). Not built: the merges and renames of the other actions. A try result has no **Use These {count} Translations**: owner ruling, a try never saves anything. The sections below describe the code before the build; no model was run. Facts come from reading code on 2026-12-22. Items not proven from code are marked **unverified**.
+Status: approved. Built: the **Try {count} Texts** action (step 1 and the button on both tabs). Also built: the merges and renames of section 4.2 (steps 4-7). "Texts a minute where known" in row 9 appears only where a model's check record holds it (llama.cpp); the speed timing records no model. A try result has no **Use These {count} Translations**: owner ruling, a try never saves anything. The sections below describe the code before any of it was built; no model was run. Facts come from reading code on 2026-12-22. Items not proven from code are marked **unverified**.
 
 Short paths used below: `strings/` = `dashboard/strings/`, `screens/` = `dashboard/js/screens/`, `ext/` = `extension/src/screens/`.
 

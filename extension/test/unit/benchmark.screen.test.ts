@@ -1,5 +1,5 @@
 /*
- * Setup > Compare Models screen (dashboard/js/screens/tabs/benchmark.js) in the fake DOM, drawn from the
+ * This PC > Models screen (dashboard/js/screens/tabs/benchmark.js) in the fake DOM, drawn from the
  * screenshot fixtures (test/fixtures/states/benchmark/<state>), so the fixtures stay valid too; and the Speed
  * test section of Setup > Engine (js/screens/benchParts.js).
  *
@@ -18,7 +18,7 @@ const STATES = path.join(EXTENSION, "test", "fixtures", "states", "benchmark");
 /** One fixture state's view model. */
 const fixture = (name: string) => JSON.parse(fs.readFileSync(path.join(STATES, name, "tabs", "benchmark.json"), "utf8"));
 
-const STRINGS = Object.assign({}, ...["kit", "benchmark"].map((a) =>
+const STRINGS = Object.assign({}, ...["kit", "benchmark", "try"].map((a) =>
   JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
 
 /** The screen booted on the Setup section with the Compare Models tab active, then given one state. */
@@ -65,13 +65,13 @@ describe("benchmark screen", () => {
     }
   });
 
-  it("asks one question and has one Compare button", () => {
+  it("asks one question and has one blue button, Compare Models", () => {
     const s = show(fixture("success"));
     assert.match(s.screen.textContent, /Which model should translate\?/);
     assert.match(s.screen.textContent, /40 sample texts/);
     // The project's texts are named by the open project (no picker, no generic "this project").
     assert.match(s.screen.textContent, /Texts of my_app/);
-    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Compare"]);
+    assert.deepEqual(s.primaries().map((b) => b.textContent), ["Compare Models"]);
     s.primaries()[0].click();
     assert.deepEqual(s.last(), op("compare"));
   });
@@ -122,7 +122,7 @@ describe("benchmark screen", () => {
     assert.match(s.screen.textContent, /Which models are downloaded could not be checked/);
     s.buttons("Check Again")[0].click();
     assert.deepEqual(s.last(), op("checkAgain"));
-    assert.equal(s.buttons("Compare")[0].disabled, true);
+    assert.equal(s.buttons("Compare Models")[0].disabled, true);
   });
 
   it("while the question is open its action is the only primary and the choices are locked", () => {
@@ -138,7 +138,7 @@ describe("benchmark screen", () => {
 
   it("with translation features off the button is off and says why, as plain information", () => {
     const s = show({ ...fixture("success"), translation: false, why: "off" });
-    assert.equal(s.buttons("Compare")[0].disabled, true);
+    assert.equal(s.buttons("Compare Models")[0].disabled, true);
     assert.match(s.screen.textContent, /translation features turned off/);
   });
 
@@ -187,21 +187,22 @@ describe("benchmark screen", () => {
     // Only the compare cards' own holder: the model tools of Setup > Engine (W4) draw their sections around it.
     const tab = s.screen.findAll((e) => e.classList.contains("bench-tab"))[0];
     const folds = tab.findAll((e) => e.tagName === "details");
-    assert.equal(folds.length, 1, "no section inside a section");
-    assert.ok(!folds[0].hasAttribute("open"));
-    for (const label of ["Preview Requests", "Try on 20 Texts", "Make Judging Sheets", "Write Report", "Score Results Again",
-      "Show Scores on Engine"]) {
-      assert.ok(folds[0].findAll((e) => e.tagName === "button" && e.textContent === label).length, label);
+    // Two closed sections side by side (the languages of "Compare with", then Advanced); neither is inside the other.
+    assert.deepEqual(folds.map((f) => f.dataset.fold), ["benchmark.quick.languages", "benchmark.advanced"]);
+    assert.ok(folds.every((f) => f.findAll((e) => e.tagName === "details" && e !== f).length === 0), "no section inside a section");
+    assert.ok(!folds[1].hasAttribute("open"));
+    for (const label of ["Rate Models in Every Language", "Count Requests", "Make Judging Sheets", "Write Report", "Score Results Again"]) {
+      assert.ok(folds[1].findAll((e) => e.tagName === "button" && e.textContent === label).length, label);
     }
-    assert.match(folds[0].textContent, /Qwen 3\.5 without repeat penalty/);
-    assert.match(folds[0].textContent, /Test every sample text in every language/);
+    assert.match(folds[1].textContent, /Qwen 3\.5 without repeat penalty/);
+    assert.match(folds[1].textContent, /Translates every sample text in every language/);
     // The exact tag is a tooltip, never a list of its own.
     assert.ok(!/Exact model names|Model details/.test(s.screen.textContent));
   });
 
   it("a question asked inside Advanced opens it", () => {
-    const s = show({ ...fixture("success"), confirm: { id: "c1", anchor: "quick", text: "Try it?", action: "Try It" } });
-    assert.ok(s.screen.findAll((e) => e.tagName === "details")[0].hasAttribute("open"));
+    const s = show({ ...fixture("success"), confirm: { id: "c1", anchor: "count", text: "Send it?", action: "Send It" } });
+    assert.ok(s.screen.findAll((e) => e.tagName === "details" && e.dataset.fold === "benchmark.advanced")[0].hasAttribute("open"));
   });
 
   it("a neutral note draws no status mark", () => {
@@ -244,6 +245,23 @@ describe("benchmark screen: this project's texts", () => {
     assert.deepEqual(s.last(), op("trialAccept", { preview: "preview-1" }));
   });
 
+  it("several languages read as Try does: a passed line per language, its texts closed, and one Add Results button", () => {
+    const rows = [{ locale: "de", key: "save", english: "Save", value: "Speichern", held: false },
+      { locale: "fr", key: "open", english: "Open {0}", value: null, held: true }];
+    const s = show({ ...project({ rows }), languages: { values: [{ code: "all", name: null }, { code: "de", name: "German" }], chosen: "all" } });
+    assert.match(s.screen.textContent, /All languages/);
+    const lines = s.all("try-row");
+    assert.equal(lines.length, 2);
+    assert.match(lines[0].textContent, /1 of 1 passed the checks/);
+    assert.match(lines[1].textContent, /0 of 1 passed the checks/);
+    for (const line of lines) {
+      assert.ok(!line.findAll((e) => e.tagName === "details")[0].hasAttribute("open"));
+    }
+    // The results card shows the project's texts, so the one button is with the judging tools in Advanced.
+    assert.equal(s.buttons("Add Results to Models").length, 1);
+    assert.equal(s.all("bench-results")[0].findAll((e) => e.classList.contains("bench-ratings-add")).length, 0);
+  });
+
   it("without approval the warning line carries its fix (Open Languages) and no write button shows", () => {
     const s = show(project({ canAccept: false,
       approval: { neutral: false, text: "Changes to this project are not approved yet. Allow them on Setup > Languages." } }));
@@ -263,7 +281,7 @@ describe("benchmark screen: this project's texts", () => {
       failed: { reason: "The model did not load.", logRef: "ref:log" } }));
     assert.match(s.screen.textContent, /did not translate any text/);
     assert.match(s.screen.textContent, /The model did not load\./);
-    assert.match(s.screen.textContent, /Press Compare to try again/);
+    assert.match(s.screen.textContent, /Press Compare Models to try again/);
     s.buttons("Open Log")[0].click();
   });
 
@@ -304,7 +322,7 @@ describe("speed test section", () => {
     const s = draw({ state: "ready", translation: true, logRef: null,
       view: view({ note: { level: "attention", key: "benchmark.speed.note.slots", params: { count: 270, slots: "4" }, fix: "speedOne" } }) });
     assert.match(s.box.textContent, /OLLAMA_NUM_PARALLEL to 4/);
-    s.click("Test One Request at a Time");
+    s.click("Time One at a Time");
     assert.deepEqual(s.sent, ["speedOne"]);
   });
 
@@ -590,7 +608,7 @@ describe("benchmark screen: sizes and the verdict", () => {
 
   it("an incomplete compare says there is no verdict and to press Compare; with no verdict the card is hidden", () => {
     const s = show({ ...fixture("success"), verdict: { state: "incomplete", reason: "stopped" } });
-    assert.match(s.all("bench-verdict")[0].textContent, /did not finish, so there is no verdict\. Press Compare to run it again\./);
+    assert.match(s.all("bench-verdict")[0].textContent, /did not finish, so there is no verdict\. Press Compare Models to run it again\./);
     assert.ok(show(fixture("success")).all("bench-verdict")[0].hidden);
   });
 });

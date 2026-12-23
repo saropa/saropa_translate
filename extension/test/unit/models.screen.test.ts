@@ -110,7 +110,7 @@ describe("models screen: the model tools around the compare cards", () => {
     assert.equal(byClass(s.screen, "engines-upgrade").length, 1, "the upgrade offer is drawn here");
     // The model list starts open; Compare is still the screen's one blue button.
     assert.equal(isOpen(s.screen, "models"), true);
-    assert.deepEqual(blueButtons(s.screen).map((b) => b.textContent), ["Compare"]);
+    assert.deepEqual(blueButtons(s.screen).map((b) => b.textContent), ["Compare Models"]);
   });
 
   it("says Engine ready with Open Engine, or the first runtime problem in words with the same button", () => {

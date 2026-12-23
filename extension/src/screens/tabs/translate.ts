@@ -7,7 +7,7 @@
  * Moved away (UI plan 4.4, items 6a, 6b and 16): the language ticks (the languages are chosen on Setup >
  * Languages), the project choices (Setup > Languages), the background helper (Setup > Settings), and the
  * per-run model pick and "Try a small batch first" (one model setting on Setup > Engine; trials and the
- * preview-only batch on Setup > Compare Models).
+ * preview-only batch on This PC > Models).
  *
  * Rules:
  *   - the tab fills itself from read-only checks; there is no Check button and nothing to type;

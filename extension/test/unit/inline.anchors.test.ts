@@ -36,8 +36,12 @@ describe("every tab anchors its controls to their own card", () => {
   it("Benchmark: Compare, each model's row, the request count and the result tools name their own card", () => {
     assert.equal(at(benchmark, "compare"), "setup");
     assert.equal(at(benchmark, "download", { id: "B" }), "model-B");
-    assert.equal(at(benchmark, "preview"), "count");
-    for (const op of ["sheets", "report", "rescore", "send"]) {
+    // Two Count Requests buttons: beside Compare Models, and the full-size test's.
+    assert.equal(at(benchmark, "preview", { size: "small" }), "setup");
+    assert.equal(at(benchmark, "preview", { size: "full" }), "count");
+    assert.equal(at(benchmark, "rate"), "count");
+    assert.equal(at(benchmark, "ratings"), "ratings");
+    for (const op of ["sheets", "report", "rescore"]) {
       assert.equal(at(benchmark, op), "tools", op);
     }
     assert.equal(at(benchmark, "useDefault", { at: "trial-A" }), "trial-A");

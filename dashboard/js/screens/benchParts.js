@@ -1,5 +1,5 @@
 /*
- * Parts shared by Setup > Compare Models (tabs/benchmark.js) and the Speed test section of Setup > Engine
+ * Parts shared by This PC > Models (tabs/benchmark.js) and the Speed test section of Setup > Engine
  * (tabs/engines.js): a language's name, a date, the labeled checkbox and pick list, and the speed test itself
  * (extension side: screens/tabs/benchmarkSpeed.ts). Kept once, so both screens spell and behave the same.
  *

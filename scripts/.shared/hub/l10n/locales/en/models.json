@@ -27,8 +27,8 @@
   "models.help.selection_locale": "print the model this language uses",
   "models.help.clear_locale": "send a language back to the global model",
   "models.help.locale": "locale code, for example de",
-  "models.help.quality_import": "validate and store a quality.v1.json file (C11)",
-  "models.help.quality_path": "quality.v1.json written by the benchmark report",
+  "models.help.quality_import": "validate and store quality.v1 files (C11); all of them or none",
+  "models.help.quality_path": "quality.v1.json and rating.v1.json written by the benchmark report",
   "models.help.dry_run": "validate and count only; write nothing",
   "models.help.quality_cmd": "expected quality of one model",
   "models.help.quality_model": "model id from the table",
@@ -109,9 +109,11 @@
   "models.locale_undo.changed": "The model for this language changed after that change, so Undo was not done. Choose the model again in the model table.",
   "models.locale_undo.damaged": "The saved model choices could not be read, so Undo was not done. Choose the model again in the model table. ({detail})",
   "models.help.quality_import_json": "print one JSON document for a screen: the result, or why the file was refused",
-  "models.help.quality_undo": "take back an import: remove the records of this quality.v1.json that are still stored unchanged",
+  "models.help.quality_undo": "take back an import: remove the records of these files that are still stored unchanged",
   "models.quality.undo_done": "Undone: {removed} record(s) removed from the stored results.",
   "models.quality.undo_already": "These results were already taken back, so Undo was not done.",
   "models.quality.undo_changed": "The stored results for these figures were replaced after the import, so Undo was not done. Nothing was removed.",
-  "models.quality.undo_unreadable": "The results file could not be read or is no longer valid ({count} problem(s)), so Undo was not done."
+  "models.quality.undo_unreadable": "The results file could not be read or is no longer valid ({count} problem(s)), so Undo was not done.",
+  "models.help.quality_added": "write the records this import added to FILE, which quality-undo takes back",
+  "models.quality.import_not_written": "Nothing was stored: {error}"
 }

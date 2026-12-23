@@ -10,7 +10,7 @@
  * Top to bottom:
  *   1. which texts (the sample texts or this project's), the one language picker, the models (each once, grouped
  *      by whether it is really on this PC, with its size; only a model that can run has a checkbox, the others have
- *      their download or the reason) and the one Compare button;
+ *      their download or the reason), Compare Models, and under it "Compare with {model in use}";
  *   2. the results: a short table with "Use This Model" for the sample texts, or each model's translations of this
  *      project with "Use These {n} Translations" and Undo;
  *   3. one closed "Advanced" section with everything else.
@@ -497,8 +497,8 @@
   let advanced = null;
   let drawn = {};
   let last = null;
-  // The last "open Advanced" request seen, so each request opens it once.
-  let openedAdvanced = 0;
+  // The last "show Compare with" request seen, so each request scrolls to it once.
+  let shownQuick = 0;
   // Keeps the open question inside the slot of its card across redraws (kit.confirmPlacer).
   let placeConfirm = null;
 
@@ -518,7 +518,7 @@
     advanced = kit.fold({ id: "benchmark.advanced", class: "bench-advanced" });
     parts.advanced = advanced.body;
     drawn = {};
-    openedAdvanced = 0;
+    shownQuick = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
     holder.replaceChildren(parts.problem, parts.confirm, parts.tryTexts, parts.status, parts.setup, parts.verdict, parts.results, advanced.node);
@@ -547,13 +547,14 @@
     return Boolean(frame && frame.run && frame.run.phase === "running");
   }
 
-  /** The texts, the language, the models and Compare. */
+  /** The texts, the language, the models, Compare Models and "Compare with". */
   function drawSetup(state, ctx, locked) {
     const t = ctx.t;
     // A model row's note (a download that could not start) is drawn in the list, so a change of it redraws here.
     const note = state.note && (state.note.card === "setup" || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
+    const quickNote = state.note && state.note.card === "quick" ? state.note : null;
     redraw("setup", [state.textsFrom, state.project, state.engine && state.engine.models, state.languages, state.engines, state.listed, state.models, state.why, locked,
-      Boolean(state.confirm), note], function () {
+      Boolean(state.confirm), note, quickNote, state.quick, state.selected, state.translation], function () {
       const texts = el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.texts.title") }),
         // "This project's texts" is offered only while a project is open, and says which one: this screen is about the
         // PC, so with no project the sample texts are the only choice and nothing about a project is drawn.
@@ -563,7 +564,9 @@
             function () { ctx.op("textsFrom", { value: from }); });
         })]);
       const languages = state.languages.values.length ? el("div", { class: "bench-picks" }, [pick("language", t("benchmark.language"),
-        state.languages.values.map(function (l) { return [l.code, l.name || languageName(l.code)]; }), state.languages.chosen, locked,
+        state.languages.values.map(function (l) {
+          return [l.code, l.code === "all" ? t("benchmark.language.all") : l.name || languageName(l.code)];
+        }), state.languages.chosen, locked,
         function (value) { ctx.op("language", { value: value }); })]) : null;
       const compare = kit.primary(t("benchmark.action.compare"), function () { ctx.op("compare"); },
         { disabled: locked || Boolean(state.why) });
@@ -572,14 +575,18 @@
       compare.dataset.key = "compare";
       // The target of "[Compare](here:bench-compare)" in the empty-result and engine-row lines.
       compare.dataset.anchor = "bench-compare";
+      // What Compare Models would send, without sending it (sample texts only).
+      const count = state.textsFrom === "sample" ? act("preview-small", t("benchmark.action.preview"), locked || !state.selected,
+        function () { ctx.op("preview", { size: "small" }); }) : null;
       return [
         el("h2", { class: "bench-title", text: t("benchmark.title") }),
         texts, languages,
         modelList(state, ctx, locked),
         whyHeld(state, ctx),
-        el("div", { class: "kit-actions" }, [compare]),
+        el("div", { class: "kit-actions" }, [compare, count]),
         noteIn("setup", state, ctx),
-        kit.runSlot("setup")
+        kit.runSlot("setup"),
+        quick(state, ctx, locked)
       ];
     });
   }
@@ -766,12 +773,13 @@
   }
 
   /**
-   * Add Ratings to Models: the one button of the import, its sentence, the line the click leaves (the preview's question
-   * opens in the slot below, then the Undo line), all in this card (style guide 7.14). A secondary button: Compare is the tab's blue one.
+   * Add Results to Models: the one button of the import, its sentence, the line the click leaves (the preview's question
+   * opens in the slot below, then the Undo line), all in this card (style guide 7.14). A secondary button: Compare Models is
+   * the tab's blue one. It is drawn with the sample results, or in Advanced while the project's results are shown.
    */
   function ratingsImport(state, ctx, locked) {
     const t = ctx.t;
-    const button = act("ratings-add", t("benchmark.action.ratings"), locked || !state.result.canAddRatings, function () { ctx.op("ratings"); });
+    const button = act("ratings-add", t("benchmark.action.ratings"), locked || !state.result.canAddResults, function () { ctx.op("ratings"); });
     return el("div", { class: "bench-ratings-add" }, [
       el("p", { class: "kit-muted", text: t("benchmark.ratings.add_intro") }),
       el("div", { class: "kit-actions" }, [button]),
@@ -830,7 +838,8 @@
         table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality"), ""],
           result.models.map(function (m) {
             return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed), useStep(m, "results", ctx, locked) || ""];
-          }))];
+          })),
+        ratingsImport(state, ctx, locked)];
     }
     return [
       el("p", { class: "kit-muted", text: t("benchmark.results.tested",
@@ -838,6 +847,35 @@
       unreadable(result, ctx),
       body
     ];
+  }
+
+  /** A table of preview rows of one language or of the whole result. */
+  function previewTable(rows, t) {
+    return table(["language", "english", "translation"].map(function (k) { return t("benchmark.trial.preview.col." + k); }),
+      rows.map(function (r) {
+        return [el("span", { class: "bench-lang" }, [kit.flag(r.locale), el("span", { text: languageName(r.locale) })]), r.english,
+          // A held text is plain information (another model may manage it): no icon, and no raw check id.
+          r.held ? el("span", { class: "kit-muted", text: t("benchmark.trial.preview.held") }) : String(r.value)];
+      }));
+  }
+
+  /**
+   * One model's texts. One language is a table. Several read as Try's result does: a line per language with how many
+   * passed, and its texts behind a closed section.
+   */
+  function previewTexts(p, t) {
+    const locales = p.rows.map(function (r) { return r.locale; }).filter(function (l, i, all) { return all.indexOf(l) === i; });
+    if (locales.length < 2) { return p.rows.length ? previewTable(p.rows, t) : null; }
+    return el("ul", { class: "try-rows" }, locales.map(function (locale) {
+      const rows = p.rows.filter(function (r) { return r.locale === locale; });
+      const passed = rows.filter(function (r) { return !r.held; }).length;
+      return el("li", { class: "try-row" }, [
+        el("div", { class: "try-row-head" }, [el("strong", { class: "try-name", text: languageName(locale) }),
+          el("span", { class: "kit-muted", text: t("try.row.passed", { passed: kit.number(passed), total: kit.number(rows.length) }) })]),
+        kit.fold({ id: "benchmark.preview." + p.card + "." + locale, title: t("try.texts.title"), count: rows.length,
+          children: previewTable(rows, t) }).node
+      ]);
+    }));
   }
 
   /** One model's translations of this project: what it found, the texts, and the step that writes them. */
@@ -869,12 +907,7 @@
       el("h3", { class: "bench-heading", text: p.name }),
       p.used ? null : el("p", { role: "status", text: t("benchmark.trial.preview.summary", { ok: kit.number(p.ok), held: kit.number(p.held) }) }),
       p.stopped ? el("p", { class: "kit-muted", text: t("benchmark.trial.preview.stopped") }) : null,
-      p.rows.length ? table(["language", "english", "translation"].map(function (k) { return t("benchmark.trial.preview.col." + k); }),
-        p.rows.map(function (r) {
-          return [el("span", { class: "bench-lang" }, [kit.flag(r.locale), el("span", { text: languageName(r.locale) })]), r.english,
-            // A held text is plain information (another model may manage it): no icon, and no raw check id.
-            r.held ? el("span", { class: "kit-muted", text: t("benchmark.trial.preview.held") }) : String(r.value)];
-        })) : null,
+      previewTexts(p, t),
       el("div", { class: "kit-actions" }, [step, useStep(p, p.card, ctx, locked)]),
       noteIn(p.card, state, ctx),
       p.undo ? kit.undoLine(p.undo, ctx) : null,
@@ -920,46 +953,64 @@
     })));
   }
 
-  /** The full-size test and the request count; both belong to the sample texts. */
+  /** Rate Models in Every Language (the full-size test) and its request count; both belong to the sample texts. */
   function size(state, ctx, locked) {
     const t = ctx.t;
     if (state.textsFrom !== "sample") {
       return part(t("benchmark.advanced.size"), el("p", { class: "kit-muted", text: t("benchmark.advanced.size_sample_only") }));
     }
     const count = !state.selected ? t("benchmark.count.none")
-      : state.requests === null ? t("benchmark.count.unknown") : t("benchmark.count", { count: kit.number(state.requests) });
+      : state.fullRequests === null ? t("benchmark.count.unknown") : t("benchmark.count", { count: kit.number(state.fullRequests) });
     return part(t("benchmark.advanced.size"), [
-      choice("checkbox", "bench-full", "full", state.full, locked, el("span", { text: t("benchmark.advanced.full") }),
-        function (on) { ctx.op("full", { on: on }); }),
+      el("p", { class: "kit-muted", text: t("benchmark.advanced.full") }),
       el("p", { class: "kit-muted", role: "status", text: count }),
-      el("div", { class: "kit-actions" }, [act("preview", t("benchmark.action.preview"), locked || !state.selected,
-        function () { ctx.op("preview"); })]),
+      el("div", { class: "kit-actions" }, [
+        act("rate", t("benchmark.action.rate"), locked || !state.selected || !state.translation, function () { ctx.op("rate"); }),
+        act("preview", t("benchmark.action.preview"), locked || !state.selected, function () { ctx.op("preview", { size: "full" }); })]),
       noteIn("count", state, ctx),
       kit.runSlot("count")
     ]);
   }
 
-  /** One model against the one in use, on 20 sample texts. */
+  /**
+   * "Compare with {model in use}", under Compare Models: the other model, how many sample texts, which languages.
+   * No heading: the button names the act.
+   */
   function quick(state, ctx, locked) {
     const t = ctx.t;
     const q = state.quick;
-    const title = t("benchmark.quick.title");
+    const wrap = function (children) { return el("div", { class: "bench-part bench-quick", dataset: { anchor: "bench-quick" } }, children); };
     if (!q.models.length) {
-      return part(title, [el("p", { class: "kit-muted", text: t("benchmark.quick.none") }), noteIn("quick", state, ctx)]);
+      return wrap([el("p", { class: "kit-muted", text: t("benchmark.quick.none") }), noteIn("quick", state, ctx)]);
     }
     const short = q.memory;
-    return part(title, [
+    const chosen = q.languages.chosen;
+    const languages = q.languages.values.length ? kit.fold({ id: "benchmark.quick.languages", title: t("benchmark.quick.languages"),
+      count: chosen.length, countLabel: kit.tp("benchmark.quick.languages_count", chosen.length), class: "bench-details",
+      children: el("fieldset", { class: "bench-set bench-set-row" }, [el("legend", { text: t("benchmark.quick.languages") }),
+        q.languages.values.map(function (v) {
+          return choice("checkbox", "bench-quick-language", "quick-language-" + v, chosen.indexOf(v) >= 0, locked,
+            el("span", { class: "bench-lang" }, [kit.flag(v), el("span", { text: languageName(v) })]),
+            function (on) { ctx.op("trialLocale", { value: v, on: on }); });
+        })]) }).node : null;
+    const label = q.inUseName ? t("benchmark.action.try", { current: q.inUseName }) : t("benchmark.action.try_unnamed");
+    return wrap([
       el("p", { class: "kit-muted", text: t("benchmark.quick.intro") }),
-      el("div", { class: "bench-picks" }, [pick("quick-model", t("benchmark.quick.model"),
-        q.models.map(function (m) { return [m.tag, m.name]; }), q.chosen, locked, function (value) { ctx.op("trialModel", { tag: value }); })]),
+      el("div", { class: "bench-picks" }, [
+        pick("quick-model", t("benchmark.quick.model"), q.models.map(function (m) { return [m.tag, m.name]; }), q.chosen, locked,
+          function (value) { ctx.op("trialModel", { tag: value }); }),
+        pick("quick-size", t("benchmark.quick.size"), q.sizes.map(function (n) { return [String(n), kit.number(n)]; }), String(q.size), locked,
+          function (value) { ctx.op("trialSize", { value: value }); })]),
+      languages,
       short ? warning(short.needGb !== null && short.freeGb !== null
         ? t("benchmark.quick.memory", { model: short.name, need: gb(short.needGb), free: gb(short.freeGb) })
         : t("benchmark.quick.memory_plain", { model: short.name }), checkAgain(ctx, "again-quick", locked)) : null,
+      q.noLanguage ? el("p", { class: "kit-muted", text: t("benchmark.quick.no_language") }) : null,
       q.result ? el("p", { role: "status", dataset: { anchor: "bench-quick-result" }, text: t("benchmark.quick.result", { model: q.chosenName,
         new: kit.number(q.result.newPassed), old: kit.number(q.result.oldPassed), total: kit.number(q.result.total),
         current: q.inUseName || "" }) }) : null,
       el("div", { class: "kit-actions" }, [
-        act("quick-run", t("benchmark.action.try"), locked || !state.translation || Boolean(short), function () { ctx.op("trialRun"); }),
+        act("quick-run", label, locked || !state.translation || Boolean(short) || q.noLanguage, function () { ctx.op("trialRun"); }),
         q.use ? act("quick-use", t("benchmark.action.use"), locked, function () { ctx.op("useDefault", { tag: q.use, at: "quick" }); }) : null]),
       noteIn("quick", state, ctx),
       kit.runSlot("quick")
@@ -991,7 +1042,7 @@
     return el("p", { text: ctx.t(!unrated ? "benchmark.next.rerun" : result.sheets ? "benchmark.next.fill" : "benchmark.next.sheets") });
   }
 
-  /** Judging sheets, the report, scoring again and sending the scores to Engine. */
+  /** Rate meaning yourself: judging sheets, the report and scoring again. */
   function tools(state, ctx, locked) {
     const t = ctx.t;
     const result = state.result;
@@ -1004,10 +1055,13 @@
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
         : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
       nextStep(result, ctx),
-      el("div", { class: "kit-actions bench-tools" }, [tool("sheets"), tool("report"), tool("rescore"), tool("send"),
+      el("div", { class: "kit-actions bench-tools" }, [tool("sheets"), tool("report"), tool("rescore"),
         open(result.sheetRef, "benchmark.open.sheet"), open(result.reportRef, "benchmark.open.report")]),
       noteIn("tools", state, ctx),
-      kit.runSlot("tools")
+      kit.runSlot("tools"),
+      // Add Results to Models is drawn once: with the sample results, or here while the project's results are shown.
+      state.textsFrom === "project" ? ratingsImport(state, ctx, locked)
+        : el("p", { class: "kit-muted", text: t("benchmark.tools.add_above") })
     ]);
   }
 
@@ -1052,30 +1106,31 @@
   function asksInAdvanced(state) {
     const anchor = state.confirm && state.confirm.anchor;
     if (!anchor) { return false; }
-    return ["count", "quick", "tools"].indexOf(anchor) >= 0
+    return ["count", "tools"].indexOf(anchor) >= 0 || (anchor === "ratings" && state.textsFrom === "project")
       || state.variants.some(function (m) { return "model-" + m.id === anchor; });
   }
 
   /** The one closed section with everything else. */
   function drawAdvanced(state, ctx, locked) {
     advanced.update({ title: ctx.t("benchmark.advanced.title") });
-    const note = state.note && (["count", "quick", "tools"].indexOf(state.note.card) >= 0
+    const note = state.note && (["count", "tools", "ratings"].indexOf(state.note.card) >= 0
       || String(state.note.card).indexOf("model-") === 0) ? state.note : null;
-    redraw("advanced", [state.models, state.variants, state.textsFrom, state.full, state.selected, state.requests, state.quick,
-      state.translation, state.runs, state.result, state.dev, locked, note], function () {
+    redraw("advanced", [state.models, state.variants, state.textsFrom, state.selected, state.fullRequests,
+      state.translation, state.runs, state.result, state.dev, state.ratingsUndo, locked, note], function () {
       return [
         state.engines.state === "ready" ? variants(state, ctx, locked) : null,
         size(state, ctx, locked),
-        quick(state, ctx, locked),
         state.result ? numbers(state, ctx) : null,
         state.result ? tools(state, ctx, locked) : null,
         state.dev ? developer(state, ctx, locked) : null
       ];
     });
-    // Engine's "Try on 20 Texts" opens it, and so does a question asked inside it: a click is answered in view.
-    if (state.openAdvanced > openedAdvanced || asksInAdvanced(state)) {
-      openedAdvanced = state.openAdvanced;
-      advanced.reveal();
+    // A question asked inside it opens it: a click is answered in view.
+    if (asksInAdvanced(state)) { advanced.reveal(); }
+    // The upgrade card's "Compare with" goes to that control, under Compare Models.
+    if (state.openQuick > shownQuick) {
+      shownQuick = state.openQuick;
+      kit.showAnchor("bench-quick");
     }
   }
 

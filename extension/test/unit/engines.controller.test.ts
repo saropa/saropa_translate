@@ -878,7 +878,7 @@ describe("engines controller: run bars, failures and confirmations belong to the
     assert.ok(/^Download [\d.]+ GB to this PC\?$/.test(c.asked[0].text), c.asked[0].text);
   });
 
-  // UI plan 4.8 (work item 16): the trial moved to Setup > Compare Models. The upgrade card's step only opens it.
+  // UI plan 4.8 (work item 16): the trial moved to This PC > Models. The upgrade card's step only opens it.
   it("Try in Compare Models opens that tab with the model chosen, asking and running nothing", async () => {
     const c = context("outdated");
     const opened: [string, unknown][] = [];

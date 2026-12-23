@@ -1,14 +1,15 @@
 /*
- * Setup > Compare Models, the two comparisons that are not the sample-text benchmark:
+ * This PC > Models, the two comparisons that are not the sample-text benchmark:
  *
- *   - "This project's texts" (the Compare button): `run <project> --preview --limit 20 --model TAG` once per ticked
- *     model. Owner ruling (UI plan section 10): preview only. Each model's translations are shown and nothing is
+ *   - "This project's texts" (the Compare Models button): `run <project> --preview --model TAG` once per ticked
+ *     model, with `--limit 20 --locale X` for one language or `--per-language 5` for all of them. Owner ruling (UI plan section 10): preview only. Each model's translations are shown and nothing is
  *     written to the project until its "Use These {n} Translations", which runs `run <project> --accept-preview ID`
  *     (a backup is kept) and offers the shared Undo (screens/undo.ts) under that model's result. The tool keeps one
  *     preview per model, so every result stays usable.
- *   - Under Advanced, `engines trial --new TAG --size 20`: one model against the one in use on the tool's own sample,
- *     saving nothing to any project. Its result is kept by the tool (engine status `trials`), so Engine's upgrade
- *     card reads the same result, and that card's step opens this one with the model chosen.
+ *   - "Compare with {model in use}", under Compare Models: `engines trial --new TAG --size N [--locale L ...]`, one
+ *     model against the one in use on the tool's own sample, saving nothing to any project. Its result is kept by the
+ *     tool (engine status `trials`), so the upgrade card reads the same result, and that card's step shows this one
+ *     with the model chosen.
  *
  * Both model runs keep the existing gate: an inline question, and only its click starts the process with the owner
  * go-ahead. Accepting writes the project, so it needs the project's approval, and runs on its click because it keeps
@@ -27,14 +28,18 @@ import { enginesData, factsNow, say, usable } from "./benchmarkModels";
 import { isLlamaTag } from "./enginesLlamacpp";
 import { offloadTags } from "./enginesSettings";
 
-/** The card of the one-model trial under Advanced: its question, run bar and note open there. */
+/** The card of "Compare with": its question, run bar and note open there. */
 export const QUICK_CARD = "quick";
 /** The card of one model's project result: its run bar, note and Undo open there. */
 export const resultCard = (id: string): string => `trial-${id}`;
-/** Texts the tool's own sample trial sends (the trial size Engine always used). */
-export const TRIAL_SIZE = 20;
-/** How many of the project's texts each ticked model translates. */
+/** Sample texts on offer for "Compare with" (the tool's `engines trial --size` choices); the first is the default. */
+export const TRIAL_SIZES = [20, 50, 100] as const;
+/** How many of the project's texts each ticked model translates in one language. */
 export const PREVIEW_SIZE = 20;
+/** How many texts of each language it translates when all are picked (the same default as Try). */
+export const PREVIEW_PER_LANGUAGE = 5;
+/** The picker's value for every language of the project. */
+export const ALL_LANGUAGES = "all";
 
 /** One kept answer of a preview as the screen shows it (run-preview.v1 items, only what is drawn). */
 export interface PreviewRow {
@@ -65,8 +70,12 @@ export interface PreviewMemory {
 }
 
 interface TrialMemory {
-  /** The model chosen for the trial under Advanced; null: the first one that is not in use. */
+  /** The model chosen for "Compare with"; null: the first one that is not in use. */
   trialTag?: string | null;
+  /** Sample texts chosen for it; absent is the default. */
+  trialSize?: number;
+  /** Languages ticked for it; absent is the tool's standard ones. */
+  trialLocales?: string[];
   previews?: PreviewMemory[];
 }
 
@@ -79,7 +88,7 @@ export interface ComparedModel {
 
 /** What a confirm click carries back (kept in the extension, never sent to the screen). */
 export type TrialPending =
-  | { kind: "trial"; tag: string }
+  | { kind: "trial"; tag: string; size: number; locales: string[] | null }
   | { kind: "trialPreview"; models: ComparedModel[]; project: string; locale: string | null };
 
 const memoryOf = (ctx: TabContext): TrialMemory => ctx.memory as TrialMemory;
@@ -143,8 +152,33 @@ function chosen(ctx: TabContext, list: TrialModel[]): TrialModel | null {
   return others.find((m) => m.tag.toLowerCase() === tag) || others[0] || null;
 }
 
-/** The trial under Advanced as the screen draws it. Tags go to the screen only to come back with a click. */
-export function quickView(ctx: TabContext): object {
+/** The languages of "Compare with": the standard ones the tool names, and the ones ticked (the standard until changed). */
+function trialLocales(ctx: TabContext): { standard: string[]; chosen: string[] } {
+  const standard = enginesData(ctx)?.cli?.trial_locales || [];
+  return { standard, chosen: memoryOf(ctx).trialLocales || standard };
+}
+
+/** The `--locale` tags one comparison sends: none while the standard languages are ticked, so the tool applies its own. */
+function trialLocaleArgs(ctx: TabContext): string[] | null {
+  const { standard, chosen } = trialLocales(ctx);
+  const same = chosen.length === standard.length && chosen.every((l) => standard.includes(l));
+  return same || !chosen.length ? null : chosen;
+}
+
+/** Sample texts each model really translates: the size split evenly over the languages (the tool's own rule). */
+function trialTexts(size: number, languages: number): number {
+  return languages ? Math.max(1, Math.floor(size / languages)) * languages : size;
+}
+
+/** The size chosen for "Compare with". */
+const trialSize = (ctx: TabContext): number => memoryOf(ctx).trialSize || TRIAL_SIZES[0];
+
+/**
+ * "Compare with" as the screen draws it. Tags go to the screen only to come back with a click. `testSet` is the
+ * languages the sample texts cover, offered beside the standard ones.
+ */
+export function quickView(ctx: TabContext, testSet: readonly string[]): object {
+  const languages = trialLocales(ctx);
   const list = trialModels(ctx);
   const pick = chosen(ctx, list);
   const data = enginesData(ctx);
@@ -152,6 +186,11 @@ export function quickView(ctx: TabContext): object {
   const kept = pick ? data?.cli?.trials?.[pick.tag] : undefined;
   const tried = !!(kept?.new && kept.old);
   return {
+    sizes: [...TRIAL_SIZES],
+    size: trialSize(ctx),
+    languages: { values: [...new Set([...languages.standard, ...testSet])].sort(), chosen: languages.chosen },
+    // Unticking every language holds the button; a tool that names no standard ones applies its own.
+    noLanguage: memoryOf(ctx).trialLocales?.length === 0,
     models: list.filter((m) => !m.inUse).map((m) => ({ tag: m.tag, name: m.name })),
     chosen: pick ? pick.tag : null,
     chosenName: pick ? pick.name : null,
@@ -212,19 +251,19 @@ export function trialAnchor(op: string, args: unknown, ctx: TabContext): string 
     const id = (args as { preview?: unknown } | null)?.preview;
     return cards.find((c) => c.id === id)?.card || null;
   }
-  return op === "trialRun" || op === "trialModel" ? QUICK_CARD : null;
+  return ["trialRun", "trialModel", "trialSize", "trialLocale"].includes(op) ? QUICK_CARD : null;
 }
 
-/** The inline question of Compare with this project's texts. */
+/** The inline question of Compare Models with this project's texts; no locale means every language. */
 export function askProjectCompare(ctx: TabContext, models: ComparedModel[], project: string, locale: string | null, language: string | null): void {
   const names = models.map((m) => m.name).join(", ");
   ctx.askConfirm({
-    text: language
+    text: locale
       ? ctx.t("Translate the first {count} {language} texts of this project with {models}? This runs on this PC; nothing is written to the project until you use the translations.",
-        { count: PREVIEW_SIZE, language, models: names })
-      : ctx.t("Translate the first {count} texts of this project with {models}? This runs on this PC; nothing is written to the project until you use the translations.",
-        { count: PREVIEW_SIZE, models: names }),
-    action: ctx.t("Compare"),
+        { count: PREVIEW_SIZE, language: language || locale, models: names })
+      : ctx.t("Translate the first {count} texts of each language of this project with {models}? This runs on this PC; nothing is written to the project until you use the translations.",
+        { count: PREVIEW_PER_LANGUAGE, models: names }),
+    action: ctx.t("Compare Models"),
     data: { kind: "trialPreview", models, project, locale } satisfies TrialPending,
     // Owner ruling: nothing is written to the project, so the button's own click is the go-ahead.
     direct: true,
@@ -253,13 +292,17 @@ async function runPreviews(pending: Extract<TrialPending, { kind: "trialPreview"
   }
   memory.previews = [];
   say(ctx, null);
-  const label = (m: ComparedModel) => ctx.t("Translating {count} texts with {version}", { count: PREVIEW_SIZE, version: m.name });
+  const label = (m: ComparedModel) => pending.locale
+    ? ctx.t("Translating {count} texts with {version}", { count: PREVIEW_SIZE, version: m.name })
+    : ctx.t("Translating {count} texts of each language with {version}", { count: PREVIEW_PER_LANGUAGE, version: m.name });
   // Named first, so a Stop lists the models not yet run (steps.ts).
   plan(ctx, pending.models.map((m) => ({ id: m.tag, name: label(m) })));
+  // One language: its first texts. All: a few of each, since one limit over the whole plan would go to the first.
+  const texts = pending.locale ? ["--limit", String(PREVIEW_SIZE)] : ["--per-language", String(PREVIEW_PER_LANGUAGE)];
   const locale = pending.locale ? ["--locale", pending.locale] : [];
   for (const [index, model] of pending.models.entries()) {
     const outcome = await ctx.run({ label: label(model), script: "translate",
-      args: ["run", pending.project, "--preview", "--limit", String(PREVIEW_SIZE), "--model", model.tag, ...locale, "--json"],
+      args: ["run", pending.project, "--preview", ...texts, "--model", model.tag, ...locale, "--json"],
       ownerGo: true, repeat: "confirm", log: "always", item: { id: model.tag, name: label(model) } });
     const doc = outcome.json as { schema?: unknown; preview?: unknown; counts?: { ok?: unknown; held?: unknown }; stopped?: unknown } | null;
     const answered = doc?.schema === "run-preview.v1";
@@ -308,8 +351,10 @@ export async function trialConfirm(pending: TrialPending, ctx: TabContext): Prom
     // The tool compares with the model table's default; a llama.cpp one in use is named, since only this screen knows it.
     const llamaUsed = installed.find((m) => m.inUse && isLlamaTag(m.tag));
     const old = llamaUsed ? ["--old", llamaUsed.tag] : [];
-    const outcome = await ctx.run({ label: ctx.t("Trying {version} on {count} texts", { version: model.name, count: TRIAL_SIZE }),
-      script: "translate", args: ["engines", "trial", ...old, "--new", model.tag, "--size", String(TRIAL_SIZE), "--format", "json"],
+    const count = trialTexts(pending.size, (pending.locales || trialLocales(ctx).standard).length);
+    const outcome = await ctx.run({ label: ctx.t("Comparing {version} on {count} texts", { version: model.name, count }),
+      script: "translate", args: ["engines", "trial", ...old, "--new", model.tag, "--size", String(pending.size),
+        ...(pending.locales || []).flatMap((locale) => ["--locale", locale]), "--format", "json"],
       ownerGo: true, repeat: "confirm", log: "always" });
     // The result is kept by the tool (engine status trials); the engine check reads it for this card and Engine's.
     ctx.requestCheck("engines", "trial");
@@ -404,6 +449,25 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
       say(ctx, null);
       return true;
     }
+    case "trialSize": {
+      // Only an offered size; anything else is ignored and only redrawn.
+      const size = TRIAL_SIZES.find((n) => String(n) === a.value);
+      if (size) {
+        memory.trialSize = size;
+      }
+      say(ctx, null);
+      return true;
+    }
+    case "trialLocale": {
+      const value = typeof a.value === "string" ? a.value : "";
+      // The screen is untrusted: a tag is ticked only when it can be a language tag.
+      if (/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(value)) {
+        const chosen = trialLocales(ctx).chosen.filter((l) => l !== value);
+        memory.trialLocales = a.on === true ? [...chosen, value] : chosen;
+      }
+      say(ctx, null);
+      return true;
+    }
     case "trialRun": {
       const pick = chosen(ctx, list);
       // Translation features are a build flag; nothing here turns them on, so it is information.
@@ -412,16 +476,19 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
         return true;
       }
       // The button is held and the card already says why; a click that arrives anyway asks nothing.
-      if (!pick || trialShort(ctx, pick, list.find((m) => m.inUse) || null)) {
+      if (!pick || memory.trialLocales?.length === 0 || trialShort(ctx, pick, list.find((m) => m.inUse) || null)) {
         ctx.refresh();
         return true;
       }
+      const current = list.find((m) => m.inUse)?.name || enginesData(ctx)?.cli?.default?.row?.version || ctx.t("the model in use");
+      const locales = trialLocaleArgs(ctx);
+      const count = trialTexts(trialSize(ctx), (locales || trialLocales(ctx).standard).length);
       ctx.askConfirm({
-        text: ctx.t("Try {version} on {count} texts? This runs the model on this PC; nothing is saved to any project.",
-          { version: pick.name, count: TRIAL_SIZE }),
-        action: ctx.t("Try {version}", { version: pick.name }),
-        data: { kind: "trial", tag: pick.tag } satisfies TrialPending,
-        // Owner ruling: the description above the button says nothing is saved, so its click starts the trial at once.
+        text: ctx.t("Compare {version} with {current} on {count} texts? This runs both on this PC; nothing is saved to any project.",
+          { version: pick.name, current, count }),
+        action: ctx.t("Compare with {current}", { current }),
+        data: { kind: "trial", tag: pick.tag, size: trialSize(ctx), locales } satisfies TrialPending,
+        // Owner ruling: the description above the button says nothing is saved, so its click starts the run at once.
         direct: true,
       });
       return true;
@@ -440,7 +507,7 @@ export function isTrialPending(data: unknown): data is TrialPending {
   return kind === "trial" || kind === "trialPreview";
 }
 
-/** Choose the model of the Advanced trial (Engine's upgrade card hands it over); returns its listed id, if it has one. */
+/** Choose the model of "Compare with" (the upgrade card hands it over); returns its listed id, if it has one. */
 export function trialChoose(tag: string, ctx: TabContext, tags: Record<string, string>): string | null {
   memoryOf(ctx).trialTag = tag;
   return MODELS.find((m) => tags[m.id]?.toLowerCase() === tag.toLowerCase())?.id || null;

@@ -301,7 +301,7 @@ def catalog_rows(models: list[dict], installed: dict[str, dict] | None) -> list[
     """Every Ollama version of the model list with whether it is on this PC and its size.
 
     Fix: ``models`` lists only the default, newer lines and installed models, so a screen that offers a
-    fixed set of models (Setup > Compare Models) could not tell "not downloaded" from "unknown" for the
+    fixed set of models (This PC > Models) could not tell "not downloaded" from "unknown" for the
     rest, showed them without a size and treated them as ready to run. This list covers every version.
     ``installed`` is None when the installed models could not be read at all.
     """

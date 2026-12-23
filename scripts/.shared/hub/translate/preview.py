@@ -1,6 +1,6 @@
 """The kept answers of a preview run, and accepting them (UI plan 4.8; owner ruling in section 10).
 
-Setup > Compare Models with "This project's texts" runs each ticked model on the
+This PC > Models with "This project's texts" runs each ticked model on the
 first texts of a project and shows the translations. The owner ruled that it
 writes nothing to the project until the person accepts them. So:
 

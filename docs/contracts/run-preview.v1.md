@@ -1,6 +1,6 @@
 # run-preview.v1 and run-accept.v1: `run <project> --preview --json`, `run <project> --accept-preview ID --json`
 
-Read by Setup > Compare Models, "This project's texts" (UI plan 4.8). Owner ruling: the preview writes
+Read by This PC > Models, "This project's texts" (UI plan 4.8). Owner ruling: the preview writes
 nothing to the project until the person accepts it. Without `--json` both commands print text lines.
 
 ## Preview

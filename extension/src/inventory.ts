@@ -352,18 +352,18 @@ export const INVENTORY: readonly InventoryEntry[] = [
     // Restore Dropped Singular Wording: the preview loads itself and the button applies (singularApplyArgs).
     { flag: "--singular", by: "screens/tabs/reviewModel.ts" }] }),
 
-  // ---- Setup > Compare Models (tab id benchmark) ----
+  // ---- This PC > Models (tab id benchmark) ----
   control("bench_run.dry_run", "benchmark"),
   control("bench_run.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
   control("bench_blind_export", "benchmark"),
   control("bench_report", "benchmark"),
   control("bench_rescore", "benchmark"),
-  // The closed "Speed test" section of Setup > Models (moved from Engine, W4): requests at once against texts per request.
+  // The closed "Speed" section of This PC > Models (moved from Engine, W4): requests at once against texts per request.
   control("bench_speed.dry_run", "benchmark"),
   control("bench_speed.real", "benchmark", { note: "a real run: only the user's click gives the go-ahead" }),
   control("bench_speed.report", "benchmark"),
   control("models.quality_import", "benchmark"),
-  // The Undo of Add Ratings to Models: takes back exactly the records that import added.
+  // The Undo of Add Results to Models: takes back exactly the records that import added.
   control("models.quality_undo", "benchmark"),
 
   // ---- The open project's settings, where they are used (there is no Project tab) ----
@@ -431,7 +431,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // W3: the Translate tab's blocked steps offer Download {model}, {size} in place; Compare Models offers Download
   // in the row of a model that is not on this PC.
   control("engines.pull", "benchmark", { also: ["translate"] }),
-  // The trial is under Advanced on Setup > Compare Models; Engine's upgrade card opens it there.
+  // "Compare with the model in use" is on This PC > Models; the upgrade card opens it there.
   control("engines.trial", "benchmark"),
   // "Try {count} Texts": on Models and in Translate's "This run". Nothing is saved.
   control("try", "benchmark", { also: ["translate"] }),
@@ -474,7 +474,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Model and Stop Using on the same card save the engine setting (settings.set). Choose Folder… and Use Default
   // Folder run `llamacpp folder`; Move llama.cpp and Remove Old Copy run `llamacpp move`.
   auto("llamacpp.status", "engines", { by: "checks/kinds/engines.ts" }),
-  // Install and Download are also offered in the model's row on Setup > Compare Models.
+  // Install and Download are also offered in the model's row on This PC > Models.
   control("llamacpp.install", "engines", { also: ["benchmark"] }),
   control("llamacpp.move", "engines"),
   control("llamacpp.download", "benchmark", { flags: [{ flag: "--quant", by: "screens/tabs/enginesLlamacpp.ts" }] }),

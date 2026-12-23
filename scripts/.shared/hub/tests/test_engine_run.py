@@ -93,6 +93,19 @@ class PlanTests(_ProjectCase):
         self.assertEqual(len(plan.items), 1)
         self.assertEqual(plan.skipped["limit"], 2)
 
+    def test_per_language_caps_each_language_on_its_own(self):
+        """One limit would go to the first language; per_language gives each its own, and counts what it left out."""
+        plan = self.plan(locales=["de", "fr"], per_language=2)
+        self.assertEqual({lc: n["strings"] for lc, n in plan.estimate()["locales"].items()}, {"de": 2, "fr": 2})
+        self.assertGreater(plan.skipped["limit"], 0)
+
+    def test_the_command_line_takes_one_cap_or_the_other(self):
+        """``--per-language`` reaches the plan, and cannot be combined with ``--limit``."""
+        code, out, err = self.cli("--model", "m:1", "--per-language", "1", "--dry-run", "--json")
+        self.assertEqual(code, 0, err)
+        with self.assertRaises(SystemExit):
+            self.cli("--per-language", "1", "--limit", "1", "--dry-run")
+
     def test_rule_locales_skipped(self):
         """English variants made by rules never reach a model."""
         plan = self.plan(locales=["de"], skip_locales=["de"])

@@ -161,6 +161,38 @@ class CliJsonTests(unittest.TestCase):
         self.assertEqual((code, doc["ok"], doc["refused_reason"]), (1, False, "already"))
         self.assertTrue(doc["reason"])
 
+    def two_files(self, second):
+        """A scores file beside the rating file, holding *second*."""
+        scores = self.source.with_name("quality.v1.json")
+        scores.write_text(second if isinstance(second, str) else json.dumps(second), encoding="utf-8")
+        return str(scores)
+
+    def test_two_files_are_one_import_and_one_undo(self):
+        """Both files are stored by one call, and the Undo of the added file removes both."""
+        scores = self.two_files([record(metric="good_rate", numerator=1, denominator=2, value=0.5)])
+        added = self.source.with_name("added.json")
+        code, out, _ = run_cli("quality-import", str(self.source), scores, "--added", str(added), "--json", *self.common)
+        self.assertEqual((code, json.loads(out)["added"]), (0, 2))
+        code, out, _ = run_cli("quality-undo", str(added), "--json", *self.common)
+        self.assertEqual((code, json.loads(out)["removed"]), (0, 2))
+        self.assertEqual(model_quality.load_store(self.store), [])
+
+    def test_a_bad_second_file_stores_nothing_of_the_first(self):
+        """The first file is fine and the second is not JSON: the store is untouched."""
+        code, out, _ = run_cli("quality-import", str(self.source), self.two_files("not json"), "--json", *self.common)
+        self.assertEqual((code, json.loads(out)["ok"]), (1, False))
+        self.assertFalse(self.store.exists())
+
+    def test_undo_keeps_what_was_stored_before(self):
+        """A record stored by an earlier import is not in the added file, so Undo leaves it."""
+        scores = self.two_files([record(metric="good_rate", numerator=1, denominator=2, value=0.5)])
+        run_cli("quality-import", scores, "--json", *self.common)
+        before = self.store.read_bytes()
+        added = self.source.with_name("added.json")
+        run_cli("quality-import", str(self.source), scores, "--added", str(added), "--json", *self.common)
+        run_cli("quality-undo", str(added), "--json", *self.common)
+        self.assertEqual(self.store.read_bytes(), before)
+
     def test_refusal_is_a_plain_sentence_in_json(self):
         """A file the importer refuses answers ok false with a sentence and the problems, and writes nothing."""
         self.source.write_text(json.dumps([record(value=9.9)]), encoding="utf-8")

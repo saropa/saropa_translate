@@ -1,9 +1,9 @@
 /*
- * Setup > Compare Models, the two comparisons beside the sample one (src/screens/tabs/benchmarkTrial.ts).
+ * This PC > Models, the two comparisons beside the sample one (src/screens/tabs/benchmarkTrial.ts).
  *
  * What is pinned: Compare with "This project's texts" is a preview (run --preview), one per ticked model, that
  * writes nothing; only a result's "Use These {n} Translations" writes, with a backup whose run the shared Undo
- * restores; the trial under Advanced runs only from its question's click; Engine's upgrade card hands its model over.
+ * restores; "Compare with" the model in use runs only from its question's click; Engine's upgrade card hands its model over.
  *
  * Isolation (repo rule 2): every run is a fake that records its arguments; nothing is started or read from disk.
  */
@@ -30,7 +30,7 @@ const row = (tag: string, version: string, extra: Record<string, unknown> = {}) 
 
 /** Engine status data: the one in use (OLD) and NEW installed, a too-big model, and the trials kept by the tool. */
 function engines(trials: Record<string, unknown> = {}, defaultState = "current") {
-  return { cli: { models: [row(OLD, "Qwen 3, 8B", { is_default: true }), row(NEW, "Qwen 3.5, 9B"), row("big:70b", "Big, 70B", { too_big: true })],
+  return { cli: { trial_locales: ["de", "ja"], models: [row(OLD, "Qwen 3, 8B", { is_default: true }), row(NEW, "Qwen 3.5, 9B"), row("big:70b", "Big, 70B", { too_big: true })],
     default: { tag: OLD, state: defaultState, row: { version: "Qwen 3, 8B" } }, trials } };
 }
 
@@ -96,6 +96,7 @@ describe("Compare Models: this project's texts", () => {
   it("Compare asks first, then previews the first 20 texts with each ticked model and writes nothing", async () => {
     const h = harness({ outcomes: [{ json: previewDoc("preview-a") }, { json: previewDoc("preview-r") }] });
     await h.op("textsFrom", { value: "project" });
+    await h.op("language", { value: "de" });
     await h.op("compare");
     assert.equal(h.runs.length, 0, "asking runs nothing");
     assert.match(h.asked[0].text, /first 20 German texts.*nothing is written to the project until you use the translations/);
@@ -112,10 +113,22 @@ describe("Compare Models: this project's texts", () => {
     assert.deepEqual(previews.map((p: { use: string | null; inUse: boolean }) => [p.use, p.inUse]), [[NEW, false], [null, true]]);
   });
 
+  it("with All languages previews a few texts of each language, with one run per ticked model", async () => {
+    const h = harness({ outcomes: [{ json: previewDoc("preview-a") }, { json: previewDoc("preview-r") }] });
+    await h.compareProject();
+    assert.match(h.asked[0].text, /first 5 texts of each language/);
+    assert.deepEqual(h.runs.map((r) => r.args), [
+      ["run", "my_app", "--preview", "--per-language", "5", "--model", NEW, "--json"],
+      ["run", "my_app", "--preview", "--per-language", "5", "--model", OLD, "--json"],
+    ]);
+  });
+
   it("offers the project's own languages and passes the chosen one", async () => {
     const h = harness();
     await h.op("textsFrom", { value: "project" });
-    assert.deepEqual(h.state().languages.values.map((l: { code: string }) => l.code), ["de", "fr"]);
+    // All languages is first and is the default; the sample texts keep their own single language.
+    assert.deepEqual(h.state().languages.values.map((l: { code: string }) => l.code), ["all", "de", "fr"]);
+    assert.equal(h.state().languages.chosen, "all");
     await h.op("language", { value: "fr" });
     await h.op("compare");
     await h.confirm();
@@ -211,11 +224,34 @@ describe("Compare Models: this project's texts", () => {
   });
 });
 
-describe("Compare Models: try one model against the one in use (Advanced)", () => {
+describe("Compare Models: compare with the model in use", () => {
   it("offers the downloaded models that fit, except the one in use", () => {
     const v = harness().state().quick;
     assert.deepEqual(v.models.map((m: { tag: string }) => m.tag), [NEW]);
     assert.equal(v.chosen, NEW);
+  });
+
+  it("offers 20, 50 or 100 texts and the standard languages, and sends what was changed", async () => {
+    const h = harness();
+    assert.deepEqual([h.state().quick.sizes, h.state().quick.size, h.state().quick.languages.chosen], [[20, 50, 100], 20, ["de", "ja"]]);
+    await h.op("trialSize", { value: "50" });
+    await h.op("trialSize", { value: "7" });
+    await h.op("trialLocale", { value: "ja", on: false });
+    await h.op("trialLocale", { value: "fr", on: true });
+    await h.op("trialRun");
+    assert.match(h.asked[0].text, /with Qwen 3, 8B on 50 texts/);
+    await h.confirm();
+    assert.deepEqual(h.runs[0].args,
+      ["engines", "trial", "--new", NEW, "--size", "50", "--locale", "de", "--locale", "fr", "--format", "json"]);
+  });
+
+  it("with every language unticked it holds the button and asks nothing", async () => {
+    const h = harness();
+    await h.op("trialLocale", { value: "de", on: false });
+    await h.op("trialLocale", { value: "ja", on: false });
+    assert.equal(h.state().quick.noLanguage, true);
+    await h.op("trialRun");
+    assert.equal(h.asked.length, 0);
   });
 
   it("asks first; only its click runs engines trial with the owner go-ahead", async () => {
@@ -295,12 +331,12 @@ describe("Compare Models: try one model against the one in use (Advanced)", () =
     assert.equal(h.asked.length, 0);
   });
 
-  it("Engine's upgrade card hands its model over (focus) and Advanced opens", () => {
+  it("Engine's upgrade card hands its model over (focus) and the screen is asked to show Compare with", () => {
     const h = harness();
-    assert.equal(h.state().openAdvanced, 0);
+    assert.equal(h.state().openQuick, 0);
     h.controller.focus!({ trial: NEW }, h.ctx);
     assert.equal(h.state().quick.chosen, NEW);
-    assert.equal(h.state().openAdvanced, 1);
+    assert.equal(h.state().openQuick, 1);
   });
 
   it("a question for a model that left this PC runs nothing", async () => {

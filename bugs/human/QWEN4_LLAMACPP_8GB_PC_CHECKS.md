@@ -82,11 +82,11 @@ The fit rule uses estimates: desktop 1.0 GB, compute 1.5 GB, system reserve 4.0 
 
 ## 7. Translation quality against qwen3.5:9b
 
-- [ ] Setup > Compare Models lists "Qwen 4, 35B-A3B (Split across card and memory (llama.cpp))" and
+- [ ] This PC > Models lists "Qwen 4, 35B-A3B (Split across card and memory (llama.cpp))" and
       shows it as Installed once the download is done.
-- [ ] Try a Model: choose Qwen 4 and press Try on 20 Texts. The llama.cpp server starts and stops,
+- [ ] Under Compare Models, choose Qwen 4 and press Compare with (the model in use). The llama.cpp server starts and stops,
       and the result line gives both pass counts.
-- [ ] Compare Models: tick Qwen 4 and Qwen 3.5 (Usual settings), Small size, Run Comparison. Qwen 4
+- [ ] Compare Models: tick Qwen 4 and Qwen 3.5 (Usual settings), press Compare Models. Qwen 4
       is not skipped as "spills to CPU", and Last results shows both models.
 - [ ] (2026-12-14 fix) Do the Compare Models step above with VS Code and a browser left open. Qwen 4 can
       be ticked and runs; it is not refused for free memory and no download is offered for it. Write how

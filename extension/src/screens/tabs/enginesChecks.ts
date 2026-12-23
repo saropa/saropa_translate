@@ -46,6 +46,8 @@ export interface ChecksCard {
   /** When the run ended (12-hour clock) and how long it took, both worded by the tool; null while there is no record. */
   ran: { time: string; elapsed: string | null } | null;
   lines: ChecksLine[];
+  /** The measured speed in the tool's words, for the button's tooltip; null while none was measured. */
+  speed: string | null;
   /** What to do next, or null while there is no record. */
   next: string | null;
   waiting: string[];
@@ -96,14 +98,16 @@ function worse(a: ChecksLevel, b: ChecksLevel): ChecksLevel {
 function cardOf(tag: string, version: string, record: CliInstallCheck | undefined, ref: (file: string) => string): ChecksCard {
   const button = { op: CHECKS_OP, args: { tag }, label: "engines.checks.check_model" } as const;
   if (!record) {
-    return { tag, version, level: "neutral", headline: null, ran: null, lines: [], next: null, waiting: [], logRef: null,
+    return { tag, version, level: "neutral", headline: null, ran: null, lines: [], speed: null, next: null, waiting: [], logRef: null,
       unchecked: true, button };
   }
   // The verdict's fix is the record's `next`: an attention or problem verdict without one is drawn neutral.
   return { tag, version, level: drawnLevel(record.state, record.next), headline: said(record.headline) ? record.headline : null,
     // The time and the length of the run, both worded (12-hour clock) by the tool; no time means no line.
     ran: said(record.ran_text) ? { time: record.ran_text, elapsed: said(record.elapsed_text) ? record.elapsed_text : null } : null,
-    lines: (record.checks || []).map(lineOf), next: said(record.next) ? record.next : null,
+    // A speed line that could not be measured is neutral; its words are not a speed.
+    lines: (record.checks || []).map(lineOf), speed: (record.checks || []).find((c) => c.id === "speed" && c.state === "ok")?.value || null,
+    next: said(record.next) ? record.next : null,
     waiting: (record.waiting || []).filter(said),
     // The log link only when the run wrote one.
     logRef: said(record.log) ? ref(record.log) : null, unchecked: false, button };

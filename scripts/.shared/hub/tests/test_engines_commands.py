@@ -330,6 +330,8 @@ class CliTests(unittest.TestCase):
             self.assertEqual(row["commands"]["pull"]["line"], f"ollama pull {row['tag']}")
             self.assertIn("measured", row)
         self.assertEqual([e["id"] for e in data["engines"]], ["ollama", "nllb"])
+        # The languages a comparison translates when none are picked (the screen shows them ticked).
+        self.assertTrue(data["trial_locales"])
 
     def test_steps_refuse_without_the_owner_go_ahead(self):
         """Install, update and start need the go-ahead for that run; nothing runs without it."""

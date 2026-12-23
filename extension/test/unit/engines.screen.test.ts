@@ -1479,8 +1479,8 @@ describe("engines screen: the rating n/10 of a model row", () => {
     const { l, row } = rows();
     const r = row("plain:9b");
     assert.ok(byClass(r, "bench-rating-head")[0].findAll((e) => e.classList.contains("is-untested") && e.textContent === "not tested").length === 1);
-    assert.match(r.textContent, /Run Compare Models to get a rating\./);
-    const open = r.findAll((e) => e.tagName === "button" && e.textContent === "Open Compare Models");
+    assert.match(r.textContent, /Compare models to get a rating\./);
+    const open = r.findAll((e) => e.tagName === "button" && e.textContent === "Open Models");
     assert.equal(open.length, 1);
     open[0].click();
     assert.deepEqual(l.posted[l.posted.length - 1], { type: "switchTab", tab: "benchmark" });

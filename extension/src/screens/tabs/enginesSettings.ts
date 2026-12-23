@@ -119,7 +119,7 @@ function effective(data: SettingsData, row: CatalogRow): unknown {
 
 /**
  * The models the settings allow to run partly in normal memory, in lower case: one too big for the graphics card
- * still loads then, so Setup > Compare Models must not hold it.
+ * still loads then, so This PC > Models must not hold it.
  */
 export function offloadTags(ctx: TabContext): string[] {
   const data = dataOf(ctx.check<SettingsData>("settings"));

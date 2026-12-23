@@ -35,12 +35,12 @@ export const DEFAULT_CANDIDATES: Readonly<Record<BenchSize, readonly string[]>> 
 };
 
 /**
- * The language a comparison and a speed test start with: the one place it is set, so Setup > Compare Models and
+ * The language a comparison and a speed test start with: the one place it is set, so This PC > Models and
  * the speed test on Setup > Engine cannot show different languages. It is also `bench_run --size small`'s own.
  */
 export const DEFAULT_LANGUAGE = "de";
 
-/** One model as Setup > Compare Models lists it: once, by its plain name. */
+/** One model as This PC > Models lists it: once, by its plain name. */
 export interface BenchListModel {
   /** The contestant that runs it with its usual settings. */
   id: typeof CANDIDATE_IDS[number];
@@ -71,6 +71,10 @@ export function listedModel(id: string): BenchListModel | undefined {
 
 /** The file `bench_report --out` writes beside the report: the check ratings as importable quality records. */
 export const RATING_FILE = "rating.v1.json";
+/** The measured scores a report writes beside it (quality.v1 records). */
+export const QUALITY_FILE = "quality.v1.json";
+/** The records "Add Results to Models" added from a run, kept beside it so its Undo removes exactly those. */
+export const ADDED_FILE = "added_to_models.v1.json";
 
 /** Newest results folders whose numbers are read; each one is a separate command. */
 const MAX_RUNS = 5;

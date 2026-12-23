@@ -187,10 +187,27 @@
   "selected": 1,
   "why": null,
   "requests": 40,
-  "full": false,
+  "fullRequests": 3340,
   "previewSize": 20,
   "previews": [],
   "quick": {
+    "sizes": [
+      20,
+      50,
+      100
+    ],
+    "size": 20,
+    "languages": {
+      "values": [
+        "de",
+        "ja"
+      ],
+      "chosen": [
+        "de",
+        "ja"
+      ]
+    },
+    "noLanguage": false,
     "models": [
       {
         "tag": "qwen4-35b-a3b@llama.cpp",
@@ -233,7 +250,7 @@
     "reportRef": null
   },
   "dev": null,
-  "openAdvanced": 0,
+  "openQuick": 0,
   "note": null,
   "confirm": null
 }

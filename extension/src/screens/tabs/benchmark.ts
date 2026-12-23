@@ -10,10 +10,11 @@
  * names such as "download" apart from this tab's own) is handled, anchored and confirmed by the Engine controller
  * with this tab's context, so its questions, run bars and Undo lines open in the cards drawn on this screen.
  *
- * The screen asks three things and has one button:
+ * The screen asks three things and has one blue button, Compare Models:
  *
  *   - Texts: the tool's 40 sample texts, or this project's texts.
- *   - Language: one picker, German unless changed (checks/kinds/bench.ts DEFAULT_LANGUAGE).
+ *   - Language: one picker. Sample texts: German unless changed (checks/kinds/bench.ts DEFAULT_LANGUAGE). This
+ *     project's texts: all its languages unless one is picked.
  *   - Models: each once, grouped by whether it is really on this PC, with its size (benchmarkModels.ts). Only a
  *     downloaded model that can run now has a checkbox; the others have their download or the reason.
  *
@@ -21,18 +22,20 @@
  *   - sample texts: a preview (`bench_run ... --dry-run`, contacts nothing) counts the requests, the question names
  *     the number, and the click runs it with --i-said-run-it and the owner go-ahead. When the count cannot be read,
  *     no question appears and nothing can be started.
- *   - this project's texts: `run <project> --preview --limit 20` once per ticked model (benchmarkTrial.ts); each
- *     result has its own "Use These Translations" with a backup and Undo.
+ *   - this project's texts: `run <project> --preview` once per ticked model (benchmarkTrial.ts), 20 texts of the
+ *     picked language or a few of every language; each result has its own "Use These Translations" with a backup
+ *     and Undo.
  *
- * Everything else is under one closed "Advanced": setting variants, the full-size test, the request preview, a
- * trial of one model against the one in use, earlier results, judging sheets and reports, and the developer
- * choices. The speed test is on Setup > Engine (benchmarkSpeed.ts). No vscode import.
+ * Under Compare Models: "Compare with {model in use}", one other model against it on sample texts. Everything else
+ * is under one closed "Advanced": setting variants, Rate Models in Every Language (the full-size test), earlier
+ * results, rating meaning yourself, and the developer choices. Timing settings is the Speed section below
+ * (benchmarkSpeed.ts). No vscode import.
  */
 import * as path from "path";
 
 import { causeCard } from "../../causes";
-import { BenchData, BenchFiles, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_LANGUAGE, RATING_FILE, listedModel, modelName, parseTotal,
-  realFiles, sheetsFolder } from "../../checks/kinds/bench";
+import { ADDED_FILE, BenchData, BenchFiles, BenchRun, BenchSize, CANDIDATE_IDS, DEFAULT_LANGUAGE, QUALITY_FILE, RATING_FILE,
+  listedModel, modelName, parseTotal, realFiles, sheetsFolder } from "../../checks/kinds/bench";
 import { EnginesData } from "../../checks/kinds/engines";
 import { CheckResult, PrereqData } from "../../checks/types";
 import { stamp } from "../../logFile";
@@ -44,7 +47,7 @@ import { fromReport, infoOf, pairedView } from "../ratingView";
 import { UndoLine, clearUndo, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
 import { DownloadPending, Facts, ModelView, Note, SizeView, chosenModels, downloadRequest, enginesData, factsNow, inUseTag, modelCard,
   modelIdOf, modelViews, readyOf, runDownload, say, tagsOf, usable } from "./benchmarkModels";
-import { ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
+import { ALL_LANGUAGES, ComparedModel, PREVIEW_SIZE, QUICK_CARD, TrialPending, askProjectCompare, isTrialPending, previewViews, projectLanguages,
   projectName, quickView, resultCard, trialAnchor, trialChoose, trialConfirm, trialHandle } from "./benchmarkTrial";
 import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 import { controller as enginesController, MODEL_CONTROLS } from "./engines";
@@ -73,8 +76,11 @@ type PickKey = keyof typeof DEV_PICKS;
 /** What the user chose; kept in the controller's memory. */
 export interface Selection {
   textsFrom: "sample" | "project";
-  /** The language picked; one a list does not offer falls back (languageOf). */
+  /** The language picked for the sample texts; one a list does not offer falls back (languageOf). */
   language: string;
+  /** The language picked for this project's texts; all of them unless one is picked. */
+  projectLanguage: string;
+  /** Small, except while a click that rates every language is counted or run (sized). */
   size: BenchSize;
   /** null: every listed model that can run, with its usual settings. */
   models: string[] | null;
@@ -95,13 +101,13 @@ export interface Selection {
 
 /** What a confirm click of this file carries back (kept in the extension, never sent to the screen). */
 type Pending =
-  | { kind: "compare"; passes: string[][] }
-  // "ratings" writes the report and previews the ratings import; "ratingsApply" is the click that stores them.
-  | { kind: "sheets" | "report" | "rescore" | "send" | "ratings" | "ratingsApply"; run: string };
+  | { kind: "compare"; passes: string[][]; size: BenchSize }
+  // "ratings" writes the report and previews the results import; "ratingsApply" is the click that stores them.
+  | { kind: "sheets" | "report" | "rescore" | "ratings" | "ratingsApply"; run: string };
 
-type Tool = "sheets" | "report" | "rescore" | "send" | "ratings";
+type Tool = "sheets" | "report" | "rescore" | "ratings";
 
-/** The card of the ratings import: its question, run bar, note and Undo open here, beside the button. */
+/** The card of "Add Results to Models": its question, run bar, note and Undo open here, beside the button. */
 const RATINGS_CARD = "ratings";
 
 interface Memory {
@@ -111,8 +117,8 @@ interface Memory {
   note?: Note | null;
   /** The last counted choices, so a developer choice shows its count after a preview. */
   counted?: { signature: string; total: number };
-  /** Raised each time another screen asks for Advanced to be open. */
-  openAdvanced?: number;
+  /** Raised each time another screen asks for "Compare with the model in use" to be shown. */
+  openQuick?: number;
   /** The last compare that fixed a size: its results folders and what each pass ran, for the verdict card. */
   compared?: Compared;
 }
@@ -132,7 +138,7 @@ export interface Compared {
 
 /** The starting choices: the 40 sample texts, in German, with every model that can run. */
 export function blank(): Selection {
-  return { textsFrom: "sample", language: DEFAULT_LANGUAGE, size: "small", models: null, sizes: [],
+  return { textsFrom: "sample", language: DEFAULT_LANGUAGE, projectLanguage: ALL_LANGUAGES, size: "small", models: null, sizes: [],
     lists: { modes: [], outputs: [], phases: [] }, languages: [], picks: {}, set: "", fullCombo: {} };
 }
 
@@ -153,7 +159,9 @@ function selectionOf(ctx: TabContext): Selection {
 /** The languages offered: the project's own for its texts, else those of the test set (German always). */
 function languagesFor(ctx: TabContext, data: BenchData, sel: Selection): { code: string; name: string | null }[] {
   if (sel.textsFrom === "project") {
-    return projectLanguages(ctx).map((l) => ({ code: l.locale, name: l.name }));
+    const own = projectLanguages(ctx).map((l) => ({ code: l.locale, name: l.name }));
+    // With one language, "All languages" would be the same choice twice.
+    return own.length > 1 ? [{ code: ALL_LANGUAGES, name: null }, ...own] : own;
   }
   // A null name is spelled by the screen in the reader's own language.
   return [...new Set([DEFAULT_LANGUAGE, ...(data.plans.full?.languages || [])])].sort().map((code) => ({ code, name: null }));
@@ -169,15 +177,39 @@ export function languageOf(picked: string, offered: readonly string[]): string {
 
 /** The language of the current choices. */
 function language(ctx: TabContext, data: BenchData, sel: Selection): string {
-  return languageOf(sel.language, languagesFor(ctx, data, sel).map((l) => l.code));
+  return languageOf(sel.textsFrom === "project" ? sel.projectLanguage : sel.language, languagesFor(ctx, data, sel).map((l) => l.code));
 }
 
 /** Choose this project's texts in one language, the choices Compare then runs with. */
 function compareLanguage(ctx: TabContext, locale: string): void {
   const selection = selectionOf(ctx);
   selection.textsFrom = "project";
-  selection.language = locale;
+  selection.projectLanguage = locale;
   say(ctx, null);
+}
+
+/**
+ * Run `work` with the comparison of `size`. The size is not a standing choice: Compare Models sends the small set and
+ * Rate Models in Every Language the full one, so it is set for one piece of work and put back.
+ */
+function sized<T>(sel: Selection, size: BenchSize, work: () => T): T {
+  const standing = sel.size;
+  sel.size = size;
+  try {
+    return work();
+  } finally {
+    sel.size = standing;
+  }
+}
+
+/** `sized` for work that runs something: the size is put back once the run has ended. */
+async function sizedRun(sel: Selection, size: BenchSize, work: () => Promise<void>): Promise<void> {
+  sel.size = size;
+  try {
+    await work();
+  } finally {
+    sel.size = "small";
+  }
 }
 
 /** The contestants that will run with the current choices. */
@@ -400,8 +432,8 @@ function resultView(ctx: TabContext, run: BenchRun): object {
     // The report-level facts of the ratings and the window the run asked every model for; null without ratings.
     ratings: infoOf(report?.ratings),
     runNumCtx: report?.num_ctx ?? null,
-    // Whether the ratings can be added to the Models page (the run has ratings to add).
-    canAddRatings: !!report?.ratings?.models.length,
+    // Whether there is anything to add to the Models page (ratings, or measured scores of a run without them).
+    canAddResults: !!report?.models.length,
     sheets: run.sheets,
     judged: (report?.models || []).reduce((sum, m) => sum + (m.judged || 0), 0),
     sheetRef: run.sheets ? ctx.ref(judgments) : null,
@@ -496,18 +528,19 @@ function view(ctx: TabContext): object {
     variants: models.filter((m) => m.variant),
     selected: contestants,
     why,
+    // What Compare Models would send, and what Rate Models in Every Language would (the full-size test).
     requests: sel.textsFrom === "sample" ? requestsNow(ctx, data, passes, memory.counted) : null,
-    full: sel.size === "full",
+    fullRequests: sel.textsFrom === "sample" ? sized(sel, "full", () => requestsNow(ctx, data, passesOf(ctx, data), memory.counted)) : null,
     previewSize: PREVIEW_SIZE,
     previews: previewViews(ctx, inUseTag(enginesData(ctx))),
-    quick: quickView(ctx),
+    quick: quickView(ctx, data.plans.full?.languages || []),
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
     result: run ? resultView(ctx, run) : null,
     verdict: verdictView(ctx, data),
     // The Undo line of the ratings import (the ratings card draws it under the button).
     ratingsUndo: undoLine(ctx, RATINGS_CARD) as UndoLine | null,
     dev: devView(ctx, data, sel),
-    openAdvanced: memory.openAdvanced || 0,
+    openQuick: memory.openQuick || 0,
     note: memory.note || null,
   };
 }
@@ -530,9 +563,12 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
   if (op === "textsFrom" && (value === "sample" || (value === "project" && !!projectName(ctx)))) {
     sel.textsFrom = value;
   } else if (op === "language" && languagesFor(ctx, data, sel).some((l) => l.code === value)) {
-    sel.language = value;
-  } else if (op === "full") {
-    sel.size = on ? "full" : "small";
+    // Each set of texts keeps its own language: the project's "all" means nothing for the sample texts.
+    if (sel.textsFrom === "project") {
+      sel.projectLanguage = value;
+    } else {
+      sel.language = value;
+    }
   } else if (op === "model" && (CANDIDATE_IDS as readonly string[]).includes(id)) {
     sel.models = toggle(chosenNow(ctx, data), id);
   } else if (op === "size" && viewsNow(ctx, data).some((m) => (m.sizes || []).some((s) => s.id === id && s.canTick))) {
@@ -558,7 +594,7 @@ function choose(ctx: TabContext, data: BenchData, op: string, a: Record<string, 
   }
 }
 
-const CHOICE_OPS = ["textsFrom", "language", "full", "model", "size", "devList", "devLanguage", "devPick", "devSet", "devCombo"];
+const CHOICE_OPS = ["textsFrom", "language", "model", "size", "devList", "devLanguage", "devPick", "devSet", "devCombo"];
 
 /**
  * Run the preview of the current choices and return its total, or null (with the reason in `card`).
@@ -611,15 +647,17 @@ function comparedModels(ctx: TabContext, data: BenchData): ComparedModel[] {
 
 /** Compare: the one button. Both kinds ask inline first; nothing runs a model without that click. */
 async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Promise<void> {
+  // The card of the clicked button: Rate Models in Every Language sits with the full-size test under Advanced.
+  const card = selectionOf(ctx).size === "full" ? "count" : "setup";
   // Translation features are a build flag; no control here can turn them on, so this is info, not a warning.
   if (!ctx.translation) {
-    say(ctx, { level: "neutral", key: "benchmark.note.off", card: "setup" });
+    say(ctx, { level: "neutral", key: "benchmark.note.off", card });
     return;
   }
   say(ctx, null);
   const sel = selectionOf(ctx);
   if (!passesOf(ctx, data).length) {
-    say(ctx, { level: "attention", key: "benchmark.note.no_models", card: "setup" });
+    say(ctx, { level: "attention", key: "benchmark.note.no_models", card });
     return;
   }
   if (sel.textsFrom === "project") {
@@ -636,7 +674,7 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
   }
   const passes = passesOf(ctx, data);
   const exact = passArgs(ctx, data, passes);
-  const total = await count(ctx, files, data, "setup");
+  const total = await count(ctx, files, data, card);
   // No count, no question: nothing can be started without the number having been shown.
   if (total === null) {
     return;
@@ -648,7 +686,7 @@ async function compare(ctx: TabContext, files: BenchFiles, data: BenchData): Pro
     text: ctx.t("Send {count} requests to models on this PC? Models: {models}. A failed answer is asked once more.",
       { count: total, models: names }),
     action: ctx.t("Send {count} Requests", { count: total }),
-    data: { kind: "compare", passes: exact } satisfies Pending,
+    data: { kind: "compare", passes: exact, size: sel.size } satisfies Pending,
     // Owner ruling: Compare's own click is the go-ahead; progress and Stop show in its card (nothing is written).
     direct: true,
   });
@@ -853,7 +891,7 @@ function reportArgs(files: BenchFiles, run: BenchRun): string[] {
 
 /** Run one of the four result tools, then read the results again. */
 async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRun, now: () => Date): Promise<void> {
-  // "send" writes the report, then imports it: one action, so Stop on the first step ends it (steps.ts).
+  // Adding results writes the report, then imports it: one action, so Stop on the first step ends it (steps.ts).
   ctx = stepped(ctx);
   const t = ctx.t;
   memoryOf(ctx).note = null;
@@ -873,19 +911,9 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRu
       memoryOf(ctx).run = name;
       done = "benchmark.note.rescored";
     }
-  } else if (kind === "ratings") {
+  } else {
     await previewRatings(ctx, files, run);
     return;
-  } else {
-    // The scores are written fresh first, so judging filled in since the last report is included. Both steps
-    // are named first, so a Stop on the report lists the sending as not done (steps.ts).
-    plan(ctx, [t("Writing the report"), t("Sending the results to Engine")].map((label) => ({ id: label, name: label })));
-    const ok = (await step(ctx, t("Writing the report"), reportArgs(files, run)))
-      && (await step(ctx, t("Sending the results to Engine"), ["models", "quality-import", path.join(run.folder, "quality.v1.json")]));
-    if (ok) {
-      ctx.requestCheck("engines", "quality imported");
-      done = "benchmark.note.sent";
-    }
   }
   if (done) {
     memoryOf(ctx).note = { level: "ok", key: done, card: "tools" };
@@ -894,11 +922,17 @@ async function tool(ctx: TabContext, files: BenchFiles, kind: Tool, run: BenchRu
   ctx.refresh();
 }
 
+/** The two result files a report writes: measured scores, then check ratings. One import takes both. */
+function resultFiles(run: BenchRun): string[] {
+  return [path.join(run.folder, QUALITY_FILE), path.join(run.folder, RATING_FILE)];
+}
+
 /**
- * Add Ratings to Models, step one: write the report (it writes rating.v1.json beside itself), then preview the import
- * (`models quality-import --dry-run`, which writes nothing) and ask inline with the counts. The click that answers the
- * question stores them (applyRatings) and offers Undo. Every failure shows in the ratings card, in plain words with the
- * log one click away (the run bar's Open Log), never at the top of the screen.
+ * Add Results to Models, step one: write the report (it writes both result files beside itself), then preview the
+ * import of both (`models quality-import --dry-run`, which writes nothing) and ask inline with the count. The click
+ * that answers the question stores them (applyRatings) and offers Undo. The tool takes both files as one import, so a
+ * refusal of either stores neither. Every failure shows in this card, in plain words with the log one click away (the
+ * run bar's Open Log), never at the top of the screen.
  */
 async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun): Promise<void> {
   // This helper chains two runs (report, then dry-run import). stepped() is a no-op on a context the caller already
@@ -907,11 +941,10 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
   const t = ctx.t;
   // A new import replaces the earlier Undo line of this card: the newest write is the one Undo takes back.
   clearUndo(ctx, RATINGS_CARD);
-  plan(ctx, [t("Writing the report"), t("Checking the ratings")].map((label) => ({ id: label, name: label })));
+  plan(ctx, [t("Writing the report"), t("Checking the results")].map((label) => ({ id: label, name: label })));
   const written = await step(ctx, t("Writing the report"), reportArgs(files, run), RATINGS_CARD);
-  const file = path.join(run.folder, RATING_FILE);
   const checked = written
-    ? await stepOutcome(ctx, t("Checking the ratings"), ["models", "quality-import", file, "--dry-run", "--json"], RATINGS_CARD)
+    ? await stepOutcome(ctx, t("Checking the results"), ["models", "quality-import", ...resultFiles(run), "--dry-run", "--json"], RATINGS_CARD)
     : null;
   const doc = (checked?.json || null) as { ok?: unknown; added?: unknown; unchanged?: unknown } | null;
   if (checked?.ok && doc?.ok === true) {
@@ -920,8 +953,8 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
     if (added > 0) {
       // Preview first, then the click that stores them (owner ruling); the question names what will be added and the Undo.
       ctx.askConfirm({
-        text: t("Add {added} ratings to the [Models page](tab:benchmark)? {unchanged} are already there. Undo takes them back.", { added, unchanged }),
-        action: t("Add {added} Ratings", { added }), anchor: RATINGS_CARD,
+        text: t("Add {added} results to the [Models page](tab:benchmark)? {unchanged} are already there. Undo takes them back.", { added, unchanged }),
+        action: t("Add {added} Results", { added }), anchor: RATINGS_CARD,
         data: { kind: "ratingsApply", run: run.name } satisfies Pending,
       });
     } else {
@@ -934,26 +967,28 @@ async function previewRatings(ctx: TabContext, files: BenchFiles, run: BenchRun)
 }
 
 /**
- * Add Ratings to Models, step two (the click on the question): store the ratings in the measured store and offer Undo,
- * which removes exactly these records and is refused when someone replaced one since (`models quality-undo`). The
- * result stays in the ratings card: the Undo line says what was added; a failure says why and keeps the log link.
+ * Add Results to Models, step two (the click on the question): store both files' results and offer Undo. The import
+ * writes the records it added to a file of the run, and Undo (`models quality-undo`) removes exactly those, so
+ * figures that were stored before this click stay. The result stays in this card: the Undo line says what was added;
+ * a failure says why and keeps the log link.
  */
 async function applyRatings(ctx: TabContext, run: BenchRun): Promise<void> {
   const t = ctx.t;
-  const file = path.join(run.folder, RATING_FILE);
+  const addedFile = path.join(run.folder, ADDED_FILE);
   memoryOf(ctx).note = null;
-  const outcome = await stepOutcome(ctx, t("Adding the ratings to Models"), ["models", "quality-import", file, "--json"], RATINGS_CARD);
+  const outcome = await stepOutcome(ctx, t("Adding the results to Models"),
+    ["models", "quality-import", ...resultFiles(run), "--added", addedFile, "--json"], RATINGS_CARD);
   const doc = (outcome.json || null) as { ok?: unknown; added?: unknown } | null;
   const added = outcome.ok && doc?.ok === true && typeof doc.added === "number" ? doc.added : 0;
   if (added > 0) {
     offerUndo(ctx, RATINGS_CARD, {
       run: `ratings-${run.name}`, project: ctx.project?.folder || "", recheck: ["engines"],
-      command: ["models", "quality-undo", file, "--json"],
-      text: t("{added} ratings were added to the [Models page](tab:benchmark). Undo takes them back.", { added }),
-      done: t("Undone: the ratings are no longer on the [Models page](tab:benchmark)."),
+      command: ["models", "quality-undo", addedFile, "--json"],
+      text: t("{added} results were added to the [Models page](tab:benchmark). Undo takes them back.", { added }),
+      done: t("Undone: these results are no longer on the [Models page](tab:benchmark)."),
     });
   }
-  // The Engine and Models rows read the measured store again, so they show the new ratings.
+  // The Engine and Models rows read the measured store again, so they show the new results.
   ctx.requestCheck("engines", "ratings imported");
   ctx.refresh();
 }
@@ -1004,7 +1039,7 @@ function ownsPending(data: unknown): boolean {
   }
   const kind = (data as { kind?: unknown }).kind;
   return isUndoData(data) || isTrialPending(data) || isLlamaPending(data) || kind === "modelDownload"
-    || kind === "compare" || kind === "sheets" || kind === "report" || kind === "rescore" || kind === "send"
+    || kind === "compare" || kind === "sheets" || kind === "report" || kind === "rescore"
     || kind === "ratings" || kind === "ratingsApply";
 }
 
@@ -1019,8 +1054,10 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
     // says which too-big models may still load.
     checks: ["prereq", "bench", "engines", "project", "review", "settings"],
     controls: [
-      { fn: "bench_run.real", label: "Compare", gate: "model" },
-      { fn: "run.real", label: "Compare", gate: "model" },
+      { fn: "bench_run.real", label: "Compare Models", gate: "model" },
+      // The same command at full size.
+      { fn: "bench_run.real", label: "Rate Models in Every Language", gate: "model" },
+      { fn: "run.real", label: "Compare Models", gate: "model" },
       { fn: "engines.pull", label: "Download", gate: "download" },
       { fn: "llamacpp.install", label: "Install llama.cpp", gate: "download" },
       { fn: "llamacpp.download", label: "Download", gate: "download" },
@@ -1030,17 +1067,16 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       { fn: "llamacpp.quant", label: "Use This Size", gate: "write" },
       // The shared Undo of used translations (restore --run of their backup).
       { fn: "restore", label: "Undo", gate: "write" },
-      { fn: "bench_run.dry_run", label: "Preview Requests", gate: "read" },
-      { fn: "engines.trial", label: "Try on 20 Texts", gate: "model" },
+      { fn: "bench_run.dry_run", label: "Count Requests", gate: "read" },
+      { fn: "engines.trial", label: "Compare with the Model in Use", gate: "model" },
       // A few texts in every language, nothing saved (tryTexts.ts).
       { fn: "try", label: "Try Texts", gate: "model" },
       { fn: "bench_blind_export", label: "Make Judging Sheets", gate: "write" },
       { fn: "bench_report", label: "Write Report", gate: "write" },
       { fn: "bench_rescore", label: "Score Results Again", gate: "write" },
-      { fn: "models.quality_import", label: "Show Scores on Engine", gate: "write" },
-      // The check ratings (n/10) into the measured store: a preview first, then the store, with Undo (R34: every CLI
-      // function has its button; `models quality-import` and `models quality-undo` are these two clicks).
-      { fn: "models.quality_import", label: "Add Ratings to Models", gate: "write" },
+      // A run's scores and ratings into the measured store: a preview of both, then the store, with Undo (R34: every
+      // CLI function has its button; `models quality-import` and `models quality-undo` are these two clicks).
+      { fn: "models.quality_import", label: "Add Results to Models", gate: "write" },
       // Its Undo (the shared Undo line of the ratings card): `models quality-undo` removes exactly the records it added.
       { fn: "models.quality_undo", label: "Undo", gate: "write" },
       // The controls that moved here from Setup > Engine (W4), each once: the ones above (Download, Use This Model,
@@ -1064,6 +1100,8 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         case "compare":
         case "checkAgain":
           return "setup";
+        case "rate":
+          return "count";
         case "download":
           // A size's row id is `<model id>@<size code>`: its card is its own row.
           return typeof a.id === "string" && listedModel(modelIdOf(a.id)) ? modelCard(a.id) : null;
@@ -1073,11 +1111,11 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
           return typeof at === "string" && listedModel(modelIdOf(at)) ? modelCard(at) : null;
         }
         case "preview":
-          return "count";
+          // Two Count Requests buttons: the one beside Compare Models, and the full-size test's under Advanced.
+          return a.size === "small" ? "setup" : "count";
         case "sheets":
         case "report":
         case "rescore":
-        case "send":
           return "tools";
         case "ratings":
           return RATINGS_CARD;
@@ -1089,7 +1127,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
     },
 
-    /** Engine's upgrade card hands over the model to try (`{ trial: tag }`): Advanced opens with it chosen and ticked. */
+    /** Engine's upgrade card hands over the model (`{ trial: tag }`): it is chosen beside "Compare with", and ticked. */
     focus(args, ctx) {
       const tag = (args as { trial?: unknown } | null)?.trial;
       // A row of "Try {count} Texts" on Translate hands over its language: this project's texts in that language.
@@ -1109,7 +1147,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       if (id && data && enginesData(ctx)) {
         selectionOf(ctx).models = [...new Set([...chosenNow(ctx, data), id])];
       }
-      memoryOf(ctx).openAdvanced = (memoryOf(ctx).openAdvanced || 0) + 1;
+      memoryOf(ctx).openQuick = (memoryOf(ctx).openQuick || 0) + 1;
       ctx.refresh();
     },
 
@@ -1184,17 +1222,30 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
       if (op === "preview") {
         memory.note = null;
-        const total = await count(ctx, files, data, "count");
-        if (total !== null) {
-          say(ctx, { level: "ok", key: "benchmark.note.previewed", params: { count: total }, card: "count" });
-        }
+        const small = a.size === "small";
+        const card = small ? "setup" : "count";
+        await sizedRun(selectionOf(ctx), small ? "small" : "full", async () => {
+          const total = await count(ctx, files, data, card);
+          if (total !== null) {
+            say(ctx, { level: "ok", key: "benchmark.note.previewed", params: { count: total }, card });
+          }
+        });
         return;
       }
       if (op === "compare") {
         await compare(ctx, files, data);
         return;
       }
-      if (op !== "sheets" && op !== "report" && op !== "rescore" && op !== "send" && op !== "ratings") {
+      if (op === "rate") {
+        // The rating is of the sample texts; with the project's texts chosen no button is drawn, so only redraw.
+        if (selectionOf(ctx).textsFrom !== "sample") {
+          ctx.refresh();
+          return;
+        }
+        await sizedRun(selectionOf(ctx), "full", () => compare(ctx, files, data));
+        return;
+      }
+      if (op !== "sheets" && op !== "report" && op !== "rescore" && op !== "ratings") {
         ctx.refresh();
         return;
       }
@@ -1232,10 +1283,12 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
       }
       const pending = request.data as Pending | TrialPending;
       const data = dataOf(ctx);
-      const changed = !!data && ((pending.kind === "compare" && !sameArgs(ctx, data, pending.passes))
+      const changed = !!data && ((pending.kind === "compare"
+          && !sized(selectionOf(ctx), pending.size, () => sameArgs(ctx, data, pending.passes)))
         || (pending.kind === "trialPreview" && !sameModels(ctx, data, pending.models)));
       if (changed) {
-        say(ctx, { level: "attention", key: "benchmark.note.changed", card: "setup" });
+        const rating = pending.kind === "compare" && pending.size === "full";
+        say(ctx, { level: "attention", key: rating ? "benchmark.note.rate_changed" : "benchmark.note.changed", card: rating ? "count" : "setup" });
         return;
       }
       ctx.askConfirm(request);
@@ -1292,49 +1345,54 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         }
         return;
       }
-      // The count shown was for these arguments; different choices need a new count.
-      if (!sameArgs(ctx, data, pending.passes) || !ctx.translation) {
-        say(ctx, { level: "attention", key: "benchmark.note.changed", card: "setup" });
-        return;
-      }
-      memoryOf(ctx).note = null;
-      const base = path.join(data.root, stamp(now()));
-      const passes = pending.passes;
-      // The contestants and sizes of each run, so the verdict card can name them once the results are read.
-      const current = passesOf(ctx, data);
-      const ran: Compared = { runs: [], passes: current, failed: false };
-      // Named first, so a Stop on one run lists the runs not yet done (steps.ts).
-      if (passes.length > 1) {
-        plan(ctx, passes.map((_p, i) => ({ id: `pass-${i}`, name: stepName(ctx, i, passes.length) })));
-      }
-      let outcome: RunOutcome | null = null;
-      for (const [index, args] of passes.entries()) {
-        // The first run keeps the usual folder name; a later run of the same click (another size of one model) adds a number.
-        const out = index === 0 ? base : `${base}_${index + 1}`;
-        outcome = await ctx.run({
-          label: ctx.t("Comparing models"), script: "translate", args: [...args, "--out", out, "--i-said-run-it"],
-          // The click on this bar is the owner's go-ahead, for this one process.
-          ownerGo: true, repeat: "confirm", log: "always",
-          ...(passes.length > 1 ? { item: { id: `pass-${index}`, name: stepName(ctx, index, passes.length) } } : {}),
-        });
-        ran.runs.push(path.basename(out));
-        // A failed or stopped run ends the click: the later runs would be compared with nothing.
-        if (!outcome.ok) {
-          ran.failed = true;
-          break;
+      const rating = pending.size === "full";
+      const card = rating ? "count" : "setup";
+      // The run is at the size the click asked for; the size is put back when it ends.
+      await sizedRun(selectionOf(ctx), pending.size, async () => {
+        // The count shown was for these arguments; different choices need a new count.
+        if (!sameArgs(ctx, data, pending.passes) || !ctx.translation) {
+          say(ctx, { level: "attention", key: rating ? "benchmark.note.rate_changed" : "benchmark.note.changed", card });
+          return;
         }
-      }
-      // Only a compare that fixed a size gets a verdict card; any other keeps the results table alone.
-      memoryOf(ctx).compared = passes.some((_p, i) => Object.keys(ran.passes[i]?.quants || {}).length) ? ran : undefined;
-      // Show the newest folder again: the one this run wrote.
-      memoryOf(ctx).run = undefined;
-      ctx.requestCheck("bench", "comparison ended");
-      // A stopped Ollama is said on the run bar alone (ollamaBlocked), and so is a start refused because another model
-      // run goes (model_busy): the bar carries its line and Show It, and a note here would say it twice.
-      const last = outcome as RunOutcome;
-      say(ctx, last.ok ? { level: "ok", key: "benchmark.note.compared", card: "setup" }
-        : ollamaBlocked(last) || last.cause?.code === "model_busy" ? null
-          : { level: "problem", key: "benchmark.note.step_failed", params: { reason: last.summary }, card: "setup" });
+        memoryOf(ctx).note = null;
+        const base = path.join(data.root, stamp(now()));
+        const passes = pending.passes;
+        // The contestants and sizes of each run, so the verdict card can name them once the results are read.
+        const current = passesOf(ctx, data);
+        const ran: Compared = { runs: [], passes: current, failed: false };
+        // Named first, so a Stop on one run lists the runs not yet done (steps.ts).
+        if (passes.length > 1) {
+          plan(ctx, passes.map((_p, i) => ({ id: `pass-${i}`, name: stepName(ctx, i, passes.length) })));
+        }
+        let outcome: RunOutcome | null = null;
+        for (const [index, args] of passes.entries()) {
+          // The first run keeps the usual folder name; a later run of the same click (another size of one model) adds a number.
+          const out = index === 0 ? base : `${base}_${index + 1}`;
+          outcome = await ctx.run({
+            label: ctx.t("Comparing models"), script: "translate", args: [...args, "--out", out, "--i-said-run-it"],
+            // The click on this bar is the owner's go-ahead, for this one process.
+            ownerGo: true, repeat: "confirm", log: "always",
+            ...(passes.length > 1 ? { item: { id: `pass-${index}`, name: stepName(ctx, index, passes.length) } } : {}),
+          });
+          ran.runs.push(path.basename(out));
+          // A failed or stopped run ends the click: the later runs would be compared with nothing.
+          if (!outcome.ok) {
+            ran.failed = true;
+            break;
+          }
+        }
+        // Only a compare that fixed a size gets a verdict card; any other keeps the results table alone.
+        memoryOf(ctx).compared = passes.some((_p, i) => Object.keys(ran.passes[i]?.quants || {}).length) ? ran : undefined;
+        // Show the newest folder again: the one this run wrote.
+        memoryOf(ctx).run = undefined;
+        ctx.requestCheck("bench", "comparison ended");
+        // A stopped Ollama is said on the run bar alone (ollamaBlocked), and so is a start refused because another model
+        // run goes (model_busy): the bar carries its line and Show It, and a note here would say it twice.
+        const last = outcome as RunOutcome;
+        say(ctx, last.ok ? { level: "ok", key: "benchmark.note.compared", card }
+          : ollamaBlocked(last) || last.cause?.code === "model_busy" ? null
+            : { level: "problem", key: rating ? "benchmark.note.rate_failed" : "benchmark.note.step_failed", params: { reason: last.summary }, card });
+      });
     },
   };
 }

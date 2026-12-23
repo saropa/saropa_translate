@@ -1,6 +1,6 @@
 /*
  * Setup > Models and Compare Models: the check rating n/10, the paired comparison with the default, the window each
- * candidate ran at, and the Add Ratings to Models button (preview, store, Undo).
+ * candidate ran at, and the Add Results to Models button (preview, store, Undo).
  *
  * Isolation (repo rule 2): every file read and every run is a fake; the report is a fixture file, nothing is started,
  * and nothing is imported (no store is touched: the runs the tab asks for are recorded, never executed).
@@ -24,6 +24,8 @@ const OLD = JSON.parse(fs.readFileSync(path.join(FIXTURES, "bench-report.ok.json
 const ROOT = path.join(path.sep, "data", "benchmarks");
 const RUN = path.join(ROOT, "20261220_140000");
 const RATING_FILE = path.join(RUN, "rating.v1.json");
+const SCORES_FILE = path.join(RUN, "quality.v1.json");
+const ADDED = path.join(RUN, "added_to_models.v1.json");
 
 /** Check data with one finished results folder holding `report`. */
 function data(report: unknown): BenchData {
@@ -92,7 +94,7 @@ describe("compare models: what the screen is given", () => {
     assert.deepEqual([a.numCtx, h.numCtx, result.runNumCtx], [2048, 8192, 2048]);
     assert.deepEqual([a.repaired, b.repaired, h.repaired], [2, 0, 5]);
     assert.equal(result.ratings.defaultName, "qwen3.5:9b");
-    assert.equal(result.canAddRatings, true);
+    assert.equal(result.canAddResults, true);
     // Hebrew's plural rule is reported with the local CLDR check.
     assert.deepEqual(result.ratings.plural.find((p: { locale: string }) => p.locale === "he"), { locale: "he", forms: ["one", "two", "other"], checked: "47.0" });
   });
@@ -104,43 +106,45 @@ describe("compare models: what the screen is given", () => {
     delete old.ratings;
     const result = harness(old).state().result;
     assert.equal(result.ratings, null);
-    assert.equal(result.canAddRatings, false);
+    // The measured scores can still be added.
+    assert.equal(result.canAddResults, true);
     assert.ok(result.models.every((m: Record<string, unknown>) => m.rating === null && m.numCtx === null && m.repaired === null));
   });
 });
 
-describe("compare models: Add Ratings to Models", () => {
+describe("compare models: Add Results to Models", () => {
   const preview = (added: number, unchanged = 1) => (args: string[]) => args.includes("--dry-run") ? { json: { ok: true, dry_run: true, added, unchanged, total: added + unchanged } } : {};
 
   it("writes the report, previews the import with nothing stored, and asks with the counts", async () => {
     const h = harness(RATED, preview(3));
     await h.op("ratings");
     assert.deepEqual(h.runs.map((r) => r.args.slice(0, 2).join(" ")), ["bench_report --in", "models quality-import"]);
-    // Only the preview ran: it is a dry run of this run's own rating file, and no run starts a model.
-    assert.deepEqual(h.runs[1].args, ["models", "quality-import", RATING_FILE, "--dry-run", "--json"]);
+    // Only the preview ran: it is a dry run of this run's own two result files, and no run starts a model.
+    assert.deepEqual(h.runs[1].args, ["models", "quality-import", SCORES_FILE, RATING_FILE, "--dry-run", "--json"]);
     assert.ok(h.runs.every((r) => !r.ownerGo));
     assert.equal(h.asked.length, 1);
-    assert.match(h.asked[0].text, /Add 3 ratings to the \[Models page\]\(tab:benchmark\)\? 1 are already there\. Undo takes them back\./);
-    assert.equal(h.asked[0].action, "Add 3 Ratings");
+    assert.match(h.asked[0].text, /Add 3 results to the \[Models page\]\(tab:benchmark\)\? 1 are already there\. Undo takes them back\./);
+    assert.equal(h.asked[0].action, "Add 3 Results");
     // The question opens in the card of the button (never at the top).
     assert.equal(h.asked[0].anchor, "ratings");
     assert.equal(h.controller.anchor!("ratings", null, h.ctx), "ratings");
   });
 
-  it("the click on the question stores the ratings and offers Undo; Undo takes the same file back", async () => {
+  it("the click on the question stores the ratings and offers Undo; Undo takes back what was added", async () => {
     const h = harness(RATED, (args) => args.includes("--dry-run") ? { json: { ok: true, added: 3, unchanged: 0 } } : args.includes("quality-import") ? { json: { ok: true, added: 3, unchanged: 0 } } : {});
     await h.op("ratings");
     await h.confirm();
     const store = h.runs[h.runs.length - 1];
-    assert.deepEqual(store.args, ["models", "quality-import", RATING_FILE, "--json"]);
+    // Both files in one call, so the tool stores both or neither.
+    assert.deepEqual(store.args, ["models", "quality-import", SCORES_FILE, RATING_FILE, "--added", ADDED, "--json"]);
     assert.ok(h.checks.includes("engines"), "the model rows read the store again");
     const undo = h.state().ratingsUndo;
-    assert.match(undo.text, /3 ratings were added to the \[Models page\]\(tab:benchmark\)\. Undo takes them back\./);
+    assert.match(undo.text, /3 results were added to the \[Models page\]\(tab:benchmark\)\. Undo takes them back\./);
     assert.equal(undo.token, "token");
-    // Undo is the tool's own command for this file: it removes only the records this import added.
+    // Undo is the tool's own command for the added records: it removes only the records this import added.
     await h.confirm({ kind: "undo", card: "ratings", run: `ratings-20261220_140000` });
-    assert.deepEqual(h.runs[h.runs.length - 1].args, ["models", "quality-undo", RATING_FILE, "--json"]);
-    assert.match(h.state().ratingsUndo.text, /Undone: the ratings are no longer on the \[Models page\]\(tab:benchmark\)\./);
+    assert.deepEqual(h.runs[h.runs.length - 1].args, ["models", "quality-undo", ADDED, "--json"]);
+    assert.match(h.state().ratingsUndo.text, /Undone: these results are no longer on the \[Models page\]\(tab:benchmark\)\./);
   });
 
   it("nothing new is plain information in the card: no question, no warning", async () => {
@@ -163,7 +167,7 @@ describe("compare models: Add Ratings to Models", () => {
 
   it("is one declared control, so the button has its function (R34)", () => {
     const controls = harness(RATED).controller.controls;
-    assert.ok(controls.some((c) => c.fn === "models.quality_import" && c.label === "Add Ratings to Models"));
+    assert.ok(controls.some((c) => c.fn === "models.quality_import" && c.label === "Add Results to Models"));
     assert.ok(controls.some((c) => c.fn === "models.quality_undo" && c.label === "Undo"));
   });
 });
@@ -251,9 +255,9 @@ describe("compare models screen: ratings", () => {
     assert.match(ref.textContent, /This is the model in use\. Keep using it/);
   });
 
-  it("Add Ratings to Models is one secondary button in the results card, and sends the ratings op", () => {
+  it("Add Results to Models is one secondary button in the results card, and sends the ratings op", () => {
     const s = show(rated());
-    const button = s.buttons("Add Ratings to Models");
+    const button = s.buttons("Add Results to Models");
     assert.equal(button.length, 1);
     button[0].click();
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "benchmark", op: "ratings", args: null });
@@ -272,8 +276,9 @@ describe("compare models screen: ratings", () => {
     const base = rated();
     const s = show({ ...base, result: { ...base.result, ratings: null, models: base.result.models.map((m: object) => ({ ...m, rating: null })) } });
     const text = s.all("bench-results")[0].textContent;
-    assert.match(text, /This run has no ratings\. Ratings come from the full-size test, which is under Advanced\./);
-    assert.equal(s.buttons("Add Ratings to Models").length, 0);
+    assert.match(text, /This run has no ratings\. To get them, press Rate Models in Every Language under Advanced\./);
+    // The measured scores are still there to add.
+    assert.equal(s.buttons("Add Results to Models").length, 1);
     assert.doesNotMatch(text, /\/10/);
   });
 
@@ -293,8 +298,8 @@ describe("models page: a model row without a rating", () => {
     assert.ok(state.engine.models.length > 0, "the Engine view has model rows");
     const s = show(state);
     const text = s.screen.textContent;
-    assert.match(text, /Tick Compare on this row, then press Compare\./);
-    assert.equal(s.buttons("Open Compare Models").length, 0);
+    assert.match(text, /Tick Compare on this row, then press Compare Models\./);
+    assert.equal(s.buttons("Open Models").length, 0);
     assert.doesNotMatch(text, /Run Compare Models to get a rating/);
   });
 

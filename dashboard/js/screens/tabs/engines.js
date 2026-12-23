@@ -1685,7 +1685,9 @@
       if (c.next) { kids.push(el("p", { text: c.next })); }
       c.waiting.forEach(function (w) { kids.push(el("p", { class: "kit-muted", text: w })); });
     }
-    const buttons = [kit.button({ label: ctx.t(c.button.label), kind: "secondary", onClick: function () { ctx.op(c.button.op, c.button.args); } })];
+    // The tooltip says what the check does and, once measured, the speed it found.
+    const tip = ctx.t("engines.checks.check_tip") + (c.speed ? " " + ctx.t("engines.checks.speed_tip", { value: c.speed }) : "");
+    const buttons = [kit.button({ label: ctx.t(c.button.label), kind: "secondary", title: tip, onClick: function () { ctx.op(c.button.op, c.button.args); } })];
     // The log is offered only when the run wrote one.
     if (c.logRef) {
       buttons.push(kit.button({ copyPath: true, label: ctx.t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
@@ -2562,7 +2564,7 @@
       // Setup > Models: the one-line Engine status with Open Engine, above the model tools.
       redraw("engineLine", MODELS ? engineLineData(view) : null, function (d) { return engineLine(ctx, d); });
       // The slots above the engine list and the model table (key actions; downloads and removals of
-      // table rows). The trial and its comparison-model offer moved to Setup > Compare Models (UI plan 4.8).
+      // table rows). The trial and its comparison-model offer moved to This PC > Models (UI plan 4.8).
       redraw("enginesTop", true, function () { return slot("engines"); });
       redraw("tableTop", { asked: asked, tooOld: view.tooOld, undo: view.localeUndo, kept: view.llamaKept, changed: view.defaultChange }, function () {
         // A refused download of a table row says so above the slot, so its Update question and run bar open under it.

@@ -133,7 +133,9 @@ Source: `docs/analysis/cli-and-remote-coverage.md` section 3 (read from names an
 | `openFindings`, `openFinding` | `findings list` |
 | `refresh`, `refreshScreen`, `refreshSetup/Pc/Audit/Run` | the read command of each check kind (`status`, `doctor`, `setup check`, `pc_profile`, ...) |
 | `checkSetup`, `fixSetupItem` | `setup check`, `setup fix` (typed yes) |
-| `translateNow`, `prepareRun` | `run`, `run --preview` (owner go-ahead) |
+| `translateNow`, `prepareRun` | `run`, `run --preview` (owner go-ahead); `--limit N` caps the whole run, `--per-language N` caps each language (not both) |
+| Compare Models with this project's texts | `run <project> --preview --model TAG` with `--limit 20 --locale X`, or `--per-language 5` for all languages (owner go-ahead) |
+| Add Results to Models, and its Undo (Models screen) | `models quality-import <quality.v1.json> <rating.v1.json> [--dry-run] [--added FILE] --json` (one import: all files or none), then `models quality-undo FILE --json` |
 | Try {count} Texts (Translate and Models screens) | `try <project> --per-language 5` (owner go-ahead) |
 | `stopRun` | `daemon jobs cancel JOB_ID --yes` / `kill` |
 | `pauseRun`, `pauseRunAfterLanguage`, `keepRunGoing`, `resumeRun` | `daemon jobs pause [--after-language]` / `resume` |
@@ -240,6 +242,7 @@ Ollama on 127.0.0.1. It never starts Ollama, pulls, loads or runs a model, or go
   "models": [ /* model rows: the default, every newer line, everything installed */ ],
   "catalog": [{"tag": "translategemma:4b", "installed": false, "installed_size_bytes": null, "download_bytes": 3300000000}],
   /* catalog: every Ollama version of the model list, listed above or not; installed is null when it could not be read */
+  "trial_locales": ["de", "ja"],   // the languages `trial` translates when no --locale is given
   "rollback": {"available": true, "previous": {"model": "qwen3", "version": "qwen3:8b", ...} | {"version": "qwen3:8b", "auto": true} | null,
                "previous_installed": true},
   "removable": [{"tag": "qwen3:8b", "frees_bytes": 5200000000, "frees_text": "5.2 GB", "ends_rollback": true}],

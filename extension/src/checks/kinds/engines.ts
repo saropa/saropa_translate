@@ -150,6 +150,8 @@ export interface CliStatus {
   removable: { tag: string; frees_bytes: number | null; frees_text: string | null; ends_rollback: boolean }[];
   trials: Record<string, { old?: { tag: string; passed: number; total: number }; new?: { tag: string; passed: number; total: number };
     strings?: number; ran_at?: string }>;
+  /** The languages a model comparison translates when none are picked (absent from an older tool). */
+  trial_locales?: string[];
   digest_check: { proven?: boolean; note?: string };
   ollama_commands?: { platform: string; download_url: string; install: CliCommand; update: CliCommand; start: CliCommand };
   ollama_install?: { executable: string | null; install_dir: string | null };

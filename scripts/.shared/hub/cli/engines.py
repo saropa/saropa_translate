@@ -506,6 +506,8 @@ def gather_status(args, root: Path) -> dict:
     _engines_checks.attach_to_status(status, root)
     # Each language's own model (Setup > Languages shows it beside the pick; a language missing here uses the default).
     status["locale_models"] = locale_models(folder)
+    # The languages a trial translates when none are picked, so a screen can show them ticked.
+    status["trial_locales"] = list(meta.get("trial_locales") or [])
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status

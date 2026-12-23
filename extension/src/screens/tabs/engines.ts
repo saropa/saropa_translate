@@ -264,9 +264,9 @@ export interface UpgradeCard {
   suggested: { tag: string; version: string; sizeText: string | null; installed: boolean | null; spareMb: number | null };
   /** Measured numbers of both, or null (not tested). */
   numbers: { current: ModelRow["goodPct"]; suggested: ModelRow["goodPct"]; currentWrong: number | null; suggestedWrong: number | null; sample: number | null } | null;
-  /** The trial result when one ran (on Setup > Compare Models): passed of total for both. */
+  /** The trial result when one ran (on This PC > Models): passed of total for both. */
   trial: { newPassed: number; oldPassed: number; total: number } | null;
-  /** The card's main step: download, try (opens Setup > Compare Models), or make default. */
+  /** The card's main step: download, try (opens This PC > Models), or make default. */
   step: ViewAction;
   /** The download command behind a Download step, for Copy. */
   command: string | null;
@@ -904,13 +904,14 @@ function upgradeCard(data: EnginesData, rows: ModelRow[], dismissed: string | nu
   const cur = rows.find((r) => r.tag === d.tag);
   const sug = rows.find((r) => r.tag === rep.tag);
   const trial = data.cli.trials?.[rep.tag];
-  const params = { version: rep.version || rep.tag, size: rep.download_text || "" };
+  // "current" names the model in use: the trial step reads "Compare with {current}".
+  const params = { version: rep.version || rep.tag, size: rep.download_text || "", current: d.row.version || d.tag };
   // The shared decider (also used by the suggested row) picks the act: download when missing, then try on
   // 20 texts, then make it the default. The card is drawn here, so it always returns an action.
   const pick = suggestedAction({ installed: rep.installed, dismissed: false, cardDrawn: true, trialDone: !!trial,
     canMakeDefault: true, hasSize: !!rep.download_text })!;
   const args = { tag: rep.tag };
-  // UI plan 4.8 (work item 16): the trial step opens Setup > Compare Models with the model chosen; the trial
+  // UI plan 4.8 (work item 16): the trial step opens This PC > Models with the model chosen; the comparison
   // runs there, and its result comes back here through the engine status (trials). It has no gate.
   const step: ViewAction = pick.kind === "trial" ? { op: "trial", args, label: pick.label, params }
     : { op: pick.kind, args, label: pick.label, params, gate: pick.kind === "download" ? "download" : "write" };
@@ -1740,8 +1741,8 @@ export const MODEL_CONTROLS: ControlSpec[] = [
   { fn: "engines.check_model", label: "Check This Model", gate: "model" },
   { fn: "engines.pull", label: "Download Model", gate: "download" },
   // The closed Speed test section (benchmarkSpeed.ts).
-  { fn: "bench_speed.dry_run", label: "Preview Speed Test", gate: "read" },
-  { fn: "bench_speed.real", label: "Run Speed Test", gate: "model" },
+  { fn: "bench_speed.dry_run", label: "Count Requests", gate: "read" },
+  { fn: "bench_speed.real", label: "Time Settings", gate: "model" },
   { fn: "bench_speed.report", label: "Write Speed Report", gate: "write" },
   { fn: "engines.make_default", label: "Use This Model", gate: "write" },
   { fn: "engines.go_back", label: "Go Back", gate: "write" },
@@ -2118,7 +2119,7 @@ export const controller: TabController = {
       ctx.refresh();
       return;
     }
-    // UI plan 4.8 (work item 16): "Try {version} on 20 Texts" moved to Setup > Compare Models. The upgrade card's
+    // UI plan 4.8 (work item 16): comparing with the model in use happens on This PC > Models. The upgrade card's
     // step opens that tab with the model chosen (its focus); nothing runs from this click.
     if (op === "trial") {
       const row = rowOf(ctx, str(args, "tag"));

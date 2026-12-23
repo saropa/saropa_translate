@@ -299,6 +299,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
              keys: Sequence[str] = (), glossary: Sequence[Mapping] = (),
              skip_locales: Iterable[str | tuple[str, str]] = (),
              limit: int | None = None, rows: Iterable | None = None, count_unassigned: bool = False,
+             per_language: int | None = None,
              resources: Sequence[str] = (), hub: Path | None = None, nearby: bool = False,
              duplicates=None, fixed_out: list | None = None, hold: bool = True) -> RunPlan:
     """The run's work items (see the module doc). Raises ``RunRefused`` with the reason.
@@ -317,6 +318,9 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
 
     *hold* False plans a held text like any other (``translate.py try``, which asks what the model does now
     and writes nothing).
+
+    *per_language* caps each language on its own (``run --per-language``): *limit* is one cap over the whole plan,
+    which the first language would take.
 
     *count_unassigned* is for the dry run only: a string whose locale has no model is
     counted in ``plan.unassigned`` instead of refusing, so a screen can show what waits
@@ -337,6 +341,8 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
     wanted_levels = set(levels)
     skip = set(skip_locales)
     plan = RunPlan(project, limit=limit)
+    # Texts planned so far per language, for *per_language*.
+    taken: dict[str, int] = {}
     entries = _english_entries(project)
     refs = _refs(project)
     known_bad = KnownBadStore.for_project(project.root)
@@ -412,6 +418,10 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
             plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
             continue
+        if per_language is not None and taken.get(row.locale, 0) >= per_language:
+            plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
+            continue
+        taken[row.locale] = taken.get(row.locale, 0) + 1
         # D7 is configuration: with no model chosen, the run refuses instead of guessing one.
         if not model:
             # The dry run counts the string instead (same fields as request_list, model None).

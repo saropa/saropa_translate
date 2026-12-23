@@ -6,6 +6,7 @@
   "engine.run.opt.key": "string key or key pattern (repeat for several); default: every key",
   "engine.run.opt.resource": "only this language file, by path or resource name (repeat for several); default: every file",
   "engine.run.opt.limit": "translate at most this many strings",
+  "engine.run.opt.per_language": "translate at most this many strings of each language",
   "engine.run.opt.model": "model tag for this run only, instead of the chosen model",
   "engine.run.opt.dry_run": "print the estimate and every request, contact nothing and write nothing",
   "engine.run.opt.json": "with --dry-run: print the estimate and requests as JSON; with --preview or --accept-preview: print the result as JSON",

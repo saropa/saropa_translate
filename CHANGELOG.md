@@ -72,6 +72,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Name who holds the graphics card lock and stop the helper leaking it.
 - Repair edge whitespace and line-break form on every engine answer before validation.
 - A Try result links to **Check Meaning in Problems**, since the checks do not judge meaning.
+**Compare Models** with this project's texts can do **All languages** at once (the default): a few texts of each, shown per language; the command line has `run --per-language N`.
+**Compare with** the model in use now stands under Compare Models, with a choice of 20, 50 or 100 sample texts and of languages.
 
 ### Fixed
 - A model with no rating on Models no longer repeats a Compare link on its row, so the list shows fewer controls.
@@ -195,6 +197,8 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The run bar's buttons (Open Log, Show in Activity, the fix) and the folder-opener line on Translate are now quiet buttons like the rows, not gray boxed buttons.
 - V0.13.0.
 - Import round 1 check ratings for qwen3.5:9b, Index-Translate-9B and Hy-MT3-7B.
+The model tests have one name each: **Compare Models**, **Compare with** (the model in use), **Rate Models in Every Language** (in Advanced), **Time Settings**, **Time One at a Time**, **Count Requests** and **Rate meaning yourself**; the sections are **Speed** and **Fit and speed on this PC**.
+**Show Scores on Engine** and **Add Ratings to Models** are one button, **Add Results to Models**, with one preview and one Undo for both result files.
 
 ### Internal
 
@@ -210,6 +214,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - The preview of the ARB line-ending fix lists each file without a made-up "line 1" (a whole-file change has no line number); the issues-fix.v1 `line` is null for it. Pinned by tests: the write gate refuses protected and unregistered projects, and the extension's list of translation-writing fixes matches the tool's.
 - The Issues tab list of translation-writing fixes is now generated from `setting_fixes.TRANSLATION_FILE_FIXES` (`hub/issues/ts_fix_list.py` writes `translationFileFixes.generated.ts`), and `build.py check` fails and regenerates it when stale, replacing the regex comparison test.
 - `style.guards` now fails a screen file that builds its own Copy Path control (twin classes, the icon-only helper, a text label) instead of using `kit.button({ copyPath: true })` or `kit.fixButton({ isPath: true })`; `screens.kit` pins the check and cross swap of the newest-repair-log Copy Path on Overview and Problems; `screens.host` pins the missing-tool fix and its link-markup assertion was brought in line with the code.
+`models quality-import` takes several files as one all-or-nothing import and `--added FILE` records what it added for `quality-undo`; `engines status` carries `trial_locales`.
 
 ---
 

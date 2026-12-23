@@ -331,13 +331,17 @@ def _write_store(path: Path, records: list[dict]) -> None:
 
 
 def import_records(records: list, store_path: Path | None = None, registry: list[dict] | None = None,
-                   dry_run: bool = False) -> dict:
+                   dry_run: bool = False, added_path: Path | None = None) -> dict:
     """Validate ``records`` and merge them into the store; all or nothing.
 
     Returns counts ``{"added", "unchanged", "total"}``. Raises
     ``QualityError`` listing every problem when any record is invalid, when
     one input repeats a figure, or when a figure already stored with the same
     identity has different numbers (a changed result needs a new test id).
+
+    *added_path* receives the records this import added, written before the
+    store: ``remove_records`` of that file undoes this import and nothing
+    that was stored before it.
     """
     store_path = Path(store_path) if store_path else STORE_PATH
     known = known_models(registry) if registry is not None else None
@@ -378,6 +382,9 @@ def import_records(records: list, store_path: Path | None = None, registry: list
         raise QualityError(problems)
     # A dry run reports what would change and writes nothing.
     if not dry_run and added:
+        # First, so a file that cannot be written stops the import while the store is still untouched.
+        if added_path:
+            Path(added_path).write_text(json.dumps(added, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         _write_store(store_path, list(stored.values()) + added)
     return {"added": len(added), "unchanged": unchanged, "total": len(stored) + len(added)}
 

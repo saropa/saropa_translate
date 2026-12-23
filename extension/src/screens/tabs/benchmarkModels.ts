@@ -1,5 +1,5 @@
 /*
- * The model list of Setup > Compare Models: each model once, by its plain name, with its size, whether it is
+ * The model list of This PC > Models: each model once, by its plain name, with its size, whether it is
  * really on this PC, whether it can run now, and its download.
  *
  * Fix (owner: the screen was unusable): a model the engine status had no row for counted as "unknown", showed no

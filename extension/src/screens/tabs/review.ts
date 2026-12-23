@@ -1495,7 +1495,7 @@ function languagesOf(ctx: TabContext, rows: readonly Row[]): string {
 /**
  * The model a redo uses: always the one model setting of Setup > Engine (UI plan 4.8, item 16), so no --model.
  * Fix: Review had its own model picker, a second place to choose the model beside Engine; a model sent by an
- * older screen is ignored. Trying another model is Setup > Compare Models.
+ * older screen is ignored. Trying another model is This PC > Models.
  */
 function chosenModel(_ctx: TabContext, _args: unknown): string | null {
   return null;
