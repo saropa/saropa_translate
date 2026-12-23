@@ -1,12 +1,44 @@
 # BUG: Check > Problems always ends "The run passed its time limit"; failure cards repeat one sentence and give no cause or next step
 
-**Status: Partly fixed. Open: the exact stall was not reproduced; the multi-root mismatch is unproven.**
+**Status: Partly fixed. Open: a first (cold) check of a large project can still pass the 10-minute limit once; the plural-scan stall was not reproduced; the multi-root mismatch is unproven.**
 
 Created: 2026-12-21
 Area: Tooling (extension check scheduler, Problems tab, plural_forms scan)
 File: `scripts/.shared/hub/write/plural_forms.py` (line ~516 scan, ~463 `_file_fix`); `extension/src/checks/scheduler.ts` (line ~50, ~1088-1115); `dashboard/js/screens/tabs/problems.js` (line ~1818-1824, ~1924-1928)
 Locales: all (first file hit is `ar`)
 Severity: High (the Problems tab never produces a result for `contacts`; every failure card is unusable)
+
+---
+
+## 2026-12-23: project checks on contacts passed the 10-minute limit
+
+Evidence: `reports/20261223/20261223_132306_contacts.log` in contacts. `health` stopped at 600 s twice (Ukrainian 20 of 33, Greek 25 of 33); `failed_report` and `handover plan` stopped at 600 s on "Reading the translation files".
+
+Root cause: every command validated every text from nothing (674,435 distinct verdicts in one stopped run). Per-file results were saved only by a `health` run that reached its end, contacts had none, and `handover plan` never used them. So a stopped check kept nothing and the next one started cold. Measured alone before the fix, `failed_report` was stopped at 600 s (CPU 388 s).
+
+Changed:
+- `hub/validate/memo.py`: a second table (`full`) keeps every finding, written at least every 5 s; 64 MB SQLite page cache (1,047,101 reads before); key parts are refreshed when the brand lists change.
+- `hub/health/catalogs.py`: verdicts come from that record.
+- `hub/validate/loops.py`: the backtracking word-loop pattern runs only when a word comes back every one to three words.
+- `hub/spans/brand_list.py`: `generation` counts in-process changes.
+
+Saved verdicts: `<cache folder>/validate_memo-<fingerprint>.sqlite3`; for the installed extension the cache folder is `mt_cache` in the tool's data folder (`F:\Ollama\saropa-translate-data\mt_cache`). The measuring runs used a copy under `d:\tmp\perf` and wrote nothing to the real data folder or to contacts.
+
+Measured on contacts, after (before the last change to the loop pre-check):
+
+| Command | Cold | Verdicts saved |
+|---|---|---|
+| `failed_report` | 596 s | 57 s |
+| `health` | not measured | 208 s first, 159 s repeat |
+| `handover plan` | not measured | 116 s |
+
+Not verified:
+- Cold time after the last two changes (loop pre-check, brand-list refresh). The run labeled `final_failed_cold` (9 s) reused per-file results from an earlier `health` run, so it is not a cold figure.
+- Cold `health`; expected to pass the limit once and finish on the next run.
+- Full old-versus-new output comparison on contacts (the old code cannot finish there). Equality rests on tests comparing the saved verdicts and the loop pre-check with the direct calls.
+- Checks running at the same time on contacts.
+
+Option if the first run must also finish: judge the texts in several processes in `catalogs.read` (larger change).
 
 ---
 

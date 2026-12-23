@@ -349,8 +349,14 @@ def _stamp_recent(root: Path, project: str | None = None) -> tuple:
     return stamp
 
 
+# Counts the forgets, so a holder of values derived from the lists (validate.memo's key parts) sees an in-process write.
+generation = 0
+
+
 def forget_stamps() -> None:
     """Drop every remembered file stamp so the next ask looks at the files again (called after an in-process write)."""
+    global generation  # noqa: PLW0603 - a counter other modules compare
+    generation += 1
     _stamp_seen.clear()
 
 

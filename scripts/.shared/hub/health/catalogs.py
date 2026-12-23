@@ -19,7 +19,8 @@ from pathlib import Path
 from hub import adapters
 from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
-from hub.validate import ValidateContext, validate
+from hub.validate import ValidateContext
+from hub.validate import memo as validate_memo
 from hub.validate.passthrough import fragment_done
 from hub.variants import varieties
 
@@ -185,7 +186,9 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
         # The context is frozen and hashable, so it is part of the key as a whole.
         verdict_key = (entry.english, value, ctx)
         if verdict_key not in memo:
-            memo[verdict_key] = validate(entry.english, value, ctx)
+            # From the record kept on disk: an unchanged text is judged once, not on every check of every command,
+            # and a check stopped at its time limit keeps what it had judged (validate.memo).
+            memo[verdict_key] = validate_memo.shared_full().judge(entry.english, value, ctx)
         reported = set()
         for item in memo[verdict_key]:
             reported.add(K.kind_of(item.check_id, item.span_kind))
@@ -312,6 +315,8 @@ def read(root: Path, config: ProjectConfig, *, previous: dict, incremental: bool
         last_of_locale = index + 1 == len(pairs) or pairs[index + 1][2].locale != ref.locale
         if on_locale is not None and last_of_locale:
             on_locale(ref.locale, locales.index(ref.locale) + 1, len(locales))
+    # What was judged is written now, not at process exit: the steps after this one can outlast a time limit.
+    validate_memo.shared_full().flush()
     # A file both read and reused (two pairs, one changed English file) was read.
     out.reused -= out.reread
     return out

@@ -85,6 +85,47 @@ def _words() -> re.Pattern:
     return re.compile(rf"{_w()}+")
 
 
+# The word-run pattern needs its words this many times in a row.
+_LOOP_COPIES = 3
+# The longest repeated unit it looks for, in words.
+_LOOP_UNIT = 3
+
+
+@functools.cache
+def _case_table() -> dict[int, int]:
+    """Lower-case code points that ``re.IGNORECASE`` treats as one letter, mapped to one of them (ſ and s)."""
+    # The same table the regex engine reads, so the pre-check can never call two words different when it would not.
+    from re import _casefix  # noqa: PLC0415 - private to re, read once
+
+    return {code: min(code, *others) for code, others in _casefix._EXTRA_CASES.items()}
+
+
+def _may_loop(text: str) -> bool:
+    """False when the word-run pattern cannot match *text*: no word comes back every one, two or three words.
+
+    Why: the pattern backtracks over one to three words at every word of every value, and was 29% of a full
+    project check on contacts (owner report 2026-12-23). A match is three copies of a unit of at most three words
+    with only spaces and commas between them, so some word stands at i, i+n and i+2n; comparing the words answers
+    almost every text without running the pattern.
+    """
+    words = _words().findall(text)
+    if len(words) < _LOOP_COPIES:
+        return False
+    table = _case_table()
+    # "İ" is replaced first: str.lower() makes two characters of it, the regex engine one plain "i".
+    keys = [w.replace("\u0130", "i").lower().translate(table) for w in words]
+    # The unit lengths the pattern allows.
+    for step in range(1, _LOOP_UNIT + 1):
+        if any(a == b == c for a, b, c in zip(keys, keys[step:], keys[2 * step:])):
+            return True
+    return False
+
+
+def _search_words(text: str) -> re.Match | None:
+    """``_word_loop().search(text)``, skipped for a text that cannot match."""
+    return _word_loop().search(text) if _may_loop(text) else None
+
+
 def _english_copies(english: str, unit: int) -> int:
     """The most times the English says one run of *unit* words in a row (1 when it repeats nothing)."""
     words = [w.casefold() for w in _words().findall(english)]
@@ -107,9 +148,9 @@ def run_span(english: str, value: str) -> tuple[int, int, int] | None:
     both read this, so they never disagree about what the loop is.
     """
     # English that repeats words the same way ("Go go go go") may be translated as it is.
-    if _word_loop().search(english):
+    if _search_words(english):
         return None
-    for m in _word_loop().finditer(value):
+    for m in _word_loop().finditer(value) if _may_loop(value) else ():
         # Groups of digits recur by right; only words are a loop.
         if not _LETTER.search(m.group(1)):
             continue
@@ -128,12 +169,12 @@ def check(english: str, value: str) -> list[Finding]:
     span = run_span(english, value)
     if span is not None:
         return [finding("loop.run", f"repeated text {value[span[0]:span[2]][:40]!r}")]
-    for pattern in (_word_loop(), _CJK_LOOP, _CHAR_LOOP):
+    for search in (_search_words, _CJK_LOOP.search, _CHAR_LOOP.search):
         # English repeats in the same way ("Go go go go"): the translation
         # may too, in its own words.
-        if pattern.search(english):
+        if search(english):
             continue
-        m = pattern.search(value)
+        m = search(value)
         # A word-pattern match reaching here has no letters (digit groups): reported, never blocking.
         if m:
             return [finding("loop.repeat", f"repeated text {m.group()[:40]!r}")]
