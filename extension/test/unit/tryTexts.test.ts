@@ -161,7 +161,7 @@ function show(tab: "benchmark" | "translate", state: Record<string, unknown>) {
   send({ type: "init", section: tab === "benchmark" ? "setup" : "run", tabs: [{ id: tab, label: tab, count: null }], active: tab,
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
   send({ type: "tab", tab, state, version: 1 });
-  return { screen, posted };
+  return { screen, posted, send };
 }
 
 const VIEW = { size: 5, sizes: [5, 20], languages: 2, count: 10, result: { at: "2026-12-22T14:03:00Z", textsOmitted: false,
@@ -193,4 +193,18 @@ describe("Try {count} Texts: the card", () => {
       assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab, op: "tryRun", args: null });
     });
   }
+
+  it("a run holds the card's run controls on Translate without redrawing it, and frees them after", () => {
+    const state = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "tabs", "translate.json"), "utf8"));
+    const frame = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "frame.json"), "utf8"));
+    const s = show("translate", { ...state, tryTexts: VIEW });
+    const tryButton = () => s.screen.findAll((e) => e.tagName === "button" && e.textContent === "Try 10 Texts")[0];
+    const drawn = tryButton();
+    const run = { id: "r1", tab: "translate", label: "Trying", phase: "running", startedAt: "2026-12-22T14:00:00Z" };
+    s.send({ type: "frame", frame: { ...frame, tabs: [], run } });
+    assert.equal(tryButton(), drawn, "the same button, not a redrawn one");
+    assert.equal(drawn.disabled, true);
+    s.send({ type: "frame", frame: { ...frame, tabs: [], run: null } });
+    assert.equal(tryButton().disabled, false);
+  });
 });

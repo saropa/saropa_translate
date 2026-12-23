@@ -19,7 +19,7 @@
         input.checked = view.size === size;
         input.disabled = locked;
         // Marked so a screen can hold and free the run controls without redrawing the card.
-        input.setAttribute("data-lock", "1");
+        input.classList.add("try-lock");
         input.addEventListener("change", kit.guard("try size " + size, function () { ctx.op("trySize", { size: size }); },
           function (report) { kit.showError(input, report); }));
         return el("label", { class: "try-size" }, [input, kit.number(size)]);
@@ -39,7 +39,7 @@
       const again = kit.button({ label: t("try.next.again"), kind: "link", icon: "refresh", disabled: locked,
         ariaLabel: t("try.next.again_named", { language: row.name }),
         onClick: function () { ctx.op("tryAgain", { locale: row.locale }); } });
-      again.setAttribute("data-lock", "1");
+      again.classList.add("try-lock");
       return again;
     }
     if (row.next === "models") {
@@ -114,7 +114,7 @@
     const button = kit.button({ label: t("try.action", { count: kit.number(view.count) }), disabled: locked,
       onClick: function () { ctx.op("tryRun"); } });
     button.dataset.key = "try-run";
-    button.setAttribute("data-lock", "1");
+    button.classList.add("try-lock");
     return el("section", { class: "try-card", "aria-label": t("try.title") }, [
       el("h3", { class: "try-title", text: t("try.title") }),
       el("p", { class: "kit-muted", text: t("try.about", { per: kit.number(view.size), languages: kit.number(view.languages) }) }),

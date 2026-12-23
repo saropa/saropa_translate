@@ -901,7 +901,7 @@
 
   /** Hold or free the card's run controls as a run starts or ends, without rebuilding it (style guide 7.16). */
   function lockTry() {
-    Array.prototype.forEach.call(view.tryTexts.querySelectorAll("[data-lock]"), function (node) { node.disabled = busy(); });
+    Array.prototype.forEach.call(view.tryTexts.querySelectorAll(".try-lock"), function (node) { node.disabled = busy(); });
   }
 
   /** The sentence of a finished run. */

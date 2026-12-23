@@ -73,6 +73,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Repair edge whitespace and line-break form on every engine answer before validation.
 
 ### Fixed
+- A model with no rating on Models no longer repeats a Compare link on its row, so the list shows fewer controls.
 - Hardened identical-English acceptance: short real words ("Add", "Yes") now need the two-ask rule (Latin script only), an accepted echo is saved only after the write gate passes, and the echo store is read once per run instead of once per string.
 - Fixed the busy-build and PC-in-use waits ending early or showing the wrong time: the cap now needs the block to span the whole window, the wait text names the saved cap and idle time, and a project folder named like a build or test folder no longer counts as a build.
 - A `--json` command whose output is piped to a program that has already closed, or that runs with no output at all, now ends without an error dump and with an exit code that tells the result, and stray buffered text no longer lands on stdout beside the JSON document.
