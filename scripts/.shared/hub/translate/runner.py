@@ -146,6 +146,10 @@ class RunPlan:
     held_work: list[tuple[WorkItem, str | None]] = field(default_factory=list)
     # The run's --limit (None: none). Held texts a run releases after all count against it (release_held).
     limit: int | None = None
+    # The run's --per-language (None: none) and the texts each language has taken under it so far. Held texts
+    # released later count against it too (release_held).
+    per_language: int | None = None
+    taken: dict[str, int] = field(default_factory=dict)
     # The trusted translations shown as nearby texts (hub.translate.nearby.Pool); None when the project turned
     # them off. execute adds each translation the run writes, so later requests of the run can show it.
     nearby: nearby_texts.Pool | None = None
@@ -340,9 +344,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
     wanted_locales = set(locales)
     wanted_levels = set(levels)
     skip = set(skip_locales)
-    plan = RunPlan(project, limit=limit)
-    # Texts planned so far per language, for *per_language*.
-    taken: dict[str, int] = {}
+    plan = RunPlan(project, limit=limit, per_language=per_language)
     entries = _english_entries(project)
     refs = _refs(project)
     known_bad = KnownBadStore.for_project(project.root)
@@ -418,10 +420,10 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
             plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
             continue
-        if per_language is not None and taken.get(row.locale, 0) >= per_language:
+        if per_language is not None and plan.taken.get(row.locale, 0) >= per_language:
             plan.skipped["limit"] = plan.skipped.get("limit", 0) + 1
             continue
-        taken[row.locale] = taken.get(row.locale, 0) + 1
+        plan.taken[row.locale] = plan.taken.get(row.locale, 0) + 1
         # D7 is configuration: with no model chosen, the run refuses instead of guessing one.
         if not model:
             # The dry run counts the string instead (same fields as request_list, model None).
@@ -567,6 +569,9 @@ def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, roo
     texts came on top of the planned ones, so a run asked for ``--limit N``
     could send more than N; the caller passes what is left of the limit, and
     the rest stay held for a later run.
+
+    ``plan.per_language`` caps each language the same way. Fix (review): a preview of "the first N texts of
+    each language" sent the released held texts on top of the N.
     """
     released: list[WorkItem] = []
     kept_rows: list[dict] = []
@@ -574,9 +579,12 @@ def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, roo
     for row, (work, park_digest) in zip(plan.held, plan.held_work):
         # Another model's text, or one whose model is still the same as far as is known: stays held.
         other = work.request.model == asked and (loaded != asked or bool(digest and park_digest and digest != park_digest))
+        # A language that already has its --per-language texts takes no more.
+        full = plan.per_language is not None and plan.taken.get(work.locale, 0) >= plan.per_language
         # Past the limit's room the text stays held, as any text the limit leaves out waits for a later run.
-        if other and (room is None or len(released) < room):
+        if other and not full and (room is None or len(released) < room):
             released.append(work)
+            plan.taken[work.locale] = plan.taken.get(work.locale, 0) + 1
         else:
             kept_rows.append(row)
             kept_work.append((work, park_digest))

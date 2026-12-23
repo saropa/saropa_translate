@@ -26,7 +26,7 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("write")))
 import write_project as wp  # noqa: E402
 from hub.cli import engines as engines_cli  # noqa: E402
-from hub.engines import commands, eventlog, startguard  # noqa: E402
+from hub.engines import actions, commands, eventlog, startguard  # noqa: E402
 from hub.engines.ollama import OllamaUnavailable  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.pc_profile.live import MIB, FakeResources  # noqa: E402
@@ -332,6 +332,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual([e["id"] for e in data["engines"]], ["ollama", "nllb"])
         # The languages a comparison translates when none are picked (the screen shows them ticked).
         self.assertTrue(data["trial_locales"])
+        # The sample set's size, which caps the texts one language can be sent (the screen's confirm count).
+        self.assertEqual(data["trial_rows"], len(actions.load_sample()))
 
     def test_steps_refuse_without_the_owner_go_ahead(self):
         """Install, update and start need the go-ahead for that run; nothing runs without it."""

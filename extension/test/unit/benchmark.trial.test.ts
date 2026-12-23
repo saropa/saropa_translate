@@ -245,6 +245,16 @@ describe("Compare Models: compare with the model in use", () => {
       ["engines", "trial", "--new", NEW, "--size", "50", "--locale", "de", "--locale", "fr", "--format", "json"]);
   });
 
+  it("counts no more texts in one language than the sample set holds", async () => {
+    const h = harness({ engines: { cli: { ...engines().cli, trial_rows: 60 } } });
+    await h.op("trialSize", { value: "100" });
+    await h.op("trialLocale", { value: "ja", on: false });
+    await h.op("trialRun");
+    assert.match(h.asked[0].text, /with Qwen 3, 8B on 60 texts/);
+    await h.confirm();
+    assert.match((h.runs[0] as unknown as { label: string }).label, /on 60 texts/);
+  });
+
   it("with every language unticked it holds the button and asks nothing", async () => {
     const h = harness();
     await h.op("trialLocale", { value: "de", on: false });

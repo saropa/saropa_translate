@@ -508,9 +508,20 @@ def gather_status(args, root: Path) -> dict:
     status["locale_models"] = locale_models(folder)
     # The languages a trial translates when none are picked, so a screen can show them ticked.
     status["trial_locales"] = list(meta.get("trial_locales") or [])
+    # How many sample texts there are: a trial cannot send one language more, so the screen's count needs it.
+    status["trial_rows"] = _trial_rows()
     eventlog.write("engines.status", {"ollama": local.state, "default": pick.tag, "state": status["default"]["state"],
                                       "replacement": (status["default"]["replacement"] or {}).get("tag")})
     return status
+
+
+def _trial_rows() -> int:
+    """The number of sample texts a trial picks from; 0 (unknown) when the set cannot be read."""
+    try:
+        return len(actions.load_sample())
+    except (OSError, ValueError):
+        # The status check must not fail on it; a trial itself reports the unreadable set.
+        return 0
 
 
 def locale_models(folder: Path) -> dict[str, str]:
@@ -1063,7 +1074,7 @@ def _blobs_use(args, root: Path, active: Path) -> int:
     if model_store.inside_git_repo(folder) and not model_store.holds_store(folder):
         return _blobs_refused(args, blobs.Refused("in_project", str(folder)))
     result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": str(folder),
-                                         "reason": "chosen on Setup > Engine"}, root)
+                                         "reason": "chosen on This PC > Engine"}, root)
     if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
         _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
         return _common.FAILED
@@ -1105,7 +1116,7 @@ def _blobs_undo_use(args, root: Path) -> int:
         return _common.USAGE
     value = previous if previous.strip() else None
     result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.ollama_models", "value": value,
-                                         "reason": "Use undone on Setup > Engine"}, root)
+                                         "reason": "Use undone on This PC > Engine"}, root)
     if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
         _stopped(args, t("engines.error.damaged", detail="; ".join(result.problems)))
         return _common.FAILED

@@ -703,7 +703,7 @@ class CliTests(unittest.TestCase):
         # What failed, why, and what to do, in the same message.
         self.assertIn("Not undone", err)
         self.assertIn("changed after this Make Default", err)
-        self.assertIn("Setup > Models", err)
+        self.assertIn("This PC > Models", err)
         self.assertEqual((self.hub / "models" / "selection.json").read_bytes(), before)
         self.assertEqual(model_settings.load_selection(self.hub / "models")["version"], "qwen3:14b")
 
@@ -780,7 +780,7 @@ class CliTests(unittest.TestCase):
                 code, out, err = self.cli("make-default", tag, "--format", "json")
                 self.assertEqual((code, out), (2, ""))
                 self.assertEqual(len(err.strip().splitlines()), 1, err)
-                self.assertIn("Setup > Engine", err)
+                self.assertIn("This PC > Models", err)
         # Nothing was remembered, so there is nothing to go back to.
         self.assertEqual(self.cli("go-back")[0], 2)
 

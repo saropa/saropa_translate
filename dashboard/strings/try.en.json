@@ -30,7 +30,7 @@
   "try.reason.not_downloaded": "Its model is not downloaded.",
   "try.reason.load_failed": "Its model did not load: {detail}",
   "try.reason.server_down": "The model program is not running.",
-  "try.reason.stopped": "Stopped before this language finished.",
+  "try.reason.stopped": "Stopped before this language finished. Press the Try button above to run it again.",
   "try.reason.timed_out": "The model took too long to answer.",
   "try.reason.made_by_rules": "Made from another language by fixed rules; no model translates it.",
   "try.reason.no_texts": "It has no text a model translates.",

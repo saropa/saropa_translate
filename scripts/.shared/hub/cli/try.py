@@ -266,7 +266,6 @@ def run(args) -> int:
         causes.report(code, model=tag)
         print(t("engine.run.load_refused", error=str(error)), file=sys.stderr)
 
-    snapshot()
     stopped = False
     progress = Progress(languages, names)
     if progress.total:
@@ -274,6 +273,10 @@ def run(args) -> int:
         with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
             try:
                 with gpu_lock.holding():
+                    # The first partial line, only once the graphics card is this try's. Fix (review): it was
+                    # written before the lock, so a try refused by another run replaced the earlier result on
+                    # screen with every language "stopped".
+                    snapshot()
                     progress.start()
                     stopped = try_texts.run(project, languages, settings, _backend(settings, go, root),
                                             run_command.new_run_id(), on_item=progress.item,

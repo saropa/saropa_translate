@@ -189,6 +189,17 @@ class NeverSavedTests(_Case):
         self.assertEqual(self.rows(doc)["fr"]["reason"], "stopped")
 
 
+class BusyCardTests(_Case):
+    """Another run holds the graphics card: the try is refused and says nothing about any language."""
+
+    def test_refused_try_prints_no_document(self):
+        """A partial document would replace the earlier result on screen with every language "stopped"."""
+        busy = try_cli.gpu_lock.GpuLockHeld(try_cli.gpu_lock.Holder("gpu", "translation", 1))
+        with mock.patch.object(try_cli.gpu_lock, "holding", side_effect=busy):
+            code, out, _err = self.cli("--json", "--partial")
+        self.assertEqual((code, out.strip(), self.backend.calls), (1, "", []))
+
+
 class PartialLineTests(_Case):
     """``--partial``: the helper keeps the last line, so a killed job still shows the finished languages."""
 
