@@ -71,6 +71,7 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - Wait lines every minute with numbers, the limit, the holder and what ends the wait.
 - Name who holds the graphics card lock and stop the helper leaking it.
 - Repair edge whitespace and line-break form on every engine answer before validation.
+- A Try result links to **Check Meaning in Problems**, since the checks do not judge meaning.
 
 ### Fixed
 - A model with no rating on Models no longer repeats a Compare link on its row, so the list shows fewer controls.
@@ -180,6 +181,9 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - An installed default with no memory figure in the model list shows current, not unknown.
 - Name the real cause when a terminal command could not queue its job.
 - Keep status.json current during a run and say how old it is in daemon status.
+- After **Stop**, a Try shows the texts of the languages that finished, not their verdicts alone.
+- Models keeps the Try card when the comparison data cannot be read or is still being read.
+- An unrated model's menu on Models has **Go to Compare Models**, which moves to the button that rates it.
 
 ### Updated
 

@@ -331,11 +331,16 @@ def json_document(reading: Reading) -> object:
 
     None too when stdout was not read apart, was cut at MAX_OUT_CHARS, or the document passes MAX_JSON_CHARS: a
     result is journaled, and a screen that gets no document says the run gave no result rather than a wrong one.
+    The limit is on the document, not on everything printed before it: a command that prints its result so far
+    line by line (``try --partial``) is read by its last line.
     """
     text = "".join(reading.out).strip()
-    if not text or reading.out_chars >= MAX_OUT_CHARS or len(text) > MAX_JSON_CHARS:
+    if not text or reading.out_chars >= MAX_OUT_CHARS:
         return None
     for candidate in (text, text.splitlines()[-1]):
+        # Only what would be journaled is measured, so earlier lines do not cost the last one its place.
+        if len(candidate) > MAX_JSON_CHARS:
+            continue
         try:
             doc = json.loads(candidate)
         except ValueError:

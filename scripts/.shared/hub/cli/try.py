@@ -13,8 +13,8 @@ A real model runs, so the owner's go-ahead for this run is required (exit 7 with
 ``engines trial``; a screen's click gives it to the helper job's child only.
 
 ``--json`` prints one ``try-texts.v1`` document. ``--partial`` (the screens) prints one line per finished
-language instead, each the whole result so far without the texts, then the full result as the last line:
-a stopped job keeps the last line, so the languages already tried are still shown.
+language instead, each the whole result so far with the texts of the finished languages, then the full
+result as the last line: a stopped job keeps the last line, so what was already tried is still shown.
 
 The logic is in ``hub.translate.try_texts``.
 """
@@ -50,9 +50,12 @@ HELP = "engine.try.help"
 
 # Longest English or answer text kept in the document; the screen shows a sample, not the whole string.
 TEXT_MAX = 200
-# Most characters of the final document. The helper keeps a job's output up to 512,000 characters
-# (daemon/runner.py MAX_JSON_CHARS), the partial lines included; past this the texts are left out.
+# Most characters of one document. The helper keeps a job's last line up to 512,000 characters
+# (daemon/runner.py MAX_JSON_CHARS); past this the texts are left out.
 DOCUMENT_MAX = 350_000
+# Most characters all the partial lines of a run may take before later ones leave the texts out. The helper reads no
+# document from output past 4,000,000 characters (MAX_OUT_CHARS), and the final line must still fit under that.
+STREAM_MAX = 3_000_000
 
 
 class ReadOnlySizes(LoadedSizes):
@@ -142,8 +145,9 @@ def _summary(rows: list[dict]) -> str:
 
 def document(project: str, per_language: int, languages: list, names: dict, ratings: list, *, at: str,
              stopped: bool = False, final: bool = True) -> dict:
-    """The ``try-texts.v1`` document. A partial one (*final* False) carries no texts."""
-    rows = [_row(lang, names[lang.locale], ratings, final) for lang in languages]
+    """The ``try-texts.v1`` document; a partial one (*final* False) is the result so far."""
+    # Texts go in partial lines too. Fix: after Stop the screen showed the finished languages' verdicts without texts.
+    rows = [_row(lang, names[lang.locale], ratings, True) for lang in languages]
     # A language not finished when this line was written reads as cut off, which it is if no later line follows.
     if not final:
         for row in rows:
@@ -151,14 +155,19 @@ def document(project: str, per_language: int, languages: list, names: dict, rati
                 row["reason"] = try_texts.STOPPED
     doc = {"schema": try_texts.SCHEMA, "project": project, "per_language": per_language, "at": at,
            "stopped": stopped or not final, "final": final, "languages": rows, "summary": _summary(rows)}
-    if final and len(json.dumps(doc, ensure_ascii=False)) > DOCUMENT_MAX:
-        doc["texts_omitted"] = True
-        for row in rows:
-            row["items"] = []
+    if len(json.dumps(doc, ensure_ascii=False)) > DOCUMENT_MAX:
+        _omit_texts(doc)
     return doc
 
 
-def _emit_line(doc: dict, out=None) -> None:
+def _omit_texts(doc: dict) -> None:
+    """Leave the sample texts out of *doc* and say so; the verdicts stay."""
+    doc["texts_omitted"] = True
+    for row in doc["languages"]:
+        row["items"] = []
+
+
+def _emit_line(doc: dict, out=None) -> int:
     """One document on one line of stdout, flushed, so a killed job keeps the last whole line.
 
     *out* is the real stdout, held from before the run's own lines were sent to stderr.
@@ -172,6 +181,7 @@ def _emit_line(doc: dict, out=None) -> None:
     line = line.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029").replace("\x85", "\\u0085")
     out.write(line + "\n")
     out.flush()
+    return len(line) + 1
 
 
 def _ratings() -> list:
@@ -236,10 +246,17 @@ def run(args) -> int:
     stdout = sys.stdout
     refused: list[str] = []
 
+    # Characters the partial lines have taken so far, so a huge try cannot push the output past what the helper reads.
+    sent = 0
+
     def snapshot(_lang=None) -> None:
         """The result so far, for the screens."""
+        nonlocal sent
         if partial:
-            _emit_line(document(project.name, args.per_language, languages, names, ratings, at=at, final=False), stdout)
+            doc = document(project.name, args.per_language, languages, names, ratings, at=at, final=False)
+            if sent + len(json.dumps(doc, ensure_ascii=False)) > STREAM_MAX:
+                _omit_texts(doc)
+            sent += _emit_line(doc, stdout)
 
     def refusal(tag: str, error: Exception) -> None:
         """A model that would not load, as data, so the screen words the cause with its fix."""

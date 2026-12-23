@@ -62,7 +62,7 @@ function harness(controller: TabController, outcomes: Partial<RunOutcome>[] = []
     memory: {},
   };
   return {
-    ctx, runs, asked, opened,
+    ctx, runs, asked, opened, controller,
     op: (name: string, args: unknown = null) => controller.handle(name, args, ctx),
     confirm: async () => { pending = asked[asked.length - 1].data; clicked = true; await controller.confirm!("c1", ctx); clicked = false; },
     view: () => tryView(ctx) as Record<string, any> | null, // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -125,6 +125,24 @@ describe("Try {count} Texts: the result", () => {
     assert.deepEqual(h.view()!.result.rows.map((r: { next: string }) => r.next), ["forward", "none", "none"]);
   });
 
+  it("a stopped run's partial document keeps the texts of the finished languages", async () => {
+    const items = [{ key: "save", english: "Save", value: "Speichern", passed: true }];
+    const h = harness(translate, [{ ok: false, reason: "cancel", json: doc([row("de", "works", { items }),
+      row("el", "not_tested", { reason: "stopped" })], { final: false }) }]);
+    await h.op("tryRun");
+    await h.confirm();
+    assert.deepEqual(h.view()!.result.rows[0].items, [{ english: "Save", value: "Speichern", passed: true }]);
+    assert.equal(h.view()!.result.textsOmitted, false);
+  });
+
+  it("the result's meaning link opens Problems and runs nothing", async () => {
+    const h = harness(translate);
+    await h.op("tryMeaning");
+    assert.deepEqual(h.opened, [["problems", undefined]]);
+    assert.equal(h.runs.length, 0);
+    assert.equal(h.controller.anchor!("tryMeaning", null, h.ctx), "try");
+  });
+
   it("a refused start keeps the earlier result, and a retry replaces that language alone", async () => {
     const h = harness(translate, [{ json: doc([row("de", "works"), row("fr", "not_tested", { reason: "timed_out" })]) },
       { ok: false, reason: "busy" }, { json: doc([row("fr", "works")]) }]);
@@ -181,7 +199,7 @@ describe("Try {count} Texts: the card", () => {
       const s = show(tab, { ...state, tryTexts: VIEW });
       const text = s.screen.textContent;
       for (const words of ["Try 10 Texts", "Nothing is saved to the project.", "Meaning is not judged.",
-        "Translation works for 1 of 2 languages.", "Works with problems", "3 of 5 passed the checks", "Rating 8 of 10", "No rating"]) {
+        "Translation works for 1 of 2 languages.", "Works with problems", "Check Meaning in Problems", "3 of 5 passed the checks", "Rating 8 of 10", "No rating"]) {
         assert.ok(text.includes(words), words);
       }
       assert.ok(!/try\.[a-z_]+\.[a-z_]/.test(text), "no string id on screen");
@@ -193,6 +211,14 @@ describe("Try {count} Texts: the card", () => {
       assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab, op: "tryRun", args: null });
     });
   }
+
+  it("stays on Models when the comparison data could not be read", () => {
+    const s = show("benchmark", { status: "failed", failure: { line: "Broken.", log: null, logRef: null, cause: null }, tryTexts: VIEW });
+    assert.ok(s.screen.textContent.includes("Try 10 Texts"));
+    assert.ok(s.screen.textContent.includes("Broken."));
+    const reading = show("benchmark", { status: "first", tryTexts: VIEW });
+    assert.ok(reading.screen.textContent.includes("Try 10 Texts"));
+  });
 
   it("a run holds the card's run controls on Translate without redrawing it, and frees them after", () => {
     const state = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "tabs", "translate.json"), "utf8"));

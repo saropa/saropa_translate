@@ -220,6 +220,12 @@ class RunnerTests(unittest.TestCase):
         rig.process.stderr = io.StringIO("")
         self.assertIsNone(rig.run(rig.add()).result["json"])
 
+    def test_a_small_last_line_after_large_output_is_still_the_document(self):
+        # ``try --partial`` prints its result so far per language: only the last line has to fit the limit.
+        rig = Rig(self, lines=['{"big": "' + "x" * runner.MAX_JSON_CHARS + '"}\n', '{"final": true}\n'])
+        rig.process.stderr = io.StringIO("")
+        self.assertEqual(rig.run(rig.add()).result["json"], {"final": True})
+
     def test_pause_writes_the_pause_file_for_a_translation(self):
         rig = Rig(self, lines=[runner.CAUSE_PREFIX + ' {"v":1,"code":"run_paused"}\n'], code=1, polls=3)
         entry = rig.add()

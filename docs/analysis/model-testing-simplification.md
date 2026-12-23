@@ -9,7 +9,7 @@
 - Plan: one action, **Try {count} Texts** (a few texts in every project language, nothing saved), with a verdict and next step per language.
 - Everything else stays, under one verb per purpose: Try, Compare, Time, Rate.
 
-Status: approved. Built: the **Try {count} Texts** action (step 1 and the button on both tabs). Not built: the merges and renames of the other actions, and **Use These {count} Translations** on a try result (a try saves nothing). The sections below describe the code before the build; no model was run. Facts come from reading code on 2026-12-22. Items not proven from code are marked **unverified**.
+Status: approved. Built: the **Try {count} Texts** action (step 1 and the button on both tabs). Not built: the merges and renames of the other actions. A try result has no **Use These {count} Translations**: owner ruling, a try never saves anything. The sections below describe the code before the build; no model was run. Facts come from reading code on 2026-12-22. Items not proven from code are marked **unverified**.
 
 Short paths used below: `strings/` = `dashboard/strings/`, `screens/` = `dashboard/js/screens/`, `ext/` = `extension/src/screens/`.
 
@@ -131,7 +131,7 @@ One action answers questions 1 and 3; its result leads to question 2.
 | Model did not answer | The cause in plain words | The fix button for that cause, then Try Again |
 | No model chosen or not downloaded | "{language} has no model ready." | Download or Use This Model |
 
-The translated texts stay readable in an expander per language, with "Use These {count} Translations" and Undo where they are new translations.
+The translated texts stay readable in an expander per language. A try never saves anything, so there is no button to use them.
 
 For question 2, Models shows first: "{model} translates now. It was chosen for this PC's graphics card." and then **Compare Models**.
 

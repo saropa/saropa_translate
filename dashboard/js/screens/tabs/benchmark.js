@@ -508,6 +508,8 @@
       problem: el("div", { class: "bench-slot" }),
       confirm: el("div", { class: "bench-slot" }),
       tryTexts: el("div", { class: "kit-card bench-card" }),
+      // What stands in for the comparison cards while their data is missing (still reading, failed, unavailable).
+      status: el("div", { class: "bench-slot" }),
       setup: el("div", { class: "kit-card bench-card", dataset: { anchor: "bench-setup" } }),
       // The verdict on the sizes compared; empty (and hidden) until a compare that fixed a size has results.
       verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
@@ -519,7 +521,7 @@
     openedAdvanced = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
-    holder.replaceChildren(parts.problem, parts.confirm, parts.tryTexts, parts.setup, parts.verdict, parts.results, advanced.node);
+    holder.replaceChildren(parts.problem, parts.confirm, parts.tryTexts, parts.status, parts.setup, parts.verdict, parts.results, advanced.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -1077,6 +1079,30 @@
     }
   }
 
+  /** The stand-in for the comparison cards: no tool or Python, a failed check, or the first read. */
+  function statusCard(state, ctx) {
+    const t = ctx.t;
+    if (state.status === "unavailable") {
+      // One button to fix it (style guide 4): Setup > Engine installs or finds Python and the tool.
+      return kit.unavailable({ title: t("benchmark.unavailable.title"),
+        why: t("benchmark.unavailable." + state.prereq), action: { label: t("benchmark.open.engine"),
+          onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } });
+    }
+    if (state.status !== "failed") {
+      return kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node;
+    }
+    const f = state.failure || {};
+    const node = kit.failure(Object.assign(kit.causeProps(f, ctx,
+      { line: f.line || t("benchmark.results.unavailable_line"), fix: t("benchmark.failed.fix") }),
+      { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null }));
+    // With nothing else to show, the first button (the cause's fix, else Open Log) is the next step.
+    Array.prototype.slice.call(node.querySelectorAll("button")).slice(0, 1).forEach(function (b) {
+      b.classList.remove("btn-secondary");
+      b.classList.add("btn-primary");
+    });
+    return node;
+  }
+
   /** Draw one state from the extension. */
   function update(state, ctx) {
     last = state;
@@ -1084,32 +1110,24 @@
     // The model tools first: their cards (and the slots a question opens in) must exist before the compare cards
     // decide where an open question goes. A state without the Engine view (an older host) leaves them out.
     if (inner && state.engine) { inner.update(Object.assign({}, state.engine, { confirm: state.confirm || null }), innerCtx); }
-    // The three states with nothing to choose from replace the whole tab.
-    if (state.status !== "ready") {
-      parts = null;
-      if (state.status === "unavailable") {
-        // One button to fix it (style guide 4): Setup > Engine installs or finds Python and the tool.
-        holder.replaceChildren(kit.unavailable({ title: t("benchmark.unavailable.title"),
-          why: t("benchmark.unavailable." + state.prereq), action: { label: t("benchmark.open.engine"),
-            onClick: function () { ctx.send({ type: "switchTab", tab: "engines" }); } } }));
-      } else if (state.status === "failed") {
-        const f = state.failure || {};
-        holder.replaceChildren(kit.failure(Object.assign(kit.causeProps(f, ctx,
-          { line: f.line || t("benchmark.results.unavailable_line"), fix: t("benchmark.failed.fix") }),
-          { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })));
-        // With nothing else to show, the first button (the cause's fix, else Open Log) is the next step.
-        Array.prototype.slice.call(holder.querySelectorAll("button")).slice(0, 1).forEach(function (b) {
-          b.classList.remove("btn-secondary");
-          b.classList.add("btn-primary");
-        });
-      } else {
-        holder.replaceChildren(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
-      }
-      return;
-    }
     if (!parts) { build(); }
     // Choices stay locked while a question is open or a run works, so the counted request is the run one.
     const locked = Boolean(state.confirm) || running(ctx);
+    // "Try {count} Texts" leads the tab: does the chosen model work, before which one is better. It does not depend
+    // on the comparison's data, so it is drawn in every state. Fix: a failed check of that data hid the card.
+    parts.tryTexts.hidden = !state.tryTexts;
+    redraw("tryTexts", [state.tryTexts, locked], function () { return root.SaropaTryTexts.card(state.tryTexts, ctx, locked, "benchmark"); });
+    // The three states with nothing to choose from stand in for the comparison cards only.
+    const ready = state.status === "ready";
+    parts.status.hidden = ready;
+    [parts.problem, parts.setup, parts.results, advanced.node].forEach(function (node) { node.hidden = !ready; });
+    if (!ready) {
+      parts.verdict.hidden = true;
+      redraw("status", [state.status, state.prereq, state.failure, ctx.frame() && ctx.frame().rechecking],
+        function () { return statusCard(state, ctx); });
+      placeConfirm(ctx, inner && inner.owns(state.confirm) ? null : state.confirm || null);
+      return;
+    }
     redraw("problem", state.failure, function () {
       const f = state.failure;
       return f ? [kit.failure(Object.assign(kit.causeProps(f, ctx,
@@ -1117,9 +1135,6 @@
         { log: f.log, onOpenLog: f.logRef ? function () { ctx.openRef(f.logRef); } : null })),
       el("p", { class: "kit-muted" }, kit.relTime(state.checkedAt, "kit.state.last_good"))] : null;
     });
-    // "Try {count} Texts" leads the tab: does the chosen model work, before which one is better.
-    parts.tryTexts.hidden = !state.tryTexts;
-    redraw("tryTexts", [state.tryTexts, locked], function () { return root.SaropaTryTexts.card(state.tryTexts, ctx, locked, "benchmark"); });
     drawSetup(state, ctx, locked);
     drawVerdict(state, ctx, locked);
     drawResults(state, ctx, locked);
@@ -1153,7 +1168,8 @@
     /** The run bar changed: lock or unlock the choices without waiting for a new state. */
     frame: function (frameState, ctx) {
       if (inner) { inner.frame(frameState, innerCtx); }
-      if (last && last.status === "ready") { update(last, ctx); }
+      // Every state is redrawn: the try card stands in all of them and its button follows the run.
+      if (last) { update(last, ctx); }
     },
     /** The tab is going away. */
     destroy: function () {

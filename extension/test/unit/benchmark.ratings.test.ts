@@ -297,6 +297,19 @@ describe("models page: a model row without a rating", () => {
     assert.equal(s.buttons("Open Compare Models").length, 0);
     assert.doesNotMatch(text, /Run Compare Models to get a rating/);
   });
+
+  it("its menu goes to the Compare button, so the row still has a click to it", () => {
+    const engines = JSON.parse(fs.readFileSync(path.join(FIXTURES, "engines", "current", "checks", "engines.json"), "utf8"));
+    const s = show({ ...harness(RATED, () => ({}), engines).state(), confirm: null });
+    s.screen.findAll((e) => e.classList.contains("kit-menu-button"))[0].click();
+    const go = s.win.document.body.findAll((e) => e.getAttribute("role") === "menuitem" && e.textContent === "Go to Compare Models");
+    assert.equal(go.length, 1);
+    const ops = () => s.posted.filter((m) => m.type === "op");
+    const before = ops();
+    go[0].click();
+    // It moves the view only: no op is sent to the extension, so nothing can run.
+    assert.deepEqual(ops(), before);
+  });
 });
 
 describe("compare models screen: the keys the rating needs exist", () => {

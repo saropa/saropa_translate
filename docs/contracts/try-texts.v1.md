@@ -25,7 +25,7 @@ The result of `translate.py try <project> --json` (`scripts/.shared/hub/cli/try.
 }
 ```
 
-- With `--partial` each line of stdout is a whole document; lines with `final: false` carry no `items`, and a language not yet finished reads `not_tested` / `stopped`. The last line is the newest.
-- `texts_omitted: true`: the result was too large for the helper to keep, so every `items` is empty.
+- With `--partial` each line of stdout is a whole document; lines with `final: false` carry the `items` of the finished languages, and a language not yet finished reads `not_tested` / `stopped`. The last line is the newest.
+- `texts_omitted: true`: the result (or the output so far) was too large for the helper to keep, so every `items` is empty.
 - A refused go-ahead prints `{"schema": "try-texts.v1", "code": "no_go_ahead", "summary": "..."}` with exit 7.
 - English and answers are cut at 200 characters.

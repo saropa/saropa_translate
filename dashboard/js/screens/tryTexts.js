@@ -100,7 +100,11 @@
         : t("try.result.some", { works: kit.number(r.works), total: kit.number(r.total) }))
         + " " + t("try.result.at", { time: kit.clock(r.at) }) }),
       r.textsOmitted ? el("p", { class: "kit-muted", text: t("try.result.omitted") }) : null,
-      el("ul", { class: "try-rows" }, r.rows.map(function (row) { return line(row, ctx, locked, from); }))
+      el("ul", { class: "try-rows" }, r.rows.map(function (row) { return line(row, ctx, locked, from); })),
+      // The checks do not judge meaning (said above): this goes to where it is checked. One link for the whole
+      // result, never one per row, and it runs nothing.
+      el("div", {}, kit.button({ label: t("try.meaning"), title: t("try.meaning_tip"), kind: "link", icon: "arrow-right",
+        busyOnClick: false, onClick: function () { ctx.op("tryMeaning"); } }))
     ]);
   }
 

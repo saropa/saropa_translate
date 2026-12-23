@@ -187,7 +187,8 @@ export async function tryConfirm(pending: TryPending, ctx: TabContext): Promise<
 }
 
 /** The ops of this card. */
-export const isTryOp = (op: string): boolean => op === "trySize" || op === "tryRun" || op === "tryAgain" || op === "tryNext";
+export const isTryOp = (op: string): boolean =>
+  op === "trySize" || op === "tryRun" || op === "tryAgain" || op === "tryNext" || op === "tryMeaning";
 
 /** The card of a click on this action, or null when the op is not one of its own. */
 export const tryAnchor = (op: string): string | null => (isTryOp(op) ? TRY_CARD : null);
@@ -207,6 +208,10 @@ export function tryHandle(op: string, args: unknown, ctx: TabContext, from: TryF
   }
   if (op === "trySize" && project && TRY_SIZES.some((size) => size === a.size)) {
     SIZE.set(project, a.size as number);
+  }
+  // The result's one link to the meaning check. The screen cannot switch to another screen's tab, so the host does.
+  if (op === "tryMeaning") {
+    ctx.open?.("problems");
   }
   // A row's next step that leads to the other tab; on Models itself the controller handles "models".
   if (op === "tryNext" && locale && ctx.open) {

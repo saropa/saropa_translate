@@ -198,11 +198,23 @@ class PartialLineTests(_Case):
         lines = [json.loads(line) for line in out.strip().splitlines()]
         self.assertEqual([d["final"] for d in lines], [False, False, False, True])
         self.assertEqual(self.rows(lines[2])["de"]["verdict"], "works")
-        self.assertEqual(self.rows(lines[2])["de"]["items"], [])
+        # A finished language keeps its texts in the partial line, so a stopped job still shows them.
+        self.assertTrue(self.rows(lines[2])["de"]["items"])
+        self.assertEqual(self.rows(lines[1])["fr"]["items"], [])
         self.assertTrue(self.rows(lines[3])["de"]["items"])
         # A job killed after the first language: the helper reads the last line it got.
         reading = child_runner.Reading(out=out.splitlines(keepends=True)[:2], out_chars=len(out))
         self.assertEqual(child_runner.json_document(reading)["languages"][1]["reason"], "stopped")
+        self.assertTrue(child_runner.json_document(reading)["languages"][0]["items"])
+
+    def test_past_the_output_budget_partial_lines_drop_the_texts(self):
+        """Once the lines so far are too much, later ones keep the verdicts and say the texts are left out."""
+        with mock.patch.object(try_cli, "STREAM_MAX", 10):
+            _code, out, _err = self.cli("--json", "--partial")
+        lines = [json.loads(line) for line in out.strip().splitlines()]
+        self.assertTrue(lines[2]["texts_omitted"])
+        self.assertEqual(self.rows(lines[2])["de"]["items"], [])
+        self.assertTrue(self.rows(lines[3])["de"]["items"])
 
     def test_large_results_drop_the_texts_not_the_verdicts(self):
         """A result too big for the helper to keep loses its sample texts only."""

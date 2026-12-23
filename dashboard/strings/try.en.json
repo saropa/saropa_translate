@@ -21,6 +21,8 @@
   "try.next.again_named": "Try {language} again",
   "try.next.models": "Compare Models",
   "try.next.models_named": "Compare models for {language}",
+  "try.meaning": "Check Meaning in Problems",
+  "try.meaning_tip": "Opens Check > Problems. A text's menu there has Check Meaning with Model, which checks the translations saved in the project.",
   "try.texts.title": "Texts",
   "try.texts.no_answer": "No answer.",
   "try.texts.failed": "Did not pass the checks.",

@@ -2228,6 +2228,11 @@
         const items = m.actions.map(function (a, i) { return { id: String(i), label: menuLabel(ctx, a), icon: a.gate === "download" ? "cloud-download" : null }; });
         // Every item names the model: read away from its row, "Copy Download Command" did not say of what.
         items.push({ id: "copy", label: ctx.t("engines.menu.copy_command", { version: m.version }), icon: "copy" });
+        // Setup > Models: an unrated model's menu goes to the Compare button, where a rating starts. Fix: the row's own
+        // link was removed to keep the list within its control limit, which left no click from the row to the button.
+        if (ctx.compareTick && !(m.rating && typeof m.rating.value === "number")) {
+          items.push({ id: "compare", label: ctx.t("engines.menu.compare"), icon: "arrow-right" });
+        }
         let menu = menus[m.tag];
         // One menu per model, made once; kit.menu takes onSelect at creation, so it routes to the newest handler.
         if (!menu) {
@@ -2242,6 +2247,8 @@
         menu.route.select = function (id) {
           // Fix: the copy gave no feedback, and did nothing at all without a clipboard.
           if (id === "copy") { copyWithNote(ctx, menu.route.note, m.command); return; }
+          // Moves the view only; nothing is sent or run.
+          if (id === "compare") { kit.showAnchor("bench-compare"); return; }
           const action = m.actions[Number(id)];
           if (!action) { return; }
           // W11: "Use for One Language" opens Setup > Languages, where each language has its model row (the op only opens it).
