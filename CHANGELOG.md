@@ -74,6 +74,10 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - A Try result links to **Check Meaning in Problems**, since the checks do not judge meaning.
 **Compare Models** with this project's texts can do **All languages** at once (the default): a few texts of each, shown per language; the command line has `run --per-language N`.
 **Compare with** the model in use now stands under Compare Models, with a choice of 20, 50 or 100 sample texts and of languages.
+- One name for each model test.
+- Add Try {count} Texts to Translate and Models.
+- Add the try subcommand, a few texts in every language with nothing saved.
+- Update scripts (204 files).
 
 ### Fixed
 - A model with no rating on Models no longer repeats a Compare link on its row, so the list shows fewer controls.
@@ -186,6 +190,9 @@ Fixes for the helper's dashboard connection. [log](https://saropa.com/developers
 - After **Stop**, a Try shows the texts of the languages that finished, not their verdicts alone.
 - Models keeps the Try card when the comparison data cannot be read or is still being read.
 - An unrated model's menu on Models has **Go to Compare Models**, which moves to the button that rates it.
+- Keep the Try card, its texts and the way to Compare.
+- Keep the Models list within six controls.
+- Hold the Try Texts controls during a run.
 
 ### Updated
 
