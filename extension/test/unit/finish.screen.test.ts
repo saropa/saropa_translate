@@ -220,6 +220,21 @@ describe("finish screen", () => {
     assert.deepEqual(unknown.last(), { type: "op", tab: "finish", op: "recheckReports", args: null });
   });
 
+  it("an installed check that needs repair shows the warning with its Repair button, or Allow Changes first", () => {
+    const stale = { reason_key: "guard.stale.outdated", reason: "The commit check in this project is an old one." };
+    const guard = { ...(view().guard as object), state: "installed", preview: null, stale };
+    const d = show(view({ guard }));
+    assert.match(d.screen.textContent, /is an old one/);
+    // The "On" sentence would contradict the warning.
+    assert.doesNotMatch(d.screen.textContent, /On\. Git stops/);
+    d.buttons("Repair Commit Check")[0].click();
+    assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "guardRepair", args: null });
+    const refused = [{ reason_key: "guard.refused.not_approved", reason: "Writing into this project is not approved yet." }];
+    const locked = show(view({ guard: { ...guard, refused, approvalSwitch: { allowed: false, token: "t1" } } }));
+    assert.equal(locked.buttons("Repair Commit Check").length, 0);
+    assert.equal(locked.buttons("Allow Changes").length, 1);
+  });
+
   it("a commit check refused for approval offers Allow Changes inline with its one-click token", () => {
     const refused = [{ reason_key: "guard.refused.not_approved", reason: "Writing into this project is not approved yet." }];
     const d = show(view({ guard: { ...(view().guard as object), refused, preview: null, approvalSwitch: { allowed: false, token: "t1" } } }));

@@ -24,6 +24,9 @@ const APPROVAL_NOTE = "guard.approvalNote";
 /** Which question an open confirmation bar of this card asks. */
 export type GuardPending = "guard_install" | "guard_remove";
 
+/** A write of this card: a confirmed change, or the one-click repair of an installed check. */
+export type GuardWrite = GuardPending | "guard_repair";
+
 /** What a confirm or one-click button of this card carries back. */
 export type GuardConfirm = { kind: "approve"; name: string; allow: boolean } | { kind: GuardPending };
 
@@ -32,6 +35,8 @@ export interface CommitCheckView {
   state: "loading" | "unknown" | "installed" | "absent";
   /** What would stop the button (the preview's refusals first: they are what a click would meet). */
   refused: Refusal[];
+  /** Why the installed check needs repair (the card shows it with Repair Commit Check), or null. */
+  stale: Refusal | null;
   /** The lines a click would write or remove, and the file. */
   preview: GuardStatus["preview"];
   /** The last click's outcome. */
@@ -59,7 +64,7 @@ function reportsData(ctx: TabContext): ReportsData | null {
 export function commitCheckView(ctx: TabContext): CommitCheckView {
   const note = (ctx.memory[NOTE] as Note | undefined) || null;
   const data = reportsData(ctx);
-  const base = { refused: [] as Refusal[], preview: null, note, pending: (ctx.memory[PENDING] as GuardPending | undefined) || null,
+  const base = { refused: [] as Refusal[], stale: null, preview: null, note, pending: (ctx.memory[PENDING] as GuardPending | undefined) || null,
     approvalSwitch: approvalSwitch(ctx, (allow, name): GuardConfirm => ({ kind: "approve", name, allow })),
     approvalNote: (ctx.memory[APPROVAL_NOTE] as Note | undefined) || null, merge: mergeCheckView(ctx) };
   if (!data) {
@@ -72,7 +77,8 @@ export function commitCheckView(ctx: TabContext): CommitCheckView {
   }
   // The preview's refusals are what would stop the button, so they are shown before any click.
   const refused = data.guardChange?.refused.length ? data.guardChange.refused : guard.refused;
-  return { ...base, state: guard.installed ? "installed" : "absent", refused, preview: data.guardChange?.preview || null };
+  return { ...base, state: guard.installed ? "installed" : "absent", refused, stale: guard.stale || null,
+    preview: data.guardChange?.preview || null };
 }
 
 /** Ask before the commit check is added or removed, naming the file that changes. */
@@ -94,23 +100,26 @@ export function askGuard(ctx: TabContext, action: "install" | "remove", anchor?:
     : { text: ctx.t("Remove the commit check from {file}?", { file }), action: ctx.t("Remove Commit Check"), data: { kind }, anchor, direct: true });
 }
 
-/** The confirmed change: one run that writes the project's hook file, then a fresh look. */
-export async function writeGuard(ctx: TabContext, kind: GuardPending): Promise<void> {
+/** The confirmed change or the repair: one run that writes the project's hook files, then a fresh look. */
+export async function writeGuard(ctx: TabContext, kind: GuardWrite): Promise<void> {
   ctx.memory[PENDING] = null;
   if (!ctx.project) {
     ctx.refresh();
     return;
   }
+  // A repair is an install over an installed check: install rewrites the script and records the tool again.
   const action = kind === "guard_remove" ? "remove" : "install";
+  const done = kind === "guard_repair" ? "repaired" : action === "install" ? "installed" : "removed";
   const out = await ctx.run({
-    label: action === "install" ? ctx.t("Adding the commit check") : ctx.t("Removing the commit check"),
+    label: kind === "guard_repair" ? ctx.t("Repairing the commit check")
+      : action === "install" ? ctx.t("Adding the commit check") : ctx.t("Removing the commit check"),
     // The commit check touches no translation file.
     script: "translate", writesProject: true, writesLocales: [], log: "always",
     args: ["guard", ctx.project.folder, action, "--json"],
   });
   const refused = (out.json as { refused?: Refusal[] } | null)?.refused;
   // A refusal exits 1 with its reasons; only a clean exit with none counts as done.
-  ctx.memory[NOTE] = out.ok && !refused?.length ? { code: action === "install" ? "installed" : "removed" } : unsuccessful(out, ctx);
+  ctx.memory[NOTE] = out.ok && !refused?.length ? { code: done } : unsuccessful(out, ctx);
   ctx.requestCheck("reports", "commit check written");
   ctx.refresh();
 }

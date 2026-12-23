@@ -1550,6 +1550,43 @@ class Extension {
     }
   }
 
+  /** Project folders whose commit check was already looked at in this window. */
+  private readonly refreshedChecks = new Set<string>();
+
+  /**
+   * Once per project and window, after a passed prerequisite check: `guard <folder> refresh` rewrites an installed
+   * commit check that an older version wrote. An installed script is otherwise only written by `guard install`, so
+   * a fix to it, or a moved data folder, never reached a project. It adds no check and touches no hook.
+   */
+  private refreshCommitCheck(): void {
+    const folder = this.projectFolder();
+    const found = this.scheduler.get("prereq");
+    const prereq = found?.ok ? (found.data as PrereqData) : null;
+    const repo = this.repo();
+    // Without a project, a usable Python and the tool nothing can run; an out-of-date window writes nothing.
+    if (!folder || !repo || !prereq?.python.ok || !prereq.tool.found || this.refreshedChecks.has(folder) || this.checkOutdated()) {
+      return;
+    }
+    this.refreshedChecks.add(folder);
+    void safe("extension refresh commit check", async () => {
+      const python = this.python();
+      const out = await runCheckChild(spawn, python[0],
+        [...python.slice(1), path.join(repo, "scripts", "translate.py"), "guard", folder, "refresh", "--json"],
+        // No owner signal or go-ahead, like a check: this starts no model and writes one generated file.
+        { cwd: repo, env: { ...childEnvFor(this.childBase(), false, false, [], "none"), PYTHONUTF8: "1" },
+          timeoutMs: CHECK_TIMEOUT_MS, progress: () => undefined });
+      if (out.reason !== "exit" || out.code !== 0) {
+        // Logged only: the commit check card reads the state itself and shows the warning with its Repair button.
+        this.log.appendLine(`commit check refresh ${folder}: ${out.stderr || out.reason}`);
+        return;
+      }
+      if ((out.json as { refreshed?: boolean } | null)?.refreshed) {
+        this.log.appendLine(`commit check refresh ${folder}: rewritten`);
+        this.scheduler.request("reports", "commit check refreshed");
+      }
+    });
+  }
+
   /** Look again whether a newer version is installed; the open screens are redrawn when the answer changes. */
   private checkOutdated(): OutdatedWindow | null {
     const running = String(this.context.extension?.packageJSON?.version || "");
@@ -2376,6 +2413,8 @@ class Extension {
         this.limiter.configure(this.limits());
       }
       this.recordTool(result);
+      // Every result, not only the prerequisite one: the window's project can change after the start.
+      this.refreshCommitCheck();
       // A damaged settings file gets its failing line marked, and loses the mark once it reads again.
       if (result.kind === "projconf") {
         this.settingsMarks?.checked(this.projectFolder(), result as CheckResult<ProjectConfig>);

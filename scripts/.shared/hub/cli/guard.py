@@ -3,6 +3,7 @@
 Command (``scripts/translate.py guard ...``)::
 
     guard <folder> status|install|remove [--preview] --json   # guard.v1
+    guard <folder> refresh --json   # rewrites an out-of-date check script; never adds a check
     guard <folder> status|install|remove --target publish [--step ID] [--preview] --json
     guard <folder> status|install|remove --target merge [--preview] --json
 
@@ -10,6 +11,8 @@ The check is ``catalog_check <folder> --staged``. ``install`` adds two lines to
 the repository's pre-commit hook (an existing hook keeps working) and writes
 ``saropa-translate-check`` beside it; ``remove`` takes both away. Both need the
 owner's approval of the project (D30). ``status`` and ``--preview`` only read.
+``status`` says when an installed check needs repair (``install`` repairs it). ``refresh`` is what the extension
+runs on start.
 ``--target publish`` adds the same check, read-only and without ``--staged``, to one of the project's
 publish steps (``hub.guard.publish``); it needs the commit check of the project first, because the step
 calls its script. ``--target merge`` puts the same marked block in the ``pre-merge-commit`` hook (git runs no
@@ -32,7 +35,7 @@ from . import _common
 NAME = "guard"
 HELP = "guard.help"
 # What can be asked of the commit check (contract C-D).
-ACTIONS = (service.STATUS, service.INSTALL, service.REMOVE)
+ACTIONS = (service.STATUS, service.INSTALL, service.REMOVE, service.REFRESH)
 
 
 def configure(parser) -> None:
@@ -46,7 +49,7 @@ def configure(parser) -> None:
     parser.add_argument("--step", default=None, help=t("guard.opt.step"))
 
 
-def _text(document: dict) -> None:
+def _text(document: dict, folder: str) -> None:
     """The result for a person at a console."""
     for item in document["refused"]:
         _common.err(item["reason"])
@@ -66,6 +69,13 @@ def _text(document: dict) -> None:
         state = f"{prefix}_{'on' if document['installed'] else 'off'}" if prefix \
             else ("guard.state.on" if document["installed"] else "guard.state.off")
         print(t(state, file=document["hook"]))
+    # The repair is the next thing to do, so it comes last with the command that does it.
+    stale = document.get("stale")
+    if stale:
+        _common.err(stale["reason"])
+        _common.err(t("guard.stale.fix", folder=folder))
+    if document.get("refreshed"):
+        print(t("guard.refreshed"))
 
 
 def run(args) -> int:
@@ -84,7 +94,7 @@ def run(args) -> int:
     if args.json:
         _common.print_json(document)
     else:
-        _text(document)
+        _text(document, args.folder)
     # Status and previews only describe; a refusal fails a real install or remove.
     if document["refused"] and not args.preview and args.action != service.STATUS:
         return _common.FAILED

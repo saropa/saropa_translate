@@ -1,13 +1,22 @@
 # `guard.v1`
 
 `translate.py guard <folder> status|install|remove [--preview] --json`
+`translate.py guard <folder> refresh --json`
 `translate.py guard <folder> status|install|remove --target publish [--step ID] [--preview] --json`
 `translate.py guard <folder> status|install|remove --target merge [--preview] --json`
 
 The check that runs before every commit (`catalog_check <project> --staged`). An existing hook is
-chained, never replaced. The hook finds the tool through `<data>/tool.json`.
+chained, never replaced. The hook finds the tool through `<data>/tool.json`: the first folder (environment or
+written-in data folder, `saropa-translate-data` in the Ollama model folder, `%LOCALAPPDATA%`, home) whose record
+names a tool and a Python that both exist. With none, the commit is refused and the message names the record read
+and the repair command.
 
-`status` writes nothing. `install` and `remove` write unless `--preview` is given, and need the
+`refresh` (run by the extension on start) rewrites an out-of-date check script where the check is installed and
+approved. It never adds a check and never writes a hook. The script carries the writing tool's version. A script is
+outdated only when its text differs beyond the version stamp and the repair path lines and the writer is newer; an
+older version never replaces a different text. A path in the script that is gone is rewritten without a warning.
+
+`status` writes nothing. `install` (which also repairs an installed check) and `remove` write unless `--preview` is given, and need the
 project's write approval.
 
 Exit code: `0`; `1` refused (document printed); `2` when `<folder>` is not a folder. A preview exits
@@ -22,6 +31,8 @@ Exit code: `0`; `1` refused (document printed); `2` when `<folder>` is not a fol
 | `hook` | string or null | Project-relative hook file (`.git/hooks/pre-commit`, `.githooks/pre-commit`); null when there is no repository |
 | `preview` | object or null | Only with `--preview`: `action` (`install`, `remove`), `file`, `lines` (the lines added or removed), `chains_existing` (the hook already holds other lines, which stay). Null otherwise, or when there is nothing to do |
 | `refused` | list of `{reason_key, reason}` | `guard.refused.not_git`, `.not_approved`, `.protected`, `.foreign_hook`, `.no_tool_file`; `[]` when not refused |
+| `stale` | `{reason_key, reason}`, or absent | Commit `status` only: the installed check needs repair by `install`. `guard.stale.outdated` or `.dead_record` (no folder the installed script searches holds a usable record) |
+| `refreshed` | boolean | `refresh` only: the check script was rewritten |
 
 ## Publish target
 

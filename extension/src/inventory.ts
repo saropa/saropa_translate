@@ -215,6 +215,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("guard.status", "finish"),
   control("guard.install", "finish"),
   control("guard.remove", "finish"),
+  // Runs on start (extension.ts refreshCommitCheck): rewrites an out-of-date check script where the check is installed.
+  auto("guard.refresh", "finish"),
   // Check Before Every Merge is the same guard functions with --target merge (a target only narrows the command, so it
   // has no rows of its own): its Add and Remove buttons sit in the commit check's card, and the controller test pins
   // the arguments it sends (finish.controller.test.ts).

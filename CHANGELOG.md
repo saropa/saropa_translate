@@ -35,6 +35,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
+## [0.14.1] - Unreleased
+
+Fixes the commit check that could stop every commit after an update. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-1)
+
+### Fixed
+
+- The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
+
+---
+
 ## [0.14.0] - 2026-12-22
 
 Fixes for the helper's dashboard connection. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-14-0)

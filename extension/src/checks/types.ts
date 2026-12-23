@@ -944,6 +944,10 @@ export interface GuardStatus {
    */
   preview: { action: "install" | "remove"; file: string; lines: string[]; chains_existing: boolean; by_hand?: boolean } | null;
   refused: Refusal[];
+  /** Commit status only, present when the installed check needs repair (`guard <folder> install` repairs it). */
+  stale?: Refusal;
+  /** `refresh` only: the out-of-date check script was rewritten. */
+  refreshed?: boolean;
   /**
    * Publish target (findings surfacing item 6) and merge target (the pre-merge-commit hook); absent from the commit
    * output and from older tools.

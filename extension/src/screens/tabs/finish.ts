@@ -429,6 +429,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       askGuard(ctx, op === "guardInstall" ? "install" : "remove", "guard");
       ctx.refresh();
       return;
+    case "guardRepair":
+      // No question first: it rewrites only the tool's own check script, and nothing is added that was not there.
+      forgetMergeQuestion(ctx);
+      forgetPublishQuestion(ctx);
+      await writeGuard(ctx, "guard_repair");
+      return;
     case "mergeInstall":
     case "mergeRemove":
       // The merge control sits in the commit check's card ("guard"); its bar opens there.
@@ -603,6 +609,7 @@ const controls: ControlSpec[] = [
   { fn: "guard.status", label: "Commit check status", gate: "auto" },
   { fn: "guard.install", label: "Check Before Every Commit", gate: "write" },
   { fn: "guard.remove", label: "Remove Commit Check", gate: "delete" },
+  { fn: "guard.refresh", label: "Update the commit check on start", gate: "auto" },
   { fn: "projects.approve", label: "Allow Changes", gate: "write" },
   // Project Checks (gates.v1): Run Project Checks reads files only; a gate's fix action writes the tool's own folder
   // of the project and asks the project's approval like every write. Check Before Every Merge is the same guard
@@ -667,7 +674,7 @@ export const controller: TabController = {
    * so its run bar, question and Allow Changes open in its card ("guard").
    */
   anchor: (op, args) => {
-    if (op === "guardInstall" || op === "guardRemove" || op === "mergeInstall" || op === "mergeRemove" || op === "approveProject"
+    if (op === "guardInstall" || op === "guardRemove" || op === "guardRepair" || op === "mergeInstall" || op === "mergeRemove" || op === "approveProject"
       || op === "recheckReports") {
       return "guard";
     }

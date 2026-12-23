@@ -770,6 +770,16 @@ describe("finish: the commit check", () => {
     assert.equal(r.state().guard.refused[0].reason_key, "guard.refused.not_approved");
   });
 
+  // An installed check that needs repair: one click runs install, which rewrites the script and the tool record.
+  it("Repair Commit Check runs install at once, in the commit check's card", async () => {
+    const r = rig();
+    assert.equal(controller.anchor!("guardRepair", null, r.ctx), "guard");
+    await controller.handle("guardRepair", null, r.ctx);
+    assert.equal(r.asked.length, 0);
+    assert.deepEqual(r.runs[0].args, ["guard", FOLDER, "install", "--json"]);
+    assert.equal(r.state().guard.note?.code, "repaired");
+  });
+
   it("anchors the commit check's clicks in its card and declares its controls", () => {
     assert.equal(controller.anchor!("guardInstall", null, {} as TabContext), "guard");
     assert.equal(controller.anchor!("oneClick", "approval:p", {} as TabContext), "guard");

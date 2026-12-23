@@ -1,6 +1,6 @@
 """What ``guard status|install|remove`` does; returns the ``guard.v1`` document.
 
-Writes happen only in ``install`` and ``remove`` without preview, only into a
+Writes happen only in ``install``, ``remove`` (without preview) and ``refresh``, only into a
 registered project with the owner's approval (D30), never into a protected
 folder, and only to the hook and the check script beside it (plus
 ``<data>/tool.json`` in the tool's own folder).
@@ -8,6 +8,8 @@ folder, and only to the hook and the check script beside it (plus
 from __future__ import annotations
 
 import os
+import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from hub.engines.gate import _target_paths
 from hub.l10n import t
 from hub.project_config import config_path
 from hub.settings import paths, registry
+from hub.tool_info import tool_version
 from hub.write.atomic import atomic_write_bytes
 
 from . import hookfiles, publish, repo, tool_file
@@ -22,6 +25,11 @@ import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the fil
 
 SCHEMA = "guard.v1"
 STATUS, INSTALL, REMOVE = "status", "install", "remove"
+# Rewrites an installed check script that is out of date; never adds a check.
+REFRESH = "refresh"
+# Why an installed check needs repair (``stale`` in the document).
+OUTDATED = "guard.stale.outdated"
+DEAD_RECORD = "guard.stale.dead_record"
 # Stable reason ids; their text is in l10n/locales/en/guard.json.
 NOT_GIT = "guard.refused.not_git"
 PROTECTED = "guard.refused.protected"
@@ -201,12 +209,120 @@ def _baked_root(data_root: Path, found: repo.Repo) -> str | None:
     return str(Path(data_root).resolve())
 
 
+def _script_text(data_root: Path, found: repo.Repo, covered: list[str]) -> str:
+    """The check script this tool writes now for *covered*; the one builder for install, remove and refresh."""
+    baked = _baked_root(data_root, found)
+    # Paths of this PC for the repair command go only where the baked folder goes: never into a committed script.
+    repair = (sys.executable, str(tool_file.ENTRY_SCRIPT)) if baked and sys.executable else None
+    return hookfiles.check_script(covered, baked, tool_version(), repair)
+
+
+def _outdated(installed: str, current: str) -> bool:
+    """True when a newer tool would write a check that behaves differently from the *installed* one of this tool.
+
+    A release that changes only the version stamp or the repair paths leaves a working check alone: no warning, and
+    no rewrite of a committed script. Only a newer version counts, so two versions cannot rewrite each other.
+    """
+    if not hookfiles.is_generated(installed) or hookfiles.behavior_of(installed) == hookfiles.behavior_of(current):
+        return False
+    old, new = hookfiles.version_in(installed), hookfiles.version_in(current)
+    # A script without a version is from before the stamp, so any stamped tool is newer.
+    return new is not None and (old is None or new > old)
+
+
+def _needs_refresh(installed: str, current: str) -> bool:
+    """True when ``refresh`` should write *current*: an outdated script, or a path written into it is gone."""
+    if _outdated(installed, current):
+        return True
+    if not hookfiles.is_generated(installed):
+        return False
+    same = hookfiles.behavior_of(installed) == hookfiles.behavior_of(current)
+    # A different text of another version is the newer tool's to keep.
+    if not same and hookfiles.version_in(installed) != hookfiles.version_in(current):
+        return False
+    # Repair paths are only in a private script; a dead one is replaced quietly, the check itself still works.
+    if any(not Path(p).is_file() for p in hookfiles.repair_paths_in(installed) if p):
+        return installed != current
+    baked = hookfiles.baked_root_in(installed)
+    return bool(baked) and baked != hookfiles.baked_root_in(current) and not tool_file.usable(Path(baked))
+
+
+def _script_folders(script: str) -> list[Path]:
+    """The folders *script* looks in for the tool record when a commit runs it, in its order.
+
+    The twin of the lookup in ``hookfiles``: nothing the script cannot reach (a ``--settings-dir`` folder, a model
+    folder saved only in the registry, the checkout's drive) may count, or status would call a refusing check healthy.
+    """
+    # The environment wins over the folder written into the script, as ":=" does there.
+    first = os.environ.get(paths.SETTINGS_ENV, "") or hookfiles.baked_root_in(script)
+    folders = [Path(first)] if first else []
+    # The script derives this one only from a drive-letter path in the process environment.
+    models = re.match(r"^([A-Za-z]:[\\/].*[^\\/])[\\/]*$", os.environ.get(paths.OLLAMA_MODELS_ENV, ""))
+    if models:
+        folders.append(Path(models.group(1)) / paths.DATA_SUBFOLDER)
+    local = os.environ.get("LOCALAPPDATA", "")
+    if local:
+        folders.append(Path(local) / paths.APP_FOLDER)
+    # Git's sh takes HOME when set; Python on Windows would ignore it.
+    folders.append(Path(os.environ.get("HOME") or Path.home()) / f".{paths.APP_FOLDER}")
+    return folders
+
+
+def _finds_record(script: str) -> bool:
+    """True when *script* would find a record whose files exist."""
+    return any(tool_file.usable(folder) for folder in _script_folders(script))
+
+
+def _stale(data_root: Path, state: State) -> str | None:
+    """Why the installed commit check needs repair, or None."""
+    # A check that is not installed (or a script that is gone) has nothing to read.
+    if not state.installed or state.script is None:
+        return None
+    installed = state.script.decode("utf-8", "replace")
+    if _outdated(installed, _script_text(data_root, state.repo, state.covered)):
+        return OUTDATED
+    return None if _finds_record(installed) else DEAD_RECORD
+
+
+def _refresh(data_root: Path, folder: Path, state: State) -> bool:
+    """Replace an out-of-date check script where the check is already installed; True when it was written.
+
+    Only the script beside the hook is written, never a hook, so chained lines are untouched and a check that
+    was removed stays removed.
+    """
+    in_use = bool(state.hook and hookfiles.has_block(state.hook)) or _merge_hook_has_block(state.repo)
+    # A link points at a file someone else manages; a hooks folder outside the repository is shared.
+    if not in_use or state.script_path.is_symlink() or not state.repo.hook_is_ours_to_edit:
+        return False
+    gates = _target_paths()
+    if any(gates.is_protected(p) for p in (folder, state.repo.top, state.repo.hook)):
+        return False
+    # A linked work tree is not registered itself: its approval is that of the same folder in the main work tree.
+    main = state.repo.git_dir.parent / state.project
+    if not (_approved(data_root, folder) or _approved(data_root, main)):
+        return False
+    # A script that lists no project (hand-damaged) is left for install to rewrite.
+    if state.script is None or not state.covered:
+        return False
+    current = _script_text(data_root, state.repo, state.covered)
+    if not _needs_refresh(state.script.decode("utf-8", "replace"), current):
+        return False
+    _write(state.script_path, current.encode("utf-8"))
+    return True
+
+
 def _install(data_root: Path, state: State) -> None:
     """Write the check script, then make the hook call it."""
     covered = state.covered if state.project in state.covered else [*state.covered, state.project]
-    script = hookfiles.check_script(covered, _baked_root(data_root, state.repo)).encode("utf-8")
+    script = _script_text(data_root, state.repo, covered).encode("utf-8")
     # The script goes first: a hook must never call a file that is not there yet.
     _write(state.script_path, script)
+    # A committed script cannot name the data folder, so it may not reach the record install just ensured (model
+    # folder saved only in the registry, checkout drive). One is then put in the per-user folder it does search,
+    # so Repair and the printed command really clear the refusal.
+    text = script.decode("utf-8")
+    if not _finds_record(text):
+        tool_file.ensure(_script_folders(text)[-2 if os.environ.get("LOCALAPPDATA") else -1])
     if not (state.hook and hookfiles.has_block(state.hook)):
         _write(state.repo.hook, hookfiles.with_block(state.hook))
 
@@ -218,7 +334,7 @@ def _remove(data_root: Path, state: State) -> None:
         return
     left = [p for p in state.covered if p != state.project]
     if left:
-        _write(state.script_path, hookfiles.check_script(left, _baked_root(data_root, state.repo)).encode("utf-8"))
+        _write(state.script_path, _script_text(data_root, state.repo, left).encode("utf-8"))
         return
     # The hook goes first: it must never call a file that is already gone.
     if state.hook and hookfiles.has_block(state.hook):
@@ -245,6 +361,9 @@ def run(action: str, folder: Path, data_root: Path, *, preview: bool = False, ta
     Raises repo.GitError, registry.RegistryError or OSError when it cannot run.
     """
     folder = Path(folder).resolve()
+    # One script serves every target, so a refresh has no target of its own.
+    if action == REFRESH:
+        return _run_refresh(folder, data_root, preview)
     if target == TARGET_PUBLISH:
         return _run_publish(action, folder, data_root, preview, step)
     if target == TARGET_MERGE:
@@ -256,6 +375,16 @@ def run(action: str, folder: Path, data_root: Path, *, preview: bool = False, ta
     return document
 
 
+def _run_refresh(folder: Path, data_root: Path, preview: bool) -> dict:
+    """``refresh``: the status document after replacing an out-of-date script, plus ``refreshed``."""
+    found = repo.find(folder)
+    # A folder outside git has no check: nothing to do, and nothing to complain about on every start.
+    if found is None:
+        return {**_document(False, None, None, []), "refreshed": False}
+    written = False if preview else _refresh(data_root, folder, _state(found, folder))
+    return {**_run_commit(STATUS, folder, data_root, False), "refreshed": written}
+
+
 def _run_commit(action: str, folder: Path, data_root: Path, preview: bool) -> dict:
     """The commit check (``guard.v1`` without a target)."""
     found = repo.find(folder)
@@ -265,7 +394,12 @@ def _run_commit(action: str, folder: Path, data_root: Path, preview: bool) -> di
     hook = _relative(found.hook, folder)
     # Status only reads, so nothing about it can be refused.
     if action == STATUS:
-        return _document(state.installed, hook, None, [])
+        document = _document(state.installed, hook, None, [])
+        stale = _stale(data_root, state)
+        # Named only when there is something to repair, so a healthy check reads as before.
+        if stale:
+            document["stale"] = {"reason_key": stale, "reason": t(stale)}
+        return document
     reasons = _refusals(action, data_root, folder, state)
     if preview:
         # A preview shows both the change and why applying it would be refused.

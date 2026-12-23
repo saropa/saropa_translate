@@ -1110,6 +1110,7 @@
   "Repair stopped before it finished. The list shows what is still broken.": "Repair stopped before it finished. The list shows what is still broken.",
   "Repair stopped. Nothing was changed.": "Repair stopped. Nothing was changed.",
   "Repairing texts": "Repairing texts",
+  "Repairing the commit check": "Repairing the commit check",
   "Repeated or runaway texts back in English: {count}. They are marked for the next translation run, and nothing was translated. A backup is kept.": "Repeated or runaway texts back in English: {count}. They are marked for the next translation run, and nothing was translated. A backup is kept.",
   "Replace Judging Sheets": "Replace Judging Sheets",
   "Replace the judging sheets? Answers already filled in are lost.": "Replace the judging sheets? Answers already filled in are lost.",

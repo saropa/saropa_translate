@@ -109,6 +109,8 @@
   "finish.guard.keeps": "The lines already in that file stay.",
   "finish.guard.installed": "The commit check was added.",
   "finish.guard.removed": "The commit check was removed.",
+  "finish.guard.repair": "Repair Commit Check",
+  "finish.guard.repaired": "The commit check was repaired.",
   "finish.guard.failed": "The commit check could not be changed.",
   "finish.guard.failed_fix": "Try the change again.",
   "finish.guard.refused_fix": "Clear what it says, then check again.",

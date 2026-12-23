@@ -355,6 +355,7 @@
     if (n.code === "installed" || n.code === "removed") {
       return noteLine("ok", t(n.code === "installed" ? "finish.guard.installed" : "finish.guard.removed"));
     }
+    if (n.code === "repaired") { return noteLine("ok", t("finish.guard.repaired")); }
     // Fix: with no words from the tool the line read "...could not be changed. Clear what it says", and nothing
     // had been said. The sentence now points at the log when there is one, else at trying again.
     const fix = n.code === "refused" ? t("finish.guard.refused_fix")
@@ -402,8 +403,13 @@
     const rest = others.filter(function (r) { return !/\.merge_uses_it$/.test(r.reason_key); });
     const mergeAsking = Boolean(m && state.confirm && m.pending !== null);
     const refusedNote = g.approvalNote;
+    // An installed check that needs repair: its warning carries the fix. Without the approval the repair would be
+    // refused, so then the Allow Changes line below is the first step and the button comes after it.
+    const repair = g.stale && !approve ? kit.button({ label: t("finish.guard.repair"), kind: "secondary", busyOnClick: true,
+      onClick: function () { ctx.op("guardRepair"); } }) : null;
     return card(t("finish.guard.title"), [
-      el("p", { text: status }),
+      // "On. Git stops..." would contradict a check that cannot work, so the warning stands in its place.
+      g.stale ? noteLine("attention", g.stale.reason, repair) : el("p", { text: status }),
       // A commit stopped by wrong texts is cleared on Problems; this card only links there.
       el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })),
