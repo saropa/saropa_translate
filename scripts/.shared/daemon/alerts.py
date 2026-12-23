@@ -34,9 +34,13 @@ class Alerter:
         self._steps: dict[str, int] = {}
         self._progress_toasts: list[datetime] = []
 
-    def _make(self, code: str, now: datetime, toast: bool, job: Mapping | None = None, **params: object) -> dict:
-        """One alert record; an agent job's text names the agent (WS25, D36)."""
-        text = t(f"daemon.alert.{code}", **params)
+    def _make(self, code: str, now: datetime, toast: bool, job: Mapping | None = None, *, key: str | None = None,
+              **params: object) -> dict:
+        """One alert record; an agent job's text names the agent (WS25, D36).
+
+        *key* picks another sentence for the same code (severity and toast switch stay the code's own).
+        """
+        text = t(f"daemon.alert.{key or code}", **params)
         agent = _agent(job)
         if agent is not None:
             params["agent"] = agent
@@ -52,12 +56,15 @@ class Alerter:
     def ended(self, job: Mapping, state: str, reason: str | None, done: int, total: int, now: datetime) -> dict | None:
         """A job ended: finished, failed or stopped (a yield back to the queue is not an end)."""
         params = {"project": job["scope"]["project"], "done": done, "total": total, "reason": reason or ""}
+        # A job with no texts read "0 of 0 strings"; the sentences without counts say what happened instead.
         if state == "done":
-            return self._make(FINISHED, now, self.settings.finish, job, **params)
+            return self._make(FINISHED, now, self.settings.finish, job,
+                              key=None if total else "job_finished_nothing", **params)
         if state == "failed":
             return self._make(FAILED, now, self.settings.failure, job, **params)
         if state == "stopped":
-            return self._make(STOPPED, now, self.settings.finish, job, **params)
+            return self._make(STOPPED, now, self.settings.finish, job,
+                              key=None if total else "job_stopped_uncounted", **params)
         return None
 
     def progress(self, job: Mapping, done: int, total: int, now: datetime) -> dict | None:

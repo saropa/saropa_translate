@@ -35,7 +35,7 @@ import { thrownReason } from "./causes";
 import { reportError } from "./errorReport";
 import { ProjectCheck } from "./checks/types";
 import { RunState, TabId, sidebarRun } from "./screens/protocol";
-import { AlertRow, StatusDoc, Translate } from "./types";
+import { AlertRow, JobRow, StatusDoc, Translate } from "./types";
 
 // ---- one notification at a time --------------------------------------------------
 
@@ -679,6 +679,55 @@ function ended(text: string): string {
 const JOB_ALERT_PREFIX = "job_";
 
 /**
+ * The helper job kinds that translate text (daemon/schema.py). Why the list: the queue also holds downloads, speed
+ * tests, commits and other work, and every one of them used to be announced as "Translation finished".
+ */
+const TRANSLATION_KINDS: ReadonlySet<string> = new Set(["strings", "translate", "redo"]);
+
+/** True for a job that translates text; a jobs.v1 row has no kind and is always a strings job. */
+function isTranslationJob(job: JobRow): boolean {
+  return TRANSLATION_KINDS.has(job.kind ?? "strings");
+}
+
+/**
+ * The job's project with its languages, for a notice. Fix: a job for no single project has a null project, which
+ * t() leaves as a raw "{project}", and no languages, which showed as "()". The job's own label stands in for a
+ * missing project, and the parentheses appear only when there is a language to put in them.
+ */
+function jobWhere(job: JobRow, t: Translate): string {
+  const name = job.project || job.label || t("unnamed job");
+  const locales = (job.locales || []).join(", ");
+  return locales ? `${name} (${locales})` : name;
+}
+
+/**
+ * The counts of a finished translation job. Fix: only the helper's own strings worker fills the row's done and total;
+ * a translate or redo job runs as a child process, so its row always read 0 and 0 and its real counts are in its
+ * result (daemon/runner.py), which the notice never read.
+ */
+function jobCounts(job: JobRow): { done: number; total: number } {
+  if ((job.kind ?? "strings") === "strings") {
+    return { done: job.done, total: job.total };
+  }
+  // A missing or damaged count is 0, so a job without a result gives no notice rather than a made-up number.
+  const count = (x: unknown) => (typeof x === "number" && x > 0 ? x : 0);
+  const done = count(job.result?.written);
+  return { done, total: done + count(job.result?.held) + count(job.result?.failed) };
+}
+
+/**
+ * What an ended helper job was, for the new-broken notice's "this ran" sentence. Fix: every job was called a
+ * translation of its project, so a job without one showed a raw "{project}".
+ */
+export function endedJobLabel(job: JobRow, t: Translate): string {
+  if (isTranslationJob(job) && job.project) {
+    return t("the background helper's translation of {project}", { project: job.project });
+  }
+  // Other work is named by its own label; an older helper sends none.
+  return job.label || t("the background helper's job");
+}
+
+/**
  * The events between two status documents: job ends and failures, and new daemon alerts that are not job alerts.
  * Starts and progress steps are not told (style guide 7.16): the Activity view shows them in place.
  *
@@ -696,23 +745,25 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
   const old = new Map((before.jobs || []).map((j) => [j.job_id, j]));
   for (const job of after.jobs || []) {
     const prev = old.get(job.job_id);
-    const where = { project: job.project, locales: (job.locales || []).join(", ") };
     // Style guide 7.16 (Activity plan 4.6): a notice only for a job ending or failing. A start or a progress step is
     // on the Activity view, so it no longer interrupts; a job first seen in this document has nothing to tell yet.
     if (!prev) {
       continue;
     }
     if (prev.state !== job.state && job.state === "done") {
-      out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project} ({locales}), {done} of {total}.",
-        { ...where, done: job.done, total: job.total }) });
+      const { done, total } = jobCounts(job);
+      // Only a translation that had texts is told: other kinds of work are not translations, and a run with nothing
+      // to translate has nothing new to say ("0 of 0"). Both stay visible on the Activity view.
+      if (isTranslationJob(job) && total > 0) {
+        out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project}, {done} of {total}.",
+          { project: jobWhere(job, t), done, total }) });
+      }
     } else if (prev.state !== job.state && job.state === "failed" && !reported.has(job.job_id)) {
       // Fix (owner: "not useful errors"): the notice said only that it failed and sent the person to a browser page. It
       // now names the helper's own cause and offers the job's log (daemon/queue.py job "cause" and "log").
       const cause = typeof job.cause === "string" && job.cause.trim() ? job.cause.trim().split("\n")[0] : "";
       out.push({ source: "job", job: "failure", severity: "hard", ...(job.log ? { log: job.log } : {}),
-        text: cause
-          ? t("Translation failed: {project} ({locales}): {cause} The log has every step.", { ...where, cause: ended(cause) })
-          : t("Translation failed: {project} ({locales}). The log has every step.", where) });
+        text: failedText(job, cause, t) });
     }
   }
   const seen = new Set((before.alerts || []).map(alertId));
@@ -726,6 +777,23 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
     }
   }
   return out;
+}
+
+/**
+ * The failure notice's sentence. A failed job is always told, whatever its kind, but only a translation is called
+ * one: a failed download or commit is named by its own label (the same misnaming as the finish notice).
+ */
+function failedText(job: JobRow, cause: string, t: Translate): string {
+  if (!isTranslationJob(job)) {
+    const name = job.label || job.project || t("unnamed job");
+    return cause
+      ? t("The background helper could not finish {job}: {cause} The log has every step.", { job: name, cause: ended(cause) })
+      : t("The background helper could not finish {job}. The log has every step.", { job: name });
+  }
+  const project = jobWhere(job, t);
+  return cause
+    ? t("Translation failed: {project}: {cause} The log has every step.", { project, cause: ended(cause) })
+    : t("Translation failed: {project}. The log has every step.", { project });
 }
 
 /** An alert's identity across polls (the daemon keeps alerts in time order). */
