@@ -65,9 +65,9 @@ describe("benchmark screen", () => {
     }
   });
 
-  it("asks one question and has one blue button, Compare Models", () => {
+  it("has no question heading and one blue button, Compare Models", () => {
     const s = show(fixture("success"));
-    assert.match(s.screen.textContent, /Which model should translate\?/);
+    assert.doesNotMatch(s.screen.textContent, /Which model should translate/);
     assert.match(s.screen.textContent, /40 sample texts/);
     // The project's texts are named by the open project (no picker, no generic "this project").
     assert.match(s.screen.textContent, /Texts of my_app/);
@@ -186,16 +186,16 @@ describe("benchmark screen", () => {
     assert.match(text, /not tested/);
   });
 
-  it("Advanced is one closed section that holds every other function", () => {
+  it("the testing section is closed by default and holds every test function", () => {
     const s = show(fixture("success"));
     // Only the compare cards' own holder: the model tools of Setup > Engine (W4) draw their sections around it.
     const tab = s.screen.findAll((e) => e.classList.contains("bench-tab"))[0];
     const folds = tab.findAll((e) => e.tagName === "details");
-    // Two closed sections side by side (the languages of "Compare with", then Advanced); neither is inside the other.
-    const tools = folds.filter((f) => !/^benchmark\.(model|numbers|rating):/.test(f.dataset.fold));
-    assert.deepEqual(tools.map((f) => f.dataset.fold), ["benchmark.quick.languages", "benchmark.sample", "benchmark.advanced"].filter((id) => tools.some((f) => f.dataset.fold === id)));
-    const advanced = tools.filter((f) => f.dataset.fold === "benchmark.advanced")[0];
+    // Everything about testing is one closed section; only the languages of "Compare with" fold inside it.
+    const advanced = folds.filter((f) => f.dataset.fold === "benchmark.testing")[0];
     assert.ok(!advanced.hasAttribute("open"));
+    assert.deepEqual(folds.filter((f) => /^benchmark\.(sample|advanced)$/.test(f.dataset.fold)), []);
+    assert.equal(advanced.findAll((e) => e.tagName === "button" && e.textContent === "Compare Models").length, 1);
     for (const label of ["Rate Models in Every Language", "Count Requests", "Make Judging Sheets", "Write Report", "Score Results Again"]) {
       assert.ok(advanced.findAll((e) => e.tagName === "button" && e.textContent === label).length, label);
     }
@@ -206,9 +206,9 @@ describe("benchmark screen", () => {
     assert.ok(!/Exact model names|Model details/.test(s.screen.textContent));
   });
 
-  it("a question asked inside Advanced opens it", () => {
+  it("a question asked inside the testing section opens it", () => {
     const s = show({ ...fixture("success"), confirm: { id: "c1", anchor: "count", text: "Send it?", action: "Send It" } });
-    assert.ok(s.screen.findAll((e) => e.tagName === "details" && e.dataset.fold === "benchmark.advanced")[0].hasAttribute("open"));
+    assert.ok(s.screen.findAll((e) => e.tagName === "details" && e.dataset.fold === "benchmark.testing")[0].hasAttribute("open"));
   });
 
   it("a neutral note draws no status mark", () => {
@@ -616,5 +616,33 @@ describe("benchmark screen: sizes and the verdict", () => {
     const s = show({ ...fixture("success"), verdict: { state: "incomplete", reason: "stopped" } });
     assert.match(s.all("bench-verdict")[0].textContent, /did not finish, so there is no verdict\. Press Compare Models to run it again\./);
     assert.ok(show(fixture("success")).all("bench-verdict")[0].hidden);
+  });
+});
+
+describe("Translating with", () => {
+  const using = { checking: false, tag: "hy-mt3:7b", name: "Hy-MT3-7B", state: "downloaded", options: [{ tag: "hy-mt3:7b", name: "Hy-MT3-7B" },
+    { tag: "qwen3.5:9b", name: "Qwen 3.5, 9B" }], project: null };
+
+  it("stands first, names the configured model rather than the comparison reference, and changes it through Make Default", () => {
+    const s = show({ ...fixture("success"), using });
+    const top = s.all("bench-using")[0];
+    assert.match(top.textContent, /^Translating with: Hy-MT3-7B/);
+    const select = top.findAll((e) => e.tagName === "select")[0];
+    select.value = "qwen3.5:9b";
+    select.dispatch("change");
+    assert.deepEqual(s.last(), op("engine:makeDefault", { tag: "qwen3.5:9b", card: "top" }));
+  });
+
+  it("offers Download when the chosen model is not on this PC", () => {
+    const s = show({ ...fixture("success"), using: { ...using, state: "not_downloaded", options: [] } });
+    const top = s.all("bench-using")[0];
+    assert.match(top.textContent, /Hy-MT3-7B is not downloaded/);
+    assert.equal(top.findAll((e) => e.tagName === "button" && e.textContent === "Download Hy-MT3-7B").length, 1);
+  });
+
+  it("shows the model the open project really uses", () => {
+    const project = { project: "my_app", tag: "qwen3.5:9b", model: "Qwen 3.5, 9B", languages: "German (Qwen 3.5, 9B)" };
+    const top = show({ ...fixture("success"), using: { ...using, project } }).all("bench-using")[0];
+    assert.match(top.textContent, /^Translating with: Qwen 3\.5, 9B.*my_app uses this model for its languages, not the default \(Hy-MT3-7B\)/);
   });
 });

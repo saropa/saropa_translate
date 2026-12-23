@@ -359,3 +359,36 @@ describe("Compare Models: compare with the model in use", () => {
     assert.equal(h.state().note.key, "benchmark.trial.note.changed");
   });
 });
+
+describe("Translating with", () => {
+  /** Engine status whose model table choice is NEW, while the automatic default (and the comparison reference) is OLD. */
+  const chosen = (extra: Record<string, unknown> = {}, hub: Record<string, unknown> = {}) => {
+    const base = engines();
+    return { cli: { ...base.cli, hub_runner: { engine_setting: null, selection: NEW, model: NEW, ...hub }, ...extra } };
+  };
+
+  it("names the model a run takes, not the comparison reference or the automatic default", () => {
+    const using = harness({ engines: chosen(), project: false }).state().using;
+    assert.deepEqual([using.tag, using.name, using.project], [NEW, "Qwen 3.5, 9B", null]);
+  });
+
+  it("says nothing is chosen when a run would be refused", () => {
+    const using = harness({ engines: chosen({}, { selection: null, model: null }) }).state().using;
+    assert.deepEqual([using.tag, using.name], [null, null]);
+  });
+
+  it("names the model the open project really uses when its languages have their own", () => {
+    const using = harness({ engines: chosen({ locale_models: { de: OLD, fr: OLD } }) }).state().using;
+    assert.deepEqual([using.project.project, using.project.tag, using.project.model], ["my_app", OLD, "Qwen 3, 8B"]);
+    const some = harness({ engines: chosen({ locale_models: { fr: OLD } }) }).state().using;
+    assert.deepEqual([some.project.tag, some.project.languages], [null, "French (Qwen 3, 8B)"]);
+  });
+
+  it("says no other model is downloaded only when that is true", () => {
+    const none = (models: unknown[]) => (harness({ engines: chosen({ models }) }).state().quick as { none: string | null }).none;
+    const used = row(OLD, "Qwen 3, 8B", { is_default: true });
+    assert.equal(none([used]), "none");
+    assert.equal(none([used, row("big:70b", "Big", { too_big: true })]), "too_big");
+    assert.equal(none([used, row(NEW, "Qwen 3.5, 9B", { installed: null })]), "unchecked");
+  });
+});

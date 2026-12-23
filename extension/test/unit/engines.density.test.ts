@@ -51,7 +51,7 @@ function stateOf(name: string, extra: Record<string, unknown> = {},
  * screens.html's scripts in a fake window, initialized for the Setup screen on the Engine tab. W4: "models" registers the
  * model tools' drawing (engines.js create("models"), mounted by Setup > Models) for the tab instead, to test what moved there.
  */
-function load(variant: "engine" | "models" = "engine") {
+function load(variant: "engine" | "models" = "engine", hooks: Record<string, PropertyDescriptor> = {}) {
   const win = new FakeWindow();
   win.useFakeTimers();
   const doc = win.document;
@@ -71,7 +71,7 @@ function load(variant: "engine" | "models" = "engine") {
     // The Models screen hosts this view and hands it the row's Compare tick; without one the view takes itself
     // to be on another page and adds an "Open Compare Models" button per unrated model, which Models never shows.
     // The ticks themselves are the Models screen's controls, so none is drawn here.
-    const host = (ctx: unknown) => Object.create(ctx as object, { compareTick: { value: () => null } });
+    const host = (ctx: unknown) => Object.create(ctx as object, { compareTick: { value: () => null }, ...hooks });
     (win.SaropaScreen as { register(tab: string, impl: unknown): void }).register("engines", Object.assign({}, impl, {
       mount: (node: unknown, ctx: unknown) => impl.mount(node, host(ctx)),
       update: (state: unknown, ctx: unknown) => impl.update(state, host(ctx)),
@@ -361,5 +361,19 @@ describe("engines density: a warning inside an expander opens it, so its fix is 
       assert.equal(expander(warn).hasAttribute("open"), true);
       assert.ok(visibleControls(expander(warn)).some((c) => c.tagName === "button"), "the fix is visible");
     }
+  });
+});
+
+describe("an unrated model on Setup > Models", () => {
+  it("that is not downloaded says to download it first, with Download, never to tick Compare", () => {
+    const state = stateOf("download") as { models: Record<string, unknown>[] };
+    state.models = [{ ...state.models[0], installed: false, rating: null, fix: null, level: null, inUse: true,
+      actions: [{ op: "download", args: { tag: state.models[0].tag }, label: "engines.action.download_row" }] }];
+    // compareKey answers null: the row has no Compare tick.
+    const s = load("models", { compareKey: { value: () => null } });
+    s.send({ type: "tab", tab: "engines", state, version: 1 });
+    assert.doesNotMatch(s.screen.textContent, /Tick Compare on this row/);
+    assert.match(s.screen.textContent, /Download this model first, then compare it\./);
+    assert.ok(s.screen.findAll((e) => e.tagName === "button" && e.textContent === "Download").length >= 1);
   });
 });

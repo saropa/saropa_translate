@@ -111,6 +111,20 @@ interface TrialModel {
   inUse: boolean;
 }
 
+/**
+ * Why no other model can be tried. Fix: "No other model is downloaded" was said for every empty list, also while
+ * Ollama had not answered and when the downloaded ones were too big for the graphics card.
+ */
+function noneReason(data: ReturnType<typeof enginesData>): "none" | "unchecked" | "too_big" {
+  const models = data?.cli?.models || [];
+  const others = models.filter((m) => !m.is_default);
+  // "installed" is null while Ollama could not say what it holds.
+  if (!data || others.some((m) => m.installed === null)) {
+    return "unchecked";
+  }
+  return others.some((m) => m.installed === true) ? "too_big" : "none";
+}
+
 /** Installed models that fit, the one in use first: a model that is not on this PC or too big cannot be tried. */
 function trialModels(ctx: TabContext): TrialModel[] {
   const data = enginesData(ctx);
@@ -200,6 +214,8 @@ export function quickView(ctx: TabContext, testSet: readonly string[]): object {
     // Unticking every language holds the button; a tool that names no standard ones applies its own.
     noLanguage: memoryOf(ctx).trialLocales?.length === 0,
     models: list.filter((m) => !m.inUse).map((m) => ({ tag: m.tag, name: m.name })),
+    // Why the list above is empty, when it is.
+    none: list.some((m) => !m.inUse) ? null : noneReason(data),
     chosen: pick ? pick.tag : null,
     chosenName: pick ? pick.name : null,
     inUseName: used ? used.name : data?.cli?.default?.row?.version || null,

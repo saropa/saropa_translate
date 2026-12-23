@@ -629,7 +629,8 @@
   }
 
   /** The cards below the top of the page that hold their own default-change notice (the model table and the larger model's card). */
-  const CHANGED_IN_CARD = ["table", "llamacppOllama"];
+  // "top" is Setup > Models' "Translating with" line, which draws its own notice (benchmark.js).
+  const CHANGED_IN_CARD = ["table", "llamacppOllama", "top"];
 
   /**
    * The default-change notice when the click was made in the card *anchor*, else null. Fix: the notice was drawn only in
@@ -942,7 +943,16 @@
   function modelRating(ctx, m, inCard) {
     const done = m.rating && typeof m.rating.value === "number";
     let after = null;
-    if (!done) {
+    // Whether this row really has a Compare tick: only a downloaded model of the comparison does.
+    const ticked = ctx.compareKey && !inCard ? ctx.compareKey(m) : null;
+    if (!done && ctx.compareTick && !inCard && (m.installed === false || (ticked && ticked[1] !== "downloaded"))) {
+      // Fix: "Tick Compare on this row" was said of a model that is not downloaded and has no tick.
+      const get = (m.actions || []).filter(function (a) { return a.op === "download"; })[0];
+      after = el("div", { class: "kit-actions" }, [el("p", { class: "kit-muted engines-small", text: ctx.t("engines.rating.fix_download") }),
+        // The row's own fix is the Download button when it has one; it is not drawn twice.
+        get && !(m.fix && m.fix.op === "download") ? kit.button({ label: actionLabel(ctx, get), kind: "secondary", icon: "cloud-download",
+          busyOnClick: true, onClick: function () { ctx.op(get.op, get.args || null); } }) : null]);
+    } else if (!done && !(ctx.compareTick && !inCard && !ticked)) {
       // Fix: the larger model's card has no title line and so no Compare tick of its own; "Tick Compare on this row"
       // would point at nothing there. Its sizes carry the ticks, so the sentence says that instead.
       after = ctx.compareTick
@@ -1513,7 +1523,9 @@
       const hold = locked ? ctx.t(asked ? "engines.llamastatus.locked.asked" : "engines.llamastatus.locked.busy") : null;
       return el("div", { class: "kit-actions" }, fresh.map(function (b) { return llamaButton(ctx, b, hold); }).concat(hold ? [el("span", { class: "kit-muted", text: hold })] : []));
     };
-    const body = [v.status ? el("p", { role: "status", text: ctx.t(v.status.key) }) : null];
+    // Setup > Models: the section header already says "In use", so the card does not say it a second time.
+    const said = ctx.sectionHide && v.status && /^engines\.llamacpp\.in_use(_ollama)?$/.test(v.status.key);
+    const body = [v.status && !said ? el("p", { role: "status", text: ctx.t(v.status.key) }) : null];
     // Every warning with its fix directly under it (style guide 7.11).
     v.warnings.forEach(function (w) {
       body.push(el("p", { role: "alert", text: ctx.t(w.key, w.params) }), actions(w.buttons));

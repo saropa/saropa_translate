@@ -42,7 +42,7 @@ function callText(source: string, from: number): string {
  */
 const PILL_BY_UPDATE: { file: string; start: string; why: string }[] = [
   // Both are given their pill on every redraw (benchmark.js update and drawModels).
-  { file: "benchmark.js", start: 'id: "benchmark.sample"', why: "update() gives it on every draw" },
+  { file: "benchmark.js", start: 'id: "benchmark.testing"', why: "drawTesting gives it on every draw" },
   { file: "benchmark.js", start: 'id: "benchmark.model:"', why: "drawModels gives it on every draw" },
   { file: "problems.js", start: "spec)", why: "the long-translations spec carries count or fact where it is built" },
   { file: "benchmark.js", start: "id: \"benchmark.advanced\"", why: "benchmark.js is edited by another change; its fold gets the pill there" },

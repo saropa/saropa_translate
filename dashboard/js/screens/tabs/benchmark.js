@@ -477,6 +477,10 @@
   // ---------------------------------------------------------------- the tab
 
   let holder = null;
+  // The "Translating with" line above everything else, what it last drew, and the tab's own node (both live in it).
+  let top = null;
+  let topDrawn = null;
+  let tabNode = null;
   // The model tools of Setup > Engine drawn on this screen (engines.js "models" instance), and the context it is given.
   let inner = null;
   let innerCtx = null;
@@ -484,8 +488,8 @@
   let outerCtx = null;
   let parts = null;
   let advanced = null;
-  // The closed section of the sample test, and each model's section by its key (kept, so it stays open across refreshes).
-  let trySection = null;
+  // The one closed section of everything about testing, and each model's section by its key (kept, so it stays open).
+  let testing = null;
   let sections = {};
   let drawn = {};
   let last = null;
@@ -493,6 +497,123 @@
   let shownQuick = 0;
   // Keeps the open question inside the slot of its card across redraws (kit.confirmPlacer).
   let placeConfirm = null;
+
+  // ---------------------------------------------------------------- the model in use
+
+  /** True when the model section `e` is the model translations use (state.using); older hosts fall back to the flags. */
+  function isUsed(e, state) {
+    const using = state.using;
+    if (!using || using.checking) {
+      return Boolean((e.candidate && e.candidate.inUse) || (e.row && e.row.inUse));
+    }
+    if (!using.tag) { return false; }
+    const want = sectionsOf.key(using.tag);
+    return [e.candidate && e.candidate.tag, e.row && e.row.tag].some(function (tag) { return Boolean(tag) && sectionsOf.key(tag) === want; });
+  }
+
+  /** Change the model through the Engine's Make Default, so its backup and Undo apply; `card` keeps its lines up here. */
+  function useFromTop(tag) {
+    if (tag) { outerCtx.op("engine:makeDefault", { tag: tag, card: "top" }); }
+  }
+
+  /** The Download button of a model the top line cannot use yet; the larger model downloads through its own row's op. */
+  function downloadFromTop(tag, name, state, ctx, locked) {
+    const c = (state.models || []).filter(function (m) { return m.tag && sectionsOf.key(m.tag) === sectionsOf.key(tag); })[0];
+    const larger = /@llama\.cpp$/i.test(tag);
+    if (larger && !c) { return null; }
+    return act("using-download", ctx.t("benchmark.using.download", { model: name }), locked, function () {
+      if (larger) { ctx.op("download", { id: c.id }); } else { ctx.op("engine:download", { tag: tag, card: "top" }); }
+    });
+  }
+
+  /** Open one model's section and bring it into view: the fix of its warning is inside. */
+  function showModel(e) {
+    const s = sections[e.key];
+    if (!s) { return; }
+    s.fold.reveal();
+    if (typeof s.fold.node.scrollIntoView === "function") { s.fold.node.scrollIntoView({ block: "start" }); }
+  }
+
+  /** The notice of a model change made up here: what is used now with Undo, or why it did not take over. */
+  function topNotices(state, ctx) {
+    const view = state.engine || {};
+    const change = view.defaultChange && view.defaultChange.anchor === "top" ? view.defaultChange : null;
+    const kept = view.llamaKept && view.llamaKept.anchor === "top" ? view.llamaKept : null;
+    const send = function (a) { ctx.op("engine:" + a.op, Object.assign({ card: "top" }, a.args || {})); };
+    return [
+      change ? kit.statusFrame(el("div", { class: "bench-using-changed" }, [
+        el("p", { role: "status", text: ctx.t("engines.default_changed", { version: change.version }) }),
+        el("div", { class: "kit-actions" }, [
+          change.undo ? act("using-undo", ctx.t(change.undo.label, change.undo.params), false, function () { send(change.undo); }) : null,
+          act("using-dismiss", ctx.t(change.dismiss.label), false, function () { send(change.dismiss); })])]), "ok") : null,
+      // The larger model could not be turned off, so it still translates: why, Try Again and the log.
+      kept ? warning(ctx.t("engines.llama_kept.what", { version: kept.version }) + " " + kept.reason,
+        [act("using-retry", ctx.t(kept.retry.label), false, function () { send(kept.retry); }),
+          kept.logRef ? act("using-log", ctx.t("kit.run.open_log"), false, function () { ctx.openRef(kept.logRef); }, true) : null]) : null
+    ];
+  }
+
+  /**
+   * The first thing on the tab: "Translating with: <model>", that model's one status, the select that changes it, and
+   * whatever stops it from translating with the button that fixes that.
+   */
+  function drawUsing(state, ctx, locked) {
+    const using = state.using;
+    top.hidden = !using;
+    if (!using) { return; }
+    const t = ctx.t;
+    const entries = inner && state.engine ? merged(state) : [];
+    const entry = entries.filter(function (e) { return isUsed(e, state); })[0] || null;
+    const project = using.project || null;
+    // A project whose every language has one other model really translates with that one, so it is the name shown.
+    const overriding = Boolean(project && project.tag);
+    const name = overriding ? project.model : using.name;
+    const missing = !overriding && using.state === "not_downloaded";
+    const st = entry && !missing && !overriding ? sectionsOf.status(entry) : null;
+    const data = [using, project, st, locked, state.engine && [state.engine.defaultChange, state.engine.llamaKept],
+      state.models && state.models.map(function (m) { return [m.tag, m.state]; })];
+    const signature = JSON.stringify(data);
+    if (topDrawn === signature) { return; }
+    topDrawn = signature;
+    const title = using.checking ? t("benchmark.using.checking")
+      : name ? t("benchmark.using.title", { model: name }) : t("benchmark.using.none");
+    const options = (using.options || []).map(function (o) { return [o.tag, o.name]; });
+    const listed = options.some(function (o) { return o[0] === using.tag; });
+    // With nothing usable chosen the select starts on a prompt, so picking any model is a change.
+    const select = options.length ? pick("using-model", t("benchmark.using.change"),
+      listed ? options : [["", t("benchmark.using.choose")]].concat(options), listed ? using.tag : "", locked, useFromTop) : null;
+    let problem = null;
+    if (!using.checking && !overriding && !using.tag) {
+      const first = (state.models || []).filter(function (m) { return m.state === "not_downloaded" && m.get === "download"; })[0];
+      problem = options.length ? warning(t("benchmark.using.pick_first"), [])
+        : warning(t("benchmark.using.get_first"), first ? [downloadFromTop(first.tag, modelLabel(first, ctx), state, ctx, locked)]
+          : [openTab(ctx, "using-engine", "engines")]);
+    } else if (missing) {
+      problem = warning(t("benchmark.using.missing", { model: name }), [downloadFromTop(using.tag, name, state, ctx, locked)]);
+    } else if (st && entry && (st.level === "attention" || st.level === "problem")) {
+      // The fix of a model's own warning is in its section.
+      problem = el("div", { class: "kit-actions" }, act("using-show", t("benchmark.using.show"), false, function () { showModel(entry); }));
+    }
+    const badge = st ? kit.status({ level: st.level, word: t("benchmark.status." + st.word) }).node : null;
+    const active = root.document.activeElement;
+    const key = active && top.contains && top.contains(active) && active.dataset ? active.dataset.key : null;
+    top.replaceChildren();
+    kit.append(top, [
+      el("h2", { class: "bench-using-title", text: title }),
+      el("div", { class: "bench-using-row" }, [badge, select]),
+      project ? el("p", { class: "bench-using-project" }, [el("span", { text: project.tag
+        ? t("benchmark.using.project_all", { project: project.project, model: using.name || t("benchmark.using.no_default") })
+        : t("benchmark.using.project_some", { project: project.project, languages: project.languages }) }), " ",
+        openTab(ctx, "using-languages", "languages")]) : null,
+      problem,
+      // Where a model change or download made up here shows its question, progress and failure.
+      kit.runSlot("top"),
+      topNotices(state, ctx)
+    ]);
+    if (key) {
+      top.querySelectorAll("[data-key]").forEach(function (c) { if (c.getAttribute("data-key") === key) { c.focus(); } });
+    }
+  }
 
   /** The fixed places of the tab, in order; each is filled on its own so one never hides another. */
   function build() {
@@ -509,18 +630,17 @@
       verdict: el("div", { class: "kit-card bench-card bench-verdict" }),
       results: el("div", { class: "kit-card bench-card bench-results", dataset: { anchor: "bench-results" } })
     };
-    advanced = kit.fold({ id: "benchmark.advanced", class: "bench-advanced" });
-    parts.advanced = advanced.body;
+    // Fix: the test's controls and results stood open above and below the models, so the tab read as a test with no
+    // answer to "which model translates". All of it is one section below the list, closed until asked for.
+    testing = kit.fold({ id: "benchmark.testing", class: "bench-advanced" });
+    parts.advanced = el("div", { class: "bench-card bench-more" });
+    [parts.tryTexts, parts.setup, parts.verdict, parts.results, parts.advanced].forEach(function (node) { testing.body.appendChild(node); });
     drawn = {};
     shownQuick = 0;
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
-    placeConfirm = kit.confirmPlacer(function () { return holder; }, function () { return parts.confirm; }, null);
-    // The sample test is a page tool, not about one model, so it is closed and below the models.
-    trySection = kit.fold({ id: "benchmark.sample", class: "bench-advanced" });
-    trySection.body.appendChild(parts.tryTexts);
+    placeConfirm = kit.confirmPlacer(function () { return tabNode; }, function () { return parts.confirm; }, null);
     sections = {};
-    holder.replaceChildren(parts.problem, parts.confirm, parts.status, parts.models, parts.setup, parts.verdict, parts.results,
-      trySection.node, advanced.node);
+    holder.replaceChildren(parts.problem, parts.confirm, parts.status, parts.models, testing.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -578,7 +698,6 @@
       const count = state.textsFrom === "sample" ? act("preview-small", t("benchmark.action.preview"), locked || !state.selected,
         function () { ctx.op("preview", { size: "small" }); }) : null;
       return [
-        el("h2", { class: "bench-title", text: t("benchmark.title") }),
         texts, languages,
         modelList(state, ctx, locked),
         whyHeld(state, ctx),
@@ -1005,7 +1124,8 @@
     const q = state.quick;
     const wrap = function (children) { return el("div", { class: "bench-part bench-quick", dataset: { anchor: "bench-quick" } }, children); };
     if (!q.models.length) {
-      return wrap([el("p", { class: "kit-muted", text: t("benchmark.quick.none") }), noteIn("quick", state, ctx)]);
+      const why = q.none === "unchecked" || q.none === "too_big" ? "benchmark.quick.none_" + q.none : "benchmark.quick.none";
+      return wrap([el("p", { class: "kit-muted", text: t(why) }), noteIn("quick", state, ctx)]);
     }
     const short = q.memory;
     const chosen = q.languages.chosen;
@@ -1123,16 +1243,23 @@
     ]);
   }
 
-  /** True when the open question belongs to a control inside Advanced. */
-  function asksInAdvanced(state) {
-    const anchor = state.confirm && state.confirm.anchor;
-    if (!anchor) { return false; }
-    return ["count", "tools"].indexOf(anchor) >= 0 || (anchor === "ratings" && state.textsFrom === "project");
+  /**
+   * The header of the testing section, and its opening by itself: a question or a running test inside it must be in
+   * view, so progress never hides in a closed section.
+   */
+  function drawTesting(state, ctx) {
+    const run = ctx.frame() && ctx.frame().run;
+    const going = run && run.phase === "running" ? run.anchor : null;
+    const asked = state.confirm && state.confirm.anchor;
+    const slots = Array.prototype.slice.call(testing.body.querySelectorAll(".run-slot"));
+    const holds = function (anchor) { return Boolean(anchor) && slots.some(function (n) { return n.dataset.anchor === anchor; }); };
+    testing.update({ title: ctx.t("benchmark.testing.title"), fact: ctx.t(holds(going) ? "benchmark.testing.running"
+      : state.result ? "benchmark.testing.has_results" : "benchmark.testing.not_run") });
+    if (holds(asked) || holds(going)) { testing.reveal(); }
   }
 
-  /** The one closed section with everything else. */
+  /** The rest of the testing section: the full-size test, earlier results, judging sheets, developer choices. */
   function drawAdvanced(state, ctx, locked) {
-    advanced.update({ title: ctx.t("benchmark.advanced.title") });
     const note = state.note && ["count", "tools", "ratings"].indexOf(state.note.card) >= 0 ? state.note : null;
     redraw("advanced", [state.models, state.variants, state.textsFrom, state.selected, state.fullRequests,
       state.translation, state.runs, state.result, state.dev, state.ratingsUndo, locked, note], function () {
@@ -1143,11 +1270,10 @@
         state.dev ? developer(state, ctx, locked) : null
       ];
     });
-    // A question asked inside it opens it: a click is answered in view.
-    if (asksInAdvanced(state)) { advanced.reveal(); }
     // The upgrade card's "Compare with" goes to that control, under Compare Models.
     if (state.openQuick > shownQuick) {
       shownQuick = state.openQuick;
+      testing.reveal();
       kit.showAnchor("bench-quick");
     }
   }
@@ -1215,41 +1341,49 @@
   }
 
   /** In use first, then the models on this PC, then the rest; the order within each stays the tool's. */
-  function rank(e) {
-    if ((e.candidate && e.candidate.inUse) || (e.row && e.row.inUse)) { return 0; }
+  function rank(e, state) {
+    if (isUsed(e, state)) { return 0; }
     return (e.candidate && e.candidate.state === "downloaded") || (e.row && e.row.installed === true) ? 1 : 2;
   }
 
-  /** The size of a section header's pill when the model is not the one in use. */
+  /** The size of a section header's pill when the model is not the one in use; "" when unknown (said inside). */
   function sizeFact(e, ctx) {
-    if (e.candidate) { return modelSize(e.candidate, ctx); }
-    return (e.row && e.row.sizeText) || ctx.t("benchmark.model.size_unknown");
+    const size = e.candidate ? modelSize(e.candidate, ctx) : e.row && e.row.sizeText;
+    return !size || size === ctx.t("benchmark.model.size_unknown") ? "" : size;
   }
 
   /** One collapsed section per model, holding everything about it. A section opens by itself only to show a click's answer. */
   function drawModels(state, ctx, locked) {
     const entries = merged(state).map(function (e, i) { return { e: e, i: i }; })
-      .sort(function (a, b) { return rank(a.e) - rank(b.e) || a.i - b.i; }).map(function (x) { return x.e; });
+      .sort(function (a, b) { return rank(a.e, state) - rank(b.e, state) || a.i - b.i; }).map(function (x) { return x.e; });
     const view = inner && state.engine ? inner.modelNodes() : null;
     const run = ctx.frame() && ctx.frame().run;
     const nodes = entries.map(function (e) {
       const s = sections[e.key] || (sections[e.key] = { fold: kit.fold({ id: "benchmark.model:" + e.key, class: "bench-model-section" }),
         own: el("div", { class: "bench-section-own" }), after: el("div", { class: "bench-section-own" }), drawn: null });
       const state_ = sectionsOf.status(e);
-      const inUse = rank(e) === 0;
-      s.fold.update({ title: e.name, level: state_.level, word: ctx.t("benchmark.status." + state_.word),
-        fact: inUse ? ctx.t("benchmark.section.in_use") : sizeFact(e, ctx) });
+      const inUse = isUsed(e, state);
+      const fact = inUse ? ctx.t("benchmark.section.in_use") : sizeFact(e, ctx);
+      s.fold.update(Object.assign({ title: e.name, level: state_.level, word: ctx.t("benchmark.status." + state_.word) },
+        fact ? { fact: fact } : { count: null }));
+      // An unknown size is not worth a pill on the closed row, so the header is marked as having none on purpose.
+      if (!fact) { s.fold.node.dataset.countless = "true"; }
+      // The one row of the model in use carries the accent, so it is found without reading.
+      s.fold.node.classList.toggle("bench-model-used", inUse);
       const c = e.candidate;
       // A candidate the model row already draws (its tick and blocked line) is not listed a second time.
       const ownRow = c && !e.rowNode;
       const note = state.note && state.note.card && (c && (state.note.card === "model-" + c.id)
         || (e.preview && state.note.card === e.preview.card)) ? state.note : null;
       const signature = JSON.stringify([c, ownRow, e.result, e.preview, e.variants, state.textsFrom, state.result && state.result.ratings,
-        state.result && state.result.models, locked, note, state.confirm && state.confirm.anchor, run && [run.anchor, run.phase]]);
+        state.result && state.result.models, locked, note, state.confirm && state.confirm.anchor, run && [run.anchor, run.phase],
+        fact]);
       if (s.drawn !== signature) {
         s.drawn = signature;
         s.own.replaceChildren();
-        kit.append(s.own, ownRow ? el("ul", { class: "bench-models" }, modelRow(c, ctx, locked, state)) : null);
+        kit.append(s.own, ownRow ? el("ul", { class: "bench-models" }, modelRow(c, ctx, locked, state))
+          // The closed row leaves an unknown size out; a model drawn by the Engine's row says it here.
+          : fact ? null : el("p", { class: "kit-muted", text: ctx.t("benchmark.model.size_unknown") }));
         s.after.replaceChildren();
         kit.append(s.after, [
           e.variants.length ? el("ul", { class: "bench-models" }, e.variants.map(function (v) { return variantRow(v, state, ctx, locked); })) : null,
@@ -1302,25 +1436,21 @@
     if (!parts) { build(); }
     // Choices stay locked while a question is open or a run works, so the counted request is the run one.
     const locked = Boolean(state.confirm) || running(ctx);
-    // "Try {count} Texts" leads the tab: does the chosen model work, before which one is better. It does not depend
-    // on the comparison's data, so it is drawn in every state. Fix: a failed check of that data hid the card.
+    // "Try {count} Texts" does not depend on the comparison's data, so it is drawn in every state. Fix: a failed check
+    // of that data hid the card.
     parts.tryTexts.hidden = !state.tryTexts;
-    trySection.node.hidden = !state.tryTexts;
-    trySection.update({ title: t("benchmark.sample.title"), fact: t("benchmark.sample.fact") });
-    // A question or run of the sample test opens its section, so the click is answered in view.
-    if (state.confirm && state.confirm.anchor && Array.prototype.slice.call(parts.tryTexts.querySelectorAll(".run-slot"))
-      .some(function (n) { return n.dataset.anchor === state.confirm.anchor; })) {
-      trySection.reveal();
-    }
     redraw("tryTexts", [state.tryTexts, locked], function () { return root.SaropaTryTexts.card(state.tryTexts, ctx, locked, "benchmark"); });
     // The three states with nothing to choose from stand in for the comparison cards only.
     const ready = state.status === "ready";
     parts.status.hidden = ready;
-    [parts.problem, parts.models, parts.setup, parts.results, advanced.node].forEach(function (node) { node.hidden = !ready; });
+    [parts.problem, parts.models, parts.setup, parts.results, parts.advanced].forEach(function (node) { node.hidden = !ready; });
+    testing.node.hidden = !ready && !state.tryTexts;
+    drawUsing(state, ctx, locked);
     if (!ready) {
       parts.verdict.hidden = true;
       redraw("status", [state.status, state.prereq, state.failure, ctx.frame() && ctx.frame().rechecking],
         function () { return statusCard(state, ctx); });
+      drawTesting(state, ctx);
       placeConfirm(ctx, inner && inner.owns(state.confirm) ? null : state.confirm || null);
       return;
     }
@@ -1338,6 +1468,7 @@
     drawVerdict(state, ctx, locked);
     drawResults(state, ctx, locked);
     drawAdvanced(state, ctx, locked);
+    drawTesting(state, ctx);
     // The question opens inside the card or row of the button clicked (its slot exists only after the
     // cards are drawn, so this runs after them); the top box is only the fallback for an unanchored one.
     // A question of a model tool was placed by the inner screen in its own card; it is not drawn a second time here.
@@ -1350,6 +1481,11 @@
       // The inner screen sends its ops with a prefix, so "download" of its model rows and the compare cards' own
       // "download" stay apart in the controller. Everything else (frame, confirm bar, links) is this screen's ctx.
       outerCtx = ctx;
+      // Made before the inner screen mounts, so "Translating with" stands above the engine status and the list.
+      tabNode = node;
+      top = el("div", { class: "bench-using", hidden: true });
+      topDrawn = null;
+      node.appendChild(top);
       // The model rows are the one model list: they ask this screen for each row's Compare tick, its blocked line and the
       // key that redraws the row when either changes (see engines.js modelContent).
       innerCtx = Object.create(ctx, { op: { value: function (op, args) { return ctx.op("engine:" + op, args); } },
@@ -1378,7 +1514,10 @@
       innerCtx = null;
       outerCtx = null;
       if (holder) { holder.remove(); }
+      if (top) { top.remove(); }
       holder = null;
+      top = null;
+      tabNode = null;
       parts = null;
       last = null;
     }

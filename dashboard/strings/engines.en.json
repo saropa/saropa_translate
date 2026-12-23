@@ -617,5 +617,6 @@
   "engines.rating.open": "Open Models",
   "engines.menu.compare": "Go to Compare Models",
   "engines.checks.check_tip": "Loads this model to check that it fits this PC and to measure its speed.",
-  "engines.checks.speed_tip": "Last speed: {value}."
+  "engines.checks.speed_tip": "Last speed: {value}.",
+  "engines.rating.fix_download": "Download this model first, then compare it."
 }

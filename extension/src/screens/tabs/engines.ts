@@ -47,7 +47,8 @@ import { releaseProgramBusy, PROGRAM_ANCHOR, PROGRAM_OPS, ProgramView, handlePro
 import { confirmSetting, EnginesSettingsView, handleSettingOp, SettingPending, settingsView } from "./enginesSettings";
 import { realFiles } from "../../checks/kinds/bench";
 import { SpeedPending, speedChanged, speedConfirm, speedData, speedHandle, speedNothingRun, speedSection } from "./benchmarkSpeed";
-import { releaseLlamaBusy, LLAMA_ANCHOR, LLAMA_FOLDERS_CARD, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, llamaStatus, llamaStatusCard, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { releaseLlamaBusy, LLAMA_ANCHOR, LLAMA_FOLDERS_CARD, LLAMA_STATUS_ANCHOR, LLAMA_OLLAMA_ANCHOR, LLAMA_OPS, LlamaStatusCard, LlamaView, handleLlamaOp, inLlamaCard, isLlamaPending, isLlamaTag, llamaStatus, llamaStatusCard, llamaUseArgs, llamaView, releaseLlamaModel, runLlamaPending } from "./enginesLlamacpp";
+import { modelName } from "../../checks/kinds/bench";
 
 // ---- the view model sent to the screen -----------------------------------------------------------
 
@@ -273,7 +274,8 @@ export interface UpgradeCard {
 }
 
 /** The cards a download can be clicked in, so the only ones a "too old" block or its Update click may name. */
-export const DOWNLOAD_CARDS = ["upgrade", "models", "table", LLAMA_OLLAMA_ANCHOR] as const;
+// "top" is the "Translating with" line of Setup > Models: its download, model change and Undo report right there.
+export const DOWNLOAD_CARDS = ["upgrade", "models", "table", LLAMA_OLLAMA_ANCHOR, "top"] as const;
 export type DownloadCard = typeof DOWNLOAD_CARDS[number];
 
 /**
@@ -1397,25 +1399,32 @@ async function applyDefault(ctx: TabContext, tag: string): Promise<void> {
   // stepped context: a Stop on the first run then starts nothing after it, whoever calls this function.
   ctx = stepped(ctx);
   const row = rowOf(ctx, tag);
+  // The llama.cpp model is chosen through the engine's model setting and has no row in the Ollama model list.
+  const llama = isLlamaTag(tag);
   // A tag the status does not list is not a model on screen; the click still ends in a redraw.
-  if (!row) {
+  if (!row && !llama) {
     ctx.refresh();
     return;
   }
   // Captured before the run: afterwards the status names the new default, so Undo needs the old one now.
   const prev = engineData(ctx)?.cli.default;
-  const previousTag = prev && prev.tag && prev.tag.toLowerCase() !== row.tag.toLowerCase() ? prev.tag : null;
-  const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
   // Read before the run: the status may be read again while the default saves.
   const llamaInUse = !!llamaStatus(ctx)?.in_use;
+  const chosen = row ? row.tag : tag;
+  // Fix: with the llama.cpp model in use, Undo returned to the outranked Ollama default, not the model that translated.
+  const before = (llamaInUse ? llamaStatus(ctx)?.model : null) || prev?.tag || null;
+  const previousTag = before && before.toLowerCase() !== chosen.toLowerCase() ? before : null;
+  const previousVersion = previousTag ? versionLabel(ctx, previousTag) : null;
+  const version = row ? row.version : versionLabel(ctx, tag);
   // A notice or failure from an earlier change must not stand while this one saves.
   delete ctx.memory[DEFAULT_CHANGE];
   delete ctx.memory[LLAMA_KEPT];
   ctx.refresh();
-  const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version: row.version }), script: "translate",
-    args: ["engines", "make-default", row.tag, "--format", "json"], log: "always" });
-  // Fix: with the llama.cpp model in use the saved default was ignored by every translation.
-  await finishDefaultChange(ctx, outcome, llamaInUse, { version: row.version, previousTag, previousVersion, tag: row.tag });
+  const outcome = await ctx.run({ label: ctx.t("Making {version} the default", { version }), script: "translate",
+    args: llama ? llamaUseArgs(chosen) : ["engines", "make-default", chosen, "--format", "json"], log: "always" });
+  // Fix: with the llama.cpp model in use the saved default was ignored by every translation. Choosing the llama.cpp
+  // model has just written that setting itself, so it is not cleared again.
+  await finishDefaultChange(ctx, outcome, llamaInUse && !llama, { version, previousTag, previousVersion, tag: chosen });
   ctx.requestCheck("engines", "makeDefault");
   ctx.refresh();
 }
@@ -1617,7 +1626,9 @@ function defaultChangeView(ctx: TabContext): DefaultChange | null {
   // The default changed since to a third model (another window, the command line): Undo would overwrite that newer
   // change, so it is not offered. The previous tag still counts: the status read before the change may not have
   // been refreshed yet.
-  const now = engineData(ctx)?.cli.default?.tag?.toLowerCase();
+  // The model that translates: the llama.cpp one while the engine setting names it, else the default.
+  const llama = llamaStatus(ctx);
+  const now = (llama?.in_use ? llama.model : engineData(ctx)?.cli.default?.tag)?.toLowerCase();
   const current = !m.tag || !now || now === m.tag.toLowerCase() || now === m.previousTag?.toLowerCase();
   return {
     version: m.version,
@@ -1631,7 +1642,8 @@ function defaultChangeView(ctx: TabContext): DefaultChange | null {
 
 /** "Qwen 3.5, 9B" for a tag, from the newest status (the version is always said, owner ruling). */
 function versionLabel(ctx: TabContext, tag: string): string {
-  return rowOf(ctx, tag)?.version || tag;
+  // The llama.cpp model has no Ollama row; its name comes from its id.
+  return rowOf(ctx, tag)?.version || (isLlamaTag(tag) ? modelName(tag) : tag);
 }
 
 /**
@@ -2025,6 +2037,10 @@ export const controller: TabController = {
       case "download":
       case "makeDefault":
       case "undoDefault":
+        // A control of the "Translating with" line names its own card, so the run bar and notice open beside it.
+        if (str(args, "card") === "top") {
+          return "top";
+        }
         // A button of the larger model's card names its card, as Update Ollama does. Fix: the default or suggested
         // model's click was sent to the Models step or upgrade card, so the question opened away from the button.
         if (str(args, "card") === LLAMA_OLLAMA_ANCHOR) {

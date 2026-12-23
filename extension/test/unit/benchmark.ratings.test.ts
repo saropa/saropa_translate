@@ -386,7 +386,11 @@ describe("models page: a model row without a rating", () => {
     assert.ok(state.engine.models.length > 0, "the Engine view has model rows");
     const s = show(state);
     const text = s.screen.textContent;
-    assert.match(text, /Tick Compare on this row, then press Compare Models\./);
+    // The rows with a result show its rating; the ones left are not downloaded, so they are told to download first.
+    assert.doesNotMatch(text, /Tick Compare on this row/);
+    assert.match(text, /Download this model first, then compare it\./);
+    // Without results, a downloaded model that has a tick says to use it.
+    assert.match(show({ ...state, result: null }).screen.textContent, /Tick Compare on this row, then press Compare Models\./);
     assert.equal(s.buttons("Open Models").length, 0);
     assert.doesNotMatch(text, /Run Compare Models to get a rating/);
   });

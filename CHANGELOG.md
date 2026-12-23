@@ -54,11 +54,14 @@ Fixes the commit check that could stop every commit after an update. [log](https
 - Pressing **Add Results to Models** no longer removes the Undo of the previous import when nothing new is stored; only a new stored import replaces it.
 - `engines trial` without the go-ahead is now refused before it asks the model server anything, also when the models to compare are not named.
 - An open model on the Models tab no longer says "in use" twice.
+- The Models tab no longer says no other model is downloaded while others are, and a model that is not downloaded says to download it first instead of to tick Compare.
 
 ### Updated
 
 - The Models tab shows one collapsed section per model with its status, holding its downloads, fit check, rating, comparison result, license and actions.
 - Ratings show one line per language and call a full score "no broken output"; repeated counts and notes moved into closed details.
+- The Models tab starts with "Translating with" and the model's name, with a drop-down to change it and switch back; the model in use leads the list and is highlighted.
+- Everything about testing models is in one closed section, "Test for broken output", below the model list, and an unknown size is said inside the model's section only.
 
 ### Internal
 

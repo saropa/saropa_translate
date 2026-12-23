@@ -532,6 +532,7 @@ function view(ctx: TabContext): object {
     requests: sel.textsFrom === "sample" ? requestsNow(ctx, data, passes, memory.counted) : null,
     fullRequests: sel.textsFrom === "sample" ? sized(sel, "full", () => requestsNow(ctx, data, passesOf(ctx, data), memory.counted)) : null,
     previewSize: PREVIEW_SIZE,
+    using: usingView(ctx),
     previews: previewViews(ctx, inUseTag(enginesData(ctx))),
     quick: quickView(ctx, data.plans.full?.languages || []),
     runs: data.runs.map((r) => ({ name: r.name, started: r.started, size: r.size, rescored: r.rescored })),
@@ -543,6 +544,59 @@ function view(ctx: TabContext): object {
     openQuick: memory.openQuick || 0,
     note: memory.note || null,
   };
+}
+
+/**
+ * The "Translating with" line: the model a translation run really takes, and the models it can be changed to.
+ * The name is the tool's `hub_runner.model` (the engine's model setting, else the model table's choice, as
+ * hub.engines.settings.model_for reads them), never a benchmark result, the comparison reference or the automatic
+ * pick the model list calls the default: a run with nothing chosen is refused, so that is said instead.
+ */
+function usingView(ctx: TabContext): object {
+  const data = enginesData(ctx);
+  const cli = data?.cli;
+  if (!cli?.hub_runner) {
+    return { checking: true };
+  }
+  const llama = data?.llamacpp;
+  const nameOfTag = (tag: string) => cli.models.find((m) => m.tag.toLowerCase() === tag.toLowerCase())?.version
+    || (isLlamaTag(tag) ? modelName(tag) : tag);
+  const tag = llama?.in_use ? llama.model : cli.hub_runner.model;
+  // Downloaded models that can translate: the Ollama ones, then the llama.cpp one.
+  const tags = cli.models.filter((m) => m.installed === true).map((m) => m.tag)
+    .concat(llama ? [llama.model] : []);
+  const options = [...new Set(tags)].filter((t) => usable(factsNow(ctx, t))).map((t) => ({ tag: t, name: nameOfTag(t) }));
+  return {
+    checking: false,
+    tag: tag || null,
+    name: tag ? nameOfTag(tag) : null,
+    state: tag ? factsNow(ctx, tag).state : null,
+    options,
+    project: projectModels(ctx, cli, tag, nameOfTag),
+  };
+}
+
+/**
+ * What the open project translates with when its languages have a model of their own (Setup > Languages); null when
+ * it follows the default. The engine's model setting beats every language's choice, so none applies then.
+ */
+function projectModels(ctx: TabContext, cli: NonNullable<ReturnType<typeof enginesData>>["cli"], tag: string | null | undefined,
+  nameOfTag: (tag: string) => string): { project: string; languages: string; tag: string | null; model: string | null } | null {
+  const name = projectName(ctx);
+  if (!name || !cli || cli.hub_runner.engine_setting) {
+    return null;
+  }
+  const own = cli.locale_models || {};
+  // The settings file stores language codes lower case with a hyphen.
+  const all = projectLanguages(ctx).map((l) => ({ name: l.name || l.locale, tag: own[l.locale.toLowerCase().replace(/_/g, "-")] }));
+  const other = all.filter((l) => l.tag && l.tag.toLowerCase() !== String(tag || "").toLowerCase());
+  if (!other.length) {
+    return null;
+  }
+  // One other model for every language: that is the model the project uses, so the line names it.
+  const single = other.length === all.length && other.every((l) => l.tag === other[0].tag) ? other[0].tag! : null;
+  return { project: name, tag: single, model: nameOfTag(single || other[0].tag!),
+    languages: other.map((l) => `${l.name} (${nameOfTag(l.tag!)})`).join(", ") };
 }
 
 /** The check data a click works from; null before the first good check. */
