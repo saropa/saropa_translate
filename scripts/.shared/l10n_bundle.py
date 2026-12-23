@@ -6,12 +6,14 @@ running it leaves the file stale, and the extension test that compares them then
 for something the tool can repair. The generator only reads the sources and writes this one
 file: no network, model or translation.
 
-Used by ``build.py package`` (``commands/cmd_package.py``, so publish's package step too) before
-the extension tests, and by ``publish_flow``, which lists the bundle among the release files.
+Every run of the extension tests goes through ``refresh_and_report`` first: ``build.py package``
+(``commands/cmd_package.py``, so publish's package step too) and ``build.py test`` or ``full``
+(``commands/cmd_test.py``, so publish's "Tests only" too). Also used by ``publish_flow``, which lists the bundle among the release files.
 """
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 # Both paths are relative to the repo root; publish names the bundle to git with this text.
@@ -40,9 +42,20 @@ def refresh(extension: Path, node: str, env: dict[str, str]) -> tuple[str, str]:
     return f"{BUNDLE_REL} was out of date and has been refreshed from the texts in extension/src", ""
 
 
+def refresh_and_report(extension: Path, node: str, env: dict[str, str], step: str) -> bool:
+    """Refresh and print the one line (or the problem) under *step*'s name; False means stop the run."""
+    line, problem = refresh(extension, node, env)
+    if problem:
+        print(f"{step}: {problem}", file=sys.stderr, flush=True)
+        return False
+    # Unmarked and flushed, so a publish shows it on the terminal, ahead of the tests.
+    print(f"{step}: {line}", flush=True)
+    return True
+
+
 def _problem(extension: Path, detail: str) -> str:
     """What failed, why (the generator's own words) and how to fix it."""
-    return (f"could not regenerate {extension / 'l10n' / 'bundle.l10n.json'}, so nothing was packaged.\n"
+    return (f"could not regenerate {extension / 'l10n' / 'bundle.l10n.json'}, so the run stopped before any test.\n"
             f"Why: {detail}\n"
             f"Fix: correct the file named above (for a missing module, run npm ci in {extension}), "
             "then run again.")

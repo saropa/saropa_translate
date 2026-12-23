@@ -703,11 +703,8 @@ def main() -> int:
     # A leftover tool copy would take over from the checkout while the unit tests run.
     shutil.rmtree(TOOL, ignore_errors=True)
     # Fix: a stale generated bundle failed the tests below and stopped a release; it is rebuilt first.
-    line, problem = l10n_bundle.refresh(EXTENSION, node, env)
-    if problem:
-        print(f"package: {problem}", file=sys.stderr)
+    if not l10n_bundle.refresh_and_report(EXTENSION, node, env, "package"):
         return 1
-    print(f"package: {line}", flush=True)
     if _npm_test(npm, env):
         print("package: compile or unit tests failed", file=sys.stderr)
         return 1

@@ -3,7 +3,8 @@
 
 Runs unittest discovery over ``scripts/.shared/tests`` (repo tooling) and
 ``scripts/.shared/i18n/tests`` (translation pipeline), and the other suites of
-``suite_table``; the ``extension`` suite is ``npm test``. The i18n suite imports
+``suite_table``; the ``extension`` suite is ``npm test``, after
+its generated string bundle is refreshed (``l10n_bundle``). The i18n suite imports
 ``_isolation`` first in every file, which points the MT cache at a temporary
 folder and removes the owner go-ahead and target variables; this runner sets
 the same environment up front as a second layer, so a test added without the
@@ -66,6 +67,7 @@ SHARED = Path(__file__).resolve().parents[1]
 # second load does not stack duplicate path entries.
 if str(SHARED) not in sys.path:
     sys.path.insert(0, str(SHARED))
+import l10n_bundle  # noqa: E402 - refreshes the generated string bundle
 import machine_load  # noqa: E402 - why a run will be slow, with the fix
 import publish_log  # noqa: E402
 import suite_table  # noqa: E402
@@ -128,6 +130,10 @@ def main(argv: list[str]) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
+    # Before the output is redirected (the line belongs on a publish's terminal) and before the
+    # pass record's fingerprint is taken (a refresh after it would leave the pass unrecorded).
+    if not _refresh_bundle(names):
+        return 1
     quiet = publish_log.quiet()
     stream = sys.stdout
     # Fix: the children's reports are now printed by this process; a pipe or file on a
@@ -140,6 +146,21 @@ def main(argv: list[str]) -> int:
         # _run_suites directly and leave the repository's record alone.
         return _run_suites(names, stream if quiet else None, remember=True, force=force,
                            chosen=chosen)
+
+
+def _refresh_bundle(names: list[str]) -> bool:
+    """Regenerate the extension's string bundle when its suite will run; False means stop.
+
+    Fix: a stale bundle failed the extension test that compares it, so "Tests only" failed
+    on something the tool repairs. Without node or node_modules the suite is skipped with
+    its own reason, so there is nothing to refresh for.
+    """
+    node = shutil.which("node")
+    for name in names:
+        # Only an npm suite reads the bundle.
+        if name in NPM and node and (SUITES[name] / "node_modules").is_dir():
+            return l10n_bundle.refresh_and_report(SUITES[name], node, os.environ.copy(), "test")
+    return True
 
 
 def _test_env(cache: str) -> dict[str, str]:

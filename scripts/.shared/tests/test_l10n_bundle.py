@@ -23,6 +23,7 @@ from unittest import mock  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "commands"))
 import cmd_package  # noqa: E402
+import cmd_test  # noqa: E402
 import l10n_bundle  # noqa: E402
 import publish_flow as flow  # noqa: E402
 
@@ -113,6 +114,49 @@ class PackageStepTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(calls, ["refresh"])
         self.assertIn("could not regenerate", text)
+
+
+class TestStepTests(unittest.TestCase):
+    """``cmd_test.main`` (``build.py test``, publish's "Tests only"): refresh first, then the tests."""
+
+    def run_main(self, names, refreshed):
+        """main() on a temporary extension folder with the suites themselves faked."""
+        folder = tempfile.TemporaryDirectory(prefix="l10n_test_step_")
+        self.addCleanup(folder.cleanup)
+        extension = Path(folder.name)
+        (extension / "node_modules").mkdir()
+        calls = []
+        # Both fakes record into one list: the order is what is tested.
+        refresh = mock.Mock(side_effect=lambda *_a: calls.append("refresh") or refreshed)
+        suites = mock.Mock(side_effect=lambda *_a, **_k: calls.append("tests") or 0)
+        out = io.StringIO()
+        with mock.patch.dict(cmd_test.SUITES, {"extension": extension}), \
+                mock.patch.object(cmd_test.shutil, "which", return_value="node"), \
+                mock.patch.object(cmd_test.l10n_bundle, "refresh", refresh), \
+                mock.patch.object(cmd_test, "_run_suites", suites), \
+                mock.patch.object(cmd_test.test_select, "for_repo"), \
+                mock.patch.object(cmd_test.publish_log, "quiet", return_value=False), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = cmd_test.main(names)
+        return code, calls, out.getvalue()
+
+    def test_refreshes_once_before_testing(self):
+        """Every suite ("Tests only") or the extension alone: one refresh, then the tests."""
+        for names in ([], ["extension"]):
+            code, calls, text = self.run_main(names, ("bundle refreshed", ""))
+            self.assertEqual((code, calls), (0, ["refresh", "tests"]), names)
+            self.assertIn("test: bundle refreshed", text)
+
+    def test_failure_stops_before_any_test(self):
+        """A failed refresh runs no suite and says why."""
+        code, calls, text = self.run_main([], ("", "could not regenerate"))
+        self.assertEqual((code, calls), (1, ["refresh"]))
+        self.assertIn("test: could not regenerate", text)
+
+    def test_no_refresh_without_the_extension_suite(self):
+        """Publish's checks step leaves the extension out, so only its package step refreshes."""
+        _code, calls, _text = self.run_main(["hub"], ("x", ""))
+        self.assertEqual(calls, ["tests"])
 
 
 class ReleaseFileTests(unittest.TestCase):
