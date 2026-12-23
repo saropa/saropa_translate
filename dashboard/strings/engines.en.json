@@ -611,7 +611,7 @@
   "engines.line.ready": "Engine ready",
   "engines.line.open_engine": "Open Engine",
   "engines.line.problem": "The engine needs attention.",
-  "engines.rating.fix_here": "Tick Compare on this row, then press [Compare](here:bench-compare).",
+  "engines.rating.fix_here": "Tick Compare on this row, then press Compare.",
   "engines.rating.fix_card": "Tick Compare on one of this model's sizes below, then press Compare above.",
   "engines.rating.fix_open": "Run Compare Models to get a rating.",
   "engines.rating.open": "Open Compare Models"

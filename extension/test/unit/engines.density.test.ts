@@ -66,7 +66,17 @@ function load(variant: "engine" | "models" = "engine") {
   (win.SaropaKit as { setNow(f: () => number): void }).setNow(() => NOW);
   win.advance(0);
   if (variant === "models") {
-    (win.SaropaScreen as { register(tab: string, impl: unknown): void }).register("engines", (win.SaropaEnginesTab as { create(v: string): unknown }).create("models"));
+    type Impl = Record<string, (...args: unknown[]) => unknown>;
+    const impl = (win.SaropaEnginesTab as { create(v: string): Impl }).create("models");
+    // The Models screen hosts this view and hands it the row's Compare tick; without one the view takes itself
+    // to be on another page and adds an "Open Compare Models" button per unrated model, which Models never shows.
+    // The ticks themselves are the Models screen's controls, so none is drawn here.
+    const host = (ctx: unknown) => Object.create(ctx as object, { compareTick: { value: () => null } });
+    (win.SaropaScreen as { register(tab: string, impl: unknown): void }).register("engines", Object.assign({}, impl, {
+      mount: (node: unknown, ctx: unknown) => impl.mount(node, host(ctx)),
+      update: (state: unknown, ctx: unknown) => impl.update(state, host(ctx)),
+      frame: (frame: unknown, ctx: unknown) => impl.frame?.(frame, host(ctx)),
+    }));
   }
   const send = (msg: Record<string, unknown>) => { win.emit("message", JSON.parse(JSON.stringify(msg))); win.advance(20); };
   send({ type: "init", section: "setup", tabs: [{ id: "engines", label: "Engines", count: null }, { id: "settings", label: "Settings", count: null }],
