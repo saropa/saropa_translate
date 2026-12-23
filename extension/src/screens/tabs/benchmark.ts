@@ -1009,6 +1009,38 @@ function stepName(ctx: TabContext, index: number, total: number): string {
 }
 
 /**
+ * The runs of one confirmed compare, one per pass, in order; a failed or stopped run ends them. A function of its
+ * own because it can start more than one run, so it begins with stepped() like every such action (steps.ts); the
+ * caller's context is already stepped, so it is the same context and a Stop ends the whole click.
+ */
+async function runPasses(ctx: TabContext, passes: readonly string[][], base: string, current: Pass[]): Promise<{ ran: Compared; outcome: RunOutcome | null }> {
+  ctx = stepped(ctx);
+  const ran: Compared = { runs: [], passes: current, failed: false };
+  // Named first, so a Stop on one run lists the runs not yet done (steps.ts).
+  if (passes.length > 1) {
+    plan(ctx, passes.map((_p, i) => ({ id: `pass-${i}`, name: stepName(ctx, i, passes.length) })));
+  }
+  let outcome: RunOutcome | null = null;
+  for (const [index, args] of passes.entries()) {
+    // The first run keeps the usual folder name; a later run of the same click (another size of one model) adds a number.
+    const out = index === 0 ? base : `${base}_${index + 1}`;
+    outcome = await ctx.run({
+      label: ctx.t("Comparing models"), script: "translate", args: [...args, "--out", out, "--i-said-run-it"],
+      // The click on this bar is the owner's go-ahead, for this one process.
+      ownerGo: true, repeat: "confirm", log: "always",
+      ...(passes.length > 1 ? { item: { id: `pass-${index}`, name: stepName(ctx, index, passes.length) } } : {}),
+    });
+    ran.runs.push(path.basename(out));
+    // A failed or stopped run ends the click: the later runs would be compared with nothing.
+    if (!outcome.ok) {
+      ran.failed = true;
+      break;
+    }
+  }
+  return { ran, outcome };
+}
+
+/**
  * The Engine view for the model tools on this screen, or null when it cannot be built. A failure is logged and the compare
  * cards stay usable: one broken part must not take the whole tab's state down (the screen then draws no model tools, and
  * the log names why).
@@ -1359,28 +1391,7 @@ export function benchmarkController(files: BenchFiles, now: () => Date): TabCont
         const passes = pending.passes;
         // The contestants and sizes of each run, so the verdict card can name them once the results are read.
         const current = passesOf(ctx, data);
-        const ran: Compared = { runs: [], passes: current, failed: false };
-        // Named first, so a Stop on one run lists the runs not yet done (steps.ts).
-        if (passes.length > 1) {
-          plan(ctx, passes.map((_p, i) => ({ id: `pass-${i}`, name: stepName(ctx, i, passes.length) })));
-        }
-        let outcome: RunOutcome | null = null;
-        for (const [index, args] of passes.entries()) {
-          // The first run keeps the usual folder name; a later run of the same click (another size of one model) adds a number.
-          const out = index === 0 ? base : `${base}_${index + 1}`;
-          outcome = await ctx.run({
-            label: ctx.t("Comparing models"), script: "translate", args: [...args, "--out", out, "--i-said-run-it"],
-            // The click on this bar is the owner's go-ahead, for this one process.
-            ownerGo: true, repeat: "confirm", log: "always",
-            ...(passes.length > 1 ? { item: { id: `pass-${index}`, name: stepName(ctx, index, passes.length) } } : {}),
-          });
-          ran.runs.push(path.basename(out));
-          // A failed or stopped run ends the click: the later runs would be compared with nothing.
-          if (!outcome.ok) {
-            ran.failed = true;
-            break;
-          }
-        }
+        const { ran, outcome } = await runPasses(ctx, passes, base, current);
         // Only a compare that fixed a size gets a verdict card; any other keeps the results table alone.
         memoryOf(ctx).compared = passes.some((_p, i) => Object.keys(ran.passes[i]?.quants || {}).length) ? ran : undefined;
         // Show the newest folder again: the one this run wrote.

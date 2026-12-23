@@ -85,6 +85,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import l10n_bundle
 import publish_log
 import suite_table
 from i18n import term_color
@@ -114,9 +115,11 @@ VSCE = EXTENSION / "node_modules" / "@vscode" / "vsce" / "vsce"
 # The branch a release is cut from; publishing from any other branch is refused.
 RELEASE_BRANCH = "main"
 REMOTE = "origin"
+# The generated string bundle: the package step refreshes it, so the release commit must take it.
+L10N_BUNDLE = REPO / l10n_bundle.BUNDLE_REL
 # Files the release commit holds; committed by explicit path, never "git add -A".
 # The generated extension/CHANGELOG.md is git-ignored, so it is not one of them.
-RELEASE_FILES = (PACKAGE_JSON, PACKAGE_LOCK, ROOT_CHANGELOG)
+RELEASE_FILES = (PACKAGE_JSON, PACKAGE_LOCK, ROOT_CHANGELOG, L10N_BUNDLE)
 
 # Other variable names that hold a secret (an engine key, an npm token); masked in the same way.
 _SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|API_KEY|_KEY|_PAT$", re.IGNORECASE)
@@ -976,12 +979,16 @@ NON_RELEASE_FOLDERS = ("bugs/", "plans/", "research/", "reports/")
 
 
 def harmless_dirty_path(path: str) -> bool:
-    """True for a changed path that cannot alter the release: the changelog or a notes folder.
+    """True for a changed path that does not stop a release: the changelog, the generated bundle or notes.
 
     CHANGELOG.md is the one release file the owner edits by hand before a run (the entries
-    become the release notes); the release commit names it, so its edits are expected.
+    become the release notes); the release commit names it, so its edits are expected. The string
+    bundle is rewritten by the package step and committed too, so one left changed by a dry run
+    or a blocked run must not stop the next.
     """
-    return path == ROOT_CHANGELOG.relative_to(REPO).as_posix() or path.startswith(NON_RELEASE_FOLDERS)
+    # The two release files that change outside the version step.
+    expected = (ROOT_CHANGELOG.relative_to(REPO).as_posix(), l10n_bundle.BUNDLE_REL)
+    return path in expected or path.startswith(NON_RELEASE_FOLDERS)
 
 
 def check_clean(plan: Plan) -> list[str]:
@@ -1003,7 +1010,7 @@ def check_clean(plan: Plan) -> list[str]:
     if harmless:
         _note(plan, f"{len(harmless)} uncommitted change(s) are not part of any release and do not stop it: "
                     + ", ".join(sorted({p for _s, paths in harmless for p in paths}))
-                    + " (CHANGELOG.md edits join the release commit)")
+                    + " (CHANGELOG.md and string bundle edits join the release commit)")
     # Shown as "XY new (from old)" so a rename reads plainly without git's arrow syntax.
     plan.dirty = [f"{status} {paths[0]}" + (f" (from {paths[1]})" if len(paths) > 1 else "")
                   for status, paths in entries]

@@ -38,6 +38,10 @@ runs the real check or step again; Ignore goes on and is listed in the summary
 answer is Abort. Without a console a full run aborts at the first failure; a
 dry run records each failure as ignored and goes on, so it reports them all.
 
+The package step first regenerates the extension's string bundle
+(``extension/l10n/bundle.l10n.json``, a generated file, in a dry run too); the
+release commit takes it.
+
 Without a release package (the package step failed and was ignored, or this
 version's .vsix is missing) the uploads, commit and push, tag and GitHub
 release are BLOCKED: no question and no Ignore gets around it. Fix the package
@@ -317,6 +321,9 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
                 return []
             changed[:] = flow.apply_version(plan)
             print("  updated: " + ", ".join(changed))
+            # Not written here: the package step may refresh it, and the commit must then take it.
+            if (flow.REPO / flow.l10n_bundle.BUNDLE_REL).is_file():
+                changed.append(flow.l10n_bundle.BUNDLE_REL)
             return []
         run.step("version and changelog", version_step,
                  fix="fix CHANGELOG.md or package.json as the message says, then press R",

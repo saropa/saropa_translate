@@ -417,6 +417,7 @@ class OutputLocationTests(unittest.TestCase):
                                      build_service=mock.Mock(return_value=None),
                                      verify_vsix=mock.Mock(return_value=start)), \
                     mock.patch.object(cmd_package.shutil, "which", side_effect=lambda n: None if n in missing else "tool"), \
+                    mock.patch.object(cmd_package.l10n_bundle, "refresh", return_value=("current", "")), \
                     mock.patch("sys.stdout", new_callable=io.StringIO) as out, \
                     mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                 code = cmd_package.main()

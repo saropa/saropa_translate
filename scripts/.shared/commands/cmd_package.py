@@ -4,8 +4,8 @@
 Run (from the repo root):
     py -3 scripts/build.py package
 
-Steps: remove ``extension/out`` (no stale compiled file can ship), ``npm test``
-(compile and unit tests), ``npm run bundle`` (esbuild writes the one shipped file,
+Steps: remove ``extension/out`` (no stale compiled file can ship), regenerate
+``extension/l10n/bundle.l10n.json`` (``l10n_bundle``), ``npm test`` (compile and unit tests), ``npm run bundle`` (esbuild writes the one shipped file,
 ``out/extension.js``, that package.json ``main`` names), copy the root LICENSE next to the manifest and the
 Python tool (git-tracked files of ``scripts/`` and ``dashboard/``, plus the
 benchmark test set) into ``extension/tool`` for the duration of the packaging,
@@ -52,6 +52,7 @@ if str(REPO / "scripts" / ".shared") not in sys.path:
     sys.path.append(str(REPO / "scripts" / ".shared"))
 
 import data_paths  # noqa: E402 - needs the path entry above
+import l10n_bundle  # noqa: E402 - refreshes the generated string bundle
 import publish_log  # noqa: E402 - the publish's quiet test mode
 import test_parallel  # noqa: E402 - find_dart, the canonical SDK path
 import test_select  # noqa: E402 - which test files cover what changed
@@ -701,6 +702,12 @@ def main() -> int:
     shutil.rmtree(EXTENSION / "out", ignore_errors=True)
     # A leftover tool copy would take over from the checkout while the unit tests run.
     shutil.rmtree(TOOL, ignore_errors=True)
+    # Fix: a stale generated bundle failed the tests below and stopped a release; it is rebuilt first.
+    line, problem = l10n_bundle.refresh(EXTENSION, node, env)
+    if problem:
+        print(f"package: {problem}", file=sys.stderr)
+        return 1
+    print(f"package: {line}", flush=True)
     if _npm_test(npm, env):
         print("package: compile or unit tests failed", file=sys.stderr)
         return 1

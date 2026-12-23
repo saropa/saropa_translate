@@ -936,7 +936,9 @@ class EntryPromptTests(unittest.TestCase):
                 mock.patch.object(flow, "github_release", return_value=True), _quiet():
             self.assertEqual(self.entry.full(None, False), 0)
         flow.apply_version.assert_not_called()  # type: ignore[attr-defined]
-        self.assertEqual(seen["changed"], ["extension/package.json", "extension/package-lock.json", "CHANGELOG.md"])
+        # The generated string bundle is a release file too: the package step may have refreshed it.
+        self.assertEqual(seen["changed"], ["extension/package.json", "extension/package-lock.json", "CHANGELOG.md",
+                                           "extension/l10n/bundle.l10n.json"])
 
     def test_version_retry_rechecks_the_tag(self):
         """Fix (review): Retry of the version check that changes the version runs the tag check again."""

@@ -131,6 +131,16 @@ class EntryGateTests(unittest.TestCase):
             self.assertEqual(fake.called, name != "publish_open_vsx", name)
         self.assertNotIn("BLOCKED", out)
 
+    def test_release_commit_takes_the_string_bundle(self):
+        """The generated bundle the package step may refresh is named to the commit with the version files."""
+        self.package_passes = True
+        bundle = self.entry.flow.REPO / self.entry.flow.l10n_bundle.BUNDLE_REL
+        bundle.parent.mkdir(parents=True)
+        bundle.write_text("{}", encoding="utf-8")
+        code, out = self._run(self.entry.full)
+        self.assertEqual(code, 0, out)
+        self.assertIn(self.entry.flow.l10n_bundle.BUNDLE_REL, self.public["commit_and_push"].call_args.args[1])
+
     def test_retry_never_sends_a_missing_file(self):
         """The .vsix vanishing during an upload: Retry and Ignore never run an upload or commit without it."""
         self.package_passes = True

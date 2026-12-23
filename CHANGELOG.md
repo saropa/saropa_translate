@@ -209,6 +209,8 @@ The model tests have one name each: **Compare Models**, **Compare with** (the mo
 
 ### Internal
 
+- The package step (`build.py package`, so publish too) regenerates the extension's English string bundle before its tests and says whether it was current or refreshed; publish commits it with the release files, so a stale bundle no longer stops a release.
+- The runs of one Compare Models confirm moved into their own `stepped()` function, which the multi-step guard test requires; behavior is unchanged.
 - The pre-commit hook and `build.py check` now run the fast static guards that used to fail only at publish (direct catalog write, drive path in shipped code, literal language list, report text, command and README tables, config resources, settings fixture, contract fixtures, CHANGELOG text) through `scripts/.shared/hooks/static_guards.py`; a failure with a mechanical fix (README table, config resource, settings fixture, contract fixture name) is repaired, re-checked and staged by path, with a backup and `--undo`.
 - The style guard now expects the row rule to use the foreground color and toolbar hover (not the link color), and style guide 5.2 documents the quiet button tier and the links-versus-quiet-buttons rules.
 - Engine trials queued in the background helper no longer fail with `unrecognized arguments: --i-said-run-it`; the flag now goes only to the two commands that declare it (Compare Models and the speed test), and a test parses every job kind's arguments with the real command parser.
