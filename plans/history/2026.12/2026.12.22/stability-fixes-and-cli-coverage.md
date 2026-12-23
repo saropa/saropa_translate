@@ -133,3 +133,22 @@ Evidence level: root causes marked "verified" were reproduced or read from artif
 
 `contract.test.js` produced no assertion results, so the bundle strings it misses are unverified here. Running it needs `typescript` installed in `extension/node_modules`, which was not done.
 
+## Review of Try {count} Texts and the merged model tests (2026-12-23)
+
+The review traced commits 02fa860e, d57871ea, be420f3b, aa3d655b, bf367c11, 3240a644 and 06dd36a4. Each defect below shipped in 0.14.0 and is listed under 0.14.1 in the changelog.
+
+Fixed, worst first:
+
+- `run --per-language N` sent released held texts on top of the N. `translate/runner.py` now counts them against the language's cap.
+- A try refused by the graphics card lock printed a partial document with every language "stopped", which replaced the earlier result on screen. `cli/try.py` writes the first partial line only inside the lock.
+- "Compare with" at 100 texts in one language asked and reported 100 and sent the 60 the sample set holds. The engine status now carries `trial_rows`, and the screen caps the count with it.
+- The "stopped" row of a try result gave no next step. The sentence now names the Try button.
+- English messages named screens under Setup that are under This PC.
+
+Found and not changed: pressing Add Results to Models when nothing is new removes the Undo line of the earlier import. The behavior predates the reviewed commits.
+
+Checked with no defect found: a try writes no project file, memory, parked, levels or provenance data; the go-ahead gate and the daemon job environment are unchanged; `run` without `--per-language` is unchanged; an Add Results import never replaces a record, so Undo has only added records to remove.
+
+Tests run, by file: `test_try_texts`, `test_engine_run`, `test_engines_commands`, `test_engines_upgrade`, `test_daemon_logging`, `test_held_reasons`, `test_plural_number_hardening`, `test_daemon_child_args`, `test_guard`, the extension unit files covering the changed screens and strings, and `build.py check`.
+
+Unverified: no model, translation or speed run was made; the refusal of `run`, `engines trial` and the benchmark commands without the go-ahead was checked by reading the code, not from a shell; no screen was opened in VS Code; the extension was compiled with another checkout's compiler, which reports unresolved `typescript` and `@vscode/test-electron` in three test files and still emits them.

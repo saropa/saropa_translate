@@ -510,7 +510,7 @@ def _choose_folder(args, root: Path) -> int:
                 _common.err(t("llamacpp.folder.not_saved", detail=str(exc)))
                 return _common.FAILED
         result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.llamacpp_folder",
-                                              "value": args.set, "reason": "chosen on Setup > Engine"}, root)
+                                              "value": args.set, "reason": "chosen on This PC > Engine"}, root)
         if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
             _common.err(t("llamacpp.folder.not_saved", detail="; ".join(result.problems)))
             return _common.FAILED
@@ -558,7 +558,7 @@ def _choose_quant(args, root: Path) -> int:
             return _common.USAGE
         value = quant.quant
     result = settings_store.apply_change({"scope": "shared", "path": "shared.engine.llamacpp_quant", "value": value,
-                                          "reason": "chosen on Setup > Engine"}, root)
+                                          "reason": "chosen on This PC > Models"}, root)
     if result.status not in (settings_store.APPLIED, settings_store.UNCHANGED):
         _common.err(t("llamacpp.quant.not_saved", detail="; ".join(result.problems)))
         return _common.FAILED

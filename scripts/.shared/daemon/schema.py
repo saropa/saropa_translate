@@ -305,7 +305,7 @@ def agent_refusal(names: Iterable[str], *, helper: bool = True) -> str:
     del names  # Not shown: a variable name means nothing to a person (style guide 7.15).
     if helper:
         return ("The background helper cannot run this job: it was started from an AI agent session, which may not run "
-                "translation. Press Stop Background Helper in Setup > Settings, then start the job again.")
+                "translation. Press Stop Background Helper in This PC > Background Helper, then start the job again.")
     return ("The job was not queued: it came from an AI agent session, which may not queue translation. "
             "Queue it from VS Code or from your own terminal instead.")
 

@@ -307,7 +307,7 @@ def execute(plan: Plan, client, out: Path, meta: dict, sampler_factory, *, memor
     pulled = {m.get("name"): m for m in client.models()}
     if plan.model not in pulled:
         raise ModelNotPulled(plan.model,
-                             f"{plan.model} is not downloaded (the test never downloads); get it in Setup > Engine")
+                             f"{plan.model} is not downloaded (the test never downloads); get it in This PC > Models")
     # Another client's model means the card is in use (a translation run, for one): wait, never unload it.
     probes = [admission.other_models_probe(client.ps)]
     if memory_query is not None:

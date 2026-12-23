@@ -152,6 +152,8 @@ export interface CliStatus {
     strings?: number; ran_at?: string }>;
   /** The languages a model comparison translates when none are picked (absent from an older tool). */
   trial_locales?: string[];
+  /** How many sample texts a comparison picks from; 0 or absent when unknown. */
+  trial_rows?: number;
   digest_check: { proven?: boolean; note?: string };
   ollama_commands?: { platform: string; download_url: string; install: CliCommand; update: CliCommand; start: CliCommand };
   ollama_install?: { executable: string | null; install_dir: string | null };

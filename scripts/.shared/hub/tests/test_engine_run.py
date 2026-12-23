@@ -106,6 +106,20 @@ class PlanTests(_ProjectCase):
         with self.assertRaises(SystemExit):
             self.cli("--per-language", "1", "--limit", "1", "--dry-run")
 
+    def test_released_held_texts_stay_under_the_per_language_cap(self):
+        """Held texts sent after all never take a language past --per-language; a language with room still does."""
+        held = self.plan(locales=["de", "fr"]).items
+        plan = self.plan(locales=["de"], per_language=1)
+        # Every text of both languages is put on hold, as a park of another build of the model would.
+        plan.held = [{"key": work.key, "locale": work.locale} for work in held]
+        plan.held_work = [(work, "sha256:old") for work in held]
+        released = runner.release_held(plan, "fake-model:9b", "fake-model:9b", "sha256:new")
+        # German has its one planned text already; French had none and gets exactly one.
+        self.assertEqual([work.locale for work in released], ["fr"])
+        self.assertEqual(len(plan.held), len(held) - 1)
+        # A second release (another model load) finds no room left either.
+        self.assertEqual(runner.release_held(plan, "fake-model:9b", "fake-model:9b", "sha256:new"), [])
+
     def test_rule_locales_skipped(self):
         """English variants made by rules never reach a model."""
         plan = self.plan(locales=["de"], skip_locales=["de"])

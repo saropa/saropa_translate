@@ -1259,7 +1259,7 @@ def _ensure_ready() -> tuple[bool, str]:
                 causes.report("ollama_too_old", detail=refusal, model=_model_tag())
                 return False, (
                     f"Ollama is too old for {_model_tag()} ({refusal}). Update Ollama "
-                    "(Setup > Engine > Update Ollama, or translate.py engines ollama "
+                    "(This PC > Engine > Update Ollama, or translate.py engines ollama "
                     "update), then run again"
                 )
             return False, f"`ollama pull {_model_tag()}` exited {returncode}"

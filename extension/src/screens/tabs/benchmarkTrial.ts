@@ -165,9 +165,17 @@ function trialLocaleArgs(ctx: TabContext): string[] | null {
   return same || !chosen.length ? null : chosen;
 }
 
-/** Sample texts each model really translates: the size split evenly over the languages (the tool's own rule). */
-function trialTexts(size: number, languages: number): number {
-  return languages ? Math.max(1, Math.floor(size / languages)) * languages : size;
+/**
+ * Sample texts each model really translates: the size split evenly over the languages (the tool's own rule).
+ * No language gets more than the *rows* the sample set holds (0: unknown). Fix (review): 100 texts in one
+ * language asked "on 100 texts" and sent the set's 60.
+ */
+function trialTexts(size: number, languages: number, rows = 0): number {
+  if (!languages) {
+    return size;
+  }
+  const each = Math.max(1, Math.floor(size / languages));
+  return (rows ? Math.min(each, rows) : each) * languages;
 }
 
 /** The size chosen for "Compare with". */
@@ -351,7 +359,7 @@ export async function trialConfirm(pending: TrialPending, ctx: TabContext): Prom
     // The tool compares with the model table's default; a llama.cpp one in use is named, since only this screen knows it.
     const llamaUsed = installed.find((m) => m.inUse && isLlamaTag(m.tag));
     const old = llamaUsed ? ["--old", llamaUsed.tag] : [];
-    const count = trialTexts(pending.size, (pending.locales || trialLocales(ctx).standard).length);
+    const count = trialTexts(pending.size, (pending.locales || trialLocales(ctx).standard).length, enginesData(ctx)?.cli?.trial_rows);
     const outcome = await ctx.run({ label: ctx.t("Comparing {version} on {count} texts", { version: model.name, count }),
       script: "translate", args: ["engines", "trial", ...old, "--new", model.tag, "--size", String(pending.size),
         ...(pending.locales || []).flatMap((locale) => ["--locale", locale]), "--format", "json"],
@@ -482,7 +490,7 @@ export async function trialHandle(op: string, args: unknown, ctx: TabContext): P
       }
       const current = list.find((m) => m.inUse)?.name || enginesData(ctx)?.cli?.default?.row?.version || ctx.t("the model in use");
       const locales = trialLocaleArgs(ctx);
-      const count = trialTexts(trialSize(ctx), (locales || trialLocales(ctx).standard).length);
+      const count = trialTexts(trialSize(ctx), (locales || trialLocales(ctx).standard).length, enginesData(ctx)?.cli?.trial_rows);
       ctx.askConfirm({
         text: ctx.t("Compare {version} with {current} on {count} texts? This runs both on this PC; nothing is saved to any project.",
           { version: pick.name, current, count }),

@@ -220,12 +220,12 @@ class JobRunLogTests(HelperRig):
         cause = self.svc.queue.get(job_id).cause
         # No variable name is shown; the step is a button on the screen, and the sentence names where it is.
         self.assertNotIn("CLAUDECODE", cause)
-        self.assertIn("Stop Background Helper in Setup > Settings", cause)
+        self.assertIn("Stop Background Helper in This PC > Background Helper", cause)
 
 
 # The two refusal sentences, word for word; extension/src/pageGate.ts agentRefusalText returns the same two.
 HELPER_REFUSAL = ("The background helper cannot run this job: it was started from an AI agent session, which may not run "
-                  "translation. Press Stop Background Helper in Setup > Settings, then start the job again.")
+                  "translation. Press Stop Background Helper in This PC > Background Helper, then start the job again.")
 TERMINAL_REFUSAL = ("The job was not queued: it came from an AI agent session, which may not queue translation. "
                     "Queue it from VS Code or from your own terminal instead.")
 

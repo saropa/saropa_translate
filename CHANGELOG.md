@@ -42,6 +42,11 @@ Fixes the commit check that could stop every commit after an update. [log](https
 ### Fixed
 
 - The commit check no longer stops every commit because it reads an old record of where the tool is: an out-of-date check is rewritten when the extension starts, records naming removed files are skipped, the Finish card shows **Repair Commit Check**, and a refused commit names the record it read and the repair command.
+- `run --per-language N` no longer sends more than N texts in a language: texts held from an earlier run and sent after all now count against the cap, so a run without `--preview` writes no more than was asked for.
+- A **Try** refused because another run holds the graphics card no longer replaces the earlier result with every language marked as stopped.
+- **Compare with** the model in use now asks and counts with the number of sample texts really sent: one language gets 60 texts at most, not 100.
+- A language cut off by a stopped Try now says how to run it again.
+- Messages that named screens under Setup now name the real ones under This PC (Engine, Models, PC Settings, Background Helper, Projects), and their links open them.
 
 ---
 

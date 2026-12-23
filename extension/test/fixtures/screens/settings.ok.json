@@ -230,7 +230,7 @@
         "place": "settings",
         "developer": false,
         "label": "Checked projects",
-        "about": "Every project the tool knows about. Background runs and their order are set on [Setup > Projects](tab:projects); changes are allowed on each project's own Languages page."
+        "about": "Every project the tool knows about. Background runs and their order are set on [This PC > Projects](tab:projects); changes are allowed on each project's own Languages page."
       },
       {
         "id": "engine_tuning",
@@ -2783,7 +2783,7 @@
         "set_scope": null,
         "set_path": null,
         "label": "Pinned model",
-        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on [Setup > Engine](tab:engines) until it is removed.",
+        "about": "A model fixed for this PC from outside the tool. It replaces the model chosen on [This PC > Models](tab:benchmark) until it is removed.",
         "read_only_reason": "Set in the PC's environment variables. The tool never changes them."
       },
       {

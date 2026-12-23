@@ -212,6 +212,13 @@ describe("Try {count} Texts: the card", () => {
     });
   }
 
+  it("a language cut off by a stop says what to do about it", () => {
+    const state = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "tabs", "translate.json"), "utf8"));
+    const cut = { ...VIEW, result: { ...VIEW.result, rows: [{ ...row("de", "problems", { reason: "stopped" }), next: "none" }] } };
+    const s = show("translate", { ...state, tryTexts: cut });
+    assert.ok(s.screen.textContent.includes("Stopped before this language finished. Press the Try button above to run it again."));
+  });
+
   it("stays on Models when the comparison data could not be read", () => {
     const s = show("benchmark", { status: "failed", failure: { line: "Broken.", log: null, logRef: null, cause: null }, tryTexts: VIEW });
     assert.ok(s.screen.textContent.includes("Try 10 Texts"));
