@@ -64,6 +64,7 @@ Shows the active translation model and picker at the top of a folded Models tab,
 
 ### Internal
 
+- Fixed three failing publish tests: `audit` no longer crashes on a report without a project list, and two tests now match the two-ask English-copy rule and the free-memory model pick.
 - Validator memo (`hub/validate/memo.py`): `FullMemo` stores both hard and soft findings in a `full` table alongside `hard`, flushes every 20,000 rows or 5 seconds with a 64 MB SQLite page cache so random-hash inserts avoid disk read storms, refreshes cached context keys on `brand_list.generation` or after 1 second (`test_validate_memo.py`), and archives the verified package-step report for `engines.density`, `engines.screen` and `style.guards` (`b097cb53`).
 - Tests now prove that a Try leaves the project, cache folder, measured model sizes, default settings folder and rating store unchanged on pass, fail, refused load and stop, and that `run`, `run --preview`, `engines trial` (with or without model tags), `bench_run` and `bench_speed` are refused without the go-ahead before contacting any model server.
 

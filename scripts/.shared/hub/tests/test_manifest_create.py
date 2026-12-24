@@ -374,8 +374,9 @@ class RunCreateTests(_RunCase):
 
     def test_parked_strings_create_no_file(self):
         """Every string fails its checks: nothing passed, so no file is created."""
+        # An empty answer: an English copy of a short string is accepted after two asks, so "echo" would pass.
         with contextlib.redirect_stdout(io.StringIO()):
-            run_cli.run_models(self.plan(), es.resolve({}), _LoadingBackend(["echo"]), "run-create-2")
+            run_cli.run_models(self.plan(), es.resolve({}), _LoadingBackend(["empty"]), "run-create-2")
         self.assertFalse(self.fr.exists())
 
     def test_dry_run_lists_files_and_writes_nothing(self):

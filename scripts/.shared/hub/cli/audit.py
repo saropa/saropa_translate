@@ -111,7 +111,7 @@ def emit(doc: dict, args, root: Path) -> Path | None:
     out = _target_paths().redirect_output(out)
     _audit.c5.write(out, doc)
     # Under --json the caller learns where the audit file is (an absolute path) without parsing the summary text.
-    envelope.add_data(file=str(Path(out).resolve()), projects=[p["name"] for p in doc["projects"]])
+    envelope.add_data(file=str(Path(out).resolve()), projects=[p["name"] for p in doc.get("projects", [])])
     return out
 
 

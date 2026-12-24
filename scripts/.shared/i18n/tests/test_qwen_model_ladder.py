@@ -78,8 +78,9 @@ class TestRegistryDerivedPick(unittest.TestCase):
     def test_vram_tiers_pick_latest_generation_largest_fit(self) -> None:
         # One VRAM value per tier: the newest line with a fit (qwen3.5), its largest version that fits.
         # Below 3 GB nothing fits: the smallest.
+        # A 6 GB card gives 4b: the desktop share and load headroom leave less than 9b needs.
         for vram, expected in ((24.0, "qwen3.5:9b"), (12.0, "qwen3.5:9b"), (8.0, "qwen3.5:9b"),
-                               (6.0, "qwen3.5:9b"), (4.0, "qwen3.5:4b"), (2.0, "qwen3.5:4b")):
+                               (6.0, "qwen3.5:4b"), (4.0, "qwen3.5:4b"), (2.0, "qwen3.5:4b")):
             with self.subTest(vram=vram):
                 (tag, *_rest), probe = _select(vram)
                 self.assertEqual(tag, expected)
