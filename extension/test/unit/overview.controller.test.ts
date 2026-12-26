@@ -1029,11 +1029,12 @@ describe("overview actions", () => {
 });
 
 /** The usual results with a Review check that says writes are not allowed. */
-function notApproved(exportFolder = path.join(FOLDER, "reports")): Partial<Record<CheckKind, CheckResult>> {
+function notApproved(readOnly = false): Partial<Record<CheckKind, CheckResult>> {
   const unsaved = { ...fixture<ProjectConfig>("project-config.unsaved.json"), save_preview:
     fixture<ProjectConfig["save_preview"]>("project-config-save.preview.json") };
   return { ...results(), projconf: passed("projconf", unsaved),
-    review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) };
+    review: passed("review", { approval: { approved: false, name: "my_app", ...(readOnly ? { protected: true } : {}) },
+      exportFolder: path.join(FOLDER, "reports") }) };
 }
 
 describe("overview and the project's write approval", () => {
@@ -1159,13 +1160,19 @@ describe("overview and the project's write approval", () => {
 
   // UI guide 7.11: translating can never write a read-only project, so no control on this tab offers it.
   it("read-only offers no Translate anywhere on the tab", async () => {
-    const checks = notApproved(path.resolve("tool_reports"));
+    const checks = notApproved(true);
     const state = stateOf(checks);
     assert.notEqual(state.primary?.kind, "translate_missing");
     assert.ok(state.languages.every((r) => !r.menu.includes("translate_missing")));
     assert.ok(state.cards.filter((c) => c.id === "finish").every((c) => c.blocked));
     // A click drawn earlier opens nothing.
+    const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(checks);
+    // A token-less Allow Changes click answers with the read-only sentence as a neutral line, not a warning.
+    const stale = fakeCtx(checks, { memory });
+    await controllerWith(stale.rec).handle("approveProject", null, stale.ctx);
+    const line = stateOf(checks, { memory }).approvalResult!;
+    assert.deepEqual([line.level, line.line], ["neutral", "Saropa Translate never changes this project."]);
     await controllerWith(rec).handle("translateLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length, 0);
     // Not yet allowed is different: Translate stays, since the Translate tab asks for the approval.
@@ -1173,7 +1180,7 @@ describe("overview and the project's write approval", () => {
   });
 
   it("read-only has nothing to allow", async () => {
-    const checks = notApproved(path.resolve("tool_reports"));
+    const checks = notApproved(true);
     assert.equal(stateOf(checks).approval, "read_only");
     const { ctx, rec } = fakeCtx(checks);
     await controllerWith(rec).handle("approveProject", null, ctx);

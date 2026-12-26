@@ -2143,7 +2143,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
           // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
           // button's one-click token does. The screen sends the op only when it had no token (the
           // folder is not known yet), so the line says why instead of the button looking dead.
-          setResult(ctx, "approval", { level: "attention", line: approvalOpLine(ctx) });
+          // A read-only project's sentence has nothing to clear it, so it is neutral (style guide 7.11).
+          setResult(ctx, "approval", { level: approvalState(ctx) === "read_only" ? "neutral" : "attention", line: approvalOpLine(ctx) });
           return;
         case "checkAll":
           await checkAll(ctx);

@@ -172,14 +172,18 @@ const visible = (el: FakeElement) => {
 };
 const ops = (posted: Record<string, unknown>[]) => posted.filter((m) => m.type === "op");
 
+/** The approval answer of a project that is not approved; read-only when the tool says it never writes it. */
+function readOnlyOr(readOnly: boolean): Record<string, unknown> {
+  return { approved: false, name: "my_app", ...(readOnly ? { protected: true } : {}) };
+}
+
 describe("overview screen", () => {
   // Changes not allowed: no write is offered; Allow Changes sits only in the cards it blocks (plan 5.1, item 4).
   // W9: the Repairs needed card is drawn on Problems; Overview's headline left with its tab.
   it("offers Allow Changes only in the held cards while the project may not be written", () => {
-    for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
-      const readOnly = !exportFolder.startsWith(FOLDER);
+    for (const readOnly of [false, true]) {
       const l = load();
-      l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) }));
+      l.tab(state({ review: passed("review", { approval: readOnlyOr(readOnly) }) }));
       const primaries = blueButtons(l.panel).filter((el) => visible(el));
       // The approval never takes a primary place: the held card's button is secondary.
       assert.deepEqual(primaries.map((b) => b.textContent.trim()), []);
@@ -232,10 +236,9 @@ describe("overview screen", () => {
   // UI guide 7.11: the Save bar and the settings section are yellow while changes are not allowed; each
   // carries Allow Changes itself (read-only: neutral with the reason, no button).
   it("gives the Save bar and the held settings their own Allow Changes, neutral when read-only", () => {
-    for (const exportFolder of [path.join(FOLDER, "reports"), path.resolve("tool_reports")]) {
-      const readOnly = !exportFolder.startsWith(FOLDER);
+    for (const readOnly of [false, true]) {
       const l = load();
-      l.tab(state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }),
+      l.tab(state({ review: passed("review", { approval: readOnlyOr(readOnly) }),
         projconf: passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
           save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } }) }));
       const bar = one(l.panel, "ov-save");
@@ -490,7 +493,7 @@ describe("overview screen", () => {
   // UI guide 7.11: a read-only project has nothing to press, so its rows are neutral and say what to do while closed.
   it("shows a read-only project's rows neutral with the edit-by-hand sentence on the closed row", () => {
     const l = load();
-    const s = state({ review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) });
+    const s = state({ review: passed("review", { approval: readOnlyOr(true) }) });
     assert.equal(s.level, "neutral");
     l.tab(s);
     const de = byClass(l.panel, "ov-row").find((r) => r.getAttribute("data-locale") === "de")!;

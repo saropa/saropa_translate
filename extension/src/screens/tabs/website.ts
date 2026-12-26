@@ -298,7 +298,10 @@ async function runCard(ctx: TabContext, card: ActionCard, apply: boolean, update
   // The blocked write never reaches the tool: the card says what to do, so the click is not silent.
   const blocked = apply ? approvalState(ctx) : "ok_or_unknown";
   if (blocked !== "ok_or_unknown") {
-    mem.results[card] = failedResult(card, false, new Date().toISOString(), null, approvalRefusal(ctx, blocked), null);
+    mem.results[card] = {
+      ...failedResult(card, false, new Date().toISOString(), null, approvalRefusal(ctx, blocked), null),
+      // The read-only sentence is drawn without a failure mark: nothing can clear it.
+      ...(blocked === "read_only" ? { neutral: true as const } : {}) };
     ctx.refresh();
     return;
   }
@@ -561,7 +564,10 @@ export const controller: TabController = {
         }
         const blocked = approvalState(ctx);
         if (blocked !== "ok_or_unknown") {
-          mem.results[card] = failedResult(card, false, new Date().toISOString(), null, approvalRefusal(ctx, blocked), null);
+          mem.results[card] = {
+            ...failedResult(card, false, new Date().toISOString(), null, approvalRefusal(ctx, blocked), null),
+            // The read-only sentence is drawn without a failure mark: nothing can clear it.
+            ...(blocked === "read_only" ? { neutral: true as const } : {}) };
           ctx.refresh();
           return;
         }

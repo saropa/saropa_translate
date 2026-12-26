@@ -74,9 +74,9 @@ function facts(spec: [string, string, number][], over: Partial<TranslateFacts> =
     regionalError: null, flutter: true, manifest: { stale: true, differences: ["templateKeys", "de"] }, manifestError: null, ...over };
 }
 
-/** A Review check result: whether writes are allowed, and where an export would go. */
-function reviewOf(approved: boolean | null, exportFolder = path.join(FOLDER, "reports")) {
-  return { approval: { approved, name: "my_app" }, exportFolder };
+/** A Review check result: whether writes are allowed, and whether the tool says it never writes the project. */
+function reviewOf(approved: boolean | null, readOnly = false) {
+  return { approval: { approved, name: "my_app", ...(readOnly ? { protected: true } : {}) }, exportFolder: path.join(FOLDER, "reports") };
 }
 
 /** The project's step list (after-run-steps.v1) with the given steps; none by default. */
@@ -263,7 +263,7 @@ describe("translate and the project's write approval", () => {
   });
 
   it("read-only is named as such, and an unknown approval runs as before", async () => {
-    const readOnly = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")) });
+    const readOnly = await rig({ review: () => reviewOf(false, true) });
     assert.equal(readOnly.state().approval, "read_only");
     await readOnly.op("approveProject");
     assert.ok(!readOnly.state().confirm);
@@ -1741,7 +1741,7 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   });
 
   it("a read-only project shows every note as neutral information with no button", async () => {
-    const r = await rig({ review: () => reviewOf(false, "D:/elsewhere/reports"), facts: () => withVarieties({ outdated_adapted: 2,
+    const r = await rig({ review: () => reviewOf(false, true), facts: () => withVarieties({ outdated_adapted: 2,
       waiting_for_base: { base_not_translated: 1 } }) });
     assert.equal(r.state().approval, "read_only");
     const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
@@ -1827,7 +1827,7 @@ describe("translate: handover walk fixes", () => {
   });
 
   it("the sidebar asks for no attention when nothing can clear it", async () => {
-    const rows = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")) });
+    const rows = await rig({ review: () => reviewOf(false, true) });
     const ctx = { translation: true, memory: {}, check: (k: string) => rows.scheduler.get(k as CheckKind), project: { name: "proj", folder: FOLDER } };
     assert.equal(controller.level!(ctx as never), null);
     assert.equal(controller.level!({ ...ctx, translation: false } as never), null);
@@ -1942,7 +1942,7 @@ describe("translate blocked steps", () => {
     const r = await rig({ review: () => reviewOf(false) });
     const last = r.state().steps.at(-1)!;
     assert.deepEqual([last.id, last.state, last.fix!.act, last.fix!.token], ["approval", "blocked", "allow", r.state().approvalSwitch!.token]);
-    const readOnly = await rig({ review: () => reviewOf(false, path.resolve("tool_reports")), engines: engines({ running: false }) });
+    const readOnly = await rig({ review: () => reviewOf(false, true), engines: engines({ running: false }) });
     assert.deepEqual(readOnly.state().steps, []);
     const off = await rig({ translation: false, engines: engines({ running: false }) });
     assert.deepEqual(off.state().steps, []);
