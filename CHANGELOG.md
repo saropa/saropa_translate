@@ -48,6 +48,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
+- After Remove protection, the result and Undo stay in the section that was clicked, and a project still covered by a second added folder says it is still read-only and names that folder.
 - Regional versions made by rules (English spelling variants, and es, fr, pt varieties with a base chosen) are no longer counted as texts to translate or offered to a model; they are written by themselves after translation runs and when the English texts change, with Undo, and their rows say so
 - Background helper: regional English (en-GB, en-AU and the like) is now made by spelling rules with no model instead of being given to the job and set aside, and texts a finished job set aside no longer queue the same job again
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty

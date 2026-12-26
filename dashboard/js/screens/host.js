@@ -306,15 +306,44 @@
     }
   }
 
-  // Per tab, the position of the section whose Remove protection was clicked.
+  // Per tab, the identities of the section whose Remove protection was clicked, innermost first. Identities, not a
+  // position: the recheck can reorder, add or drop sections before the outcome is drawn.
   const unprotectAt = {};
+
+  /** The fold ids and anchors around the clicked node; its sections are opened so the outcome is not hidden. */
+  function sectionKeys(node, panel) {
+    const keys = [];
+    for (let at = node; at && at !== panel; at = at.parentNode) {
+      ["data-fold", "data-anchor"].forEach(function (attr) {
+        const value = at.getAttribute && at.getAttribute(attr);
+        if (value) { keys.push({ attr: attr, value: value }); }
+      });
+      // Remembered as open, as a click would: a section that opens only while read-only would close over the line.
+      if (at.saropaSection) { at.saropaSection.open(); }
+    }
+    return keys;
+  }
+
+  /** The element under node that carries the identity, or null. */
+  function findSection(node, key) {
+    const kids = node.children || [];
+    for (let i = 0; i < kids.length; i += 1) {
+      if (kids[i].getAttribute && kids[i].getAttribute(key.attr) === key.value) { return kids[i]; }
+      const deeper = findSection(kids[i], key);
+      if (deeper) { return deeper; }
+    }
+    return null;
+  }
 
   /** Draw the outcome of Remove protection, with Undo, in the clicked section (UI errors rule). */
   function drawUnprotect(tab, view, ctx, panel) {
     Array.prototype.slice.call(panel.querySelectorAll(".kit-unprotect")).forEach(function (n) { n.remove(); });
     if (!view) { return; }
     const el = kit.el;
-    const card = panel.children[unprotectAt[tab]] || panel.children[0] || panel;
+    // The innermost section still drawn; with none left the tab itself takes the line, never another section.
+    let card = null;
+    (unprotectAt[tab] || []).some(function (key) { card = findSection(panel, key); return Boolean(card); });
+    card = card || panel;
     card.appendChild(el("div", { class: "kit-undo kit-unprotect", role: "status" }, [
       el("p", { class: "kit-undo-text" }, [el("span", { text: view.text })]),
       view.undo ? el("div", { class: "kit-actions" }, [kit.button({ label: view.undo, kind: "secondary",
@@ -333,9 +362,7 @@
       // The tool's reason behind the read-only sentence, set before the tab draws it.
       kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy, function (event) {
         // Note which section of the tab was clicked: the sentence goes away, its outcome must appear there.
-        let at = event.target;
-        while (at.parentNode && at.parentNode !== panel) { at = at.parentNode; }
-        unprotectAt[tab] = Array.prototype.indexOf.call(panel.children, at);
+        unprotectAt[tab] = sectionKeys(event.target, panel);
         ctx.op("unprotectFolder");
       });
       impl.update(states[tab], ctx);

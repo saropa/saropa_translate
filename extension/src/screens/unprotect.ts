@@ -27,7 +27,19 @@ const MEMORY = "unprotect";
 
 /** The line of this tab, or null when the person has not used the button. */
 export function protectionLine(ctx: TabContext): ProtectionLine | null {
-  return (ctx.memory[MEMORY] as Held | undefined)?.line ?? null;
+  const held = ctx.memory[MEMORY] as Held | undefined;
+  if (!held) {
+    return null;
+  }
+  // A second added folder can cover the project. Worked out on every draw, because only the recheck after the
+  // click names it; until then the tool still names the removed folder, which is not "still protected".
+  const other = protectedFolderOf(ctx);
+  if (other && held.line.tone === "ok" && held.removed.length && !held.removed.some((f) => norm(f) === norm(other))) {
+    return { tone: "neutral", undo: held.line.undo, text: ctx.t(
+      "Protection removed from {folder}. This project is still read-only because {other} is also protected. To change it, press Remove protection beside that reason.",
+      { folder: held.removed.join(", "), other }) };
+  }
+  return held.line;
 }
 
 /** Case, slashes and a trailing separator differ on Windows for one folder. */

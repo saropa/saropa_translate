@@ -993,6 +993,7 @@
   "Proposed by {client} at {time}": "Proposed by {client} at {time}",
   "Protect This Folder": "Protect This Folder",
   "Protection removed from {folder}.": "Protection removed from {folder}.",
+  "Protection removed from {folder}. This project is still read-only because {other} is also protected. To change it, press Remove protection beside that reason.": "Protection removed from {folder}. This project is still read-only because {other} is also protected. To change it, press Remove protection beside that reason.",
   "Protection was not removed. {reason} Try again, or remove the folder in {link}.": "Protection was not removed. {reason} Try again, or remove the folder in {link}.",
   "Put back 1 text as it was before that run? A backup of the current text is kept.": "Put back 1 text as it was before that run? A backup of the current text is kept.",
   "Put back the old text of 1 text? The new text is kept in the backup.": "Put back the old text of 1 text? The new text is kept in the backup.",
