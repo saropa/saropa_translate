@@ -722,7 +722,8 @@ function repairsView(ctx: TabContext): ProblemsState["repairs"] {
   cards = cards.map((c) => ({ ...c, split }));
   // No card, no token: the approval key is shared, so a token is issued only where a card can draw its button.
   const sw = cards.length ? approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow })) : null;
-  return { cards, confirmFor: m.confirmFor ?? null, busy: !!m.busy, approval: approvalState(ctx), approvalSwitch: sw, app };
+  return { cards, confirmFor: m.confirmFor ?? null, // No tab-wide lock: a click while another action waits joins the Activity queue.
+    busy: false, approval: approvalState(ctx), approvalSwitch: sw, app };
 }
 
 /** True only when the newest project check finished and lists no broken text. */

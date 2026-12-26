@@ -1316,12 +1316,7 @@ async function runPending(p: Pending, ctx: TabContext): Promise<void> {
       // The start is the one shared handler every screen's Start Ollama button runs (ollamaStart.ts), so the
       // command, its label and the check after it cannot drift apart between here and the in-place buttons.
       if (p.step === "start") {
-        const started = await startOllama(ctx);
-        // Fix: confirmed while another Setup run was under way, the start was refused with no line at all.
-        if (started.reason === "busy") {
-          ctx.refuseFix?.(startOllamaKey(ENGINES_OLLAMA_ANCHOR));
-          ctx.refresh();
-        }
+        await startOllama(ctx);
         return;
       }
       const labels = { install: t("Installing Ollama"), update: t("Updating Ollama") };

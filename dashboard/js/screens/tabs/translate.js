@@ -68,7 +68,10 @@
     ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]);
   }
 
-  /** True while any run of this screen is under way. */
+  /**
+   * True while a run of this screen is under way. For what the screen SAYS about a run only: no control waits for it,
+   * since a click during a run joins the Activity queue (owner ruling: no screen has its own run lane).
+   */
   function busy() {
     const frame = ctx.frame();
     return Boolean(frame && frame.run && frame.run.phase === "running");
@@ -200,6 +203,7 @@
     // at once (style guide 7.9); the rest open a place and answer by opening it.
     const node = kit.button({ label: t("translate.ready.fix." + fix.act), kind: "secondary", busyOnClick: fix.act === "recheck", onClick: readyFixClick(fix) });
     // Read once here is enough: the caller remakes the button whenever the run state flips (see the readyFix key).
+    // Restarting the helper ends the job it runs, so this one button does wait.
     if (fix.act === "restart_helper") { node.disabled = busy(); }
     return node;
   }
@@ -220,7 +224,7 @@
         // Fix (review): the header's Restart Background Helper stayed pressable during a run, where it ends the run; it is
         // disabled then, with the reason as its tooltip. The header is redrawn on every state, so this stays live.
         return { text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix),
-          busyOnClick: item.fix.act === "recheck", disabled: restart && busy(), title: restart && busy() ? t("translate.go.busy") : null };
+          busyOnClick: item.fix.act === "recheck", disabled: restart && busy(), title: restart && busy() ? t("translate.ready.fix.restart_busy") : null };
       });
     // Sentences without a button (a held graphics card) still say what to do, in the header.
     // Fix (review): only an attention line was listed, so a problem with no fix button drew a red mark on the closed
@@ -257,7 +261,7 @@
       const words = b.querySelectorAll("span.btn-label")[0];
       if (!words || words.textContent !== label) { return; }
       b.disabled = off;
-      if (off) { b.setAttribute("title", t("translate.go.busy")); } else { b.removeAttribute("title"); }
+      if (off) { b.setAttribute("title", t("translate.ready.fix.restart_busy")); } else { b.removeAttribute("title"); }
     });
   }
 
@@ -283,7 +287,7 @@
     const label = stepFixLabel(fix);
     // A one-click token (Start Ollama, Use, Download, Allow Changes): sent as a confirm from a person's click only.
     if (fix.token) {
-      const node = kit.button({ label: label, kind: kind, busyOnClick: true, disabled: busy() || Boolean(fix.busy),
+      const node = kit.button({ label: label, kind: kind, busyOnClick: true, disabled: Boolean(fix.busy),
         onClick: function (event) { kit.tokenClick(event, fix.token, ctx.confirm); } });
       // Named on the node, so the run bar can tell this card already shows the same button (frame.hideTwin).
       node.dataset.token = fix.token;
@@ -301,7 +305,7 @@
     const node = kit.button({ label: label, kind: kind, busyOnClick: fix.act === "recheck", onClick: open });
     // Allow Changes without a token still answers (the op says why nothing changed), but not during a run.
     if (fix.act === "allow") {
-      node.disabled = busy();
+      node.disabled = false;
       view.stepButtons.push({ node: node, off: false });
     }
     return node;
@@ -440,7 +444,7 @@
     // the hand-over, so the note is never a state without its fix.
     view.focusNote.replaceChildren();
     // Kept for pickPrimary: once the handed-over language is done, this button is the tab's next step.
-    view.allButton = focus ? kit.button({ label: t("translate.lang.all"), kind: "secondary", busyOnClick: false, disabled: busy(),
+    view.allButton = focus ? kit.button({ label: t("translate.lang.all"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.op("allLanguages"); } }) : null;
     kit.append(view.focusNote, focus ? [el("span", { text: t("translate.lang.focus_note", { language: focus.name }) }),
       view.allButton] : []);
@@ -651,7 +655,7 @@
     // W3: while the steps hold the approval, Allow Changes is one numbered step there, never a second button here.
     if (approvalInSteps()) { return null; }
     // The switch's click sends its one-click token as a confirm: one click allows or disallows.
-    const line = kit.approvalLine({ state: state.approval, primary: true, disabled: busy(),
+    const line = kit.approvalLine({ state: state.approval, primary: true,
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject"); } });
     // Only Allow Changes is the tab's chosen button; Disallow Changes never takes the focus first.
@@ -670,7 +674,7 @@
    * work; it is the gray secondary button now, and blue only as the first unmet step of the Translate steps.
    */
   function cardAllow() {
-    const button = kit.allowButton({ state: state.approval, primary: false, disabled: busy(),
+    const button = kit.allowButton({ state: state.approval, primary: false,
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
       onAllow: function () { ctx.op("approveProject"); } });
     if (button) { button.classList.add("btn-secondary"); }
@@ -717,7 +721,6 @@
   /** Why the Translate button is off, or null when it may be clicked. */
   function blockedReason() {
     if (!state.translation) { return "translate.go.off"; }
-    if (busy()) { return "translate.go.busy"; }
     // A link of the Translate path that would make the click fail (the environment still marked as an AI agent session,
     // an unreadable project list): the button says so in place, with the fix under it (drawActions).
     if (readyBlock()) { return "translate.go.not_ready"; }
@@ -809,11 +812,10 @@
     if (where) {
       // Fix (review): the pointer replaced the whole line, so a Translate button disabled for another reason (the
       // translation is off, an engine problem, nothing chosen) lost the sentence that says why and what to do. The
-      // reason stays and the pointer follows it. "Another run is under way" is the one reason the pointer replaces:
-      // that run is the one the sidebar shows, and the pointer says where.
+      // reason stays and the pointer follows it.
       // Fix (second review): a click that started nothing (start.note, the host's sentence) was overwritten by the
       // pointer while a run was paused, so that click had no visible outcome. Its note stays and the pointer follows.
-      const said = blocked && blocked !== "translate.go.busy" ? t(blocked) : !blocked && start && start.note ? start.note : "";
+      const said = blocked ? t(blocked) : !blocked && start && start.note ? start.note : "";
       line = said ? said + " " + where : where;
     }
     view.goLine.textContent = line;
@@ -851,14 +853,14 @@
 
   /**
    * The preview list under the actions. Drawn from a new state only (style guide 7.16): a progress frame only locks or
-   * unlocks its boxes in place (lockPreview), so a run's ticks never rebuild the list or move the page.
+   * redraws nothing for a run, so a run's ticks never rebuild the list or move the page.
    */
   function drawPreview() {
     view.preview.replaceChildren();
     if (state.preview.open) {
       const rows = state.preview.rows.map(function (r) {
         // A box per text: ticked texts are the only ones the next run translates (in every ticked language).
-        const box = el("input", { type: "checkbox", class: "translate-pick", disabled: busy(),
+        const box = el("input", { type: "checkbox", class: "translate-pick",
           "aria-label": t("translate.preview.pick", { text: r.english || r.text }) });
         box.checked = Boolean(r.picked);
         kit.listen(box, "change", "translate drawPreview: box change", function () {
@@ -882,27 +884,17 @@
     }
   }
 
-  /** A run starting or ending locks or unlocks the preview's boxes without drawing the list again. */
-  function lockPreview() {
-    Array.prototype.forEach.call(view.preview.querySelectorAll("input.translate-pick"), function (box) { box.disabled = busy(); });
-  }
-
   /**
    * "Try {count} Texts" beside Preview Texts. Redrawn only when its data or the lock changed, so an open list of
    * texts and the keyboard's place survive the frame's progress updates.
    */
   function drawTry() {
-    const signature = JSON.stringify([state.tryTexts, busy()]);
+    const signature = JSON.stringify([state.tryTexts]);
     if (view.trySignature === signature) { return; }
     view.trySignature = signature;
-    const card = root.SaropaTryTexts.card(state.tryTexts, ctx, busy(), "translate");
+    const card = root.SaropaTryTexts.card(state.tryTexts, ctx, false, "translate");
     view.tryTexts.replaceChildren();
     if (card) { view.tryTexts.appendChild(card); }
-  }
-
-  /** Hold or free the card's run controls as a run starts or ends, without rebuilding it (style guide 7.16). */
-  function lockTry() {
-    Array.prototype.forEach.call(view.tryTexts.querySelectorAll(".try-lock"), function (node) { node.disabled = busy(); });
   }
 
   /** The sentence of a finished run. */
@@ -1204,7 +1196,7 @@
         // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
         folderPreview(r, folder),
         el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
-          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
+          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
       ]);
     });
     if (!r.locales.length && r.found && r.found.length) {
@@ -1218,7 +1210,7 @@
         el("p", { class: "kit-muted", text: t("translate.regional.about") }),
         covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
         covered.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add_found"), kind: "secondary",
-          busyOnClick: false, disabled: busy() || Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null
+          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null
       ].concat(looseBlocks, [
         loose.length ? el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") }) : null,
         loose.length && note && note.level === "problem" ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
@@ -1255,12 +1247,12 @@
       view.regionalOffNow = !ticked.length || Boolean(write && write.busy);
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "secondary",
-        disabled: busy() || view.regionalOffNow,
+        disabled: view.regionalOffNow,
         onClick: write ? function (event) { kit.tokenClick(event, write.token, ctx.confirm); } : function () { ctx.op("regional"); } });
     }
     // One tick per regional language, only when there is a choice to make.
     const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
-      const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0, disabled: busy(),
+      const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0,
         "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
       kit.listen(box, "change", "translate drawRegional: box change", function () {
         // Fix: a refused tick must not stay ticked or cleared (see drawPreview).
@@ -1287,7 +1279,7 @@
     // Adapt with the Model: offered only when a language has its adapt switch on; its click asks first.
     // Fix: when a note already offered Adapt with the Model, the card showed the same button a second time.
     const adapt = state.varieties && state.varieties.adapt && !writeBlocked() && state.translation && !varietyNotes.adapt
-      ? kit.button({ label: t("translate.variety.fix.adapt"), busyOnClick: true, disabled: busy(), onClick: function () { ctx.op("adapt"); } }) : null;
+      ? kit.button({ label: t("translate.variety.fix.adapt"), busyOnClick: true, onClick: function () { ctx.op("adapt"); } }) : null;
     // Neutral here means the project is never changed; without its own word the mark reads "Not tested".
     view.regional.appendChild(card("regional", other ? t("translate.variety.title") : t("translate.regional.title"), level,
       level === "neutral" ? t("translate.read_only_word") : undefined, [
@@ -1363,7 +1355,7 @@
       const buttons = n.fixes.map(function (f) {
         if (f.fix === "adapt") { offersAdapt = true; }
         // Remake and Replace With Rules carry a one-click token (plan 9.8: they run on the click, with Undo).
-        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: !f.token, disabled: busy(),
+        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: !f.token,
           onClick: f.token ? function (event) { kit.tokenClick(event, f.token, ctx.confirm); }
             : function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); } });
       });
@@ -1487,7 +1479,7 @@
       el("p", { class: "kit-muted", text: t(canPick ? "translate.list.missing_fix" : "translate.list.missing_restore") }),
       logPath(error.log),
       el("div", { class: "kit-actions" }, [
-        canPick ? kit.button({ label: t("translate.list.choose_english"), kind: "secondary", disabled: busy(),
+        canPick ? kit.button({ label: t("translate.list.choose_english"), kind: "secondary",
           onClick: function () { ctx.op("manifestTemplate"); } }) : null,
         countAgain(),
         error.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
@@ -1522,7 +1514,7 @@
       // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
       view.listOffNow = Boolean(update && update.busy);
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      view.listButton = kit.button({ label: t("translate.list.button"), kind: "secondary", disabled: busy() || view.listOffNow,
+      view.listButton = kit.button({ label: t("translate.list.button"), kind: "secondary", disabled: view.listOffNow,
         onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); } });
     }
     // Fix (UI plan 4.4c, item 21): the rows said "Found automatically" where the path belongs, behind a closed
@@ -1535,12 +1527,12 @@
       return el("p", { class: "set-row translate-place" }, [el("span", { text: label }),
         shown ? el("code", { class: "kit-path", text: shown }) : null,
         !value ? el("span", { class: "kit-muted", text: t(shown ? "translate.list.place.found" : "translate.list.place.auto") }) : null,
-        place.canPick ? kit.button({ label: t(change), kind: "secondary", disabled: busy(), onClick: function () { ctx.op(op); } }) : null]);
+        place.canPick ? kit.button({ label: t(change), kind: "secondary", onClick: function () { ctx.op(op); } }) : null]);
     };
     const choose = el("div", { class: "translate-places" }, [
       placeRow(t("translate.list.place.folder"), place.folder, found.folder, "manifestFolder", "translate.list.place.change_folder"),
       placeRow(t("translate.list.place.template"), place.template, found.template, "manifestTemplate", "translate.list.place.change_file"),
-      chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), kind: "secondary", disabled: busy(),
+      chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), kind: "secondary",
         onClick: function () { ctx.op("manifestReset"); } })) : null]);
     // The list is the next step only when nothing waits to be translated or written to regional files.
     const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
@@ -1570,7 +1562,7 @@
   /** One of the holding card's two buttons: its click sends the one-click token; it waits while any run goes. */
   function holdingButton(spec, key) {
     const off = Boolean(spec.busy);
-    const button = kit.button({ label: t(key), kind: "secondary", disabled: busy() || off,
+    const button = kit.button({ label: t(key), kind: "secondary", disabled: off,
       onClick: function (event) { kit.tokenClick(event, spec.token, ctx.confirm); } });
     // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
     view.holdingButtons.push({ node: button, off: off });
@@ -2165,20 +2157,17 @@
       // enabled during a run (a click ends the run) or still disabled after it. A progress frame never rebuilds a list
       // (style guide 7.16), so the buttons are switched in place.
       syncReadyRestart();
-      lockPreview();
-      lockTry();
       // The per-language rows and Open Last Log follow the run's progress.
       drawPanelLive();
       // Fix (review): this frame update re-enabled Allow Changes while its own click was still being
       // acted on (approvalSwitch.busy), so a second click could be sent; the button waits for both.
-      if (view.approvalButton) { view.approvalButton.disabled = busy() || approvalWaiting(); }
+      if (view.approvalButton) { view.approvalButton.disabled = approvalWaiting(); }
       // The draw's own reasons stay (nothing ticked, its click still acted on): the run bar only adds one.
-      if (view.regionalButton) { view.regionalButton.disabled = busy() || view.regionalOffNow; }
-      if (view.listButton) { view.listButton.disabled = busy() || view.listOffNow; }
-      if (view.allButton) { view.allButton.disabled = busy(); }
+      if (view.regionalButton) { view.regionalButton.disabled = view.regionalOffNow; }
+      if (view.listButton) { view.listButton.disabled = view.listOffNow; }
       // W3: a step's fix waits while any run of this screen goes, and keeps waiting while its own click is acted on.
-      view.stepButtons.forEach(function (b) { b.node.disabled = busy() || b.off; });
-      view.holdingButtons.forEach(function (b) { b.node.disabled = busy() || b.off; });
+      view.stepButtons.forEach(function (b) { b.node.disabled = b.off; });
+      view.holdingButtons.forEach(function (b) { b.node.disabled = b.off; });
       // A run paused or resumed while the question is open changes what the question must say.
       drawConfirm();
       pickPrimary();

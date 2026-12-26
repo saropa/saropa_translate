@@ -309,17 +309,12 @@ describe("translate screen states", () => {
     assert.ok(live().includes("Started: Translating 114 texts"), live().join(" | "));
   });
 
-  // Review fix: after a Resume, or a redo started from Review, the tab's list of running languages is empty. The line
-  // said "Another run is under way on this screen." while the page drew no bar; it keys on the frame's run now.
+  // A resumed run or a Review redo has no running languages on the tab; the frame's run is what points to Activity.
   it("a resumed translation run (no running languages on the tab) still points to Activity", () => {
     const l = show("running", { running: null });
     assert.match(l.panel.textContent, /Its progress, Pause and Stop are on Activity/);
-    assert.doesNotMatch(l.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
-    // A run the page itself draws (not pausable: a preview) keeps the busy reason.
-    const other = show("running", { running: null });
-    const run = { ...json(path.join(STATES, "running", "frame.json")).run, pausable: false };
-    other.send({ type: "frame", frame: { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run } });
-    assert.match(other.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
+    // Owner ruling: a run under way never holds the Translate button, the next one joins the Activity queue.
+    assert.ok(!button(l.panel, "Translate 114 Texts").disabled);
   });
 
   // Review fix: the early return for a run drawn by the sidebar skipped the screen reader's "started" announcement.

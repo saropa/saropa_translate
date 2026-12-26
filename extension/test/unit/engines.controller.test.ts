@@ -785,17 +785,6 @@ describe("engines actions", () => {
     assert.ok(controller.controls.some((c) => c.fn === "engines.ollama"));
   });
 
-  // Confirmed while another Setup run is under way, Start Ollama used to vanish without a line.
-  it("a Start Ollama refused by a busy screen is said in the Ollama step", async () => {
-    const refused: string[] = [];
-    const ctx = { t, tab: "engines", project: null, dev: false, translation: true, option: () => false, check: () => null,
-      requestCheck: () => undefined, refresh: () => undefined, memory: {}, ref: () => "r", clicked: true,
-      run: async () => ({ ok: false, code: null, reason: "busy", json: null, log: null, summary: "busy" }),
-      confirmData: () => ({ kind: "ollama", step: "start" }), askConfirm: () => "c",
-      refuseFix: (key: string) => { refused.push(key); } } as unknown as TabContext;
-    await controller.confirm!("c", ctx);
-    assert.deepEqual(refused, ["startOllama:ollama"]);
-  });
 
   it("the tab count and level follow the open steps", () => {
     assert.equal(controller.count(context("current").ctx), null);

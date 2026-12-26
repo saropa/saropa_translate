@@ -209,8 +209,6 @@ export interface TabContext {
   oneClickStatus?(key: string): { busy: boolean; stale: boolean };
   /** Why the last click on an in-place fix (Start Ollama) started nothing; undefined when there is nothing to say. */
   fixNote?(key: string): string | undefined;
-  /** Say under the button of `key` that its start was refused because this screen has a run under way. */
-  refuseFix?(key: string): void;
   /**
    * The Run Again button of a card's blocked run (screens/runAgain.ts), once Ollama answers again; no
    * anchor: the tab's newest. Undefined while it is not offered (or its question is already open).

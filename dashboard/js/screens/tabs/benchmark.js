@@ -16,7 +16,7 @@
  *   3. one closed "Advanced" section with everything else.
  *
  * A question, a run bar, an error and the line a click leaves all appear in the card or row of that button.
- * Text goes in with textContent only (kit.el). While a question is open or a run is under way the choices are
+ * Text goes in with textContent only (kit.el). While a question is open the choices are
  * locked, so what was counted is what runs.
  */
 (function (root) {
@@ -408,9 +408,9 @@
     return last.models.filter(function (m) { return m.tag && String(m.tag).toLowerCase() === low; })[0] || null;
   }
 
-  /** True while a question is open or a run is under way, so the Compare ticks are locked like the other choices. */
+  /** True while a question is open, so the Compare ticks are locked like the other choices. A run never locks them. */
   function lockedNow() {
-    return Boolean(last && last.confirm) || (outerCtx ? running(outerCtx) : false);
+    return Boolean(last && last.confirm);
   }
 
   /**
@@ -659,12 +659,6 @@
         if (c.getAttribute("data-key") === key) { c.focus(); }
       });
     }
-  }
-
-  /** True while a run of this screen is under way. */
-  function running(ctx) {
-    const frame = ctx.frame();
-    return Boolean(frame && frame.run && frame.run.phase === "running");
   }
 
   /** The texts, the language, the models, Compare Models and "Compare with". */
@@ -1436,7 +1430,7 @@
     if (inner && state.engine) { inner.update(Object.assign({}, state.engine, { confirm: state.confirm || null }), innerCtx); }
     if (!parts) { build(); }
     // Choices stay locked while a question is open or a run works, so the counted request is the run one.
-    const locked = Boolean(state.confirm) || running(ctx);
+    const locked = Boolean(state.confirm);
     // "Try {count} Texts" does not depend on the comparison's data, so it is drawn in every state. Fix: a failed check
     // of that data hid the card.
     parts.tryTexts.hidden = !state.tryTexts;

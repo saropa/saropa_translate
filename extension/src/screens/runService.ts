@@ -5,9 +5,11 @@
  * Rules it enforces:
  *   - the owner go-ahead reaches the child only when the request says ownerGo AND came from a confirm
  *     click (pageGate.childEnvFor), for that one child; every other child has it removed;
- *   - one run per screen at a time; a second start on the same screen is refused with a reason;
- *   - one model run at a time in the window (isModelRun; UX redesign W6), from any screen, and none while the
- *     background helper translates the open project: a second is refused, never queued, with Show It (model_busy);
+ *   - a clicked model run or project write joins the background helper's line (the Activity queue), so no screen
+ *     has a lane of its own: a click while something runs is queued behind it, never refused; reads run at once
+ *     beside anything;
+ *   - without the helper (it could not start), this window's own project writes run one after another, and a second
+ *     model run is refused with Show It (model_busy), since two models would share one graphics card;
  *   - writesProject pauses the file watch during the run and starts one project check at its end
  *     (plan 4A.4), so the run's own writes do not trigger a storm of checks;
  *   - no terminal, no output panel: the output goes to <project>\reports\<stamp>_saropa_translate.log
@@ -353,7 +355,7 @@ export interface RunQueue {
 
 /** The job kinds a screen's click puts in the helper's line (daemon/schema.py CHILD_KINDS). */
 export type QueueKind = "translate" | "redo" | "compare" | "speed_test" | "trial" | "meaning_check" | "download_model"
-  | "remove_model" | "install_engine" | "after_run";
+  | "remove_model" | "install_engine" | "after_run" | "adapt" | "change";
 
 /**
  * The helper job kind of a run a person clicks, or null for a run that stays in this window (Activity plan Steps 5 to
@@ -385,6 +387,10 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
   if (!isModelRun(request)) {
     return null;
   }
+  // Regional texts adapted by the model: a model run like any other, so it waits its turn in the line.
+  if (command === "variants") {
+    return "adapt";
+  }
   if (isRedoRun(request)) {
     return "redo";
   }
@@ -408,6 +414,31 @@ export function queueKind(request: Pick<RunRequest, "script" | "args">): QueueKi
     default:
       return null;
   }
+}
+
+/** The helper's bounds on a job's command (daemon/schema.py MAX_ARGS, MAX_ARG). */
+const MAX_JOB_ARGS = 200;
+const MAX_JOB_ARG = 4096;
+
+/**
+ * True when *request* writes the project's files and can travel as a helper job ("change"): every such run joins the
+ * Activity queue, so it never writes beside a job that is writing. A command too long for a job record, or one that
+ * reads a secret from stdin, stays in this window (writes there still take turns, spawnInTurn).
+ */
+export function isQueuedWrite(request: Pick<RunRequest, "script" | "args" | "writesProject" | "stdin">): boolean {
+  // Only the tool's own command line runs as a job; a --dry-run writes nothing.
+  return request.script === "translate" && !!request.writesProject && !request.args.includes("--dry-run")
+    && (request.stdin === undefined || itemsFromStdin(request) >= 0)
+    && request.args.length <= MAX_JOB_ARGS && request.args.every((a) => a.length <= MAX_JOB_ARG);
+}
+
+/**
+ * The place of the "-" in `--items -` (a picked list sent on stdin), or -1. A job has no stdin, so for the queue
+ * that list is written to a file the job reads instead (queuedArgs).
+ */
+function itemsFromStdin(request: Pick<RunRequest, "args">): number {
+  const at = request.args.indexOf("--items");
+  return at >= 0 && request.args[at + 1] === "-" ? at + 1 : -1;
 }
 
 /** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
@@ -995,6 +1026,8 @@ export class RunService {
   private readonly paused = new Map<string, Live>();
   /** True once this window told the person that a run fell back from the helper to this window. */
   private fellBack = false;
+  /** Per screen section, the end of the newest project write of this window: the next one waits for it. */
+  private readonly writeTails = new Map<SectionId, Promise<unknown>>();
 
   constructor(private readonly deps: RunServiceDeps) {
     this.loadPaused();
@@ -1211,9 +1244,6 @@ export class RunService {
       const text = causeText(t, other, rec.tab);
       return keep("busy", `${text.line} ${text.fix}`, text.action);
     }
-    if (this.busy(section)) {
-      return keep("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
-    }
     const repo = this.deps.repo();
     if (!repo) {
       // The paused bar gets the Choose Tool Folder button beside the line, so the refusal can be cleared in place.
@@ -1242,6 +1272,11 @@ export class RunService {
     const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args,
       ownerGo: rec.ownerGo, click: true, ...writes, log: rec.log,
       ...(rec.anchor ? { anchor: rec.anchor } : {}), ...(rec.files?.length ? { files: rec.files } : {}) };
+    // With the helper's line, Resume is a model run like any other click: it joins the queue, behind what is ahead.
+    const kind = this.deps.queue ? queueKind(request) : null;
+    if (kind && request.ownerGo) {
+      return this.queueRun(request, section, this.deps.queue!, kind, rec);
+    }
     // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
     return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
   }
@@ -1376,19 +1411,6 @@ export class RunService {
     return { all, locales: [...locales].sort() };
   }
 
-  /**
-   * True when every run under way on a screen is a job of the helper's line (it has a job id, or is being handed to
-   * the line). Such runs spawn nothing here, so a further queued start does not conflict with them.
-   */
-  private sectionOnlyQueued(section: SectionId): boolean {
-    for (const run of this.live.values()) {
-      if (run.section === section && run.state.phase === "running" && !run.state.jobId && !run.state.waiting) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   /** True while a screen has a run under way. */
   busy(section: SectionId): boolean {
     return this.state(section)?.phase === "running";
@@ -1508,24 +1530,20 @@ export class RunService {
     // A click's go-ahead queues its job; the steps after translation, set by the owner to run by themselves, join the
     // line with no go-ahead (QueueSubmit.byItself). Anything else without a click stays a quick action here.
     const found = queue ? queueKind(request) : null;
-    const kind = found && (request.ownerGo || found === "after_run") ? found : null;
+    // Every other run that writes the project's files joins the same line as a "change" job (no go-ahead, no model).
+    const kind: QueueKind | null = found && (request.ownerGo || found === "after_run") ? found
+      : queue && isQueuedWrite(request) ? "change" : null;
     const queued = kind !== null;
-    // UX redesign W6 (B7, owner decision D7): one model run at a time in this window, from any screen, and none while
-    // the background helper translates this project. Two would load two models on one graphics card. Refused, not
-    // queued; checked before the screen's own rule, so the line names the run in the way and offers Show It.
+    // UX redesign W6 (B7, owner decision D7): two models must never share the graphics card. A queued run waits its
+    // turn; only a model run that cannot join the line (no helper) is refused, with Show It to the one in the way.
     const local = this.modelRunning();
     const other = !isModelRun(request) ? null : queued ? (local && !this.live.get(local.id)?.state.jobId
       ? { code: "model_busy", facts: {} } : null) : this.modelBusy();
     if (other) {
       return this.refuseModel(request, other);
     }
-    // One run per screen: a second would fight the first for the run bar and the files.
-    // Fix (owner report: a Translate start for another project was refused while one job ran): a run in the helper's
-    // line holds no child, files or run bar of its own in this window, so a click that also joins the line is
-    // accepted behind it; the helper's one-job-at-a-time line orders them. Only two window children clash.
-    if (this.busy(section) && !(queued && this.sectionOnlyQueued(section))) {
-      return refuse("busy", t("Another run is under way on this screen. Stop it or wait for it to end."));
-    }
+    // Owner ruling: no screen has a run lane of its own. A second click is never refused for the screen being busy:
+    // writes and model runs are ordered by the Activity queue, and reads run beside anything.
     // Fix (review): two screens (Overview and Translate) could each start an approval change at the
     // same moment, two processes writing the tool's project list. One approval change runs at a time
     // across all screens; the second is refused with a line its tab shows (no silent click).
@@ -1552,7 +1570,89 @@ export class RunService {
         : t("The Saropa Translate tool files are not on this PC.");
       return refuse("no_tool", line).then((o) => ({ ...o, fix: toolFolderFix(t) }));
     }
-    return this.spawnRun(request, section, repo);
+    return this.spawnInTurn(request, section, repo);
+  }
+
+  /**
+   * Run in this window, a project write waiting for the screen's earlier one. Only reached for writes when there is
+   * no helper line (it could not start): two writes must still not touch the files at once, so the second waits and
+   * its card says it was added to the queue, instead of being refused.
+   */
+  private spawnInTurn(request: RunRequest, section: SectionId, repo: string): Promise<RunOutcome> {
+    // A read never waits and nothing waits for it.
+    if (!request.writesProject) {
+      return this.spawnRun(request, section, repo);
+    }
+    const tail = this.writeTails.get(section);
+    const forget = (done: Promise<unknown>): void => {
+      // Only the newest write clears the slot; a later one already chained onto it.
+      if (this.writeTails.get(section) === done) {
+        this.writeTails.delete(section);
+      }
+    };
+    // Nothing writes now: start at once, in this turn, as before.
+    if (!tail) {
+      const run = this.spawnRun(request, section, repo);
+      const done: Promise<unknown> = run.then(() => forget(done), () => forget(done));
+      this.writeTails.set(section, done);
+      return run;
+    }
+    const id = this.deps.newId();
+    const state: RunState = { id, tab: request.tab, label: request.label, phase: "running",
+      startedAt: this.deps.now().toISOString(), waiting: true, ...(request.anchor ? { anchor: request.anchor } : {}) };
+    let stopped = false;
+    this.live.set(id, { state, section, log: null, request, cancel: () => { stopped = true; } });
+    this.latest.set(section, id);
+    this.forgetOld(section, id);
+    this.deps.onChange(section, { ...state });
+    const run = tail.then((): Promise<RunOutcome> => {
+      this.live.delete(id);
+      // Stopped while it waited: nothing was started, so nothing was written.
+      if (stopped) {
+        state.phase = "stopped";
+        state.endedAt = this.deps.now().toISOString();
+        state.summary = this.deps.t("Stopped.");
+        delete state.waiting;
+        this.live.set(id, { state, section, log: null, cancel: () => undefined });
+        this.deps.onChange(section, { ...state });
+        removeFiles(request.files);
+        return Promise.resolve({ ok: false, code: null, reason: "cancel", json: null, log: null, summary: state.summary, runId: id });
+      }
+      return this.spawnRun(request, section, repo);
+    });
+    const done: Promise<unknown> = run.then(() => forget(done), () => forget(done));
+    this.writeTails.set(section, done);
+    return run;
+  }
+
+  /**
+   * Whether a run that starts now takes its screen's run bar. A quick read must not hide the bar of a write or model
+   * run that is queued or under way (the clicked card says it was added to the queue until that run ends).
+   */
+  private takesBar(request: RunRequest, section: SectionId): boolean {
+    // A write or model run is what the bar is for.
+    if (request.writesProject || isModelRun(request)) {
+      return true;
+    }
+    const id = this.latest.get(section);
+    const shown = id ? this.live.get(id) : undefined;
+    return !(shown && shown.state.phase === "running" && shown.request
+      && (shown.state.jobId || shown.state.waiting || shown.request.writesProject || isModelRun(shown.request)));
+  }
+
+  /**
+   * A run that did not hold the bar has ended: show its outcome there when nothing else runs, or when a run the person
+   * started failed (its error belongs in the card that was clicked). A run that says its result in its tab is left out.
+   */
+  private takeBarAtEnd(state: RunState, section: SectionId): void {
+    const id = this.latest.get(section);
+    if (id === state.id || state.auto || state.inTab) {
+      return;
+    }
+    const shown = id ? this.live.get(id)?.state : undefined;
+    if (!shown || shown.phase !== "running" || state.phase === "failed") {
+      this.latest.set(section, state.id);
+    }
   }
 
   private spawnRun(request: RunRequest, section: SectionId, repo: string, from?: PausedRun, fromSeq = 0): Promise<RunOutcome> {
@@ -1666,9 +1766,13 @@ export class RunService {
     // The run the bar showed until now, put back if this one turns out to have nothing to do (quietWhen).
     const shownId = this.latest.get(section);
     const shown = shownId && shownId !== id ? this.live.get(shownId) : undefined;
+    // Asked before this run is listed: it compares with what the bar shows now.
+    const takes = this.takesBar(request, section);
     this.live.set(id, live);
-    this.latest.set(section, id);
-    this.forgetOld(section, id);
+    if (takes) {
+      this.latest.set(section, id);
+      this.forgetOld(section, id);
+    }
     // The watch pause is taken before the child starts, so its first write is already ignored.
     const hold = request.writesProject ? this.deps.suspendWatch() : null;
     this.deps.onChange(section, { ...state });
@@ -1995,6 +2099,8 @@ export class RunService {
             }
           }
           this.live.delete(id);
+        } else {
+          this.takeBarAtEnd(state, section);
         }
         this.deps.onChange(section, { ...state });
         // A known cause is the message a tab shows; else the tool's own last line.
@@ -2184,11 +2290,12 @@ export class RunService {
    * or runs ("added to the line", then "running"); its progress, Pause and Resume are on Activity. The editor may close
    * meanwhile: the job goes on in the helper, and only this window's wait for its outcome is lost.
    */
-  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue, kind: QueueKind): Promise<RunOutcome> {
-    const id = this.deps.newId();
+  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue, kind: QueueKind, from?: PausedRun): Promise<RunOutcome> {
+    // A resumed run keeps its id, so the screen sees one run going on.
+    const id = from?.id ?? this.deps.newId();
     const started = this.deps.now();
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running", startedAt: started.toISOString(),
-      waiting: true };
+      waiting: true, ...(from?.parts?.length ? { parts: [...from.parts] } : {}) };
     // Fix: a run in the helper's line carried none of the marks a run of this window carries, so its end was drawn in
     // the screen's header instead of the card that was clicked, and counted as an automatic run. Same marks here.
     if (request.anchor) {
@@ -2215,7 +2322,7 @@ export class RunService {
     // (The anchor was assigned a second time here; the assignment above is the one place, so the card that owns the
     // clicked button shows the bar and a refusal does not land at the top of the screen.)
     // Only a translation or redo stops cleanly at a pause; Activity offers Pause for the other kinds as the helper allows.
-    if (isPausable(request)) {
+    if (isPausable(request) && (kind === "translate" || kind === "redo")) {
       state.pausable = true;
     }
     const written = writtenLocales(request);
@@ -2234,9 +2341,25 @@ export class RunService {
     this.latest.set(section, id);
     this.forgetOld(section, id);
     this.deps.onChange(section, { ...state });
-    const submit: QueueSubmit = { kind, script: request.script, args: [...request.args], label: request.label,
-      project: projectOfArgs(kind, request.args), locales: localesOfArgs(request.args), ...(request.queueFirst ? { first: true } : {}),
-      ...(request.ownerGo ? {} : { byItself: true }) };
+    // A picked list that would go on stdin travels as a file: a job has no stdin. It is removed when the job ends.
+    let args = [...request.args];
+    const list = kind === "change" && request.stdin !== undefined ? itemsFromStdin(request) : -1;
+    if (list >= 0) {
+      const file = path.join(this.deps.pauseDir?.() ?? tempDir(), `saropa-translate-items-${id}-${started.getTime()}.json`);
+      try {
+        fs.writeFileSync(file, request.stdin!);
+      } catch (err) {
+        return Promise.resolve(this.endQueued(live, null, String((err as Error)?.message || err)));
+      }
+      args[list] = file;
+      request = { ...request, files: [...(request.files ?? []), file] };
+      live.request = request;
+    }
+    // "By itself" only for what no person clicked: the owner's steps after translation and the tool's own repairs.
+    const byItself = !request.ownerGo && (kind === "after_run" || !!request.auto);
+    const submit: QueueSubmit = { kind, script: request.script, args, label: request.label,
+      project: projectOfArgs(kind, args), locales: localesOfArgs(args), ...(request.queueFirst ? { first: true } : {}),
+      ...(byItself ? { byItself: true } : {}) };
     return queue.submit(submit).then(async (sent) => {
       if ("problem" in sent) {
         // Usability fix (2026-12-13): a helper that cannot start or be reached must not stop every Translate and Redo
@@ -2249,9 +2372,14 @@ export class RunService {
             this.fellBack = true;
             this.deps.fallbackNotice?.(this.deps.t("The background helper is not available, so this run is running in this window instead. Keep the window open until it ends."));
           }
-          return this.spawnRun(request, section, repo);
+          // A list written for the job goes unused: the run here reads it from stdin again.
+          return this.spawnInTurn(request, section, repo);
         }
         this.live.set(id, live);
+        // A Resume the helper refused runs nothing, so the run stays paused with its Resume.
+        if (from) {
+          this.keepPaused(this.pausedLive(from));
+        }
         return this.endQueued(live, null, sent.problem, sent.fix);
       }
       state.jobId = sent.jobId;
@@ -2310,7 +2438,8 @@ export class RunService {
     }
     const parts = Array.isArray(result.parts) ? result.parts.filter((p): p is string => typeof p === "string") : [];
     if (parts.length) {
-      state.parts = parts;
+      // A resumed run already holds its earlier parts' backup runs; Undo This Run takes back all of them.
+      state.parts = [...new Set([...(state.parts ?? []), ...parts])];
     }
     const summary = problem || this.summary(reason, code, own, cause);
     if (cause?.action && reason !== "cancel") {
@@ -2350,6 +2479,10 @@ export class RunService {
     }
     if (ok && state.writesTranslations && wroteNothing({ args: request.args, json, causes, nothingToSend: false })) {
       state.wroteNothing = true;
+    }
+    // Another run may hold the bar (queued later): a failure the person started still shows in its card.
+    if (!state.quiet) {
+      this.takeBarAtEnd(state, section);
     }
     // The job ended for good (the helper's own pause keeps it in the line): files it read (a redo's selection) go.
     removeFiles(request.files);
@@ -2409,7 +2542,9 @@ export class RunService {
    * translation), so that work is not done for a run that cannot start.
    */
   modelWaits(): boolean {
-    return this.modelBusy() !== null;
+    // With the helper's line a clicked model run is queued behind the helper's work, never refused, so only a model
+    // run of this window is in the way; skipping a redo's steps before translation for a busy helper lost them.
+    return this.deps.queue ? this.modelRunning() !== null : this.modelBusy() !== null;
   }
 
   /**

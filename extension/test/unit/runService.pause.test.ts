@@ -523,9 +523,8 @@ describe("translation run pause and resume", () => {
     spawn.last.child.err(PAUSED_CAUSE).close(1);
     await outcome;
     const id = s.pausedState("run")!.id;
-    // Another run on the same screen is under way. Review, not Compare Models: that tab moved to Setup, a
-    // different screen whose runs no longer block this one.
-    void s.start({ tab: "review", label: "B", script: "translate", args: ["redo"], log: "always" });
+    // Another model run is under way in this window (no helper line here): two models never load at once.
+    void s.start({ tab: "review", label: "B", script: "translate", args: ["try", "demo"], log: "always" });
     const refused = await s.resume(id);
     assert.equal(refused.reason, "busy");
     const paused = s.pausedState("run")!;

@@ -308,8 +308,8 @@ interface Memory {
   sort?: SortOrder;
   /** The chosen status filter, kept like the sort. */
   filter?: StatusFilter;
-  /** The running action's target ("card:finish", "lang:de"), or undefined. */
-  busy?: string;
+  /** The targets of the actions still waiting or running ("card:finish", "lang:de"); several can be queued at once. */
+  busy?: string[];
   results?: Record<string, StoredResult>;
   confirmFor?: string | null;
   /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
@@ -484,7 +484,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
       bad: bad[l.locale] || 0,
-      menu: [], off: {}, busy: m.busy === target, result: shownResult(ctx, target),
+      menu: [], off: {}, busy: !!m.busy?.includes(target), result: shownResult(ctx, target),
       running: writing(l.locale),
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
@@ -518,7 +518,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
         fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
-        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: writing(locale),
+        menu: ["add_to_list"], off: {}, busy: !!m.busy?.includes("lang:" + locale), running: writing(locale),
         result: shownResult(ctx, "lang:" + locale) });
     }
   }
@@ -563,7 +563,7 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
   const card = (id: CardId, languages: SuggestionCard["languages"], model: boolean, total?: number, more = false): SuggestionCard => ({
     id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
     off: model && !ctx.translation ? "translation_off" : null,
-    busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
+    busy: !!m.busy?.includes("card:" + id), result: shownResult(ctx, "card:" + id),
     // Only Repairs writes the project from here. Cleanup changes only the tool's saved copy, and Few texts
     // left hands over to Translate (UI plan 4.6), so neither needs the approval on this screen.
     // The finish card is held only on a read-only project, where the Translate it opens could never write.
@@ -727,7 +727,9 @@ export function overviewState(ctx: TabContext): OverviewState {
     // The notes card's line too: Add to Settings and Add All there offer Undo of their one change (plan 9.8).
     saveResult: shownResult(ctx, "save"), notesResult: shownResult(ctx, "notes"),
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
-    translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
+    // Never a tab-wide lock: a click while an action waits or runs joins the Activity queue (only the row or card
+    // whose own action is under way waits, marked by its own `busy`).
+    translation: ctx.translation, dev: ctx.dev, busy: false,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
     projectSettings: overviewSettingsView(ctx),
@@ -1077,7 +1079,7 @@ export function languageTableView(ctx: TabContext): LanguageTableView {
   const history = dataOf(ctx.check<OverviewHistory>("history"));
   const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", filter: m.filter || "all",
     languages: [], history: null,
-    change: null, confirmFor: m.confirmFor || null, busy: !!m.busy, translation: ctx.translation, approval: approvalState(ctx),
+    change: null, confirmFor: m.confirmFor || null, busy: false, translation: ctx.translation, approval: approvalState(ctx),
     outdated: outdatedView(ctx) };
   // A failure is shown even with nothing good before it: the home says why the table is empty, with Check Again.
   if (!rows.length) {
@@ -1153,12 +1155,14 @@ function plural(ctx: TabContext, count: number, one: string, other: string, args
 /** Run one CLI command for a target, with the busy mark on that target until it ends. */
 async function runFor(ctx: TabContext, target: string, request: Parameters<TabContext["run"]>[0]): Promise<RunOutcome> {
   const m = mem(ctx);
-  m.busy = target;
+  m.busy = [...(m.busy ?? []), target];
   ctx.refresh();
   try {
     return await ctx.run(request);
   } finally {
-    m.busy = undefined;
+    // One mark per action: an action on another target stays marked until its own run ends.
+    const at = m.busy.indexOf(target);
+    m.busy = m.busy.filter((_, i) => i !== at);
   }
 }
 
@@ -1732,7 +1736,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     // A stale click (nothing left to repair, or a run already under way) only redraws.
-    if (!row || !row.broken || mem(ctx).busy) {
+    if (!row || !row.broken || mem(ctx).busy?.includes("lang:" + row.locale)) {
       ctx.refresh();
       return;
     }
