@@ -102,6 +102,7 @@ import { TRANSLATE_KEY } from "./screens/tabs/translate";
 // Where the hand-chosen text list place is kept and how it is read, for the Translate check.
 import { KEPT_KEY as MANIFEST_PLACE_KEY, keptPlace } from "./screens/tabs/manifestPlace";
 import { AfterRunAuto } from "./services/afterRunAuto";
+import { RulesAuto } from "./services/rulesAuto";
 import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
@@ -270,6 +271,8 @@ class Extension {
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
   private readonly afterRun: AfterRunAuto;
+  /** Writes the rule-made regional versions by themselves when the English texts change. */
+  private readonly rulesAuto: RulesAuto;
   /** The setting "Always remove broken translations" carried out after each project check (C12 points 1-2). */
   private readonly alwaysRemove: AlwaysRemoveBroken;
   /** The quick fix on a flagged text's line: a rule repair, else the text marked for the next run (services/findingFix.ts). */
@@ -556,6 +559,10 @@ class Extension {
       changed: () => this.screens.sendTab("after"),
       // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
       prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
+    });
+    this.rulesAuto = new RulesAuto({
+      t, kept: screenKept, start: (request) => this.runs.start(request),
+      requestCheck: (kind, reason) => this.scheduler.request(kind, reason), log: (line) => this.log.appendLine(line),
     });
     this.alwaysRemove = new AlwaysRemoveBroken({
       t, start: (request) => this.runs.start(request), log: (line) => this.log.appendLine(line),
@@ -2438,6 +2445,8 @@ class Extension {
       this.autoCommit.checkDone(result);
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
       this.afterRun.checkDone(result);
+      // A check that shows changed English texts writes the rule-made regional versions.
+      void safe("regional rules after check", () => this.rulesAuto.checkDone(result), { quiet: true, severity: "warning", what: t("The regional versions could not be written.") });
       this.queueView();
     }));
     // The git program VS Code's own Git uses, found once its extension is up; until then "git" on the PATH.

@@ -1289,6 +1289,9 @@
       level === "neutral" ? t("translate.read_only_word") : undefined, [
       el("p", { class: "kit-muted", text: other ? t("translate.variety.about") : t("translate.regional.about") }),
       el("p", { text: !waiting ? (other ? t("translate.variety.current") : t("translate.regional.current"))
+        : r.locales.length > 1
+        // With more than one language the ticks below (and the rows above) already name them.
+        ? kit.tp("translate.regional.waiting_count", r.writes, { count: kit.number(r.writes) })
         : kit.tp("translate.regional.waiting", r.writes, { languages: regionalNames(r.locales) }) }),
       picks,
       !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,

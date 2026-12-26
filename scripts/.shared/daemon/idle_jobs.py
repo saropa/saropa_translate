@@ -302,12 +302,14 @@ def project_rows(entry, hub_root: Path | None = None) -> list:
     from hub import project_config  # noqa: PLC0415 - loaded on use, as hub_backend does
     from hub.audit import levels as audit_levels  # noqa: PLC0415
     from hub.settings import paths  # noqa: PLC0415
-    from hub.variants import varieties  # noqa: PLC0415
+    from hub.variants import coverage  # noqa: PLC0415
     # Fix: a project whose settings are kept in the tool's folder (not yet saved into the project) read as
     # "could not be read" here, while every command read it: the fallback copy was not passed.
     held = paths.hub_config_file(hub_root, entry.name) if hub_root else None
     config = project_config.load(entry.path, entry.name, fallback=held)
-    covered = set(varieties.engine_skip_pairs(config))
+    # Fix: only the other languages' variants were left out, so an idle job was queued for en-GB and its like,
+    # which the job then found nothing to translate in.
+    covered = coverage.engine_skipped(config)
     # Owner rule: a language without issues is never blocked. An unreadable language file is left out here (its
     # language queues nothing), so the other languages are still queued; the job's own count names the skipped one
     # in its status row (JobRunner.skipped), and the Translate home names it with its fix.

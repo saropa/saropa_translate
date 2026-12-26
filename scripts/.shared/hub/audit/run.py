@@ -46,7 +46,7 @@ from hub.memory._jsonl import StoreReadError
 from hub.project_config import ProjectConfig, Resource
 from hub.validate import VALIDATOR_VERSION, ValidateContext, validate
 from hub.validate.passthrough import fragment_done
-from hub.variants import varieties
+from hub.variants import coverage, varieties
 
 from . import c5
 
@@ -266,10 +266,15 @@ def _count_entries(config: ProjectConfig, resource: Resource, ref: base.Resource
     """Missing, English-fallback, identical-allowed and finding counts for one locale file."""
     # WS27 (Design 11): an "only differences" region file leaves texts to its base on purpose.
     covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
+    english_rules = coverage.english_made(config, ref.locale)
+    # Respelling answers by text, so a repeated English text is worked out once.
+    seen: dict = {}
     for entry in entries:
         # No value: missing, which is a count, not a finding; unless the base covers it (WS27).
         if entry.value is None:
-            if not covered_by_base:
+            # An English variant file holds only the respelled texts: a text the rules would not change is no gap.
+            if not covered_by_base and not (english_rules and not coverage.english_pending(
+                    config, resource, ref.locale, entry, seen)):
                 row.missing += 1
             continue
         if entry.value == entry.english and config.identical_ok(resource.name, entry.key, ref.locale, entry.english):

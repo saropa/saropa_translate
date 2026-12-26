@@ -531,7 +531,14 @@
    * Which status a language row shows, as the id of its word. One function decides both the word and the
    * status filter, so the filter's counts always agree with what the rows say.
    */
-  function rowStatus(row) {
+  function rowStatus(row, state) {
+    // A rule-made language with nothing wrong: what the rules still owe is its whole status.
+    if (row.madeBy === "rules" && row.broken === 0 && row.warnings === 0 && row.listed !== "disk_only") {
+      if (!row.rulesPending) { return "current"; }
+      if (row.running) { return "updating"; }
+      if (state && state.approval === "needed") { return "needs_allow"; }
+      return state && state.approval === "read_only" ? "neutral" : "waiting";
+    }
     // A read-only project's rows are neutral (nothing can be pressed to fix them) but still say what is wrong;
     // the neutral word alone ("Not translated") would be false for a row with wrong or doubtful texts.
     if (row.level === "neutral" && row.broken > 0) { return "problem"; }
@@ -546,8 +553,8 @@
    * The status word of a language row. It names the next act, not the damage: the lines under the row
    * say what is wrong and how many, so the word never repeats them ("Broken texts" said nothing).
    */
-  function rowWord(row) {
-    return t("overview.row.word." + rowStatus(row));
+  function rowWord(row, state) {
+    return t("overview.row.word." + rowStatus(row, state));
   }
 
   /**
@@ -860,16 +867,23 @@
       // The count sits in a fixed column that never wraps (overview.css), so a long model name is cut with an
       // ellipsis; the tooltip carries the whole text so nothing is lost.
       r.plan.setAttribute("title", r.plan.textContent);
-      r.plan.hidden = !planned;
+      // A variant says who fills it, in the column a model run would name its texts.
+      if (row.madeBy) {
+        r.plan.textContent = [planned ? r.plan.textContent : "", row.madeBy === "rules" && row.rulesPending
+          ? tp("overview.row.by_rules_waiting", row.rulesPending, { count: kit.number(row.rulesPending) })
+          : row.madeBy === "rules" ? t("overview.row.by_rules") : t("overview.row.by_model")].filter(Boolean).join(" · ");
+        r.plan.setAttribute("title", r.plan.textContent);
+      }
+      r.plan.hidden = !r.plan.textContent;
       r.note.textContent = row.listed === "both" ? "" : t("overview.row." + row.listed);
       r.note.hidden = row.listed === "both";
       // Fix: a read-only row stayed red with nothing to press, and its one way out was hidden in the closed row.
       r.readOnly.hidden = !(state.approval === "read_only" && row.broken + row.warnings + row.missing > 0);
-      r.status.update({ level: row.level, word: rowWord(row) });
+      r.status.update({ level: row.level, word: rowWord(row, state) });
       // One signal per status: the badge above; no colored border around the row.
       // Activity plan surface 10: no row spinner; aria-busy says it, and the run's line sits in the row's slot.
       r.node.setAttribute("aria-busy", String(Boolean(row.busy)));
-      r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + rowWord(row));
+      r.node.setAttribute("aria-label", row.name + ", " + r.pct.textContent + ", " + rowWord(row, state));
       // The toggle names the row it opens, for a screen reader that lands on it alone.
       r.toggle.setAttribute("aria-label", t("overview.row.toggle", { language: row.name }));
       // The menu is rebuilt only when what applies changed, so an open menu is not closed for nothing.

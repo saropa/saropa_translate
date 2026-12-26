@@ -77,6 +77,9 @@
       .find(function (c) { return SHIPPED.indexOf(c) >= 0; });
     if (own) { return own; }
     // Fix: a "pt" shown as "Brazilian Portuguese" drew Portugal, because only the code was looked up.
+    // Fix (owner report): an English variant without a shipped flag of its own (en-AU, en-IE, en-NZ) drew the US
+    // flag, another country's; it takes the neutral badge instead.
+    if (parts[0] === "en" && parts.length > 1 && SHIPPED.indexOf(parts[1]) < 0) { return null; }
     const named = namedTag(name, parts[0]);
     if (named) { return country(named, overrides); }
     // Two ticked varieties are stored as one joined name; when their flags differ, either one would

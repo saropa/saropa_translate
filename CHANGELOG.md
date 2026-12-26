@@ -45,6 +45,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
+- Regional versions made by rules (English spelling variants, and es, fr, pt varieties with a base chosen) are no longer counted as texts to translate or offered to a model; they are written by themselves after translation runs and when the English texts change, with Undo, and their rows say so
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
 - Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
 - Check > Problems: in **Fix All**, Stop on the run bar now stops the whole fix, a stop during the removal keeps its Undo, pressing it again keeps the earlier Undo, no failed text is skipped on a large project, and counts are never claimed when they could not be read

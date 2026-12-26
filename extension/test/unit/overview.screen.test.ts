@@ -450,7 +450,7 @@ describe("overview screen", () => {
   it("a disk-only language shows Change Languages alone, also while changes are not allowed", () => {
     const l = load();
     const base = state();
-    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, cleanPct: null,
+    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null,
       reasons: [], level: "attention" as const, listed: "disk_only" as const, review: null, bad: 0,
       menu: ["add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, busy: false, running: false, result: null };
     for (const approval of ["needed", "read_only", "ok_or_unknown"]) {
