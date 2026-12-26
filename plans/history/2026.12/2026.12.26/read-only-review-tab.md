@@ -102,3 +102,4 @@ An added folder's read-only reason now has Remove protection (same setting as Fo
 Tests with a fake tool and DOM pass; not checked in a real VS Code window.
 Hardened: the result line is keyed to the section's fold id or anchor, not its position; under a second added folder it says the project is still read-only, and Undo restores only the removed folder.
 Tests with a fake tool and DOM pass (664); not checked in a real VS Code window.
+Each removal from the card now has its own result line and Undo (lines sent as a list, Undo names its line).

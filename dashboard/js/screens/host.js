@@ -335,19 +335,22 @@
     return null;
   }
 
-  /** Draw the outcome of Remove protection, with Undo, in the clicked section (UI errors rule). */
-  function drawUnprotect(tab, view, ctx, panel) {
+  /** Draw each Remove protection outcome, with its own Undo, in the clicked section (UI errors rule). */
+  function drawUnprotect(tab, views, ctx, panel) {
     Array.prototype.slice.call(panel.querySelectorAll(".kit-unprotect")).forEach(function (n) { n.remove(); });
-    if (!view) { return; }
+    if (!views) { return; }
     const el = kit.el;
-    // The innermost section still drawn; with none left the tab itself takes the line, never another section.
+    // The innermost section still drawn; with none left the tab itself takes the lines, never another section.
     let card = null;
     (unprotectAt[tab] || []).some(function (key) { card = findSection(panel, key); return Boolean(card); });
     card = card || panel;
-    card.appendChild(el("div", { class: "kit-undo kit-unprotect", role: "status" }, [
-      el("p", { class: "kit-undo-text" }, [el("span", { text: view.text })]),
-      view.undo ? el("div", { class: "kit-actions" }, [kit.button({ label: view.undo, kind: "secondary",
-        onClick: function () { ctx.op("undoUnprotect"); } })]) : null]));
+    // One line per removal: a later removal must not take away an earlier one's Undo.
+    views.forEach(function (view) {
+      card.appendChild(el("div", { class: "kit-undo kit-unprotect", role: "status" }, [
+        el("p", { class: "kit-undo-text" }, [el("span", { text: view.text })]),
+        view.undo ? el("div", { class: "kit-actions" }, [kit.button({ label: view.undo, kind: "secondary",
+          onClick: function () { ctx.op("undoUnprotect", { id: view.id }); } })]) : null]));
+    });
   }
 
   /** Hand a tab its latest state; the busy look of its buttons ends because the answer arrived. */
