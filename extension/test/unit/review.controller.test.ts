@@ -700,6 +700,20 @@ describe("review tab: other actions", () => {
     assert.ok(chosen.length === 1 && chosen.every((x) => x.locale === lang), JSON.stringify(chosen));
   });
 
+  // A group's button names its group, not ids: it must cover that group only, and never fall back to the whole chip.
+  it("a group's action covers its language only; a group that is gone changes nothing", async () => {
+    const r = rig({ options: { "run.confirmWrites": true } });
+    const locale = r.view().rows.find((x) => x.chips.includes("old_engine"))!.locale;
+    const group = { chip: "old_engine", ids: [], from: "group", locale, project: "", reason: "" };
+    assert.equal(controller.anchor!("lock", group, r.ctx), "group:" + JSON.stringify([locale, "", ""]));
+    await controller.handle("lock", group, r.ctx);
+    assert.equal(r.confirms[0].action, "Lock 1 Text");
+    const gone = rig({ options: { "run.confirmWrites": true } });
+    await controller.handle("lock", { ...group, locale: "xx" }, gone.ctx);
+    assert.equal(gone.confirms.length, 0);
+    assert.match(gone.view().notice!.text, /no longer in the list/);
+  });
+
   // Fix: Edit and Import Corrections sent the folder path, which the tool now refuses for any write, and
   // a project whose changes are not allowed yet was written anyway. Neither runs then; the tab says why.
   it("Edit and Import Corrections stop with the approval notice when changes are not allowed", async () => {

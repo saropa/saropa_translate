@@ -55,6 +55,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
+- Review is grouped: one closed line per language, held-back and newer-check texts split by what is wrong with a Redo on each line, texts shown only when a line is opened, and Show More in place of the texts that were not listed.
 
 ---
 

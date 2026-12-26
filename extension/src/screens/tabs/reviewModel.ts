@@ -32,8 +32,12 @@ export type Reason = typeof REASONS[number];
 export const OLD_ENGINE_REASONS: readonly string[] = ["qwen", "nllb", "google", "english"];
 /** Engines a redo may replace (hub/redo/find.py REDOABLE): every listed engine plus the tool's own and unknown. */
 export const REDO_ENGINES = ["qwen", "nllb", "google", "english", "hub", "unknown"] as const;
-/** Most rows sent per chip; the counts stay whole and a bulk action without a selection covers every row. */
-export const MAX_ROWS = 200;
+/**
+ * Rows sent per group (chip, language, reason) until Show More asks for the next page. The counts stay whole and
+ * a group or chip action covers every row, sent or not. One page, so every text stays reachable and a project
+ * with thousands of held texts never sends them all at once.
+ */
+export const GROUP_PAGE = 50;
 /** The reason recorded with screen edits and level changes (the CLI asks for one). */
 export const SCREEN_REASON = "Review screen";
 /** The reason Reject Meaning records (C12 point 3: the rejection and its reason are kept, so a repeat shows). */
@@ -75,6 +79,8 @@ export interface ReviewItem {
   entry: number | null;
   /** The value before the redo (redone rows only). */
   oldValue: string | null;
+  /** The hard check ids on the value; empty from an older tool. */
+  findings?: string[];
 }
 
 /** The attention list. */
@@ -214,6 +220,7 @@ export function parseAttention(output: unknown): AttentionData | null {
       reasons: strings(r.reasons),
       entry: typeof r.entry === "number" ? r.entry : null,
       oldValue: typeof r.old_value === "string" ? r.old_value : null,
+      findings: strings(r.findings),
     };
   });
   return { project: String(raw.project ?? ""), total: typeof raw.total === "number" ? raw.total : items.length, items };
@@ -489,6 +496,8 @@ export interface Row {
   project?: string;
   /** The newer checks the text fails, set for a row of the "Fails a newer check" group (what Approve accepts). */
   newerChecks?: string[];
+  /** The hard check ids on the value (redo-attention.v1 findings); absent from an older tool or a levels row. */
+  findings?: string[];
 }
 
 /** A row for a text known only from the level records (no engine, redo or reason known). */
@@ -543,7 +552,7 @@ export function allRows(check: ReviewCheck): Row[] {
   for (const i of check.attention.items) {
     rows.set(itemId(i), { id: itemId(i), chips: chipsOfItem(i), resource: i.resource, key: i.key, locale: i.locale,
       level: i.level, english: i.english, value: i.value, oldValue: i.oldValue, entry: i.entry, engine: i.engine,
-      model: i.model, notes: i.notes, reasons: i.reasons });
+      model: i.model, notes: i.notes, reasons: i.reasons, ...(i.findings?.length ? { findings: i.findings } : {}) });
   }
   // The approved and locked groups follow the narrowed list when Narrow the list made one.
   for (const s of (check.narrowed ?? check.levels)?.strings ?? []) {
@@ -610,13 +619,118 @@ export function pick(rows: readonly Row[], chip: ChipId | null, ids: readonly st
   return chip ? rowsOfChip(rows, chip) : [];
 }
 
-/** The rows sent to the screen: at most MAX_ROWS per chip (the counts stay whole). */
-export function shownRows(rows: readonly Row[]): Row[] {
+// ---- groups: language, then why a check stopped the text ------------------------------------------
+
+/** The chips whose texts a check stopped: their language groups are split again by the reason. */
+export const STOPPED_CHIPS: readonly ChipId[] = ["held_back", "stricter"];
+
+/**
+ * Check id to reason code, first match wins (a pattern ending in "." is a family). The same families as the
+ * PROBLEMS table of dashboard/js/screens/pluralPreview.js, so two screens never read one check two ways. The
+ * order is also the order of precedence: a text with several faults is listed once, under the first.
+ */
+const REASON_CHECKS: readonly [string, string][] = [
+  ["empty", "empty"],
+  ["icu.categories_extra", "extra_form"],
+  ["icu.categories", "forms_missing"],
+  ["icu.hash_count", "number"],
+  // Before the "icu." family, which would call these two a layout difference.
+  ["icu.selector_overlap", "same_form"],
+  ["icu.exact_form_shared", "exact_shared"],
+  ["icu.", "structure"],
+  ["parity.", "placeholders"],
+  ["brace.", "placeholders"],
+  ["dnt.count", "kept_word"],
+  ["english.leftover", "english_left"],
+  ["script.wrong", "alphabet"],
+  ["length.ratio", "length"],
+  ["loop.", "repeats"],
+];
+
+/**
+ * Why a check stopped a row of one chip, as a reason code the screen words (review.reason.*). "" for a chip no
+ * check stops. "other" is a check without its own words; "unnamed" is a row that names no check at all (a level
+ * recorded as failed by an earlier run, or an older tool's list).
+ */
+export function stopReason(chip: ChipId, row: { findings?: readonly string[]; newerChecks?: readonly string[] }): string {
+  if (!STOPPED_CHIPS.includes(chip)) {
+    return "";
+  }
+  // The newer-check group is about the newer checks; held back is about the hard findings on the value.
+  const own = chip === "stricter" ? row.newerChecks : row.findings;
+  const ids = own?.length ? own : chip === "stricter" ? row.findings ?? [] : row.newerChecks ?? [];
+  for (const [pattern, code] of REASON_CHECKS) {
+    if (ids.some((id) => pattern.endsWith(".") ? id.startsWith(pattern) : id === pattern)) {
+      return code;
+    }
+  }
+  return ids.length ? "other" : "unnamed";
+}
+
+/** One language (of one project) in a chip, with its texts counted by reason. */
+export interface GroupCount {
+  locale: string;
+  /** The project's name in the every-project view, else "". */
+  project: string;
+  count: number;
+  /** Empty for a chip no check stops; else largest first. */
+  reasons: { code: string; count: number }[];
+}
+
+/** Every chip's groups, counted over all rows (not only the ones sent). */
+export function groupCounts(rows: readonly Row[]): Partial<Record<ChipId, GroupCount[]>> {
+  const out: Partial<Record<ChipId, GroupCount[]>> = {};
+  for (const chip of CHIPS) {
+    const groups = new Map<string, { group: GroupCount; reasons: Map<string, number> }>();
+    for (const row of rowsOfChip(rows, chip)) {
+      const at = JSON.stringify([row.locale, row.project ?? ""]);
+      const entry = groups.get(at)
+        ?? { group: { locale: row.locale, project: row.project ?? "", count: 0, reasons: [] }, reasons: new Map<string, number>() };
+      groups.set(at, entry);
+      entry.group.count += 1;
+      const code = stopReason(chip, row);
+      // A chip no check stops has no second level, so no reason is counted.
+      if (code) {
+        entry.reasons.set(code, (entry.reasons.get(code) ?? 0) + 1);
+      }
+    }
+    if (groups.size) {
+      out[chip] = [...groups.values()].map((e) => ({ ...e.group,
+        reasons: [...e.reasons].map(([code, count]) => ({ code, count })).sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)) }));
+    }
+  }
+  return out;
+}
+
+/** The key of one page of rows: the group Show More grows. */
+export function pageKey(chip: ChipId, locale: string, project: string, reason: string): string {
+  return JSON.stringify([chip, locale, project, reason]);
+}
+
+/**
+ * The rows sent to the screen: the first GROUP_PAGE of every group, plus the extra pages Show More asked for
+ * (`more`, by pageKey).
+ */
+export function shownRows(rows: readonly Row[], more: Readonly<Record<string, number>> = {}): Row[] {
   const keep = new Set<string>();
   for (const chip of CHIPS) {
-    rowsOfChip(rows, chip).slice(0, MAX_ROWS).forEach((r) => keep.add(r.id));
+    const sent = new Map<string, number>();
+    for (const row of rowsOfChip(rows, chip)) {
+      const at = pageKey(chip, row.locale, row.project ?? "", stopReason(chip, row));
+      const n = sent.get(at) ?? 0;
+      if (n < GROUP_PAGE + (more[at] ?? 0)) {
+        keep.add(row.id);
+        sent.set(at, n + 1);
+      }
+    }
   }
   return rows.filter((r) => keep.has(r.id));
+}
+
+/** The rows of one group of a chip, sent or not; no reason means the whole language. */
+export function rowsOfGroup(rows: readonly Row[], chip: ChipId, locale: string, project: string, reason: string): Row[] {
+  return rowsOfChip(rows, chip).filter((r) => r.locale === locale && (r.project ?? "") === project
+    && (!reason || stopReason(chip, r) === reason));
 }
 
 /** Texts whose English changed but are not marked yet (Mark English Changed records them). */
