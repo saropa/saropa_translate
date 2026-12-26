@@ -84,6 +84,14 @@ export function approvedShown(ctx: TabContext): boolean | null {
 export interface ReadOnlyWhy {
   why: string;
   link?: string;
+  /** The words of the Remove protection button; only for a folder the person added. */
+  remove?: string;
+}
+
+/** The added folder that makes this project read-only, or null (not read-only, or another rule holds it). */
+export function protectedFolderOf(ctx: TabContext): string | null {
+  const by = reviewData(ctx)?.approval?.protectedBy;
+  return by?.rule === "folder" && approvalState(ctx) === "read_only" ? by.value : null;
 }
 
 /** The reason behind the read-only sentence, from the tool's `protected_by`; null when writable or not told. */
@@ -98,9 +106,10 @@ export function readOnlyWhy(ctx: TabContext): ReadOnlyWhy | null {
   if (by.rule === "variable") {
     return { why: ctx.t("The SAROPA_TRANSLATE_PROTECTED variable of this PC lists {folder}.", { folder: by.value }) };
   }
-  // Only a folder added in the settings has a screen that can remove it again, so only it gets the link.
+  // Only a folder added in the settings can be removed again, so only it gets the button and the link.
   return { why: ctx.t("{folder} was added to the folders that are never changed.", { folder: by.value }),
-    link: atSection(ctx.t("[Folder Settings](tab:settings)"), "settings", "folders") };
+    link: atSection(ctx.t("[Folder Settings](tab:settings)"), "settings", "folders"),
+    remove: ctx.t("Remove protection") };
 }
 
 /** The registered name an approval is recorded under, or null when the folder is not known to the tool. */

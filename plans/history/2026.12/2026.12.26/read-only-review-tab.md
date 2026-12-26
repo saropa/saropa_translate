@@ -96,3 +96,7 @@ Scope: VS Code extension, dashboard screens, the tool's project list and tests.
 | Review, Website, Translate, Setup > Languages | read-only sentence | none needed: neutral, with its reason |
 
 Warnings of writable projects are unchanged. Not checked in a real VS Code window.
+
+## Follow-up (2026-12-26): Remove protection button
+An added folder's read-only reason now has Remove protection (same setting as Folder Settings), with Undo in the clicked section and failures there; protected names and the PC variable get no button.
+Tests with a fake tool and DOM pass; not checked in a real VS Code window.

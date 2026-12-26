@@ -40,6 +40,7 @@ import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
 import { reportError, safe } from "../errorReport";
 import { ReadOnlyWhy, readOnlyWhy } from "./approval";
+import { handleProtection, ProtectionLine, protectionLine, UNDO_UNPROTECT_OP, UNPROTECT_OP } from "./unprotect";
 import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
@@ -879,6 +880,12 @@ export class ScreenHost {
         if (this.deps.runs.clearClickLine?.(sectionOf(m.tab))) {
           this.sendFrame(sectionOf(m.tab));
         }
+        // Remove protection and its Undo belong to the read-only sentence every tab draws, not to one tab.
+        if (m.op === UNPROTECT_OP || m.op === UNDO_UNPROTECT_OP) {
+          await this.act(this.ctx(m.tab, false, null), () => handleProtection(m.op, this.ctx(m.tab, false, null)));
+          this.sendTab(m.tab);
+          return;
+        }
         // The anchor names the card that owns the control: its run bar and confirmation open there.
         const opKey = `${m.tab}:${m.op}:${++this.opSeq}`;
         const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args), null, opKey);
@@ -1370,12 +1377,15 @@ export class ScreenHost {
     let state: unknown;
     // Why the open project is read-only, sent with every tab's state so no screen works it out.
     let why: ReadOnlyWhy | null = null;
+    // The outcome of Remove protection, which outlives the read-only sentence it replaces.
+    let unprotect: ProtectionLine | null = null;
     if (this.deps.fixtures?.tabs.has(tab)) {
       state = this.deps.fixtures.tabs.get(tab);
     } else {
       const ctx = this.ctx(tab, false, null);
       state = this.controller(tab).state(ctx);
       why = readOnlyWhy(ctx);
+      unprotect = protectionLine(ctx);
     }
     // The reserved key `confirm` carries the inline bar; the controller's data stays in the store.
     if (state && typeof state === "object" && !Array.isArray(state)) {
@@ -1384,7 +1394,8 @@ export class ScreenHost {
       // show a confirm bar. Only fixture tabs may bring one; its click redeems nothing.
       const sample = this.deps.fixtures?.tabs.has(tab) ? view.confirm ?? null : null;
       // `readOnlyWhy` is added only when there is a reason, so a writable project's state keeps its shape.
-      state = { ...view, confirm: this.confirms.view(tab) ?? sample, ...(why ? { readOnlyWhy: why } : {}) };
+      state = { ...view, confirm: this.confirms.view(tab) ?? sample, ...(why ? { readOnlyWhy: why } : {}),
+        ...(unprotect ? { unprotect } : {}) };
     }
     // A state identical to the one on screen (a check finished with the same answer) would only make the
     // tab rebuild its cards for nothing, flickering the screen; drop it. Only check-driven sends ask for
