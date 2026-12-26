@@ -183,6 +183,15 @@ describe("review check kind", () => {
     assert.equal(calls[0][2], FOLDER);
   });
 
+  // A failed protection check sends exports to the tool's folder too, so the check says the answer is not known.
+  it("sets protectionUnknown when the protection check fails", async () => {
+    // A tool folder is set and the Python named does not exist, so the rule cannot be asked.
+    const { ctx } = checkCtx({ "redo attention": { json: fixture("redo-attention.ok.json") } }, "D:\\no_such_tool_folder");
+    const data = await reviewKind.run({ ...ctx, python: ["no-such-python-for-this-test"] });
+    assert.equal(data.protectionUnknown, true);
+    assert.equal(data.exportFolder, "D:\\data");
+  });
+
   it("one failed part never hides another; the list itself failing fails the check", async () => {
     const partial = checkCtx({ "redo attention": { json: fixture("redo-attention.ok.json") }, "levels list": { code: 1 },
       "projects list": { code: 2 } });

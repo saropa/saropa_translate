@@ -132,7 +132,8 @@
 
   /** A refused or failed result: the tool's own sentence, then its log. The card's button is the way to try again. */
   function refusedBlock(r, ctx) {
-    return el("div", { class: "web-refused" }, [noteLine("problem", r.refused), el("div", { class: "kit-actions" }, logButton(r.logRef, ctx))]);
+    // `neutral` marks the read-only sentence (websiteModel ResultView): a fact nothing can clear.
+    return el("div", { class: "web-refused" }, [noteLine(r.neutral ? "neutral" : "problem", r.refused), el("div", { class: "kit-actions" }, logButton(r.logRef, ctx))]);
   }
 
   /** Per-language counts of a build or a generator, as one line each. */
@@ -229,7 +230,8 @@
     return el("div", { class: "kit-card lang-card web-intro" }, [
       el("h2", { class: "kit-headline-title" }, el("span", { text: t("website.title", { project: name }) })),
       none ? null : sentence(t("website.about"), true), none, failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
-      a.note ? noteLine("problem", a.note.text, logButton(a.note.logRef, ctx)) : null, kit.runSlot(anchor("intro"))]);
+      // On a read-only project the note is the plain read-only sentence, so it carries no failure mark.
+      a.note ? noteLine(a.state === "read_only" ? "neutral" : "problem", a.note.text, logButton(a.note.logRef, ctx)) : null, kit.runSlot(anchor("intro"))]);
   }
 
   /** Card 1: the page texts. */
@@ -383,7 +385,8 @@
       s.state === "unavailable" ? [noteLine("attention", s.refused || t("website.scope.unavailable")), sentence(t("website.scope.unavailable_fix"), true),
         el("div", { class: "kit-actions" }, kit.button({ label: t("website.recheck"), kind: "secondary", onClick: function () { ctx.op("recheck"); } }))] : null,
       s.files.length ? el("ul", { class: "lang-list web-scope" }, s.files.map(function (f) { return scopeRow(f, state, ctx); })) : null,
-      n ? noteLine(n.ok ? "ok" : "problem", n.line, logButton(n.logRef, ctx)) : null, kit.runSlot(anchor("scope"))], false,
+      // Read-only refuses the save as a plain fact, so it is neutral rather than a failure.
+      n ? noteLine(n.ok ? "ok" : state.approval.state === "read_only" ? "neutral" : "problem", n.line, logButton(n.logRef, ctx)) : null, kit.runSlot(anchor("scope"))], false,
     { count: skipped, countLabel: tp("website.scope.count", skipped, { total: s.files.length }) });
   }
 
@@ -431,7 +434,8 @@
         kit.button({ label: t("website.test.check"), kind: "secondary", disabled: asking(state, "test"), onClick: function () { ctx.op("verifyTest"); } })]),
       test.waiting ? sentence(test.waiting, true) : null,
       barFor(state, "test", ctx), kit.runSlot(anchor("test")),
-      ended ? noteLine(ended.ok ? "ok" : "problem", ended.line, logButton(ended.logRef, ctx)) : null, verdictBlock(test, ctx)]);
+      ended ? noteLine(ended.ok ? "ok" : state.approval.state === "read_only" ? "neutral" : "problem", ended.line, logButton(ended.logRef, ctx)) : null,
+      verdictBlock(test, ctx)]);
   }
 
   /** Card 7: the German test run. */
