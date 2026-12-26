@@ -63,6 +63,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
 - Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
 - Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
+- Regional versions of texts written by a person in an older variety are now made without waiting for a review.
 
 ### Updated
 

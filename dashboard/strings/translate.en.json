@@ -305,7 +305,6 @@
   "translate.variety.note.base_not_translated": "{count} {language} texts are not translated yet. Their regional versions wait for them.",
   "translate.variety.note.written_in_unset": "{count} texts wait until you say what the existing {language} texts were written in.",
   "translate.variety.note.base_redo": "{count} {language} texts are in an older or unknown variety. Their regional versions wait until they are translated again in {base}.",
-  "translate.variety.note.base_protected_old": "{count} {language} texts written by a person are in the old variety. Their regional versions wait until each is reviewed.",
   "translate.variety.note.outdated_adapted": "{count} adapted texts are outdated: their base text changed.",
   "translate.variety.note.outdated_human": "{count} texts written or approved by a person are outdated: their base text changed.",
   "translate.variety.note.stale": "{count} texts are no longer made by the rules. They stay as they are.",
