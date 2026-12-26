@@ -1008,12 +1008,44 @@ def _derive_set(folder: Path, value: str) -> detect.Detected:
 
 
 def _set_source(data: dict, value: str, folder: Path) -> None:
-    """Make *value* the English file: the settings then hold that one set."""
+    """Make *value* the English file: it replaces the other English sets, and every other entry stays.
+
+    Replaced are the entries that are rivals of the picked file: any other English catalog (an ``en.json``,
+    ``bundle.l10n.json`` or ``*_en.arb``, or a detected set), and an entry whose English file is gone. A
+    companion (the manifest, ``package.nls.json``) is never a rival. Fix: the list was cut to the picked file
+    alone, so Use This File silently dropped the manifest and its texts stopped being checked.
+    """
     item = _derive_set(folder, value)
+    resources = data.get("resources", [])
     # Keep the entry already written for this file: it may carry settings detection cannot know.
-    entry = next((r for r in data.get("resources", [])
-                  if (r.get("source") or _catalogs_glob(r)) == item.source), None)
-    data["resources"] = [entry or _resource_entry(item)]
+    entry = next((r for r in resources if (r.get("source") or _catalogs_glob(r)) == item.source), None)
+    # Picking a companion file replaces nothing: it is no alternative to the code's texts.
+    replaces = not detect.widened(item)
+    # Every set on disk counts, also one with no translation files yet (_detected leaves those out).
+    detected = {d.source for d in detect.detect(folder) if not detect.widened(d)}
+
+    def rival(resource: Mapping, source: str) -> bool:
+        if not replaces or resource.get("adapter") in detect.WIDENED_ADAPTERS:
+            return False
+        # An English file alone (no translations) is not detected, so it is also told by its name.
+        name = PurePosixPath(source).name
+        return source in detected or name in ("en.json", "bundle.l10n.json") or name.endswith("_en.arb")
+
+    def stays(resource: Mapping) -> bool:
+        source = resource.get("source") or _catalogs_glob(resource)
+        if source == item.source or rival(resource, source):
+            return False
+        # A glob (page texts) names no one file; a plain path that is gone would leave a broken entry.
+        return not resource.get("source") or (folder / source).is_file()
+
+    others = [r for r in resources if stays(r)]
+    picked = entry or _resource_entry(item)
+    taken = {r.get("name") for r in others}
+    base, number = picked["name"], 2
+    # Two resources may not share a name (the schema refuses it).
+    while picked["name"] in taken:
+        picked["name"], number = f"{base}_{number}", number + 1
+    data["resources"] = [picked, *others]
     # The person's language list stays; only an empty one takes what the files show.
     if not data.get("locales"):
         data["locales"] = list(item.locales)

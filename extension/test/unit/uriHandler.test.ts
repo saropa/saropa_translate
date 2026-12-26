@@ -24,6 +24,11 @@ describe("parseUriTarget", () => {
     assert.deepEqual(parseUriTarget("/openScreen/overview"), { kind: "screen", id: "translate" });
   });
 
+  it("carries a named section, and ignores a query that is not one word", () => {
+    assert.deepEqual(parseUriTarget("/openScreen/languages", "section=files"), { kind: "screen", id: "languages", section: "files" });
+    assert.deepEqual(parseUriTarget("/openScreen/languages", "section=a/b"), { kind: "screen", id: "languages" });
+  });
+
   it("opens the last log from /openLastLog", () => {
     assert.deepEqual(parseUriTarget("/openLastLog"), { kind: "log" });
   });

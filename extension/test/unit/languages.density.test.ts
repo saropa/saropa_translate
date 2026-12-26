@@ -187,13 +187,44 @@ describe("languages sections", () => {
     assert.ok(foldNamed(s.root, "Fixes Needed"));
   });
 
-  it("a go-to request waits for the real page, then is acted on once", () => {
-    const focus = { section: "languages", n: 1 };
-    const s = screen(stateFor({ view: "first_check", focus }));
-    assert.equal(s.posted.filter((m) => m.op === "focusDone").length, 0);
-    s.update(stateFor({ focus }));
+  const goTo = (s: ReturnType<typeof screen>, section: string) => s.send({ type: "section", tab: "languages", section });
+
+  it("a go-to opens its sections without a redraw, so what is open inside them stays", () => {
+    const s = screen(stateFor());
+    const add = foldNamed(s.root, "Add New Languages");
+    const inside = add.findAll((e) => tag(e) === "button")[0];
+    goTo(s, "languages");
     assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
-    assert.deepEqual(s.posted.filter((m) => m.op === "focusDone").map((m) => m.args), [{ n: 1 }]);
+    assert.ok(add.hasAttribute("open"));
+    // The same elements: nothing was drawn again (an open pick list lives in them), and no op went to the host.
+    assert.equal(foldNamed(s.root, "Add New Languages"), add);
+    assert.equal(add.findAll((e) => tag(e) === "button")[0], inside);
+    assert.deepEqual(s.posted.filter((m) => m.type === "op"), []);
+  });
+
+  it("a go-to waits for a section drawn by later data, is and is used once", () => {
+    const s = screen(stateFor({ view: "first_check" }));
+    goTo(s, "files");
+    s.update(stateFor());
+    const fold = () => foldNamed(s.root, "Files, changes, commits and old project data");
+    assert.ok(fold().hasAttribute("open"));
+    (fold().children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement).fire("click");
+    s.update(stateFor({ missing: 1 }));
+    assert.ok(!fold().hasAttribute("open"), "not replayed over the person's close");
+    // Fixes Needed appears only once the settings check answered: the request waits for it.
+    goTo(s, "fixes");
+    s.update(literal());
+    assert.ok(foldNamed(s.root, "Fixes Needed").hasAttribute("open"));
+  });
+
+  it("every section a link can name is drawn by this page", () => {
+    for (const [name, title] of [["selected", "Selected Languages"], ["add", "Add New Languages"], ["model", "Model for each language"],
+      ["files", "Files, changes, commits and old project data"], ["git", "Files, changes, commits and old project data"],
+      ["wording", "Tone and wording"], ["fixes", "Fixes Needed"]]) {
+      const s = screen(literal());
+      goTo(s, name);
+      assert.ok(foldNamed(s.root, title).hasAttribute("open"), name);
+    }
   });
 
   it("the Save to Project bar is outside every section", () => {
@@ -221,11 +252,6 @@ describe("languages sections", () => {
     assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
   });
 
-  it("a go-to request opens the language sections", () => {
-    const s = screen(stateFor({ focus: { section: "languages", n: 1 } }));
-    assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
-    assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
-  });
 });
 
 describe("languages density: states with a warning keep the fix in the same section", () => {
@@ -289,13 +315,13 @@ describe("languages density: nothing is removed, it moved", () => {
     const fold = foldNamed(s.root, files);
     const text = fold.textContent;
     for (const word of ["Translation files", "Page texts: 42 pages, 19,535 texts", "i18n/catalogs", "Flutter app texts", "Translation files folder:",
-      "English file:", "Changes to this project's files", "Allowed", "Git", "After review, commit the translation files", "Push after committing",
+      "English file:", "Changes to this project's files", "Allowed", "Git", "Commit the translation files after each run", "Push after committing",
       "After translating", "2 steps after translating, 1 run by themselves.", "Notes about the project's scripts and files"]) {
       assert.ok(text.includes(word), `"${word}" is inside the files fold`);
     }
     const labels = fold.findAll((e) => isControl(e)).map((e) => e.textContent || e.getAttribute("aria-label") || "");
     for (const control of ["Choose English File…", "Change Folder…", "Change File…", "Open After Translating", "Changes to this project's files",
-      "After review, commit the translation files", "Push after committing", "Open Issues"]) {
+      "Commit the translation files after each run", "Push after committing", "Open Issues"]) {
       assert.ok(labels.includes(control), `the control "${control}" is inside the files fold`);
     }
   });
@@ -329,7 +355,7 @@ describe("languages density: nothing is removed, it moved", () => {
       "Where the tool reads and writes this project's translation files.",
       "Where Translate's Update Flutter Text List reads the app's texts from.",
       "These names stay in English in every language, such as product and brand names.",
-      "Commits only the changed translation files, once a translation run ends and nothing in them waits in [Review](tab:review).",
+      "Commits the translation files a run changed, when it ends. The commit check still applies.",
       "Pushes the commit the tool just made.",
       "Saropa Translate's record files are never committed by themselves. Translate > Commit lists them, unticked."]) {
       assert.ok(tooltips.includes(sentence), `tooltip: ${sentence}`);
@@ -366,7 +392,7 @@ describe("languages: a refused switch is put back", () => {
   it("a Git switch the tool left unchanged flips back, is enabled again and the card says nothing changed", () => {
     const st = rich();
     const s = screen(st);
-    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "After review, commit the translation files")[0];
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Commit the translation files after each run")[0];
     assert.ok(sw, "the Git switch is drawn");
     const was = sw.getAttribute("aria-checked");
     sw.click();

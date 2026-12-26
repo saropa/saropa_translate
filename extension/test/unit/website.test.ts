@@ -227,6 +227,18 @@ describe("website: previews and writes", () => {
     assert.equal(rec.confirms.length, 0);
   });
 
+  // A write blocked on a read-only project is a plain fact: the screen draws it with no failure mark or heading.
+  it("marks the refused write of a read-only project as neutral", async () => {
+    const checks = results();
+    const data = checks.review!.ok ? checks.review!.data as { approval: Record<string, unknown> } : null;
+    data!.approval.protected = true;
+    const { ctx, rec } = fakeCtx(checks);
+    await controller.handle("write", { card: "texts" }, ctx);
+    const r = websiteState(ctx).results.texts!;
+    assert.equal(rec.runs.length + rec.confirms.length, 0);
+    assert.deepEqual([r.neutral, r.refused], [true, "Saropa Translate never changes this project."]);
+  });
+
   it("a write asks first in its own card, names what it writes, and runs --apply only on the confirm click", async () => {
     const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(results(), { memory });

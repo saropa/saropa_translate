@@ -16,7 +16,7 @@ is written, and a damaged value is refused rather than saved.
   look. The checks run by themselves and change nothing in the project.
 - **Run** translates the missing texts. A run starts only after a click on its confirm button, shows
   its current step, done of total and the time elapsed, and can be stopped.
-- **Review** lists the translated texts that wait for a decision: approve, edit, or mark for redo.
+- **Review** (optional) lists translated texts to approve, edit, or mark for redo. Nothing waits for it.
 
 Supported files include Flutter ARB files and the `package.nls.*.json` and `l10n` bundle files of
 VS Code extensions.
@@ -68,7 +68,7 @@ The full list is under **Settings > Extensions > Saropa Translate**.
 
 ## Your files and data
 
-- Translated files are written into your project and left for you to review and commit; the
+- Translated files are written into your project and left for you to commit; the
   extension commits or pushes only when the project turns on its automatic commit (off by
   default), and never edits `.gitignore`.
 - Runs keep a log without color codes or secrets, under `reports/` in the open folder (or in the

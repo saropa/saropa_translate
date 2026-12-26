@@ -53,6 +53,8 @@
   const mounted = {};
   const states = {};
   const versions = {};
+  // Tab -> the section a "go to" asked for, until the tab is drawn (openPendingSection).
+  const sections = {};
   const pending = new Map();
   let vscode = null;
   let frame = null;
@@ -136,6 +138,15 @@
   if (root.document && typeof root.document.addEventListener === "function") {
     // Recording the click target cannot fail in a browser; the guard keeps even an odd event from ever stopping a click.
     root.document.addEventListener("click", kit.guard("record the clicked control", function (event) { clicked = event.target; }), true);
+    // A go-to still waiting for its section is dropped once the person does something else (openPendingSection).
+    ["click", "keydown"].forEach(function (type) {
+      root.document.addEventListener(type, kit.guard("drop a waiting go-to", dropPendingSections), true);
+    });
+  }
+
+  /** Forget every section a "go to" is still waiting for. */
+  function dropPendingSections() {
+    Object.keys(sections).forEach(function (k) { delete sections[k]; });
   }
 
   /**
@@ -159,11 +170,11 @@
   /**
    * Open the place a message names with link markup (kit.linkPaths): a screen ("[words](tab:problems)"), a screen for
    * one project ("tab:languages?project=NAME", the project arrives decoded), one section of a screen
-   * ("tab:languages:languages"), the last run log ("log:last") or the exact
+   * ("tab:languages#files", after the project when both are given), the last run log ("log:last") or the exact
    * file a token names ("ref:TOKEN", a failing job's own log). A part of the same screen ("here:ID") never reaches here
    * (kit.showAnchor handles it). Every command is on the screen command allow-list (protocol.ts SCREEN_COMMANDS).
    */
-  function openTarget(kind, id, node, project) {
+  function openTarget(kind, id, node, project, section) {
     if (kind === "ref") {
       // The exact file: the same path the path links open, by the token the extension issued.
       openPath(id, node);
@@ -173,11 +184,11 @@
       send({ type: "command", command: "saropaTranslate.openLastLog" });
       return;
     }
-    // "tab:screen:section" opens the screen at one part of it, for a screen whose sections are closed by default.
-    const [screen, section] = id.split(":");
-    // A project-scoped screen: the focus object carries the project (extension.ts openScreen routes it).
-    const focus = project ? { inProject: project } : section ? { section: section } : null;
-    send({ type: "command", command: "saropaTranslate.openScreen", args: focus ? [screen, focus] : screen });
+    // The focus carries the project (extension.ts openScreen routes it) and the section to open.
+    const focus = {};
+    if (project) { focus.inProject = project; }
+    if (section) { focus.section = section; }
+    send({ type: "command", command: "saropaTranslate.openScreen", args: project || section ? [id, focus] : id });
   }
   kit.setTargetOpener(openTarget);
 
@@ -335,6 +346,8 @@
     // A redraw replaces the card slots, so the run bar moves back into its card.
     frame.placeRun();
     checkPrimary(tab);
+    // A "go to" that arrived before this tab was drawn opens its section now.
+    openPendingSection(tab);
   }
 
   /** Mount a tab into its panel the first time it is shown (or when it registers after init). */
@@ -426,6 +439,7 @@
     // The user's language-to-country choices apply to every flag drawn from now on.
     kit.setFlags(info.features.flags);
     Object.keys(states).forEach(function (k) { delete states[k]; delete versions[k]; });
+    Object.keys(sections).forEach(function (k) { delete sections[k]; });
     const tabs = (msg.tabs || []).filter(function (tab) { return TAB_IDS.indexOf(tab.id) >= 0; });
     const container = root.document.getElementById("screen");
     frame = root.SaropaFrame.create(container, {
@@ -504,6 +518,23 @@
     deliver(msg.tab);
   }
 
+  /**
+   * Open the section a "go to" asked for, once, on the tab being shown. Some sections appear only when their data
+   * has been read, so the request waits for them; the person's next click or key drops it, so a section never opens
+   * on its own after they have moved on.
+   */
+  function openPendingSection(tab) {
+    const name = sections[tab];
+    if (name === undefined || !frame || frame.active() !== tab || !mounted[tab] || !states[tab]) { return; }
+    if (kit.openSection(frame.panel(tab), tab, name)) { delete sections[tab]; }
+  }
+
+  /** section: remember the request, then act on it if the tab is already drawn. */
+  function onSection(msg) {
+    sections[msg.tab] = String(msg.section);
+    openPendingSection(msg.tab);
+  }
+
   /** serviceReply: settle the waiting service() promise. */
   function onServiceReply(msg) {
     const waiter = pending.get(msg.id);
@@ -528,6 +559,7 @@
       if (msg.type === "init") { onInit(msg); }
       else if (msg.type === "frame") { onFrame(msg); }
       else if (msg.type === "tab") { onTab(msg); }
+      else if (msg.type === "section") { onSection(msg); }
       else if (msg.type === "serviceReply") { onServiceReply(msg); }
       else if (msg.type === "activate" && frame) { frame.activate(msg.tab, false); }
     } catch (err) {

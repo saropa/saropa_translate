@@ -126,7 +126,7 @@
   "settings.row.b12.label": "Stop after this many hours",
   "settings.row.b12.about": "A run stops after this many hours. No limit lets it run until its work or window ends.",
   "settings.row.b13.label": "Stop a text after this many failed tries",
-  "settings.row.b13.about": "A text that fails its checks is tried again up to this many times. After that it is left for review.",
+  "settings.row.b13.about": "A text that fails its checks is tried again up to this many times. After that it is held back.",
   "settings.row.b14.label": "Models folder",
   "settings.row.b14.about": "Where downloaded models are kept. Models are large, so a fast drive with space helps. Automatic picks one on this PC.",
   "settings.row.b15.label": "Working files folder",
@@ -287,7 +287,7 @@
   "settings.row.e1.label": "Background",
   "settings.row.e1.about": "When on, this project takes part in checks and background runs. When off, it is skipped until turned on again.",
   "settings.row.e2.label": "Changes allowed in this project",
-  "settings.row.e2.about": "Whether the tool may write into this project's folder. Until allowed, changes are only prepared for review.",
+  "settings.row.e2.about": "Whether the tool may write into this project's folder. Until allowed, changes are only prepared, not written.",
   "settings.row.e3.label": "Languages in background runs",
   "settings.row.e3.about": "Limits background runs of this project to the ticked languages. With none ticked, every language takes part.",
 

@@ -347,6 +347,21 @@ class ChangeTests(_Case):
         self.assertEqual([r["source"] for r in held["resources"]], ["assets/en.json"])
         self.assertEqual(held["locales"], ["de", "pt-BR"])
 
+    def test_set_source_keeps_the_manifest(self):
+        """Switching the English file drops the other English set only: package.nls.json stays listed."""
+        _write(self.project / "package.json", {"name": "x", "engines": {"vscode": "^1.0.0"}})
+        _write(self.project / "package.nls.json", {"t": "T"})
+        _write(self.project / "package.nls.de.json", {"t": "T"})
+        _write(self.project / "assets" / "en.json", {"a": "A"})
+        # The manifest is listed first, as Add to Settings leaves it; then the English file is switched twice.
+        self.assertEqual(self.change("add-resource", "package.nls.json")[0], 0)
+        for picked in ("assets/en.json", "lib/l10n/app_en.arb"):
+            with self.subTest(picked=picked):
+                self.assertEqual(self.change("set-source", picked)[0], 0)
+                held = json.loads(self.copy_file().read_text(encoding="utf-8"))
+                self.assertEqual(sorted(r["source"] for r in held["resources"]), sorted([picked, "package.nls.json"]))
+                self.assertEqual(len({r["name"] for r in held["resources"]}), 2)
+
     def test_english_only_project_gets_its_first_language(self):
         """No translation files yet: adding a language builds the settings."""
         (self.l10n / "app_de.arb").unlink()

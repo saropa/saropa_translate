@@ -327,7 +327,7 @@
         el("span", { text: u.file ? t("overview.app.file_unreadable", { name: u.name, file: u.file })
           : t("overview.app.set_unreadable", { name: u.name }) }),
         u.ref ? kit.button({ copyPath: true, label: t("overview.app.open_file"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
-          onClick: function () { ctx.openRef(u.ref); } }) : kit.fixButton({ label: t("overview.app.open"), tab: "languages" }, ctx)]);
+          onClick: function () { ctx.openRef(u.ref); } }) : kit.fixButton({ label: t("overview.app.open"), tab: "languages", section: "files" }, ctx)]);
     });
   }
 
@@ -339,7 +339,10 @@
   function appLines(app, state, ctx) {
     if (!app) { return []; }
     const close = function () { ctx.op("dismissUpdate"); };
-    const languages = function () { return kit.fixButton({ label: t("overview.app.open"), tab: "languages" }, ctx); };
+    // Why the files could not be compared is said in the files section of Setup > Languages.
+    const languages = function () { return kit.fixButton({ label: t("overview.app.open"), tab: "languages", section: "files" }, ctx); };
+    // A step is allowed and added on Setup > After Translating.
+    const steps = function () { return kit.fixButton({ label: t("finish.auto.open_steps"), tab: "after" }, ctx); };
     const u = app.update;
     const out = [];
     // The count and the folders, said once on the warning line.
@@ -362,15 +365,15 @@
         el("span", { text: behind(u.texts) }),
         // A step not allowed on this PC yet cannot run from here: the line says so and the button goes where it is allowed.
         u.allowed ? null : el("span", { text: t("overview.app.allow", { step: u.step }) }),
-        u.allowed ? run : languages()]));
+        u.allowed ? run : steps()]));
       out.push(appLanguages(u.texts));
     } else if (u && u.state === "no_step") {
-      // Texts differ and nothing updates the app: the fix is adding the project's step on Setup > Languages.
+      // Texts differ and nothing updates the app: the fix is adding the project's step on Setup > After Translating.
       out.push(el("div", { class: "ov-app-stale" }, [
         el("strong", { text: t("overview.app.stale") }),
         el("span", { text: behind(u.texts) }),
         el("span", { text: t("overview.app.add_step") }),
-        languages()]));
+        steps()]));
       out.push(appLanguages(u.texts));
     } else if (u && u.state === "no_copy") {
       out.push(el("div", { class: "ov-app-note" }, [el("span", { class: "kit-muted", text: t("overview.app.no_copy") }), languages(),

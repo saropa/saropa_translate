@@ -98,7 +98,7 @@
   "website.scope.count.one": "{count} of {total} file skipped",
   "website.scope.count.other": "{count} of {total} files skipped",
   "website.scope.unavailable": "The translation run scope could not be read.",
-  "website.scope.unavailable_fix": "Add the website's pages under [Setup > Languages](tab:languages), then check again.",
+  "website.scope.unavailable_fix": "Add the website's pages under [Setup > Languages](tab:languages#files), then check again.",
 
   "website.test.title": "German test run",
   "website.test.about": "Tries a few texts in German before the whole site. The tool plans the test and judges its result; it never starts the run for you.",

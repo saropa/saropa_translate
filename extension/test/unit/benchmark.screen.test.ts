@@ -273,7 +273,7 @@ describe("benchmark screen: this project's texts", () => {
       approval: { neutral: false, text: "Changes to this project are not approved yet. Allow them on Setup > Languages." } }));
     assert.equal(s.buttons("Use 1 Translation").length, 0);
     s.buttons("Open Languages")[0].click();
-    assert.deepEqual(s.last(), { type: "switchTab", tab: "languages" });
+    assert.deepEqual(s.last(), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "files" }] });
   });
 
   it("a result held by another model's written translations says to press Undo first", () => {

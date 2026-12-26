@@ -69,6 +69,9 @@ describe("review model: readers", () => {
     assert.deepEqual(m.parseApproval(list, "D:\\src\\old_site"), { approved: false, name: "old_site", folders });
     assert.deepEqual(m.parseApproval(list, "D:\\elsewhere"), { approved: null, name: null, folders });
     assert.deepEqual(m.parseApproval({ schema: "other" }, "D:\\src\\my_app"), { approved: null, name: null });
+    // Read-only is stated by the tool's own `protected` flag, whatever approval is on record.
+    const lints = { schema: "projects-list.v1", projects: [{ name: "lints", path: "D:\\src\\lints", migration_approved: true, protected: true }] };
+    assert.equal(m.parseApproval(lints, "D:\\src\\lints").protected, true);
   });
 });
 

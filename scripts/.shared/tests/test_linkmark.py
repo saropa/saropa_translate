@@ -63,6 +63,16 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(linkmark.plain_words(TEXT), "Check it on Problems or open the log.")
 
 
+class SectionTests(unittest.TestCase):
+    """A link that names a section of a screen."""
+
+    def test_section_is_carried_in_the_address_and_dropped_from_words(self) -> None:
+        """"#files" never shows as markup on a surface that draws links or words."""
+        text = "Add it on [Languages](tab:languages#files)."
+        self.assertIn("openScreen/languages?section=files)", linkmark.render(text, linkmark.MARKDOWN))
+        self.assertEqual(linkmark.plain_words(text), "Add it on Languages.")
+
+
 class SurfaceTests(unittest.TestCase):
     """Which surface a stream gets."""
 

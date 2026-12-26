@@ -155,6 +155,11 @@ export function standingBackupRuns(): string[] {
   return [...standing].filter((name) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name));
 }
 
+/** A card's standing Undo offer, or null: a new write that joins it keeps the older runs (Fix All). */
+export function standingOffer(ctx: TabContext, card: string): Readonly<UndoOffer> | null {
+  return held(ctx)[card]?.offer ?? null;
+}
+
 /** The backup run a card's standing Undo offer restores, or null when the card offers no Undo now. */
 export function offeredRun(ctx: TabContext, card: string): string | null {
   return held(ctx)[card]?.offer?.run ?? null;

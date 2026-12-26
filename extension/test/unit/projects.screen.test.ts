@@ -121,7 +121,7 @@ describe("projects screen", () => {
       rows: [{ name: "a", folder: "D:\\a", rank: 1, on: true, here: true, canUp: false, canDown: false, idle: "blocked_unreadable" }] }));
     assert.equal(d.byLabel("Open Project a in a new window").length, 0);
     d.buttons("Open Languages")[0].click();
-    assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "files" }] });
   });
 
   it("says once that idle runs cannot start, with Open Background Helper", () => {

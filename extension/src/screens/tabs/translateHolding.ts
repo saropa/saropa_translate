@@ -38,7 +38,8 @@ export interface HoldingView {
   /** Set when the holding file cannot be read: why, the file (drawn as a link), and Set Aside and Start Fresh. */
   damaged: { file: string; reason: string; aside: HoldingButton | null } | null;
   /** The last click's result when it has no Undo line of its own. */
-  line: { tone: "ok" | "bad"; text: string; logRef?: string } | null;
+  // "neutral": the read-only sentence, a plain fact that nothing can clear.
+  line: { tone: "ok" | "bad" | "neutral"; text: string; logRef?: string } | null;
   /** Undo of the last Save Them Now, or how that Undo ended. */
   undo: UndoLine | null;
 }
@@ -108,7 +109,8 @@ async function save(ctx: TabContext, found: HoldingStatus): Promise<void> {
   // Checked again at the click: the approval may have changed since the card was drawn.
   const approval = approvalState(ctx);
   if (approval !== "ok_or_unknown") {
-    ctx.memory.holdingLine = { tone: "bad", text: approvalRefusal(ctx, approval as Exclude<ApprovalState, "ok_or_unknown">) };
+    ctx.memory.holdingLine = { tone: approval === "read_only" ? "neutral" : "bad",
+      text: approvalRefusal(ctx, approval as Exclude<ApprovalState, "ok_or_unknown">) };
     return;
   }
   const locales = [...new Set(found.waiting.map((w) => w.locale))];

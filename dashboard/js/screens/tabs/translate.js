@@ -630,8 +630,10 @@
    */
   function approvalNotes(inStep) {
     // One line for the last click: the tool's reason when it refused, else what changed.
+    // Fix: on a read-only project the sentence drew the red failure mark, though nothing failed and nothing can clear it.
+    const readOnly = state.approval === "read_only";
     const error = state.approvalError
-      ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
+      ? el("p", { class: "translate-approval-error", role: "status" }, [readOnly ? null : kit.status({ level: "problem", compact: true }).node,
         el("span", { class: "translate-grow", text: state.approvalError }),
         // A failed approval change keeps its log reachable (the run bar is gone by now).
         state.approvalLogRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
@@ -999,7 +1001,7 @@
     return lines;
   }
 
-  /** The held-back count the result offers to review, or 0. */
+  /** The count of texts the checks held back, or 0. */
   function heldBack() {
     const r = state.result;
     return r && r.kind === "translate" && r.phase === "finished" ? r.left : 0;
@@ -1018,23 +1020,25 @@
   /** The result card of the last run; it stays until the next run. */
   function drawResult() {
     view.result.replaceChildren();
-    view.review = null;
+    view.held = null;
     view.finish = null;
     const r = state.result;
     if (!r) { return; }
     const held = heldBack();
     if (held) {
-      view.review = kit.button({ label: kit.tp("translate.result.review", held), busyOnClick: false,
-        onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } });
+      // Held back means the checks refused the text: Problems lists it. Never a prompt to review, and never the
+      // tab's primary (review is optional, owner ruling).
+      view.held = kit.button({ label: kit.tp("translate.result.review", held), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.send({ type: "switchTab", tab: "problems" }); } });
     }
     // Work item 14: a translation run that wrote something leads on to Translate > Finish, where the changed
-    // files are compared and committed. Gray until pickPrimary finds no earlier step (nothing held back and
-    // nothing left to translate): then it is the tab's primary.
+    // files are compared and committed. Gray until pickPrimary finds no earlier step (nothing left to
+    // translate): then it is the tab's primary.
     const files = finishFiles();
     const finish = files ? kit.button({ label: kit.tp("translate.result.finish", files), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); } }) : null;
     view.finish = finish;
-    // Every warning names its fix in this card (UI style guide 7.11): held back has Review, an uncounted
+    // Every warning names its fix in this card (UI style guide 7.11): held back has Problems, an uncounted
     // result has Count Again; a stopped or failed run gets one plain sentence saying what to do.
     const recount = r.phase === "unknown" || r.uncounted ? countAgain() : null;
     // A named cause replaces the general retry sentence with its own fix.
@@ -1048,12 +1052,12 @@
     const measure = causes.some(function (c) { return c.code === "vram" || c.code === "vram_unknown"; })
       && !(state.engine.memory || []).length ? checkMemoryAgain() : null;
     // The run's cause (what happened, then the fix) replaces the general retry sentence. A button that
-    // another control on this tab already offers (Open Engine, Review Held Back) is not drawn twice.
+    // another control on this tab already offers (Open Engine, Show Held-Back Texts) is not drawn twice.
     const why = r.cause || null;
     // Start Ollama is the same act as the engine card's own Start Ollama: drawn once, in the engine card.
     const fixAction = why && why.action && !(why.action.tab === "engines" && state.engine.items.length)
       && !(why.action.token && state.engine.start)
-      && !(why.action.tab === "review" && held) ? why.action : null;
+      && !(why.action.tab === "problems" && held) ? why.action : null;
     const whyButton = kit.fixButton(fixAction, ctx);
     // Fix: a refusal whose own line says what to do also got "Press the button again", which contradicted it.
     const retryHint = !causes.length && !why && !r.fixInLine && (r.phase === "stopped" || r.phase === "failed")
@@ -1075,7 +1079,7 @@
       why ? el("p", { text: why.line }) : null,
       why ? el("p", { class: "kit-muted", text: why.fix }) : null,
       retryHint,
-      view.review || finish || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.review,
+      view.held || finish || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.held,
         finish, recount, download, measure,
         r.logRef ? kit.button({ copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
           busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null,
@@ -1616,7 +1620,9 @@
     }
     if (h && h.line) {
       parts.push(el("p", { class: "kit-undo-text", role: "status" }, [
-        kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }), el("span", { text: h.line.text })]));
+        // The neutral line takes the untoned info icon: it is a fact, not a success or a failure.
+        h.line.tone === "neutral" ? kit.icon("info") : kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }),
+        el("span", { text: h.line.text })]));
       const logRef = h.line.logRef;
       if (logRef) {
         parts.push(el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary",
@@ -1929,7 +1935,7 @@
   }
 
   /**
-   * Exactly one primary (an open question does not change it): review of held back texts,
+   * Exactly one primary (an open question does not change it): 
    * then the first unmet step's fix (W3: Start Ollama, Use or Download a model, Allow Changes), then Translate,
    * then Translate All Languages (a handed-over language is done), then Finish (nothing left to translate),
    * then the two file updates. A button that is off is never the primary.
@@ -1946,7 +1952,7 @@
     const all = state.total > 0 && !stepsShown() && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
     // Fix: after a run that left nothing, no button was primary while its changes waited on Finish.
     const finish = state.total === 0 ? view.finish : null;
-    const order = [view.review, stepFix, go, all, finish, view.regionalButton, view.listButton];
+    const order = [stepFix, go, all, finish, view.regionalButton, view.listButton];
     const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
     // Owner report (contacts): a failed count made Open Log the blue button and Translate was off. The count is
     // information now, so the usual order stands (a step's fix, then Translate); the failure card's own buttons are
@@ -1958,7 +1964,7 @@
     // A run has only Stop. Fix: an open question no longer demotes the primary (a button never changes look because
     // another prompt is open); its click replaces the open question with its own.
     if (busy()) { chosen = null; }
-    [view.approvalButton, view.review, view.go, view.allButton, view.finish]
+    [view.approvalButton, view.go, view.allButton, view.finish]
       .concat(failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen, false); });
     // Fix (UX redesign 5.2, one blue button per tab): the two file updates and the first step's fix stayed blue as
@@ -2074,7 +2080,7 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { approvalButton: null, review: null, finish: null, allButton: null, first: null,
+      view = { approvalButton: null, held: null, finish: null, allButton: null, first: null,
         regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: [] };
       ["whole", "failure", "holding", "headline", "readiness", "steps", "summary", "stricter", "result", "engine", "preview", "tryTexts", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });

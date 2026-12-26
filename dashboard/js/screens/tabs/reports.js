@@ -213,7 +213,7 @@
     }
     if (r.state === "no_files") {
       // W9: the translation file is chosen on Setup > Languages (Overview's place is gone), on another screen.
-      return link(t("reports.release.go_overview"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
+      return link(t("reports.release.go_overview"), function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "files" }]); });
     }
     // Languages are chosen only on Setup > Languages; this sent the reader to Overview.
     if (r.state === "only_english") {

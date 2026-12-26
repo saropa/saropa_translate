@@ -2149,7 +2149,7 @@ export const controller: TabController = {
     // W11: the per-language model choice lives on Setup > Languages (language first, one row per language), so the
     // row menu's item opens that page; the choice itself is applied there (applyLocaleChoice).
     if (op === "useForLanguage" || op === "defaultForLanguage") {
-      ctx.open?.("languages");
+      ctx.open?.("languages", { section: "model" });
       ctx.refresh();
       return;
     }

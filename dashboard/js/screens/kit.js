@@ -838,13 +838,15 @@
    * data-countless. A fold with neither is drawn without a pill and marked data-pill="missing", which
    * screens.collapsible.test.ts fails on.
    * spec: {id (remembered by it), title, count (drawn as a pill), countLabel (its unit, "4 models"), fact (see above), level and word (the header's status, so a closed part
-   * never hides a warning), note (a short line on the header), fixes (the header's warnings with their buttons, shown while closed), open (default when the user never
+   * never hides a warning), note (a short line on the header), fixes (the header's warnings with their buttons; the fold shows them while closed and opens itself when one is pressed), open (default when the user never
    * chose; closed otherwise), class, titleClass, children, onToggle(open)}.
    * Returns {node, body, update(next), isOpen(), setOpen(open), reveal(), defaultOpen(open), restore()}.
    */
   function fold(spec) {
     const s = spec || {};
     let wanted = Boolean(s.open);
+    // How many header fixes the last update drew.
+    let fixCount = 0;
     const title = el("span", { class: names("kit-fold-title", s.titleClass) });
     const counter = el("span", { class: "kit-count kit-fold-count", hidden: true });
     const badge = status({});
@@ -865,7 +867,15 @@
     /** Open or close without remembering it. */
     function setOpen(open) {
       if (open) { node.setAttribute("open", ""); } else { node.removeAttribute("open"); }
+      showFixes();
     }
+
+    /**
+     * The header's fixes show only while the section is closed (the fix is inside an open one). Every open and close
+     * passes through here, so no caller has to redraw them; hidden rather than removed, so a button pressed in them
+     * stays in the page while its click is handled.
+     */
+    function showFixes() { fixesNode.hidden = !fixCount || isOpen(); }
 
     /** Back to what the user chose, else the default (after a search or a forced opening). */
     function restore() {
@@ -915,11 +925,14 @@
       // fixes: [{text (why), label and onClick (the button that clears it; none: the text says what to do and where)}].
       if ("fixes" in n) {
         const list = Array.isArray(n.fixes) ? n.fixes : [];
-        fixesNode.hidden = !list.length;
+        fixCount = list.length;
         fixesNode.replaceChildren.apply(fixesNode, list.map(function (f) {
+          // A header fix runs in the section: it opens first, so the run's progress and outcome are seen.
+          const run = f.onClick ? function (event) { choose(true); return f.onClick(event); } : f.onClick;
           return el("span", { class: "kit-fold-fix" }, [el("span", { text: f.text }),
-            f.label ? button({ label: f.label, onClick: f.onClick, busyOnClick: f.busyOnClick, disabled: f.disabled, title: f.title }) : null]);
+            f.label ? button({ label: f.label, onClick: run, busyOnClick: f.busyOnClick, disabled: f.disabled, title: f.title }) : null]);
         }));
+        showFixes();
       }
     }
 
@@ -1731,7 +1744,7 @@
    * exact file the host issued TOKEN for (a failing job's own log); "[words](here:ID)" scrolls to and highlights the
    * part of this screen marked data-anchor="ID"; "[words](https://...)" is a plain web link.
    */
-  const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?|(https?:\/\/[^)\s]+))\)/;
+  const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?(?:#([\w-]*))?|(https?:\/\/[^)\s]+))\)/;
   // The host's open-a-target function (host.js), set once; null before that and in tests.
   let targetOpener = null;
 
@@ -1809,7 +1822,7 @@
   }
 
   /** One clickable link: a screen, the log, a file, a part of this screen, or a web page. */
-  function targetLink(words, kind, id, project, url) {
+  function targetLink(words, kind, id, project, section, url) {
     // A web link is an ordinary anchor: a webview opens https links itself (same as the engines page links).
     if (url) { return el("a", { class: "kit-pathlink", href: url, title: url, text: words }); }
     const node = el("a", { class: "kit-pathlink", href: "#", title: t("kit.path.open"), text: words });
@@ -1828,7 +1841,7 @@
       }
       let name = "";
       try { name = project ? decodeURIComponent(project) : ""; } catch (err) { name = ""; }
-      if (targetOpener) { targetOpener(kind, id, node, name); }
+      if (targetOpener) { targetOpener(kind, id, node, name, section || ""); }
     });
     return node;
   }
@@ -1847,7 +1860,7 @@
     };
     for (let hit = TARGET_MARK.exec(rest); hit; hit = TARGET_MARK.exec(rest)) {
       addPlain(rest.slice(0, hit.index));
-      pieces.push(targetLink(hit[1], hit[2], hit[3], hit[4], hit[5]));
+      pieces.push(targetLink(hit[1], hit[2], hit[3], hit[4], hit[5], hit[6]));
       rest = rest.slice(hit.index + hit[0].length);
     }
     // No markup after all (a "](" in ordinary words): the path linker alone decides.
@@ -2072,6 +2085,29 @@
     }
     if (scope) { walk(scope); }
     return found;
+  }
+
+  /**
+   * Open the sections of `tab` that a "go to" link names ("tab:languages#files"): each fold whose id is
+   * "tab.name", or that lists the name in data-section (one name for several folds). Opening is remembered, as a
+   * click would be. False when none is drawn yet.
+   */
+  function openSection(scope, tab, name) {
+    const found = [];
+    /** Every section under node, closed ones included. */
+    function walk(node) {
+      sectionChildren(node).forEach(function (child) {
+        const data = child.dataset || {};
+        if (child.saropaSection && (data.fold === tab + "." + name || String(data.section || "").split(" ").indexOf(name) >= 0)) {
+          found.push(child);
+        }
+        walk(child);
+      });
+    }
+    if (scope) { walk(scope); }
+    found.forEach(function (node) { node.saropaSection.open(); });
+    if (found.length && typeof found[0].scrollIntoView === "function") { found[0].scrollIntoView({ block: "nearest" }); }
+    return found.length > 0;
   }
 
   // ---------------------------------------------------------------- language flags
@@ -2530,7 +2566,8 @@
     }
     return button({ label: action.label, kind: look, busyOnClick: false, onClick: function () {
       if (action.ref) { ctx.openRef(action.ref); return; }
-      if (action.tab) { ctx.command("saropaTranslate.openScreen", action.tab); return; }
+      // A section names the collapsed part of that screen to open (style guide 7.23).
+      if (action.tab) { ctx.command("saropaTranslate.openScreen", action.section ? [action.tab, { section: action.section }] : action.tab); return; }
       ctx.command(action.command);
     } });
   }
@@ -3152,7 +3189,7 @@
     icon: icon, spinner: spinner, button: button, copying: copying, copySent: copySent, primary: primary, iconButton: iconButton, explain: explain,
     setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, optimisticUnchanged: optimisticUnchanged, settleOptimistic: settleOptimistic,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
-    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections,
+    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections, openSection: openSection,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,

@@ -64,7 +64,7 @@
   "engine.run.held_why.english_changed": "the English changed since the answer was made, so run the text alone with --key or write it by hand.",
   "engine.run.held_line_other": "  held: {resource} {string} [{locale}]: the last answer of {model} was not written and the same request would give it again, so it is not sent again. Write this text in the file by hand, or run it alone with --key to try once more; a changed English or model sends it again.",
   "engine.run.item": "  {string} [{locale}]: {outcome} {detail}",
-  "engine.run.done": "Run finished: {written} written, {parked} parked for review, {refused} refused by the write path, {not_sent} not sent.",
+  "engine.run.done": "Run finished: {written} written, {parked} held back by checks, {refused} refused by the write path, {not_sent} not sent.",
   "engine.run.stopped": "The run stopped early ({reason}); run it again to continue.",
   "engine.run.paused": "Paused: {written} written, {left} still to do. Run the same command again to resume.",
   "engine.run.cleanup_fixed": "Fixed by rule after the run: {count} texts. Undo: the backup is in {backup}",

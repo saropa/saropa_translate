@@ -434,11 +434,14 @@
         p.singularHint, p.singularList, p.singularNeeds, p.singularStatus,
         el("div", { class: "kit-actions" }, [p.singularButton])]);
       // A titled part of "More tools" (opening that fold reads the newest backup's preview by itself).
+      // Kept by name: drawRestore changes the sentence and hides the option on a read-only project.
+      p.restoreHint = el("p", { class: "kit-muted", text: t("review.restore.hint") });
+      p.restoreOption = el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]);
       p.restoreSection = toolSection("review-restore", t("review.restore.title"), [
-        el("p", { class: "kit-muted", text: t("review.restore.hint") }),
+        p.restoreHint,
         el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.restore.run") }), p.restoreRun]),
         p.restoreStatus, p.restoreList,
-        el("label", { class: "review-restore-option" }, [personal, el("span", { text: t("review.restore.personal") })]),
+        p.restoreOption,
         el("div", { class: "kit-actions" }, [p.restoreButton]), p.singular, p.restoreSlot]);
       p.restore = p.restoreSection.node;
       p.restore.hidden = true;
@@ -582,6 +585,8 @@
       // The header is marked only when the preview failed or the project refuses the write, so a closed
       // section never hides either.
       p.restoreSection.count(r.runs.length);
+      p.restoreHint.textContent = t(readOnly() ? "review.restore.hint_read_only" : "review.restore.hint");
+      p.restoreOption.hidden = readOnly();
       // A read-only project's refusal is no warning (7.11): no button can clear it, so the header stays unmarked.
       restoreMark = r.error ? "problem" : r.refused && !readOnly() ? "attention" : null;
       readPreview();
@@ -1166,7 +1171,8 @@
       // Fix: the primary was hidden while a question was open. It stays (a button never vanishes because another
       // prompt is open); its click asks its own question, which replaces the open one.
       // The approval button takes over while writes are not allowed.
-      p.primary.hidden = !spec || (state.approved === false && !every());
+      // Keep New is the exception on a read-only project: it writes only the tool's journal, which the tool accepts there.
+      p.primary.hidden = !spec || (state.approved === false && !every() && !(readOnly() && spec.op === "keepNew"));
       // With nothing waiting, locking or unlocking is optional: the button must not look like a to-do.
       p.primary.classList.toggle("btn-primary", Boolean(state.total));
       p.primary.classList.toggle("btn-secondary", !state.total);
@@ -1182,8 +1188,10 @@
       // What the group holds, now an (i) tip beside the picker (title for the mouse, aria-label for a reader).
       // It repeats nothing on screen, since the tip is hidden until asked for, so the headline-repeat fix that
       // hid this line on Held back is no longer needed.
-      p.groupTip.setAttribute("title", t("review.hint." + chip));
-      p.groupTip.setAttribute("aria-label", t("review.hint." + chip));
+      // Fix: on a read-only project the sentence named Redo, Lock and putting old text back, none of which is drawn there.
+      const hint = t((readOnly() ? "review.hint_read_only." : "review.hint.") + chip);
+      p.groupTip.setAttribute("title", hint);
+      p.groupTip.setAttribute("aria-label", hint);
       p.stricterUnknown.hidden = !(chip === "stricter" && state.stricterUnknown);
       if (spec) {
         p.primary.querySelectorAll(".btn-label")[0].textContent = spec.label;
@@ -1428,7 +1436,8 @@
       allItems.forEach(function (item) {
         if (inlineWords.indexOf(item.word) >= 0 || (readOnly() && toolOnly.indexOf(item.id) < 0)) { item.hidden = true; }
       });
-      const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
+      // "More actions" means more than the buttons shown; a row with no button (read-only) has only "Actions".
+      const menu = kit.menu({ label: t(inline.length ? "review.row.menu" : "review.row.menu_only", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }
         act(id, [row.id], id === "redo" ? redoExtra() : null);
@@ -1618,7 +1627,9 @@
      * writes to the project are not allowed, the headline's Allow Changes is the fix, so groups offer none.
      */
     function groupFix(rows, locale) {
-      if (ACTION_CHIPS.indexOf(chip) < 0 || (state.approved === false && !every())) {
+      // A read-only project keeps one group fix, Keep New: it writes only the tool's journal.
+      const blocked = state.approved === false && !every() && !(readOnly() && chip === "redone");
+      if (ACTION_CHIPS.indexOf(chip) < 0 || blocked) {
         return null;
       }
       const ids = rows.map(function (r) { return r.id; });

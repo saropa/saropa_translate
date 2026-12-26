@@ -283,7 +283,8 @@ export class SuiteHost {
       return;
     }
     if (isTab(link.page)) {
-      this.deps.openScreen(link.page, link.locale ? { locale: link.locale } : undefined);
+      const focus = { ...(link.locale ? { locale: link.locale } : {}), ...(link.section ? { section: link.section } : {}) };
+      this.deps.openScreen(link.page, link.locale || link.section ? focus : undefined);
       return;
     }
     await this.deps.openPage(link.page);

@@ -324,18 +324,18 @@ describe("overview state from the checks", () => {
     assert.equal(stateOf({ ...results(), project: passed("project", { ...hub, hub_repo: undefined }) }).hubRepo, false);
   });
 
-  it("chooses the primary action in order: broken, missing, review waiting, then the commit check", () => {
+  it("chooses the primary action in order: broken, missing, then the commit check; never review", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
-    assert.equal(primaryOf(check, 3)?.kind, "fix_broken");
-    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } }, 3)?.kind, "translate_missing");
-    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 3), { kind: "review_waiting", count: 3 });
+    assert.equal(primaryOf(check)?.kind, "fix_broken");
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } })?.kind, "translate_missing");
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } })?.kind, "commit_check");
     // Warnings only: the yellow headline opens the warnings, not the commit check (UI guide 7.11).
-    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 4 } }, 0), { kind: "show_warnings", count: 4 });
-    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } }, 0)?.kind, "commit_check");
+    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 4 } }), { kind: "show_warnings", count: 4 });
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } })?.kind, "commit_check");
     // All clean: no suggestion cards, the commit check offered.
     const clean = stateOf({ ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }) });
     assert.deepEqual(clean.cards, []);
-    assert.equal(clean.primary?.kind, "review_waiting", "the review fixture still has 5 waiting");
+    assert.equal(clean.primary?.kind, "commit_check", "texts listed in Review ask for nothing");
   });
 
   it("shows only the menu items that apply", () => {
@@ -1029,11 +1029,12 @@ describe("overview actions", () => {
 });
 
 /** The usual results with a Review check that says writes are not allowed. */
-function notApproved(exportFolder = path.join(FOLDER, "reports")): Partial<Record<CheckKind, CheckResult>> {
+function notApproved(readOnly = false): Partial<Record<CheckKind, CheckResult>> {
   const unsaved = { ...fixture<ProjectConfig>("project-config.unsaved.json"), save_preview:
     fixture<ProjectConfig["save_preview"]>("project-config-save.preview.json") };
   return { ...results(), projconf: passed("projconf", unsaved),
-    review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder }) };
+    review: passed("review", { approval: { approved: false, name: "my_app", ...(readOnly ? { protected: true } : {}) },
+      exportFolder: path.join(FOLDER, "reports") }) };
 }
 
 describe("overview and the project's write approval", () => {
@@ -1051,7 +1052,7 @@ describe("overview and the project's write approval", () => {
     await controller.handle("save", null, ctx);
     await controller.handle("repairLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
-    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /use Allow Changes on this screen or the switch on \[Setup > Languages\]\(tab:languages\)/);
+    assert.match(overviewState(fakeCtx(checks, { memory }).ctx).saveResult!.line, /use Allow Changes on this screen or the switch on \[Setup > Languages\]\(tab:languages#files\)/);
   });
 
   // Hardening (review): Add to Project Languages is offered without the approval because `projconf change`
@@ -1159,13 +1160,19 @@ describe("overview and the project's write approval", () => {
 
   // UI guide 7.11: translating can never write a read-only project, so no control on this tab offers it.
   it("read-only offers no Translate anywhere on the tab", async () => {
-    const checks = notApproved(path.resolve("tool_reports"));
+    const checks = notApproved(true);
     const state = stateOf(checks);
     assert.notEqual(state.primary?.kind, "translate_missing");
     assert.ok(state.languages.every((r) => !r.menu.includes("translate_missing")));
     assert.ok(state.cards.filter((c) => c.id === "finish").every((c) => c.blocked));
     // A click drawn earlier opens nothing.
+    const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(checks);
+    // A token-less Allow Changes click answers with the read-only sentence as a neutral line, not a warning.
+    const stale = fakeCtx(checks, { memory });
+    await controllerWith(stale.rec).handle("approveProject", null, stale.ctx);
+    const line = stateOf(checks, { memory }).approvalResult!;
+    assert.deepEqual([line.level, line.line], ["neutral", "Saropa Translate never changes this project."]);
     await controllerWith(rec).handle("translateLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length, 0);
     // Not yet allowed is different: Translate stays, since the Translate tab asks for the approval.
@@ -1173,7 +1180,7 @@ describe("overview and the project's write approval", () => {
   });
 
   it("read-only has nothing to allow", async () => {
-    const checks = notApproved(path.resolve("tool_reports"));
+    const checks = notApproved(true);
     assert.equal(stateOf(checks).approval, "read_only");
     const { ctx, rec } = fakeCtx(checks);
     await controllerWith(rec).handle("approveProject", null, ctx);
@@ -1264,8 +1271,7 @@ describe("overview handover fixes", () => {
   it("with translation runs off, missing texts alone give a neutral headline and no translate primary", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
     const only = { ...check, totals: { ...check.totals, broken: 0, warnings: 0 } };
-    assert.equal(primaryOf(only, 0, false), null);
-    assert.deepEqual(primaryOf(only, 3, false), { kind: "review_waiting", count: 3 });
+    assert.equal(primaryOf(only, false), null);
     assert.equal(stateOf({ ...results(), project: passed("project", only) }, { translation: false }).level, "neutral");
     assert.equal(stateOf({ ...results(), project: passed("project", only) }).level, "attention");
   });

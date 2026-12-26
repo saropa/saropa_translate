@@ -2693,7 +2693,9 @@
           kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
             onClick: function () { ctx.op("loadAll", { retry: true }); } })]);
       }
-      if (filtered()) { return null; }
+      // With the whole list read, a counted group with no rows holds only rows hidden as known or shown above: nothing
+      // is being listed, so the note would stay forever.
+      if (filtered() || !state.truncated) { return null; }
       return el("p", { class: "kit-muted", text: t(state.flowRunning ? "problems.line.listing_after" : "problems.line.listing_group") });
     }
 

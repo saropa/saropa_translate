@@ -363,12 +363,13 @@ function fromProject(tab: TabId, input: SidebarInput, problems: number | null, t
 
 /**
  * The tabs that show a number, each always in one unit (plan 4.1): Translate the texts its next run would
- * translate, Review the texts waiting, Problems the wrong translations, Issues the open issues. Nothing
+ * translate, Problems the wrong translations, Issues the open issues. Nothing
  * else gets a number: a Settings or Overview count in a unit nobody could name read as noise.
  */
 // Fix (UX redesign 7.1, "Commit 3"): Commit joins the counted tabs with the translation files waiting for a commit.
 // Projects joins with the number of registered projects: plain information, so no status and no fix.
-export const COUNTED_TABS: readonly TabId[] = ["translate", "review", "finish", "problems", "projects"];
+// Review has no number: reviewing is optional, so nothing there asks for attention (owner ruling).
+export const COUNTED_TABS: readonly TabId[] = ["translate", "finish", "problems", "projects"];
 
 /**
  * The tooltip line that names a number's unit, so "499" beside Translate is never a guess. One text has
@@ -388,8 +389,6 @@ function unitLine(tab: TabId, count: number, languages: number | undefined, warn
       }
       return count === 1 ? t("1 text to translate in {languages} languages", { languages: input.number(languages) })
         : t("{count} texts to translate in {languages} languages", { count: n, languages: input.number(languages) });
-    case "review":
-      return count === 1 ? t("1 text waiting for review") : t("{count} texts waiting for review", { count: n });
     case "finish":
       // The Commit row's unit: translation files changed since the last commit (UX redesign 7.3 wording).
       return count === 1 ? t("1 translation file changed since the last commit")
@@ -452,10 +451,6 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
       judged = engines(input.check("engines"), t);
     } else if (input.folder && (tab === "problems" || tab === "translate")) {
       judged = fromProject(tab, input, problems, t);
-    } else if (tab === "review" && count !== null) {
-      // No reason line beside a number: the unit line below already says how many texts wait.
-      judged = count > 0 ? { level: "attention", reason: "" }
-        : { level: "ok", reason: t("Nothing is waiting.") };
     }
     // A tab that states its own level knows more than the totals do.
     if (own?.level) {

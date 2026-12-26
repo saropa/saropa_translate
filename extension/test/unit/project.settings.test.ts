@@ -577,10 +577,10 @@ describe("project choices (screens)", () => {
     assert.ok(fix, "Allow Changes sits in the part");
     fix.click();
     assert.equal(ops(l.posted).at(-1).op, "approveProject");
-    // A read-only project (export folder outside it) has nothing to allow: no button.
+    // A read-only project (the tool says it never writes it) has nothing to allow: no button.
     const roRig = rig(overview, { checks: { project: passed("project", fixture("project-check.ok.json")),
       settings: settings("my_app", { copy_editable: true }),
-      review: passed("review", { approval: { approved: false, name: "my_app" }, exportFolder: path.resolve("tool_reports") }) } });
+      review: passed("review", { approval: { approved: false, name: "my_app", protected: true } }) } });
     assert.equal(ovState(roRig).approval, "read_only");
     const ro = showLanguages(lgState(roRig));
     assert.equal(regionalPart(ro.root).findAll((e) => e.tagName === "button" && e.textContent.includes("Allow Changes")).length, 0);

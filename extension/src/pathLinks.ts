@@ -178,13 +178,14 @@ function commandArg(file: string): string {
  *     URI-encoded: a project's name or folder, as the deep link openPage takes it);
  *   - "[words](log:last)" opens the last run log; "[words](ref:TOKEN)" opens the exact file a screen issued a token for
  *     (a failing job's own log, see pinLog);
+ *   - "[words](tab:id#section)" opens that screen at one collapsed section (after "?project=" when both are given);
  *   - "[words](here:ID)" scrolls to and highlights that part of the same screen (a screen only; a notification has no
  *     screen to scroll, so it shows the words);
  *   - "[words](https://...)" is an ordinary web link.
  * The words are the string's own, so a translation keeps its own wording; only the target is fixed. The screens draw
  * the same markup (kit.linkPaths).
  */
-const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?|(https?:\/\/[^)\s]+))\)/g;
+const TARGET_MARK = /\[([^\]\n]+)\]\((?:(tab|log|ref|here):([\w.:-]*)(?:\?project=([\w%.~-]*))?(?:#([\w-]*))?|(https?:\/\/[^)\s]+))\)/g;
 
 /** Same as the screens' kit.enc: a project's name or folder as one safe word of link markup (no ")" or space). */
 export function encodeProject(project: string): string {
@@ -214,7 +215,7 @@ function decodeProject(project: string | undefined): string | null {
  * The command URI (without "command:") a markup target runs, or null when a notification cannot run it (a "here"
  * target needs the screen; a "ref" target's token belongs to a screen's store).
  */
-function targetCommand(kind: string, id: string, project?: string, log?: string | null): string | null {
+function targetCommand(kind: string, id: string, project?: string, log?: string | null, section?: string): string | null {
   if (kind === "log") {
     // Fix: log:last always opened the newest log, even when the message came from a job whose own log is known. The
     // exact file wins when the caller has it.
@@ -223,9 +224,18 @@ function targetCommand(kind: string, id: string, project?: string, log?: string 
   if (kind !== "tab") {
     return null;
   }
-  // A project-scoped screen: openScreen takes {inProject} as its focus (extension.ts openScreen routes it).
+  // openScreen's focus carries the project (extension.ts routes it) and the section to open.
   const inProject = decodeProject(project);
-  return inProject ? `${OPEN_SCREEN_COMMAND}?${commandArgList([id, { inProject }])}` : `${OPEN_SCREEN_COMMAND}?${commandArg(id)}`;
+  const focus = { ...(inProject ? { inProject } : {}), ...(section ? { section } : {}) };
+  return inProject || section ? `${OPEN_SCREEN_COMMAND}?${commandArgList([id, focus])}` : `${OPEN_SCREEN_COMMAND}?${commandArg(id)}`;
+}
+
+/**
+ * The sentence with its link to screen *tab* naming *section*. Applied to a translated string, so naming a section
+ * needs no new string and the existing translations keep working.
+ */
+export function atSection(text: string, tab: string, section: string): string {
+  return text.replace(new RegExp(`(\\]\\(tab:${tab}(?:\\?project=[\\w%.~-]*)?)\\)`, "g"), `$1#${section})`);
 }
 
 /**
@@ -233,12 +243,12 @@ function targetCommand(kind: string, id: string, project?: string, log?: string 
  * exact log of the job the message is about: when given, "(log:last)" opens that file instead of the newest log.
  */
 export function linkTargets(message: string, log: string | null = null): string {
-  return message.replace(TARGET_MARK, (_all, words: string, kind: string | undefined, id: string, project: string | undefined, url: string | undefined) => {
+  return message.replace(TARGET_MARK, (_all, words: string, kind: string | undefined, id: string, project: string | undefined, section: string | undefined, url: string | undefined) => {
     // A web link is already Markdown.
     if (url) {
       return `[${words}](${url})`;
     }
-    const command = targetCommand(kind as string, id, project, log);
+    const command = targetCommand(kind as string, id, project, log, section);
     // No command to run (see targetCommand): the words stay, so the sentence still reads.
     return command ? `[${words}](command:${command})` : words;
   });
@@ -304,8 +314,8 @@ export function tooltipMarkdown(text: string, folder: string | null = null, kind
   const made: string[] = [];
   // Screen and log targets first: each becomes a placeholder, so the escaping below leaves the finished link alone.
   let targets = 0;
-  let out = text.replace(TARGET_MARK, (_all, words: string, targetKind: string | undefined, id: string, project: string | undefined, url: string | undefined) => {
-    const command = url ? null : targetCommand(targetKind as string, id, project);
+  let out = text.replace(TARGET_MARK, (_all, words: string, targetKind: string | undefined, id: string, project: string | undefined, section: string | undefined, url: string | undefined) => {
+    const command = url ? null : targetCommand(targetKind as string, id, project, null, section);
     // A screen-only target (here, ref) cannot be run from a tooltip: its words stay as plain text.
     if (!url && !command) {
       // Counted as a target too, so the tooltip still goes through the Markdown path and the markup never shows raw.

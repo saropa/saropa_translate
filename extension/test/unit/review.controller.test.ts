@@ -33,6 +33,11 @@ function reviewData(approved: boolean | null = true, attention = "redo-attention
     approval: { approved, name: "my_app" }, exportFolder: FOLDER };
 }
 
+/** The same data for a project the tool says it never writes. */
+function readOnlyData(approved: boolean): m.ReviewCheck {
+  return { ...reviewData(approved), approval: { approved, name: "my_app", protected: true } };
+}
+
 const ok = <T>(kind: CheckKind, data: T): CheckResult<T> => ({ kind, at: AT, ok: true, data, lastGood: null });
 const PREREQ = ok("prereq", { state: "ok" });
 const ENGINES = ok("engines", { default: { tag: "qwen3.5:9b" }, models: [
@@ -183,6 +188,18 @@ describe("review check kind", () => {
     assert.equal(calls[0][2], FOLDER);
   });
 
+  // Read-only is the tool's statement in the project list; where exports go says nothing about it.
+  it("takes read-only from the project list, never from a failed protection check", async () => {
+    const listed = (extra: Record<string, unknown>) => ({ "redo attention": { json: fixture("redo-attention.ok.json") },
+      "projects list": { json: { schema: "projects-list.v1", projects: [{ name: "my_app", path: FOLDER, migration_approved: false, ...extra }] } } });
+    // A tool folder is set and the Python named does not exist, so the protection rule cannot be asked for the export folder.
+    const failed = checkCtx(listed({ protected: false }), "D:\\no_such_tool_folder");
+    const data = await reviewKind.run({ ...failed.ctx, python: ["no-such-python-for-this-test"] });
+    assert.equal(data.exportFolder, "D:\\data");
+    assert.equal(data.approval.protected, undefined);
+    assert.equal((await reviewKind.run(checkCtx(listed({ protected: true })).ctx)).approval.protected, true);
+  });
+
   it("one failed part never hides another; the list itself failing fails the check", async () => {
     const partial = checkCtx({ "redo attention": { json: fixture("redo-attention.ok.json") }, "levels list": { code: 1 },
       "projects list": { code: 2 } });
@@ -192,7 +209,7 @@ describe("review check kind", () => {
     const broken = checkCtx({ "redo attention": { code: 1, stderr: "Traceback\nJournal damaged" } });
     // The line a screen draws is plain; the command's own words go to the failure log only.
     await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed
-      && err.message === "The list of texts to review could not be read." && /Journal damaged/.test(err.output));
+      && err.message === "The Review list could not be read." && /Journal damaged/.test(err.output));
   });
 
   it("starts every command at once and merges their language counts into one line", async () => {
@@ -221,7 +238,7 @@ describe("review check kind", () => {
     sinks[1]({ step: "read_language", label: "Reading the stored ko texts", done: 6, total: 10 });
     // The total stays the number of languages (never 20 for two reads of 10); the words are those of the slowest
     // read; the count never goes back when the second, slower read first reports.
-    assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the texts to review", undefined, undefined],
+    assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the Review list", undefined, undefined],
       ["Reading the stored de texts", 3, 10], ["Reading the stored fr texts", 3, 10], ["Reading the stored fr texts", 3, 10],
       ["Reading the stored ja texts", 4, 10]]);
     // The slow read ends: it no longer holds the line back.
@@ -269,14 +286,11 @@ describe("review tab: view model", () => {
     assert.equal(none.status, "failed");
   });
 
-  it("the tab count is what waits; red when a check held texts back", () => {
+  // Owner ruling: review is optional, so the tab asks for no attention.
+  it("the tab has no count and no status, whatever Review lists", () => {
     const r = rig();
-    assert.equal(controller.count(r.ctx), 4);
-    assert.equal(controller.level!(r.ctx), "problem");
-    const empty = rig({ checks: { review: ok("review", reviewData(true, "redo-attention.empty.json")) } });
-    assert.equal(controller.count(empty.ctx), 0);
-    assert.equal(controller.level!(empty.ctx), "ok");
-    assert.equal(controller.count(rig({ checks: { review: undefined } }).ctx), null);
+    assert.equal(controller.count!(r.ctx), null);
+    assert.equal(controller.level!(r.ctx), null);
   });
 
   it("declares its checks, with engines for the model picker, and inventory controls", () => {
@@ -738,9 +752,9 @@ describe("review tab: other actions", () => {
   });
 
   // Fix (owner report): a read-only project showed Allow Changes, and every click answered "the screen was out of
-  // date". Its exports go outside the project, which is how the screen knows it can never be written.
+  // date". The tool states that it can never be written, and the screen reads that.
   it("a read-only project offers no approval and never calls the screen out of date", async () => {
-    const r = rig({ checks: { review: ok("review", { ...reviewData(false), exportFolder: "D:\\tool_data" }) } });
+    const r = rig({ checks: { review: ok("review", readOnlyData(false)) } });
     assert.equal(r.view().readOnly, true);
     assert.equal(r.view().approvalSwitch, null);
     for (const op of ["approveProject", "import"]) {
@@ -755,15 +769,22 @@ describe("review tab: other actions", () => {
     const needed = rig({ checks: { review: ok("review", reviewData(false)) } });
     assert.equal(needed.view().readOnly, false);
     assert.ok(needed.view().approvalSwitch);
-    assert.ok(controller.count!(needed.ctx)! > 0);
+    assert.equal(controller.count!(needed.ctx), null);
   });
 
-  // A failed protection check also sends exports to the tool's folder; that must not read as "never changed".
-  it("a failed protection check does not call the project read-only", () => {
-    const data = { ...reviewData(false), exportFolder: "D:\\tool_data", protectionUnknown: true };
-    const r = rig({ checks: { review: ok("review", data) } });
+  // Exports outside the project (a failed protection check sends them there) must not read as "never changed".
+  it("exports in the tool's folder alone do not call the project read-only", () => {
+    const r = rig({ checks: { review: ok("review", { ...reviewData(false), exportFolder: "D:\\tool_data" }) } });
     assert.equal(r.view().readOnly, false);
     assert.ok(r.view().approvalSwitch);
+  });
+
+  it("an approval on record does not make a read-only project writable", async () => {
+    const r = rig({ checks: { review: ok("review", readOnlyData(true)) } });
+    assert.deepEqual([r.view().readOnly, r.view().approved, r.view().approvalSwitch], [true, false, null]);
+    await controller.handle("import", null, r.ctx);
+    assert.equal(r.view().notice!.text, "Saropa Translate never changes this project.");
+    assert.equal(r.runs.length, 0);
   });
 
   it("Keep and Keep New write only the tool's journal, so they still send the folder", async () => {

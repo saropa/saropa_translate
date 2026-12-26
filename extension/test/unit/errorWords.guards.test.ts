@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { causeText, screenFix } from "../../src/causes";
-import { encodeProject, findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, pinLog, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
+import { atSection, encodeProject, findPathLinks, linkNotification, linkTargets, OPEN_PATH_COMMAND, PathKind, pinLog, plainTargets, targetCommands, tooltipMarkdown } from "../../src/pathLinks";
 import { isSectionId, OPEN_LAST_LOG_COMMAND, OPEN_SCREEN_COMMAND, tabOfLink } from "../../src/screens/protocol";
 import { foundManifestPlace } from "../../src/screens/tabs/manifestPlace";
 import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
@@ -336,5 +336,17 @@ describe("message link targets", () => {
       return !literal(id);
     });
     assert.deepEqual(bad, []);
+  });
+});
+
+describe("link markup: a named section", () => {
+  it("runs openScreen with the section, after the project when both are given, and atSection adds it", () => {
+    const uri = (text: string) => decodeURIComponent(/command:[^?]+\?([^)]+)\)/.exec(linkTargets(text))![1]);
+    assert.equal(uri("[x](tab:languages#files)"), JSON.stringify(["languages", { section: "files" }]));
+    assert.equal(uri("[x](tab:languages?project=a#files)"), JSON.stringify(["languages", { inProject: "a", section: "files" }]));
+    assert.equal(atSection("See [x](tab:languages) and [y](tab:translate).", "languages", "files"),
+      "See [x](tab:languages#files) and [y](tab:translate).");
+    assert.equal(atSection("[x](tab:languages?project=a)", "languages", "git"), "[x](tab:languages?project=a#git)");
+    assert.equal(plainTargets("[x](tab:languages#files)"), "x");
   });
 });

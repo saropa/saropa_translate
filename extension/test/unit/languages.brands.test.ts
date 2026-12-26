@@ -376,3 +376,28 @@ describe("languages screen: Brand words", () => {
     assert.ok(foldOf(s.root).textContent.includes("No word to suggest: nothing passes the checks in 120 English texts."));
   });
 });
+
+describe("languages screen: each Brand words warning shows its fix", () => {
+  it("a failed read on a section closed by hand shows Check Again on the header, which opens it", () => {
+    const failed: CheckResult = { kind: "brands", at: "2026-12-14T10:05:00Z", ok: false, data: null, lastGood: null,
+      error: { line: "The brand words could not be read.", log: "check.log" } };
+    const s = drawn(languagesState(rig({ checks: { ...results(), brands: failed } }).ctx));
+    const fold = foldOf(s.root);
+    const header = () => fold.findAll((e) => (e.getAttribute("class") || "").includes("kit-fold-fixes"))[0];
+    assert.ok(header().hidden, "open: the fix is inside");
+    (fold.children.filter((c) => (c as FakeElement).tagName === "summary")[0] as FakeElement).fire("click");
+    assert.ok(!header().hidden);
+    header().findAll((e) => e.tagName === "button" && e.textContent === "Check Again")[0].click();
+    assert.ok(fold.hasAttribute("open"));
+    assert.ok(s.posted.some((m) => m.op === "brandRecheck"));
+  });
+
+  it("a failed change keeps the word's buttons in its row, so it can be tried again", async () => {
+    const r = rig({ fail: true });
+    await controller.handle("brandAccept", { term: "AcmeKit" }, r.ctx);
+    const s = drawn(languagesState(r.ctx));
+    const row = sectionOf(s.root).findAll((e) => e.getAttribute("data-brand") === "AcmeKit")[0];
+    assert.ok(row.textContent.includes("Try again"));
+    assert.ok(row.findAll((e) => e.tagName === "button" && /Keep|Accept|Not a Brand/.test(e.textContent)).length >= 1);
+  });
+});

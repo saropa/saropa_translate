@@ -67,7 +67,7 @@ export interface VarietyFixButton {
  * buttons, and the screen says where Allow Changes is. Neutral notes (`level` "neutral") need no fix.
  */
 export interface VarietyNote {
-  id: "no_language" | "base_not_translated" | "written_in_unset" | "base_redo" | "base_protected_old"
+  id: "no_language" | "base_not_translated" | "written_in_unset" | "base_redo"
     | "outdated_adapted" | "outdated_human" | "stale" | "engine_values" | "unknown_origin" | "rules_changed"
     | "old_name" | "custom_name" | "same_as_base" | "errors";
   level: "attention" | "neutral";
@@ -303,8 +303,6 @@ export function varietiesView(ctx: TabContext): VarietiesView | null {
       note("written_in_unset", waitingMax(tags, "written_in_unset"), writtenButtons, allow, true),
       // Machine base texts of an unknown or an old variety: Translate Again makes them in the base.
       note("base_redo", waitingMax(tags, "variety_unknown") + waitingMax(tags, "base_old_variety"), [{ fix: "translateAgain" }], allow, true),
-      // A person's base text in the old variety: Review.
-      note("base_protected_old", waitingMax(tags, "base_protected_old"), [{ fix: "review" }], allow, false),
       // An old name: Convert (one or joined names) or Remove Name (hand-written, no longer read).
       s?.name && s.name.kind !== "custom" ? note("old_name", 1, [{ fix: "convert" }], allow, true) : null,
       s?.name && s.name.kind === "custom" ? note("custom_name", 1, [{ fix: "removeName" }], allow, true) : null,

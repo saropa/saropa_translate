@@ -75,7 +75,7 @@ const named = (panel: FakeElement, ariaLabel: string) => {
 const EXPECTED: Record<string, string | null> = {
   not_checked: null, rechecking: "Translate 114 Texts", ready: "Translate 114 Texts", preview: "Translate 114 Texts",
   better_model: "Translate 114 Texts", engine_missing: "Start Ollama", translation_off: "Create Regional English",
-  running: null, finished_held: "Review 12 Held-Back Texts", stopped: "Translate 114 Texts", nothing_to_do: null,
+  running: null, finished_held: "Translate 114 Texts", stopped: "Translate 114 Texts", nothing_to_do: null,
   // Owner ruling (contacts report): a failed count leaves Translate on and blue, without a number.
   failed: "Translate Texts", not_available: "Choose Languages", confirm: "Translate 114 Texts",
   not_approved: "Allow Changes", read_only: null,
@@ -163,7 +163,7 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /55 to translate/);
   });
 
-  it("Translate only asks; Preview and Fix Broken Texts are ops; rows have no ticks; Review switches the tab", () => {
+  it("Translate only asks; Preview and Fix Broken Texts are ops; rows have no ticks; held-back texts open Problems", () => {
     const l = show("ready");
     // The languages are chosen on Setup > Languages (UI plan 4.4b): no language row has a tick.
     assert.equal(l.panel.querySelectorAll("input.translate-tick").length, 0);
@@ -178,8 +178,8 @@ describe("translate screen states", () => {
     assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1)!.args, { locale: "ja", severity: "broken" });
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
     const held = show("finished_held");
-    button(held.panel, "Review 12 Held-Back Texts").click();
-    assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "review" });
+    button(held.panel, "Show 12 Held-Back Texts").click();
+    assert.deepEqual(held.posted[held.posted.length - 1], { type: "switchTab", tab: "problems" });
   });
 
   // W3 (UX redesign 7.2): the steps stand where the Translate button is; only the first unmet step's fix is blue.
@@ -387,10 +387,10 @@ describe("translate screen states", () => {
   });
 
   // After the checking rules change: how many stored translations now fail, with the way to them in the same line.
-  it("translations failing a newer check: a warning line with Review Them; none draws nothing", () => {
+  it("translations failing a newer check: a warning line with Show Failing Translations; none draws nothing", () => {
     const l = show("ready", { stricter: 1234 });
-    assert.match(l.panel.textContent, /1,234 translations fail a check added after they were made\.Review Failing Translations/);
-    const line = button(l.panel, "Review Failing Translations");
+    assert.match(l.panel.textContent, /1,234 translations fail a check added after they were made\.Show Failing Translations/);
+    const line = button(l.panel, "Show Failing Translations");
     // It only opens another tab: never the tab's blue button, which stays Translate.
     assert.ok(!line.classList.contains("btn-primary"));
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);
@@ -404,7 +404,7 @@ describe("translate screen states", () => {
     for (const extra of [{ stricter: 0 }, {}]) {
       const none = show("ready", extra);
       assert.doesNotMatch(none.panel.textContent, /check added after/);
-      assert.equal(none.panel.querySelectorAll("button").filter((b) => b.textContent === "Review Failing Translations" && visible(b, none.panel)).length, 0);
+      assert.equal(none.panel.querySelectorAll("button").filter((b) => b.textContent === "Show Failing Translations" && visible(b, none.panel)).length, 0);
     }
   });
 

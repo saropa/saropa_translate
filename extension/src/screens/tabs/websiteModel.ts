@@ -171,6 +171,8 @@ export interface ResultView {
   at: string;
   /** The tool's sentence when the action did not run (what failed, why, what to do); null when it ran. */
   refused: string | null;
+  /** Present (true) when `refused` is the read-only sentence: nothing failed, so it is drawn with no failure mark. */
+  neutral?: true;
   /** The token of the run's log (a failure without a sentence points here). */
   logRef: string | null;
   /** The files written, or the files a preview would write. */

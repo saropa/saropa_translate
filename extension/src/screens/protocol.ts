@@ -460,7 +460,9 @@ export type ToScreen =
   | { type: "frame"; frame: Frame }
   | { type: "tab"; tab: TabId; state: unknown; version: number }
   | { type: "serviceReply"; id: string | number; ok: boolean; result?: unknown; error?: string }
-  | { type: "activate"; tab: TabId };
+  | { type: "activate"; tab: TabId }
+  /** Open the named section of a tab once ("tab:languages#files"); sent after the tab's state, never replayed. */
+  | { type: "section"; tab: TabId; section: string };
 
 // ---- screen to extension ------------------------------------------------------
 

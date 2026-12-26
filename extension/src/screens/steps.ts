@@ -53,10 +53,34 @@ interface Record_ {
   stoppedRun: string | null;
   /** The summary last sent, so a long list of skipped rows sends it once, not once per row (each send redraws). */
   sent: string | null;
+  /** Ends the action without a run of its own having been stopped (stopSteps). */
+  halt: () => void;
 }
 
 /** The record of each stepped context, kept apart so the context itself stays a plain TabContext for callers. */
 const RECORDS = new WeakMap<TabContext, Record_>();
+
+/**
+ * The record of a context's action. A context derived from a stepped one (Fix All's, which also watches its runs)
+ * is not a key itself, so its prototypes are looked up: without this plan() and the stop summary did nothing there.
+ */
+function recordOf(ctx: TabContext): Record_ | undefined {
+  for (let c: TabContext | null = ctx; c; c = Object.getPrototypeOf(c) as TabContext | null) {
+    const record = RECORDS.get(c);
+    if (record) {
+      return record;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Ends a context's action when the person's Stop fell between two of its runs, so no step reads as still going on.
+ * A plain context, outside any action, ignores it.
+ */
+export function stopSteps(ctx: TabContext): void {
+  recordOf(ctx)?.halt();
+}
 
 /** Names shown in the summary before the rest are counted ("a, b, c and 4 more"). */
 const NAMES_SHOWN = 3;
@@ -79,7 +103,7 @@ export function stepped(ctx: TabContext): SteppedContext {
     return ctx as SteppedContext;
   }
   let stopped = false;
-  const record: Record_ = { items: [], state: new Map(), stoppedRun: null, sent: null };
+  const record: Record_ = { items: [], state: new Map(), stoppedRun: null, sent: null, halt: () => { stopped = true; } };
   // Object.create keeps every member of ctx (getters and later changes included) and overrides only these.
   const derived = Object.create(ctx) as SteppedContext & Record<typeof STEPPED, true>;
   RECORDS.set(derived, record);
@@ -121,7 +145,7 @@ export function stepped(ctx: TabContext): SteppedContext {
  * any action, ignores it.
  */
 export function plan(ctx: TabContext, items: readonly StepItem[]): void {
-  const record = RECORDS.get(ctx);
+  const record = recordOf(ctx);
   // Outside a stepped action there is no summary to build.
   if (!record) {
     return;
@@ -167,7 +191,7 @@ export function fileItems(files: readonly string[]): Map<string, StepItem> {
  * action's card already says it beside the button that does it, so the summary gives the counts only.
  */
 export function nextStep(ctx: TabContext, sentence: string): void {
-  const record = RECORDS.get(ctx);
+  const record = recordOf(ctx);
   // Outside a stepped action there is no summary.
   if (!record) {
     return;
@@ -185,7 +209,7 @@ export function nextStep(ctx: TabContext, sentence: string): void {
  * button does the rest).
  */
 export function stopLine(ctx: TabContext): string | null {
-  const record = RECORDS.get(ctx);
+  const record = recordOf(ctx);
   if (!record || !stoppedIn(ctx) || record.items.length < 2) {
     return null;
   }
@@ -241,7 +265,14 @@ export function skipped(outcome: RunOutcome): boolean {
  * action needs because it was stopped: after Stop every run of the stepped context is skipped, yet a write that
  * was stopped part-way must still find out what it left on disk, so its line can say so and offer Undo. Never for
  * a write: that would carry an action on past the person's Stop.
+ *
+ * Every layer carrying the mark is passed, not only one: a context derived from a stepped one (Fix All's) inherits
+ * the mark, so one step up was still the stopped context and the cut-off removal's Undo was never recorded.
  */
 export function unstepped(ctx: TabContext): TabContext {
-  return (ctx as Partial<Record<typeof STEPPED, true>>)[STEPPED] ? Object.getPrototypeOf(ctx) as TabContext : ctx;
+  let plain = ctx;
+  while ((plain as Partial<Record<typeof STEPPED, true>>)[STEPPED]) {
+    plain = Object.getPrototypeOf(plain) as TabContext;
+  }
+  return plain;
 }

@@ -21,7 +21,7 @@
  * It also works out where an export goes (logFile.logRoot): the project's reports\ folder, or the
  * tool's own for a protected project, which is never written.
  */
-import { isProtectedFolder, isProtectionKnown, logRoot } from "../../logFile";
+import { isProtectedFolder, logRoot } from "../../logFile";
 import { filtersOf, rememberChecks } from "../../screens/tabs/reviewFilters";
 import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval,
   PreviewItem, parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
@@ -108,7 +108,7 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   // language file of the project (about 20 s each on contacts, minutes beside other checks). They are
   // independent and read only, so they now run at the same time; the check takes as long as the slowest.
   // Launched in the order they used to run, so logs and tests list them the same way.
-  const merged = new MergedProgress(ctx.progress, "Reading the texts to review");
+  const merged = new MergedProgress(ctx.progress, "Reading the Review list");
   merged.start();
   const pending = {
     a: merged.follow((sink) => ctx.cli(attentionArgs(folder), sink)),
@@ -132,7 +132,7 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     // The parts that were not asked for are null, not promises, so they are left out.
     // allSettled never rejects: every part's own failure is already reported by runCheckChild, so none is lost here.
     void Promise.allSettled(Object.values(pending).filter((part) => part !== null));
-    throw new CheckFailed(failLine("list of texts to review", a), output(a));
+    throw new CheckFailed(failLine("Review list", a), output(a));
   }
   const l = await pending.l;
   const levels = l.code === 0 ? parseLevels(l.json ?? l.stdout) : null;
@@ -144,13 +144,10 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const p = await pending.p;
   const approval = p.code === 0 ? parseApproval(p.json ?? p.stdout, folder) : { approved: null, name: null };
   let exportFolder: string | null = null;
-  // Fix: a failed protection check sends exports to the tool's folder too, which the screens read as "read-only".
-  let protectionUnknown = false;
   try {
     // The same rule as every log: a protected project is never written, its exports go to the tool.
     exportFolder = logRoot("review", { project: folder, tool: ctx.repo, data: ctx.data,
       isProtected: (f) => isProtectedFolder(f, ctx.repo, ctx.python) });
-    protectionUnknown = !isProtectionKnown(folder, ctx.repo);
   } catch {
     // Without an answer nothing is exported; the screen says so when Export is clicked.
     exportFolder = null;
@@ -171,7 +168,6 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const g = await pending.g;
   const oldGenerator = g.code === 0 ? parseOldGenerator(g.json ?? g.stdout) : null;
   return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator,
-    ...(protectionUnknown ? { protectionUnknown } : {}),
     ...(narrowed !== undefined ? { narrowed } : {}), ...(stricterWhole !== undefined ? { stricterWhole } : {}) };
 }
 

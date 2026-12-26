@@ -78,7 +78,7 @@ import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, ap
 import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
-import { pinLog } from "../../pathLinks";
+import { atSection, pinLog } from "../../pathLinks";
 import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
@@ -252,6 +252,11 @@ interface Memory {
   deferred?: { all?: boolean; language?: unknown };
   busy: string[];
   errors: Record<string, string>;
+  /**
+   * Set while Fix All's step 1 runs: every row written or removed is also noted here. `gone` starts over when a newer
+   * check lands between two writes, so it cannot say all that one action wrote.
+   */
+  wrote?: Set<string>;
   /** Rows written successfully, hidden until a newer project check replaces the one they came from. */
   gone: string[];
   goneAt: string | null;
@@ -536,9 +541,10 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
   // listed even before a second language exists, so they are not hidden behind "add a language".
   if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
-    return { title: t("Only English so far"), // The link names the section like the button. Added after translating, so the string and its translations stay.
-      why: t("Add a language on [Setup > Languages](tab:languages); its problems will show here.")
-        .replace("(tab:languages)", "(tab:languages:languages)"), action: languages };
+    return { title: t("Only English so far"), 
+      // The link names the section like the button (atSection).
+      why: atSection(t("Add a language on [Setup > Languages](tab:languages); its problems will show here."), "languages", "languages"),
+      action: languages };
   }
   return null;
 }
@@ -557,6 +563,10 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
   }
   if (!notice?.approve) {
     return notice;
+  }
+  // Fix: on a read-only project the sentence kept the yellow warning it was set with, though nothing can clear it.
+  if (approvalState(ctx) === "read_only") {
+    return { ...notice, tone: "neutral", approve: false, text: approvalRefusal(ctx, "read_only") };
   }
   const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow }));
   // Changes are allowed by now: the "not approved" warning is out of date and has nothing left to fix, so it goes.
@@ -807,23 +817,29 @@ const OPS_DURING_A_FLOW: readonly string[] = ["fixEverythingStop", "fixEverythin
 function fixAllDeps(ctx: TabContext): FixAllDeps {
   return {
     rows: () => problemsState(ctx).rows,
-    loadEverything: async () => {
+    loadEverything: async (run) => {
       // A read the screen already started is waited for: starting a second one would be refused.
-      await memoryOf(ctx).reading;
-      await loadAll(ctx, true);
-      await memoryOf(ctx).reading;
-      return !problemsState(ctx).truncated;
+      await memoryOf(run).reading;
+      // On the flow's context, so the read's Stop ends the flow.
+      await loadAll(run, true);
+      await memoryOf(run).reading;
+      return !problemsState(run).truncated;
     },
     // The gates are asked on the tab's own context, so their line and button stand in this card.
     blocked: (run) => outdatedRefused(run) || writeBlocked(run),
     fixProblems: async (run) => {
       // Nothing for the button to do: it is not run, so no "nothing changed" line appears.
       if (!fixAllOf(run, problemsState(run))?.count) {
-        return 0;
+        return { changed: 0, rows: new Set<string>() };
       }
-      const before = memoryOf(run).gone.length;
-      await doFixProblems(run);
-      return Math.max(0, memoryOf(run).gone.length - before);
+      const rows = new Set<string>();
+      memoryOf(run).wrote = rows;
+      try {
+        // Its own total: project file fixes and bad-translation removals hide no row, so rows alone undercounted.
+        return { changed: await doFixProblems(run), rows };
+      } finally {
+        delete memoryOf(run).wrote;
+      }
     },
     missing: () => problemsState(ctx).totals.missing,
   };
@@ -1230,6 +1246,8 @@ function endRows(ctx: TabContext, mem: Memory, written: string[], refused: Recor
     // Rows hidden after an earlier write of the same check stay hidden with these.
     mem.gone = mem.goneAt === at ? [...new Set([...mem.gone, ...written])] : written.slice();
     mem.goneAt = at;
+    // Also noted for Fix All, which reads them after its step 1.
+    written.forEach((id) => mem.wrote?.add(id));
   }
   Object.assign(mem.errors, refused);
 }
@@ -2941,7 +2959,7 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
  * that stops (refused, failed, Stop) leaves its own line on its rows and the steps after it still run, except after Stop.
  * The project check and the issue record read themselves again at the end, so what is gone closes in the History filter.
  */
-async function doFixProblems(ctx: TabContext): Promise<void> {
+async function doFixProblems(ctx: TabContext): Promise<number> {
   // One action: Stop ends the steps that follow (steps.ts).
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
@@ -3010,11 +3028,12 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
   if (!parts.length && !total) {
     setNotice(ctx, said.length ? "warn" : "neutral", said.length ? said.join(" ")
       : ctx.t("Nothing was changed. These texts no longer need a rule fix."));
-    return;
+    return 0;
   }
   const line = ctx.t("Fixed {total} problems: {rules} texts by rule, {reverts} repeated or runaway texts back to English and marked for the next run, {unused} unused texts removed, {bad} bad saved translations removed, {files} project file fixes. A backup is kept, and Undo takes all of it back.",
     { total, rules: done.rules, reverts: done.reverts, unused: done.unused, bad: done.bad, files: done.files });
   setResult(ctx, said.length ? "warn" : "ok", said.length ? `${line} ${said.join(" ")}` : line, parts.length ? { kind: "all", parts } : null);
+  return total;
 }
 
 /**

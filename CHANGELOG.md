@@ -47,8 +47,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
 - Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
+- Check > Problems: in **Fix All**, Stop on the run bar now stops the whole fix, a stop during the removal keeps its Undo, pressing it again keeps the earlier Undo, no failed text is skipped on a large project, and counts are never claimed when they could not be read
+- Setup > Languages: **Use This File** replaces only the other English files and keeps the extension's `package.nls.json` and other entries in the project's settings
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.
 - Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
+- On a read-only project Review offers Keep New, its group tips, row menus and backup text name no action that is hidden, and other screens show the read-only sentence as information, not as a warning or failure.
+- Every screen takes read-only from the tool's own answer about the project, not from where exports go, so a read-only project with an approval on record is shown as read-only too.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
 - Setup > Languages: when the project settings already name the VS Code extension's English file, it is shown as plain information (other files behind Switch to another file), with a warning only when nothing names one; the Flutter rows are drawn only for projects with Flutter text and no longer say Not found.
@@ -59,15 +63,23 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: a section closed by hand keeps its fix button on its header, a header fix button opens its section so its progress shows, and Fixes Needed stays after a failed check with no language listed.
 - Change Languages and Open Languages buttons open the language sections even while the page is still loading, and do not reopen closed sections when Setup is opened again.
 - Problems with only English: the Setup > Languages link opens the language sections, like the button beside it.
+- Links and buttons that name a part of Setup > Languages open that exact section (also from a terminal or a report), and ones about after-translating steps now open After Translating.
+- A header fix button opens its section everywhere, so its progress is seen; opening a section from a link no longer redraws the page or closes an open list.
+- An old project data row marked as a warning always says what to do.
 - This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
 - The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
 - Commit check: only texts your commit changes can stop it (older problems stay listed in Problems), an "https://" joined to a German word is no longer read as a link, Japanese and Chinese joiners may drop the English space, and runs and Fix All now repair lost edge spaces and "=1" plural texts that were shown for 0, with Undo.
+- Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
+- Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
+- Regional versions of texts written by a person in an older variety are now made without waiting for a review.
 
 ### Updated
 
+- Translate > Commit is grouped into collapsible sections, each with its count or state on the header; sections that need action start open, the rest closed, and your open or closed choice is kept.
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
 - Check > Problems: the Brief for AI Tool blocks are folded under **Briefs by group**, with their count
+- Review is optional everywhere: the automatic commit (now shown at the top of the Commit tab) runs after each translation run without waiting for it, and no count, warning or notification asks for a review.
 
 ---
 

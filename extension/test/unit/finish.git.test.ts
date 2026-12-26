@@ -14,7 +14,7 @@ import { after, describe, it } from "node:test";
 
 import { runGit } from "../../src/checks/kinds/git";
 import { CheckContext, ProjectConfig } from "../../src/checks/types";
-import { classify, commitFiles, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
+import { GitFailed, classify, commitFiles, committingSince, indexLock, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
   translationPatterns, undoCommit } from "../../src/git/finishModel";
 import { GitRun } from "../../src/git/gitCli";
 import { RESOURCES, cleanRepos, git, run, tempDir, tempRepo, write } from "./finishRepo";
@@ -142,6 +142,56 @@ describe("finish: commit by explicit path", () => {
     const files = classify((await readGitState(run, dir)).entries, RESOURCES).translation;
     await assert.rejects(commitFiles(run, dir, files, "x"), /refused by the commit check/);
     assert.equal(await git(dir, "diff", "--cached", "--name-only"), "");
+  });
+
+  /** A repository whose hook takes `seconds`, with one new translation file waiting. */
+  async function slowRepo(seconds: number, hook = "pre-commit") {
+    const dir = await tempRepo();
+    const hooks = await git(dir, "config", "core.hooksPath");
+    fs.writeFileSync(path.join(hooks, hook), `#!/bin/sh\nsleep ${seconds}\n`, { mode: 0o755 });
+    write(dir, "lib/l10n/app_de.arb", "{}\n");
+    return { dir, files: classify((await readGitState(run, dir)).entries, RESOURCES).translation };
+  }
+  const locks = (dir: string) => fs.readdirSync(path.join(dir, ".git")).filter((n) => n.endsWith(".lock"));
+
+  // Fix: the commit had the 20-second read limit, so a project's commit check ended git half way.
+  it("waits for a commit check that runs past the read limit", async () => {
+    const { dir, files } = await slowRepo(23);
+    assert.equal(committingSince(dir), null);
+    const under = commitFiles(run, dir, files, "slow");
+    assert.ok(committingSince(dir));
+    // A second one is refused while the first runs, never left to fail on its lock.
+    await assert.rejects(commitFiles(run, dir, files, "second"), /already running/);
+    assert.equal((await under).sha, await git(dir, "rev-parse", "HEAD"));
+    assert.equal(committingSince(dir), null);
+  });
+
+  it("one ended at its limit or by Stop leaves no lock and nothing staged", async () => {
+    for (const how of ["timeout", "stopped"]) {
+      const { dir, files } = await slowRepo(60);
+      const stop = new AbortController();
+      if (how === "stopped") { setTimeout(() => stop.abort(), 4000); }
+      await assert.rejects(commitFiles(run, dir, files, "x", how === "timeout" ? { timeoutMs: 4000 } : { signal: stop.signal }),
+        (err: GitFailed) => err.result?.reason === how && err.lock === undefined);
+      assert.deepEqual(locks(dir), [], how);
+      assert.equal(await git(dir, "diff", "--cached", "--name-only"), "", how);
+      assert.equal(await git(dir, "log", "-1", "--format=%s"), "start", how);
+    }
+  });
+
+  it("counts as made when it exists by the time git is ended", async () => {
+    const { dir, files } = await slowRepo(60, "post-commit");
+    const done = await commitFiles(run, dir, files, "made", { timeoutMs: 5000 });
+    assert.equal(done.sha, await git(dir, "rev-parse", "HEAD"));
+  });
+
+  it("names a lock file that is already there, and leaves it", async () => {
+    const { dir, files } = await slowRepo(0);
+    const lock = path.join(dir, ".git", "index.lock");
+    fs.writeFileSync(lock, "");
+    await assert.rejects(commitFiles(run, dir, files, "x"), (err: GitFailed) => err.lock === lock);
+    assert.equal(await indexLock(run, dir), lock);
+    assert.ok(fs.existsSync(lock));
   });
 
   it("refuses an empty message and an unsafe path before running git", async () => {

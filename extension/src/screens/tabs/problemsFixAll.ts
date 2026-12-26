@@ -17,10 +17,10 @@
  * No vscode import: tested without VS Code.
  */
 import { RunState } from "../protocol";
-import { UndoLine, clearUndo, offerUndo, undoLine } from "../undo";
+import { UndoLine, offerUndo, standingOffer, undoLine } from "../undo";
 import { RunOutcome } from "../runService";
 import { TabContext, TabRunRequest } from "../tab";
-import { stepped } from "../steps";
+import { stepped, stopSteps } from "../steps";
 import { runBeforeSteps } from "./afterRunSteps";
 import { CardNote, cardOf, checkBrief, handoverHooks, makeAllBriefs } from "./problemsHandover";
 import { HELD, MAYBE_USED, NOT_IN_CATALOG, RowView, canRetranslate, countTexts } from "./problemsModel";
@@ -65,6 +65,8 @@ interface Flow {
   /** Texts the translate step is planned to translate (the tool's dry run), and how many it did. */
   planned: number;
   translated: number;
+  /** True when the count after a translation run could not be read, so no count of translated texts is claimed. */
+  uncounted: boolean;
   /** Every backup run of the model step under way, as its progress lines name them (for that step's Undo). */
   parts: string[];
   /** The counts of both model steps together while one runs, or null. */
@@ -94,12 +96,15 @@ function flowOf(ctx: TabContext): Flow | null {
 export interface FixAllDeps {
   /** The tab's rows now. */
   rows(): RowView[];
-  /** Read the uncut list when the check cut its list; false: the counts are floors. */
-  loadEverything(): Promise<boolean>;
+  /** Read the uncut list when the check cut its list; false: the counts are floors. Run on the flow's context, so Stop reaches it. */
+  loadEverything(ctx: TabContext): Promise<boolean>;
   /** True (the tab has said why, with its button) when a write would be refused. */
   blocked(ctx: TabContext): boolean;
-  /** Fix N Problems (backup, one Undo line); the number of rows it wrote or removed. 0 when it has nothing to do. */
-  fixProblems(ctx: TabContext): Promise<number>;
+  /**
+   * Fix N Problems (backup, one Undo line): everything it fixed (0 when it has nothing to do) and the ids of the rows
+   * it wrote or removed.
+   */
+  fixProblems(ctx: TabContext): Promise<{ changed: number; rows: ReadonlySet<string> }>;
   /** Texts the project check counts as not translated. */
   missing(): number;
 }
@@ -173,7 +178,9 @@ export function fixEverythingView(ctx: TabContext, rows: readonly RowView[], cut
     results.push(ctx.t("Translated again with the local model: {count} texts.", { count: f.sent }));
   }
   if (f.translate === "done") {
-    results.push(ctx.t("Translated with the local model: {count} of {total} texts.", { count: f.translated, total: f.planned }));
+    // A failed count after the run would leave the number from before it: then no number is given.
+    results.push(f.uncounted ? ctx.t("The local model ran. How many texts it translated could not be counted.")
+      : ctx.t("Translated with the local model: {count} of {total} texts.", { count: f.translated, total: f.planned }));
   }
   // The tool's plan can leave out texts the check counts (regional versions, say): the newer check is said, never hidden.
   if (!running && f.translate !== "waiting" && f.endedAt && now.missing > 0 && now.checkedAt && now.checkedAt > f.endedAt) {
@@ -225,10 +232,18 @@ function watched(ctx: TabContext, f: Flow): TabContext {
   const derived = Object.create(base) as TabContext;
   Object.defineProperty(derived, "run", { enumerable: true, value: async (request: TabRunRequest): Promise<RunOutcome> => {
     if (f.stopAsked) {
+      // The card's Stop fell between two runs: the action ends too, so no later step is treated as still going on.
+      stopSteps(base);
       return { ok: false, code: null, reason: "cancel", json: null, log: null, summary: "" };
     }
     try {
-      return await base.run({ ...request, onState });
+      const outcome = await base.run({ ...request, onState });
+      // Stop on the run bar (or on Activity) ends Fix All as the card's own Stop does; only that one set the flag,
+      // so later steps were skipped silently and marked failed or done.
+      if (outcome.reason === "cancel") {
+        f.stopAsked = true;
+      }
+      return outcome;
     } finally {
       f.runId = null;
     }
@@ -247,7 +262,11 @@ function stopHere(ctx: TabContext, f: Flow, step: "rules" | "model" | "translate
   f.notes.push(note("neutral", ctx.t("Stopped. What was already written stays, and its Undo is in this card. Press Fix All to go on.")));
 }
 
-/** Offer the Undo of a model step over every backup run it wrote, newest first; nothing written, nothing offered. */
+/**
+ * Offer the Undo of a model step over every backup run it wrote, newest first; nothing written, nothing offered. An
+ * earlier Fix All's Undo of the same step still standing is kept behind the new runs: after a Stop the card says to
+ * press Fix All again, and that must not lose the way back from what the stopped run wrote.
+ */
 function keepUndo(ctx: TabContext, f: Flow, project: string, card: string, locales: string[] | "all"): void {
   const parts = [...f.parts].reverse();
   f.parts = [];
@@ -255,6 +274,14 @@ function keepUndo(ctx: TabContext, f: Flow, project: string, card: string, local
     return;
   }
   const redo = card === UNDO_REDO;
+  const earlier = standingOffer(ctx, card);
+  if (earlier?.project === project) {
+    parts.push(...(earlier.parts ?? [earlier.run]).filter((p) => !parts.includes(p)));
+    // The earlier run's languages are written back too.
+    if (locales !== "all") {
+      locales = earlier.locales === "all" ? "all" : [...new Set([...locales, ...(earlier.locales ?? [])])];
+    }
+  }
   offerUndo(ctx, card, { run: parts[0], parts, ...(redo ? { redo: true as const } : {}), project, locales,
     text: redo ? ctx.t("The failed texts were translated again. A backup is kept.") : ctx.t("The missing texts were translated. A backup is kept."),
     done: redo ? ctx.t("Undone: the old texts are back.") : ctx.t("Undone: the translations of that run are taken out."),
@@ -263,28 +290,30 @@ function keepUndo(ctx: TabContext, f: Flow, project: string, card: string, local
 
 /** Fix All, after its click: steps 1 to 4; step 5 waits for the person's Check Result. */
 export async function fixEverything(ctx: TabContext, project: string, deps: FixAllDeps): Promise<void> {
-  const before = flowOf(ctx);
   // Already running: only a stale click gets here, and the card already shows the progress.
-  if (before?.segmentSince) {
+  if (flowOf(ctx)?.segmentSince) {
     ctx.refresh();
     return;
   }
   const f: Flow = { rules: "waiting", model: "waiting", translate: "waiting", brief: "waiting", check: "waiting",
-    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0,
+    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0, uncounted: false,
     parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [], combined: "", notes: [] };
   (ctx.memory as Memory).fixEverything = f;
-  // A new flow's writes replace the last one's Undo lines.
-  clearUndo(ctx, UNDO_REDO);
-  clearUndo(ctx, UNDO_RUN);
+  // The last flow's Undo lines stay: they are its only way back, and a new write joins them (keepUndo).
   ctx.refresh();
   // One action: after Stop, no later step starts a run (steps.ts).
   ctx = stepped(ctx);
   const run = watched(ctx, f);
   try {
     // The whole list first: the check cuts its list, and texts left out of it would be left unfixed.
-    const complete = await deps.loadEverything();
+    const complete = await deps.loadEverything(run);
+    if (f.stopAsked) {
+      stopHere(ctx, f, "rules");
+      return;
+    }
     // Taken before any write: the project is checked again after step 1, and the list is cut again until re-read.
-    const failed = deps.rows().filter(isFailed);
+    const before = deps.rows();
+    const failed = before.filter(isFailed);
     if (!complete) {
       f.notes.push(note("neutral", ctx.t("The full list could not be read, so only the listed texts are sent to the model. The brief still holds all that is left.")));
     }
@@ -294,12 +323,23 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
       f.notes.push(note("neutral", ctx.t("Stopped before anything was changed. Use [the button in the line above](here:prev), then press Fix All.")));
       return;
     }
-    if (!await fixStep(run, f, deps)) {
+    const wrote = await fixStep(run, f, deps);
+    if (!wrote) {
       return;
     }
-    // Texts Fix N Problems wrote or removed are no longer on the list, so only what still fails is sent again.
-    const left = new Set(deps.rows().map((r) => r.id));
-    if (!await modelSteps(run, f, project, failed.filter((r) => left.has(r.id) && canRetranslate(r)), deps)) {
+    // Texts step 1 wrote or removed are dropped by id, not by what is listed now: a newer check cuts its list again,
+    // and failed texts outside it were never sent to the model. A removed text's other problems go with it.
+    const textOf = (r: RowView): string => `${r.resource}|${r.key}`;
+    const removed = new Set(before.filter((r) => wrote.has(r.id) && r.actions.includes("removeUnused")).map(textOf));
+    // Where the whole list can be read again, it also drops what step 1 fixed without naming a row.
+    const reread = await deps.loadEverything(run);
+    if (f.stopAsked) {
+      stopHere(ctx, f, "model");
+      return;
+    }
+    const still = reread ? new Set(deps.rows().map((r) => r.id)) : null;
+    const again = failed.filter((r) => canRetranslate(r) && !wrote.has(r.id) && !removed.has(textOf(r)) && (!still || still.has(r.id)));
+    if (!await modelSteps(run, f, project, again, deps)) {
       return;
     }
     await briefStep(run, f, project);
@@ -317,18 +357,18 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
   }
 }
 
-/** Step 1: the tab's Fix N Problems. False when Stop ended the flow here. */
-async function fixStep(ctx: TabContext, f: Flow, deps: FixAllDeps): Promise<boolean> {
+/** Step 1: the tab's Fix N Problems; the ids of the rows it wrote or removed. Null when Stop ended the flow here. */
+async function fixStep(ctx: TabContext, f: Flow, deps: FixAllDeps): Promise<ReadonlySet<string> | null> {
   f.rules = "running";
   ctx.refresh();
-  const changed = await deps.fixProblems(ctx);
+  const { changed, rows } = await deps.fixProblems(ctx);
   if (f.stopAsked) {
     stopHere(ctx, f, "rules");
-    return false;
+    return null;
   }
   // Its own result line, with its one Undo, says what was fixed and removed, and what was not.
   f.rules = changed ? "done" : "none";
-  return true;
+  return rows;
 }
 
 /** The tool's plan for a translation run over every language (run-dry.v1, summary form). No model, nothing written. */
@@ -350,8 +390,12 @@ async function planRun(ctx: TabContext, f: Flow, project: string): Promise<Plan 
     held_total?: unknown; unreadable?: unknown[] } | null;
   if (!outcome.ok || doc?.schema !== "run-dry.v1" || !doc.by_locale) {
     if (outcome.reason !== "cancel") {
-      f.notes.push(note("bad", ctx.t("The texts to translate could not be counted. {why} Clear the cause, then press Fix All.",
-        { why: outcome.message || outcome.summary }), outcome.log ? ctx.ref(outcome.log) : null));
+      const failed = note("bad", ctx.t("The texts to translate could not be counted. {why} Clear the cause, then press Fix All.",
+        { why: outcome.message || outcome.summary }), outcome.log ? ctx.ref(outcome.log) : null);
+      // The count is read twice before the run; the same failure is said once.
+      if (!f.notes.some((n) => n.text === failed.text)) {
+        f.notes.push(failed);
+      }
     }
     return null;
   }
@@ -404,6 +448,11 @@ async function modelSteps(ctx: TabContext, f: Flow, project: string, rows: RowVi
     return false;
   }
   if (f.model === "failed") {
+    // With nothing missing there is nothing to say about missing texts.
+    if (!deps.missing()) {
+      f.translate = "none";
+      return true;
+    }
     // The same model would fail again; the missing texts are said to be waiting.
     f.translate = "failed";
     f.notes.push(note("bad", ctx.t("The missing texts were not translated. Clear the cause above, then press Fix All.")));
@@ -496,26 +545,33 @@ async function translateStep(ctx: TabContext, f: Flow, project: string): Promise
   }
   f.translate = "running";
   ctx.refresh();
-  while (plan.ready) {
-    const before: number = plan.ready;
-    const outcome: RunOutcome = await ctx.run({ label: ctx.t("Translating {count} texts", { count: before }), script: "translate",
-      args: runArgs(project, [], { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: "all", log: "always" });
-    const ended = modelEnded(ctx, f, "translate", outcome);
-    // What is left after this run, as the tool counts it; also after a stop or failure, so "translated" is true.
-    const next = ended ? await planRun(ctx, f, project) : null;
-    if (next) {
-      f.translated = Math.max(0, f.planned - next.ready);
-      plan = next;
+  try {
+    while (plan.ready) {
+      const before: number = plan.ready;
+      const outcome: RunOutcome = await ctx.run({ label: ctx.t("Translating {count} texts", { count: before }), script: "translate",
+        args: runArgs(project, [], { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: "all", log: "always" });
+      const ended = modelEnded(ctx, f, "translate", outcome);
+      // What is left after this run, as the tool counts it; also after a stop or failure, so "translated" is true.
+      const next = ended ? await planRun(ctx, f, project) : null;
+      if (next) {
+        f.translated = Math.max(0, f.planned - next.ready);
+        plan = next;
+      } else if (ended) {
+        // The run ended but the count after it failed: the numbers in hand are from before the run.
+        f.uncounted = true;
+      }
+      if (!ended || !outcome.ok || !next || next.ready >= before) {
+        break;
+      }
+      // Still running while a further pass is due.
+      if (next.ready) {
+        f.translate = "running";
+      }
     }
-    if (!ended || !outcome.ok || !next || next.ready >= before) {
-      break;
-    }
-    // Still running while a further pass is due.
-    if (next.ready) {
-      f.translate = "running";
-    }
+  } finally {
+    // Whatever was written can be taken back, however the loop ended.
+    keepUndo(ctx, f, project, UNDO_RUN, "all");
   }
-  keepUndo(ctx, f, project, UNDO_RUN, "all");
   f.progress = null;
   if ((f.translate as AllStep) === "stopped") {
     return false;
@@ -524,7 +580,10 @@ async function translateStep(ctx: TabContext, f: Flow, project: string): Promise
     stopHere(ctx, f, "translate");
     return false;
   }
-  leftOver(ctx, f, plan);
+  // Without a count after the run, "not translated" would repeat the plan from before it.
+  if (!f.uncounted) {
+    leftOver(ctx, f, plan);
+  }
   return true;
 }
 

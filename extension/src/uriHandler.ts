@@ -16,7 +16,7 @@ import { SectionId, TabId, isSectionId, tabOfLink } from "./screens/protocol";
 
 /** What an address asks for. "unknown" is anything not served, so the caller can say so instead of doing nothing. */
 export type UriTarget =
-  | { kind: "screen"; id: SectionId | TabId }
+  | { kind: "screen"; id: SectionId | TabId; section?: string }
   | { kind: "log" }
   | { kind: "unknown" };
 
@@ -39,7 +39,9 @@ export function parseUriTarget(path: string, query = ""): UriTarget {
     const id = screen[1];
     // A screen (section) id or a tab id; tabOfLink also maps a retired id (overview) to the tab that replaced it.
     const known = isSectionId(id) ? id : tabOfLink(id);
-    return known ? { kind: "screen", id: known } : UNKNOWN;
+    // "?section=files" (linkmark.py, "tab:languages#files"): one word; anything else is ignored, not refused.
+    const section = /(?:^|&)section=([\w-]{1,40})(?:&|$)/.exec(query)?.[1];
+    return known ? { kind: "screen", id: known, ...(section ? { section } : {}) } : UNKNOWN;
   }
   // The older "/open?tab=ID" form keeps working: same list, same rule.
   const legacy = parseUriTab(path, query);

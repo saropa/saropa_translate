@@ -45,7 +45,8 @@ from hub.adapters import base as adapter_base
 from hub.adapters import get as get_adapter
 from hub.locale_tags import fold, language_of
 from hub.memory._common import StringId, value_hash
-from hub.memory.levels import OUTDATE_BASE, LevelStore, TransitionRefused, is_approved, was_approved
+from hub.memory.levels import (OUTDATE_ACTIONS, OUTDATE_BASE, OUTDATE_VARIETY, LevelStore, TransitionRefused,
+                               is_approved, net_history, was_approved)
 from hub.memory.protected import ProtectedStore
 from hub.memory.provenance import HUMAN_TIERS, VARIETY_UNKNOWN, Provenance, latest_by_key
 from hub.validate import VALIDATOR_VERSION
@@ -325,12 +326,11 @@ ACTION_POST_EDIT = "post_edit"    # script variety: new vocabulary rows applied 
 WAIT_BASE_NOT_TRANSLATED = "base_not_translated"  # base missing, failed, outdated or blocked
 WAIT_WRITTEN_IN_UNSET = "written_in_unset"        # unstamped base, detection other or mixed
 WAIT_VARIETY_UNKNOWN = "variety_unknown"          # a restored base text of unknown variety
-WAIT_BASE_PROTECTED_OLD = "base_protected_old"    # a human base value in another variety
 WAIT_BASE_OLD_VARIETY = "base_old_variety"        # a machine base value in another variety
 
 # Waiting causes whose fix acts on the named base texts (task 12): Translate Again (redo) for the
-# first two, Review for a person's text in the old base.
-_NAMED_WAITS = frozenset({WAIT_VARIETY_UNKNOWN, WAIT_BASE_OLD_VARIETY, WAIT_BASE_PROTECTED_OLD})
+# first two. A person's text in the old base never waits: review is optional, so it is a source as it is.
+_NAMED_WAITS = frozenset({WAIT_VARIETY_UNKNOWN, WAIT_BASE_OLD_VARIETY})
 # Levels a base value must hold to be a source (Design 3).
 _CURRENT_BASE_LEVELS = frozenset({"translated", "blind_approved", "native_approved"})
 # Levels at which a machine variety value may be rewritten, pruned or revalidated (Design 6).
@@ -454,7 +454,7 @@ class VarietyPlan:
             from their own lists.
         resources: ``(resource name, region tag, fallback)`` of every planned region tag.
         fix_keys: task 12. The texts behind each count whose fix acts on named texts:
-            ``variety_unknown``, ``base_old_variety`` and ``base_protected_old`` list the
+            ``variety_unknown`` and ``base_old_variety`` list the
             *base* texts (``(path, key, bare tag)``; Translate Again or Review fixes the base,
             not the region value), ``outdated_human`` and ``outdated_adapted`` the region
             texts. Each base text is listed once, however many region tags wait on it.
@@ -714,6 +714,16 @@ def _known_english(store: LevelStore, sid: StringId) -> str | None:
     return None
 
 
+def _outdated_by_switch(store: LevelStore, sid: StringId) -> bool:
+    """True when what outdated *sid* was a base variety switch, not a change of the English."""
+    # Undone records no longer speak for the level, so they are canceled first.
+    for rec in reversed(net_history(store.history(sid))):
+        if rec.get("action") in OUTDATE_ACTIONS:
+            return rec.get("action") == OUTDATE_VARIETY
+    # No record says why: treated as a text that is really out of date.
+    return False
+
+
 def _base_wait(ctx: _Ctx, key: str, english: str, found: tuple[str | None, str] | None) -> str | None:
     """Why *key*'s base value is not a source, or None when it is current (Design 3)."""
     # No bare file or no value: Translate makes the base first.
@@ -726,15 +736,13 @@ def _base_wait(ctx: _Ctx, key: str, english: str, found: tuple[str | None, str] 
     # A stamp only speaks for the text it was written with; a hand-edited text falls back to written_in.
     variety = stamped if stamped is not None else ctx.written_in
     level = ctx.store.level(sid, "translated")
-    # Missing, failed, outdated or blocked: not a source until Translate (or the owner) settles it.
-    if level not in _CURRENT_BASE_LEVELS:
-        # Fix (WS27 follow-up): a base switch (or a moved written_in) outdates every bare text of the
-        # old variety, a person's too. Counted as "not translated", its fix was Translate, which refuses
-        # a protected human value, so the count never cleared. An outdated person's text in a variety
-        # other than the base waits for the owner instead: Review lists every outdated text (English
-        # changed group), and Keep As Is, Edit or clear each settles it. The text is never overwritten.
-        if level == "outdated" and variety != ctx.base and ctx.protected.protection(sid) is not None:
-            return WAIT_BASE_PROTECTED_OLD
+    # A person's text is used as it is, in whatever variety it was written: nothing waits on a review, and
+    # Translate refuses to remake it, so a wait here would never clear. It is only read, never overwritten.
+    by_person = ctx.protected.protection(sid) is not None
+    # Missing, failed, outdated or blocked: not a source. A person's text that only a base switch (or a moved
+    # written_in) marked outdated still says what the English says, so it stays a source.
+    if level not in _CURRENT_BASE_LEVELS and not (level == "outdated" and by_person
+                                                  and _outdated_by_switch(ctx.store, sid)):
         return WAIT_BASE_NOT_TRANSLATED
     known = _known_english(ctx.store, sid)
     # The base was written for another English and no scan has outdated it yet: deriving from it
@@ -745,9 +753,9 @@ def _base_wait(ctx: _Ctx, key: str, english: str, found: tuple[str | None, str] 
         return WAIT_WRITTEN_IN_UNSET
     if variety == VARIETY_UNKNOWN:
         return WAIT_VARIETY_UNKNOWN
-    if variety != ctx.base:
-        # A human base value is refused by Translate, so it waits for the owner (Review).
-        return WAIT_BASE_PROTECTED_OLD if ctx.protected.protection(sid) is not None else WAIT_BASE_OLD_VARIETY
+    # A machine text in another variety is made again by Translate first; a person's is used as it is.
+    if variety != ctx.base and not by_person:
+        return WAIT_BASE_OLD_VARIETY
     return None
 
 

@@ -11,10 +11,14 @@
   gap: 8px;
   min-width: 0;
 }
+/* A group is a kit.fold: the <details> itself stays a block so closing hides its body, and the body is the grid. */
+.finish-card.kit-fold { display: block; }
+.finish-card.kit-fold > .kit-fold-body,
+.finish-merge > .kit-fold-body { display: grid; gap: 8px; min-width: 0; }
 /* Flat section (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
 /* Fix: the cards sit inside slot holders, so "card + card" never matched and the sections ran together. Every
    card in a slot after the files card is a new section. */
-.finish-card ~ .finish-slot > .finish-card { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+.finish-card:not(.kit-fold) ~ .finish-slot > .finish-card:not(.kit-fold) { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
 .finish-card[hidden], .finish-slot[hidden] { display: none; }
 .finish-title { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .finish-card .kit-actions { margin-top: 4px; }
