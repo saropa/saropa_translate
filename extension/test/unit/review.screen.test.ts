@@ -606,7 +606,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
   it("a read-only project says it is never changed and draws no Allow Changes anywhere", () => {
     const s = load();
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
-      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+      approval: { approved: false, name: "my_app", protected: true } }) };
     s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
       refused: "protected", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
     assert.equal(s.screen.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 0);
@@ -623,9 +623,9 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     assert.ok(buttons(s.screen, "Keep").length > 0);
   });
 
-  /** The fixtures of a read-only project: not approved, and its exports go to the tool's folder. */
+  /** The fixtures of a read-only project: not approved, and the tool says it never writes it. */
   const READ_ONLY = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
-    approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data",
+    approval: { approved: false, name: "my_app", protected: true },
     // One text whose English changed and is not marked yet, so "mark changed" would be offered on a writable project.
     levels: (() => { const levels = m.parseLevels(fixture("levels-list.ok.json"))!;
       return { ...levels, strings: levels.strings.map((s, i) => i ? s : { ...s, sourceChanged: true, level: "translated" }) }; })() }) };
@@ -674,7 +674,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
   it("over every project a read-only open folder does not quiet the other projects' held-back texts", () => {
     const s = load();
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
-      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+      approval: { approved: false, name: "my_app", protected: true } }) };
     s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), scope: "every" });
     assert.ok(s.screen.textContent.includes("Redo them, or edit them yourself."));
   });

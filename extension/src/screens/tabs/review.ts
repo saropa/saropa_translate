@@ -570,7 +570,8 @@ function state(ctx: TabContext): ReviewView {
   return {
     status, prereq: base.prereq, checkedAt: result ? (result.ok ? result.at : result.lastGood?.at || null) : null,
     failure: failed, lastGood, project: data?.attention.project || ctx.project?.name || "",
-    approved: data ? data.approval.approved : null,
+    // A read-only project is not writable even with an approval on record, so the screen hides the same actions.
+    approved: !data ? null : data.approval.protected ? false : data.approval.approved,
     // Fix: "not approved" alone made the screen draw Allow Changes on a project that can never be allowed.
     readOnly: approvalState(ctx) === "read_only",
     approvalSwitch: sw,
@@ -760,7 +761,8 @@ function approvedNameOf(ctx: TabContext): string | null {
     return null;
   }
   // Changes not allowed yet, or never (read-only): the same line Redo shows.
-  if (refusedByApproval(ctx, rowsNow(ctx).data?.approval.approved === false)) {
+  const approval = rowsNow(ctx).data?.approval;
+  if (refusedByApproval(ctx, approval?.approved === false || approval?.protected === true)) {
     return null;
   }
   return name;

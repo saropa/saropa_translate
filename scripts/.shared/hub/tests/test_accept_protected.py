@@ -208,6 +208,17 @@ class AcceptAndProtectedTests(unittest.TestCase):
             self.assertIn("protected_folder", caught.exception.reasons)
             self.assertEqual(self.snapshot(), before)
 
+    def test_project_list_states_read_only(self):
+        """The screens read `protected` from the project list; an approval on record does not clear it."""
+        self.check()
+        name = self.approve()
+        for folder_protected in (False, True):
+            with self.protected() if folder_protected else contextlib.nullcontext():
+                code, out = self.cli("projects", "list", "--json")
+            self.assertEqual(code, 0, out)
+            row = next(p for p in json.loads(out)["projects"] if p["name"] == name)
+            self.assertEqual((row["protected"], row["migration_approved"]), (folder_protected, True))
+
     def test_levels_commands_refuse_a_protected_project(self):
         """Every level action of the command line is refused for a read-only project, approved on record or not."""
         self.check()
