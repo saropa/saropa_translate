@@ -657,6 +657,22 @@ describe("website screen", () => {
     assert.equal(approval.findAll((e) => e.classList.contains("codicon-warning")).length, 0);
     assert.ok(approval.textContent.includes("Folder Settings") && !approval.textContent.includes("](tab:"), "drawn as a link");
     assert.equal(s.buttons("Allow Changes").length, 0);
+    // No `remove` in the reason (a protected name, say): no button.
+    assert.equal(s.buttons("Remove protection").length, 0);
+  });
+
+  it("an added folder gets Remove protection, and the outcome with Undo is drawn in the clicked section", () => {
+    const st = stateFor();
+    const state = { ...st, approval: { ...st.approval, state: "read_only", switch: null },
+      readOnlyWhy: { why: "A reason.", remove: "Remove protection" } };
+    const s = screen(state);
+    s.buttons("Remove protection")[0].click();
+    assert.ok(s.posted.some((m) => (m as { op?: string }).op === "unprotectFolder"), "the click is sent");
+    // The next state no longer has the reason; the line and its Undo must still show.
+    s.update({ ...st, unprotect: { text: "Protection removed.", tone: "ok", undo: "Undo" } });
+    assert.ok(s.root.textContent.includes("Protection removed."));
+    s.buttons("Undo")[0].click();
+    assert.ok(s.posted.some((m) => (m as { op?: string }).op === "undoUnprotect"), "Undo is sent");
   });
 
   // Fix: the scope switch disabled itself on click and the build's tick flipped and disabled itself; a refusal sent no

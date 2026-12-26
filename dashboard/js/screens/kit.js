@@ -2477,9 +2477,11 @@
    */
   // The reason of the read-only project whose state is being drawn (host.js sets it before each draw).
   let readOnlyWhy = null;
+  // What the Remove protection button calls (host.js, which knows the tab being drawn).
+  let removeProtection = null;
 
   /** {why, link?} from the state (approval.ts readOnlyWhy), or nothing. */
-  function setReadOnlyWhy(value) { readOnlyWhy = value || null; }
+  function setReadOnlyWhy(value, onRemove) { readOnlyWhy = value || null; removeProtection = onRemove || null; }
 
   /**
    * The read-only sentence with its "why": a tooltip on the sentence and, for a folder added in the settings, the
@@ -2490,7 +2492,10 @@
     node.setAttribute("title", readOnlyWhy.why);
     node.setAttribute("aria-description", readOnlyWhy.why);
     // linkPaths turns the markup into the link once the tab is drawn.
-    return [node, readOnlyWhy.link ? el("span", { class: "kit-readonly-why", text: readOnlyWhy.link }) : null];
+    // Remove protection is offered only when the state names it (a folder the person added).
+    const remove = readOnlyWhy.remove && removeProtection
+      ? button({ label: readOnlyWhy.remove, kind: "secondary", onClick: removeProtection }) : null;
+    return [node, readOnlyWhy.link ? el("span", { class: "kit-readonly-why", text: readOnlyWhy.link }) : null, remove];
   }
 
   function approvalLine(spec) {
