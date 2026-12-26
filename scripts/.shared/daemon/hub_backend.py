@@ -586,7 +586,9 @@ class HubBackend:
                 # The job ended since the snapshot was read: nothing left to place.
                 continue
         decided = idle_jobs.plan(projects, self._idle_rows, idle_jobs.open_projects(entries),
-                                 owner, self.clock.now(), hub_root=self.root)
+                                 owner, self.clock.now(), hub_root=self.root,
+                                 # What finished jobs could not write is not queued again (no endless requeue).
+                                 set_aside=idle_jobs.set_aside_texts(entries))
         queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
                    "job_id": self.queue.add(job).job_id} for job in decided.jobs]
         return {"queued": queued, "skipped": decided.skipped}

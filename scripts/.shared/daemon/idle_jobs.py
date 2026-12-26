@@ -205,6 +205,23 @@ def open_projects(entries: Iterable) -> set[str]:
     return {e.job["scope"]["project"] for e in entries if e.state not in st.FINAL_STATES}
 
 
+def set_aside_texts(entries: Iterable) -> dict[str, set]:
+    """Per project, the ``(locale, key, source_hash)`` that finished jobs ended without writing.
+
+    Fix: a job that set every text aside ended "done", the same texts were still missing, and the next idle
+    check queued them again without end. A changed English text has a new hash and is queued again.
+    """
+    out: dict[str, set] = {}
+    for e in entries:
+        # Only a job that ran to its end has tried its texts; a failed or canceled one is asked again.
+        if e.state != st.DONE:
+            continue
+        out.setdefault(e.job["scope"]["project"], set()).update(
+            (locale, key, rec.get("source_hash"))
+            for (locale, key), rec in e.finished.items() if rec["outcome"] != q.OK)
+    return out
+
+
 def missing_locales(rows: Iterable, allowed: Iterable[str] = ()) -> list[str]:
     """Sorted locales that have at least one ``missing`` row, limited to *allowed* when it lists any.
 
@@ -250,7 +267,8 @@ def unreadable_detail(entry, exc: BaseException, hub_root: Path | None = None) -
 
 
 def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set[str],
-         owner: Mapping, now: datetime, hub_root: Path | None = None) -> IdlePlan:
+         owner: Mapping, now: datetime, hub_root: Path | None = None,
+         set_aside: Mapping[str, set] | None = None) -> IdlePlan:
     """Decide the idle jobs for every registered project (*projects*: ``registry.RegisteredProject``).
 
     *rows_for* returns a project's C12 level rows (injected so the tests read
@@ -258,6 +276,8 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
     reason, so the screen can say why a project is not waiting.
     """
     out = IdlePlan()
+    # No history given (a first check) means nothing was set aside.
+    set_aside = set_aside or {}
     # *projects* is in the owner's priority order; the place becomes the job's queue priority.
     for rank, entry in enumerate(projects):
         name = entry.name
@@ -283,9 +303,14 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
             crash.note(f"idle_jobs.plan project {name}", exc)
             out.skipped.append({"project": name, "why": UNREADABLE, **unreadable_detail(entry, exc, hub_root)})
             continue
-        locales = missing_locales(rows, getattr(entry, "locales", ()) or ())
+        # Texts an earlier job already set aside are not queued again: that job would complete nothing.
+        aside = set_aside.get(name, set())
+        fresh = [r for r in rows if (r.locale, getattr(r, "key", None), getattr(r, "source_hash", None)) not in aside]
+        locales = missing_locales(fresh, getattr(entry, "locales", ()) or ())
         if not locales:
-            out.skipped.append({"project": name, "why": NOTHING_MISSING})
+            # The count lets a screen tell "set aside" from "nothing missing".
+            held = sum(1 for r in rows if r.level in IDLE_LEVELS) - sum(1 for r in fresh if r.level in IDLE_LEVELS)
+            out.skipped.append({"project": name, "why": NOTHING_MISSING, **({"set_aside": held} if held else {})})
             continue
         # Empty keys: every missing text of those locales, read again when the job starts (levels_jobs.items_for).
         out.jobs.append(schema.new_job(owner, name, locales, now, levels=IDLE_LEVELS, window=schema.WINDOW_IDLE,
@@ -294,26 +319,28 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
 
 
 def project_rows(entry, hub_root: Path | None = None) -> list:
-    """The project's level rows without the region texts that variants makes from the base (WS27 task 9).
+    """The project's level rows without the texts no model translates, plus one row per pending rule locale.
 
     The same filter as the job runner (``hub.translate.jobs.JobRunner.items``), so a project whose only
-    missing texts are base-covered region texts is not queued for nothing.
+    missing texts are rule-made or base-covered is not queued for model work. A rule-made English locale
+    with something the rules would still write gets a stand-in row, so a job is queued to write it.
     """
     from hub import project_config  # noqa: PLC0415 - loaded on use, as hub_backend does
     from hub.audit import levels as audit_levels  # noqa: PLC0415
     from hub.settings import paths  # noqa: PLC0415
-    from hub.variants import varieties  # noqa: PLC0415
+    from hub.variants.generate import engine_rows, rule_made_locales  # noqa: PLC0415
     # Fix: a project whose settings are kept in the tool's folder (not yet saved into the project) read as
     # "could not be read" here, while every command read it: the fallback copy was not passed.
     held = paths.hub_config_file(hub_root, entry.name) if hub_root else None
     config = project_config.load(entry.path, entry.name, fallback=held)
-    covered = set(varieties.engine_skip_pairs(config))
     # Owner rule: a language without issues is never blocked. An unreadable language file is left out here (its
     # language queues nothing), so the other languages are still queued; the job's own count names the skipped one
     # in its status row (JobRunner.skipped), and the Translate home names it with its fix.
     unreadable: list = []
-    rows = [r for r in audit_levels.collect(entry.path, config, unreadable=unreadable)
-            if (r.resource_name, r.locale) not in covered]
+    rows = engine_rows(audit_levels.collect(entry.path, config, unreadable=unreadable), config)
+    # Read only when the project has rule-made English at all.
+    if rule_made_locales(config):
+        rows.extend(_rule_stand_ins(entry, held, hub_root))
     # Owner decision: a file with duplicate texts is fixed, not skipped. Its texts cannot be counted before the fix,
     # so one stand-in missing row queues its language; the job's own count fixes the file (with a backup and Undo on
     # its status row) and then translates it. Nothing is written here: planning only decides what to queue.
@@ -322,6 +349,21 @@ def project_rows(entry, hub_root: Path | None = None) -> list:
         if isinstance(u.error, DuplicateKeysError) and not isinstance(u.error, DuplicateKeysLockedError)                 and _fixable(entry.path, u.path):
             rows.append(_DuplicateStandIn(u.locale, u.resource))
     return rows
+
+
+def _rule_stand_ins(entry, held: Path | None, hub_root: Path | None) -> list:
+    """One stand-in row per rule-made English locale the rules would still write; none when they cannot be read."""
+    from hub.write.commit import ProjectRef  # noqa: PLC0415 - loaded on use, as above
+
+    from . import rule_english  # noqa: PLC0415
+    try:
+        project = ProjectRef.load(entry.path, entry.name, None, fallback=held)
+        locales = rule_english.pending_locales(project, hub_root)
+    except Exception as exc:  # noqa: BLE001 - rule English must not stop the project's other languages
+        from hub import crash  # noqa: PLC0415
+        crash.note(f"idle_jobs.rule_english {entry.name}", exc)
+        return []
+    return [_DuplicateStandIn(locale, "") for locale in locales]
 
 
 def _fixable(root, path: str) -> bool:
@@ -347,7 +389,10 @@ def _fixable(root, path: str) -> bool:
 
 @dataclass(frozen=True)
 class _DuplicateStandIn:
-    """A level row standing for a language file with duplicate texts, so ``missing_locales`` queues its language."""
+    """A level row standing for work with no text row of its own, so ``missing_locales`` queues its language.
+
+    Used for a file with duplicate texts and for a rule-made English locale with values to write.
+    """
 
     locale: str
     resource_name: str

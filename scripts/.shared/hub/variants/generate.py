@@ -180,6 +180,18 @@ def engine_skip(project: ProjectRef) -> tuple[str | tuple[str, str], ...]:
     return (*variant_locales(project), *varieties.engine_skip_pairs(project.config))
 
 
+def engine_rows(rows, config) -> list:
+    """*rows* (level rows) without the texts no engine translates (the :func:`engine_skip` kinds).
+
+    Fix: the helper's counts left out only the WS27 pairs while its model plan also left out rule-made English,
+    so those texts were handed to the job, set aside one by one and queued again.
+    """
+    tags = set(rule_made_locales(config))
+    pairs = set(varieties.engine_skip_pairs(config))
+    # English tags are skipped in every resource; region varieties per (resource, tag).
+    return [r for r in rows if r.locale not in tags and (r.resource_name, r.locale) not in pairs]
+
+
 def plan_variants(project: ProjectRef, only: Sequence[str] = ()) -> VariantPlan:
     """Work out every variant value the rules want; reads files, writes nothing."""
     locales = variant_locales(project, only)
