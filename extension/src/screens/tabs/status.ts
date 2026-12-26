@@ -4,8 +4,11 @@
  * Problems. Every number is the tool's own saved count (checks/kinds/status.ts), so opening this screen
  * checks and translates nothing.
  *
+ * The open project's row has Finish (statusFinish.ts), which shows its steps and any failure in that row.
+ *
  * Warnings and their fixes (style guide 7.11):
- *   - texts left (open project): Translate, and Show Problems when some are broken;
+ *   - texts left (open project): Finish, and Show Problems when some are broken;
+ *   - changes not allowed: Allow Changes; Finish stopped or failed: why, the log, and Finish to continue;
  *   - texts left or unreadable files (another project): Open Project;
  *   - an unreadable language file (open project): Open Translate, whose card names the file and its fix;
  *   - the list could not be read: Try Again, and Open Log when one was written;
@@ -20,8 +23,10 @@ import { OverviewHistory, ProjectCheck } from "../../checks/types";
 import { ProjectStatus, StatusData } from "../../checks/kinds/status";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { projectKey } from "../runService";
+import { stepped } from "../steps";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { UndoLine, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
+import { FinishView, allowFinish, copyFinish, finishView, finishing, importFinish, runFinish, stopFinish, undoRule } from "./statusFinish";
 
 /** What a row says in one icon and a few words; the screen words each code. */
 export type RowState = "done" | "left" | "translating" | "unchecked" | "no_folder" | "unreadable" | "no_texts";
@@ -47,6 +52,8 @@ export interface StatusRow {
   /** True when a click on Open Project did not open a window. */
   openFailed: boolean;
   opening: boolean;
+  /** Finish's button, progress and outcome; the open project's row only. */
+  finish: FinishView | null;
 }
 
 /** The view model of the tab. */
@@ -65,6 +72,7 @@ export interface StatusView {
 const OPENING = "status.opening";
 const FAILED = "status.openFailed";
 const OFFERED = "status.offered";
+const HERE = "status.here";
 
 /** The newest rows, or the last good ones while a recheck failed. */
 function rowsOf(ctx: TabContext): ProjectStatus[] | null {
@@ -120,6 +128,10 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
   const level: StatusRow["level"] = state === "done" ? "ok" : state === "translating" ? "checking"
     : state === "left" && fixable ? "attention" : state === "unreadable" && fixable ? "problem" : null;
   offerRuleUndo(ctx, project, here);
+  if (here) {
+    // Finish's ops name the row, and the Undo lines of its model steps must find it (anchor below).
+    ctx.memory[HERE] = project.name;
+  }
   const links: StatusRow["links"] = {};
   for (const kind of ["config", "log", "report", "handover"] as const) {
     const file = project[kind];
@@ -131,7 +143,10 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
   return { name: project.name, here, state, level, pct: count?.pct ?? null, left: count?.left ?? 0, broken: count?.broken ?? 0,
     warnings: count?.warnings ?? 0, checkedAt: project.checked_at, setAside: setAsideOf(ctx, project.name), links,
     undo: undoLine(ctx, cardOf(project.name)), openFailed: ctx.memory[FAILED] === project.name,
-    opening: ctx.memory[OPENING] === project.name };
+    opening: ctx.memory[OPENING] === project.name,
+    // Finish writes only the open project, and never one the tool may not write.
+    finish: here && !readOnly(ctx, project.name)
+      ? finishView(ctx, project.name, state === "left" || state === "unreadable" || state === "unchecked") : null };
 }
 
 /** Progress over time of the open project: the history check's points and the languages' names. */
@@ -174,6 +189,8 @@ function state(ctx: TabContext): StatusView {
 
 /** One click from the screen; every op ends in a visible change. */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
+  // Finish and Import Answers start many runs: Stop holds across them (steps.ts).
+  ctx = stepped(ctx);
   if (op === "recheck") {
     ctx.requestCheck("status", "status try again");
     ctx.refresh();
@@ -201,13 +218,42 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     return;
   }
+  const name = String((args as { name?: unknown } | null)?.name ?? ctx.memory[HERE] ?? "");
+  if (op === "finishStop") {
+    stopFinish(ctx);
+    return;
+  }
+  if (op === "finishCopy") {
+    await copyFinish(ctx, name);
+    return;
+  }
+  if (op === "finishImport") {
+    await importFinish(ctx, name);
+    return;
+  }
+  const id = (args as { id?: unknown } | null)?.id;
+  if (op === "finishUndo" && typeof id === "string" && !finishing(ctx)) {
+    await undoRule(ctx, id);
+  }
   // An unknown op still redraws, so the click is never without an outcome.
   ctx.refresh();
 }
 
-/** The Undo button's click. */
+/** A one-click button's click: Finish, Allow Changes or an Undo. */
 async function confirm(_id: string, ctx: TabContext): Promise<void> {
+  // Finish and Import Answers start many runs: Stop holds across them (steps.ts).
+  ctx = stepped(ctx);
   const data = ctx.confirmData();
+  const click = data as { kind?: string; name?: string } | null;
+  // Only a real click carries the go-ahead for Finish's model runs.
+  if (ctx.clicked && click?.name && click.kind === "finish") {
+    await runFinish(ctx, click.name);
+    return;
+  }
+  if (ctx.clicked && click?.name && click.kind === "finishAllow") {
+    await allowFinish(ctx, click.name);
+    return;
+  }
   if (isUndoData(data)) {
     await runUndo(ctx, data);
     return;
@@ -227,13 +273,33 @@ export const controller: TabController = {
   section: "run",
   // The saved rows only: the project check and the history run by their own triggers, never because of this screen.
   checks: ["prereq", "status"],
-  watches: ["project", "history", "settings"],
+  watches: ["project", "history", "settings", "review"],
   controls,
   state,
   // The sidebar shows the count on the Translate row and in this row's tooltip, so no number is repeated here.
   count: () => null,
   handle,
   confirm,
-  /** A row's Undo draws its run line in that row. */
-  anchor: (op, args) => (op === "oneClick" && typeof args === "string" && args.startsWith("undo:") ? args.slice(5) : null),
+  /** A Finish or Allow Changes click that no longer acts: the row says so. */
+  stale(key, ctx) {
+    if (key.startsWith("finish")) {
+      ctx.memory.finishNote = { tone: "neutral", text: ctx.t("Nothing was started: that button was out of date. Press it again.") };
+      ctx.refresh();
+    }
+  },
+  /** A row's buttons draw their run line in that row. */
+  anchor(op, args, ctx) {
+    const mine = typeof ctx?.memory[HERE] === "string" ? `rule:${ctx.memory[HERE]}` : null;
+    if (op === "oneClick" && typeof args === "string") {
+      const [kind, ...rest] = args.split(":");
+      if (kind === "finish" || kind === "finishAllow") {
+        return `rule:${rest.join(":")}`;
+      }
+      // Finish's own Undo cards name no project; the background job's card is the row itself.
+      if (kind === "undo") {
+        return rest[0] === "rule" ? rest.join(":") : mine;
+      }
+    }
+    return op.startsWith("finish") ? mine : null;
+  },
 };

@@ -50,6 +50,9 @@ SCHEMA = "failed-translations.v1"
 # Where a failure was found (``items[].reasons[].source``); the order is the order reasons are listed in.
 SOURCE_CHECK, SOURCE_HELD, SOURCE_REMOVED = "check", "held", "removed"
 SOURCES = (SOURCE_CHECK, SOURCE_HELD, SOURCE_REMOVED)
+# The reason of a text nothing has translated yet; listed only when everything left is asked for, never counted as a
+# failure source.
+SOURCE_MISSING = "missing"
 # Reason key of a project with no translation files at all (catalog problems_export.json).
 ERROR_NO_FILES = "problems_export.error.no_files"
 # Catalog keys of the instructions for the AI, in the order they are written into the file.
@@ -263,8 +266,12 @@ def _item_id(path: str, locale: str, key: str) -> str:
     return "f-" + hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
 
 
-def _items(snap: Snapshot, glossary: list[dict]) -> list[dict]:
-    """Every failed text, in project-check order (broken first, then missing), one item per text and language file."""
+def _items(snap: Snapshot, glossary: list[dict], everything: bool = False) -> list[dict]:
+    """Every failed text, in project-check order (broken first, then missing), one item per text and language file.
+
+    With *everything*, a text that is only missing is listed too: Finish hands over all that is left, not only
+    what a run tried and failed.
+    """
     config = snap.found.config
     profiles = _profiles(config)
     resource_of = {pair.path: pair.resource for pair in snap.judged.pairs} if snap.judged is not None else {}
@@ -278,7 +285,9 @@ def _items(snap: Snapshot, glossary: list[dict]) -> list[dict]:
         ident = _identity(row["file"], row["locale"], row["key"])
         broken = row["severity"] == K.BROKEN
         # A missing text failed only when a run held its answer or a failed value was removed from it.
-        if not broken and not (row["severity"] == K.MISSING and (ident in held or ident in removed)):
+        tried = ident in held or ident in removed
+        # *everything* (Finish) keeps plain missing texts as well.
+        if not broken and not (row["severity"] == K.MISSING and (tried or everything)):
             continue
         item = items.get(ident)
         if item is None:
@@ -304,6 +313,10 @@ def _items(snap: Snapshot, glossary: list[dict]) -> list[dict]:
         if ident in removed:
             item["reasons"].append(_removed_reason(removed[ident]))
             item["repeat"] = removed[ident].repeat
+        # A plain missing text has no failure to quote; it still needs a reason on its line.
+        if not item["reasons"]:
+            item["reasons"].append({"source": SOURCE_MISSING, "value": None, "checks": [],
+                                    "why": t("problems_export.failed.why.missing")})
         # The failed value is the newest bad text: the one in the file, else the held answer, else the removed one.
         item["failed_value"] = next((r["value"] for r in item["reasons"] if r["value"] is not None), None)
         item["checks"] = sorted({c for r in item["reasons"] for c in r["checks"]}, key=K.check_rank)
@@ -342,12 +355,12 @@ def _counts(items: list[dict]) -> dict:
     return out
 
 
-def build(snap: Snapshot, *, generated_at: str, hub: Path) -> dict:
+def build(snap: Snapshot, *, generated_at: str, hub: Path, everything: bool = False) -> dict:
     """The ``failed-translations.v1`` document of *snap*."""
     config = snap.found.config
     name = config.name if config is not None else snap.found.name
     terms = glossary(hub, snap.found.name) if config is not None else []
-    items = _items(snap, terms) if snap.judged is not None else []
+    items = _items(snap, terms, everything) if snap.judged is not None else []
     return {"schema": SCHEMA, "generated_at": generated_at, "tool_version": tool_version(),
             "validator_version": VALIDATOR_VERSION, "project": name, "source_language": document.SOURCE_LOCALE,
             "fingerprint": fingerprint(items), "counts": _counts(items), "unread": sorted(snap.unread),

@@ -11,3 +11,6 @@
 .status-state { display: inline-flex; flex: 2 1 220px; align-items: center; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
 .status-pct { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
 .status-note { margin: 0; overflow-wrap: anywhere; }
+/* Finish's line, its buttons and its Undo lines, stacked under the row's own buttons. */
+.status-finish { display: flex; flex-direction: column; gap: var(--space-1); }
+.status-finish:empty { display: none; }

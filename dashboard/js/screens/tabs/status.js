@@ -4,6 +4,7 @@
  * texts are on Problems.
  *
  * Every warning carries its fix in the same row (style guide 7.11); everything else is neutral information.
+ * The open project's row holds Finish: its step, done of total, and why it stopped all show under the row.
  */
 (function (root) {
   "use strict";
@@ -32,6 +33,75 @@
     ]);
   }
 
+  /** Finish, while its click has something to do. The one blue button of the tab: it moves the task forward. */
+  function finishButton(row, ctx) {
+    const f = row.finish;
+    return f && f.token ? kit.button({ label: t("status.button.finish"), icon: "check-all", kind: "primary",
+      onClick: function (event) { kit.tokenClick(event, f.token, ctx.confirm); } }) : null;
+  }
+
+  /** A quiet row button that does something (a link only opens). */
+  function action(label, icon, onClick) {
+    return kit.button({ label: label, icon: icon, onClick: onClick });
+  }
+
+  /** The sentence of Finish's state: which step runs, or where and why it ended. */
+  function finishLine(f) {
+    const step = { step: f.step, total: f.total, name: t("status.finish.step." + f.step) };
+    if (f.status === "running") {
+      if (f.stopping) { return t("status.finish.stopping", step); }
+      return f.progress
+        ? t("status.finish.running_count", Object.assign({ done: kit.number(f.progress.done), all: kit.number(f.progress.total) }, step))
+        : t("status.finish.running", step);
+    }
+    if (f.status === "waiting") {
+      return t("status.finish.waiting", Object.assign({ why: f.why || t("status.finish.waiting_why") }, step));
+    }
+    if (f.status === "paused") { return t("status.finish.paused", step); }
+    if (f.status === "stopped") { return t("status.finish.stopped", step); }
+    if (f.status === "failed") { return t("status.finish.failed", Object.assign({ why: f.why }, step)); }
+    if (f.status === "done") {
+      return f.left ? tp("status.finish.done_left", f.left) : t("status.finish.done");
+    }
+    return null;
+  }
+
+  /** Finish's block under the row: its line, the button that clears what stopped it, its files and its Undo lines. */
+  function finishBlock(row, ctx) {
+    const f = row.finish;
+    if (!f) { return null; }
+    const screen = function (tab) { ctx.command("saropaTranslate.openScreen", tab); };
+    const line = finishLine(f);
+    const level = f.status === "failed" ? "problem" : f.status === "running" ? "checking" : null;
+    const buttons = [
+      f.status === "running" || f.status === "waiting"
+        ? action(t("status.button.stop"), "debug-stop", function () { ctx.op("finishStop", { name: row.name }); }) : null,
+      f.status === "waiting" ? opener(t("status.button.helper"), "arrow-right", function () { screen("helper"); }) : null,
+      f.status === "running" || f.status === "paused"
+        ? opener(t("status.button.activity"), "arrow-right", function () { screen("activity"); }) : null,
+      f.allowToken ? kit.button({ label: t("status.button.allow"), icon: "unlock",
+        onClick: function (event) { kit.tokenClick(event, f.allowToken, ctx.confirm); } }) : null,
+      f.logRef ? opener(t("status.failed.log"), "go-to-file", function () { ctx.openRef(f.logRef); }) : null,
+      f.canCopy ? action(t("status.button.copy_ai"), "copy", function () { ctx.op("finishCopy", { name: row.name }); }) : null,
+      f.canCopy ? action(t("status.button.import"), "cloud-download", function () { ctx.op("finishImport", { name: row.name }); }) : null,
+      f.reportRef ? opener(t("status.button.person_report"), "file", function () { ctx.openRef(f.reportRef); }) : null,
+      f.uncommitted ? opener(t("status.button.commit"), "arrow-right", function () { screen("finish"); }) : null
+    ].filter(Boolean);
+    return el("div", { class: "status-finish" }, [
+      line ? el("p", { class: "status-note", role: f.status === "failed" ? "alert" : "status" }, [
+        level ? kit.status({ level: level, compact: true }).node : null, el("span", { text: line })]) : null,
+      f.allowToken ? el("p", { class: "status-note", text: t("status.finish.allow") }) : null,
+      f.committed ? el("p", { class: "status-note kit-muted", text: tp("status.finish.committed", f.committed) }) : null,
+      f.uncommitted ? el("p", { class: "status-note kit-muted", text: tp("status.finish.uncommitted", f.uncommitted) }) : null,
+      f.note ? el("p", { class: "status-note", role: "status", text: f.note.text }) : null,
+      buttons.length ? el("div", { class: "kit-actions" }, buttons) : null
+    ].concat(f.ruleUndos.map(function (u) {
+      return el("div", { class: "kit-undo" }, [el("p", { class: "kit-undo-text", text: u.text }),
+        el("div", { class: "kit-actions" }, [kit.button({ label: t("status.button.undo"), icon: "discard", disabled: u.busy,
+          onClick: function () { ctx.op("finishUndo", { id: u.id }); } })])]);
+    }), f.undos.map(function (u) { return kit.undoLine(u, ctx); })));
+  }
+
   /** The buttons that clear the row's warning, then the links. A button with nothing to open is not drawn. */
   function buttons(row, state, ctx) {
     const screen = function (tab, args) { ctx.command("saropaTranslate.openScreen", args ? [tab, args] : tab); };
@@ -41,7 +111,7 @@
       : null;
     const here = row.here ? [
       row.level === "checking" ? opener(t("status.button.activity"), "arrow-right", function () { screen("activity"); }) : null,
-      row.state === "left" && row.level ? opener(t("status.button.translate"), "arrow-right", function () { screen("translate"); }) : null,
+      finishButton(row, ctx),
       row.state === "unreadable" ? opener(t("status.button.open_translate"), "arrow-right", function () { screen("translate"); }) : null,
       row.broken ? opener(t("status.button.problems"), "arrow-right", function () { screen("problems"); }) : null,
       opener(t("status.button.languages"), "list-unordered", function () { screen("translate"); }),
@@ -73,6 +143,7 @@
       row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,
       row.openFailed ? el("p", { class: "status-note", role: "alert", text: t("status.row.open_failed") }) : null,
       buttons(row, state, ctx),
+      finishBlock(row, ctx),
       kit.undoLine(row.undo, ctx)
     ]);
   }

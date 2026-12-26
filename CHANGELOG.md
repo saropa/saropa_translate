@@ -41,6 +41,8 @@ Adds a Status page with unified progress counts and one-click Fix All across eve
 
 ### Added
 
+- A Finish button on the open project's Status row: one click checks, makes regional English by rules, fixes by rule, translates what is missing, redoes broken texts once, commits only the translation files it wrote (never a push), and writes a file for an online AI (Copy for AI, Import Answers) and a report for a person. Each step and any failure shows in the row, and Finish continues where it stopped, also after a restart.
+- `failed_report <project> --left` saves every text left, missing ones included, as a page for an AI and a page for a person.
 - A Status page, first under Translate: one row per project with a status, one percent done, a warning count, set-aside texts, links to its settings, last log, report and AI handover file, Undo for regional English written in the background, and Progress over time (moved from the home). The percent and texts left are now one count, shown the same in the tab header, the sidebar and the status bar.
 - A read-only project made so by a folder you added has a Remove protection button beside the reason; it takes effect at once and offers Undo.
 - Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run

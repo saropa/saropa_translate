@@ -85,9 +85,9 @@ describe("status screen", () => {
     assert.equal(parseAnswer({ skipped: [{ project: "a", why: "nothing_missing", set_aside: 3 }] }).skipped[0].set_aside, 3);
   });
 
-  it("draws each warning beside its fix, only the links that open something, and no blue button", () => {
+  it("draws each warning beside its fix, only the links that open something, and one blue button, Finish", () => {
     const l = show(view([saved("b", { config: "c.yaml", log: "a.log" }), saved("a")]));
-    for (const label of ["Translate", "Languages", "Setup", "Config", "Last Log", "Open Project"]) {
+    for (const label of ["Finish", "Languages", "Setup", "Config", "Last Log", "Open Project"]) {
       assert.equal(l.buttons(label).length, 1, label);
     }
     for (const label of ["Report", "Handover", "Show Problems"]) {
@@ -95,7 +95,8 @@ describe("status screen", () => {
     }
     assert.match(l.screen.textContent, /15 left/);
     assert.match(l.screen.textContent, /85%/);
-    assert.equal(blueButtons(l.screen).length, 0);
+    // Finish is the tab's one blue button.
+    assert.equal(blueButtons(l.screen).length, 1);
     l.buttons("Open Project")[0].click();
     assert.ok(l.posted.some((m) => m.type === "op" && m.op === "open"));
   });

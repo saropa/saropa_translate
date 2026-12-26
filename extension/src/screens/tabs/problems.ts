@@ -450,6 +450,20 @@ function clearNotice(mem: Memory): void {
 }
 
 /** The tab's memory, made on first use. */
+/**
+ * The Undo lines of the rule fixes made with this context's memory, for a screen that runs them away from this tab
+ * (Status > Finish draws them in its row and sends the click back as this tab's "undo").
+ */
+export function ruleUndos(ctx: TabContext): { id: string; text: string; busy: boolean }[] {
+  return memoryOf(ctx).undos.map((u) => ({ id: u.id, text: u.text, busy: !!u.busy }));
+}
+
+/** Why the last rule fix did not go through, or null: the notice it left in this context's memory. */
+export function ruleFailure(ctx: TabContext): string | null {
+  const notice = memoryOf(ctx).notice;
+  return notice?.tone === "bad" ? notice.text : null;
+}
+
 function memoryOf(ctx: TabContext): Memory {
   const m = ctx.memory as Partial<Memory>;
   // Fields are filled one by one, so a memory from an older build of the tab still works.
@@ -817,7 +831,7 @@ const OPS_DURING_A_FLOW: readonly string[] = ["fixEverythingStop", "fixEverythin
   "dismissBrief", "dismissFailed", "dismissExport", "dismissUpdate", "guidedDismiss", "showRemoved", "reject"];
 
 /** What Fix All borrows from this tab: its rows, its write gates and its Fix by rule write. */
-function fixAllDeps(ctx: TabContext): FixAllDeps {
+export function fixAllDeps(ctx: TabContext): FixAllDeps {
   return {
     rows: () => problemsState(ctx).rows,
     loadEverything: async (run) => {
