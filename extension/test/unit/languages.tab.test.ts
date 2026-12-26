@@ -22,6 +22,19 @@ describe("languages controller", () => {
     assert.deepEqual(SECTION_TABS.pc, ["engines", "benchmark", "projects", "helper", "settings"]);
   });
 
+  it("drops a go-to request once the page acted on it, and numbers the next one anew", async () => {
+    const { ctx } = fakeCtx(results());
+    controller.focus!({ section: "languages" }, ctx);
+    assert.deepEqual(languagesState(ctx).focus, { section: "languages", n: 1 });
+    // An older number is not the newest request, which is kept.
+    await controller.handle("focusDone", { n: 0 }, ctx);
+    assert.ok(languagesState(ctx).focus);
+    await controller.handle("focusDone", { n: 1 }, ctx);
+    assert.equal(languagesState(ctx).focus, null);
+    controller.focus!({ section: "languages" }, ctx);
+    assert.deepEqual(languagesState(ctx).focus, { section: "languages", n: 2 });
+  });
+
   // W10: Choose English File… on the Translate home and Setup > Engine opens this page with { pick: "source" }.
   it("opened with pick source, runs VS Code's picker and sets the chosen English file; other focus does nothing", async () => {
     const { ctx, rec } = fakeCtx(results(), { picked: path.join(FOLDER, "lib", "l10n", "app_en.arb") });

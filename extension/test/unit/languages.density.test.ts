@@ -163,6 +163,39 @@ describe("languages sections", () => {
     assert.ok(!region(screen(stateFor()).root).textContent.includes("Fixes Needed"));
   });
 
+  const head = (fold: FakeElement) => fold.children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement;
+
+  it("a section with a warning closed by hand gets its fix button back on the header", () => {
+    const s = screen(literal(), { "languages.fixes": true });
+    const fold = foldNamed(s.root, "Fixes Needed");
+    assert.equal(fixesOn(fold).length, 0);
+    head(fold).fire("click");
+    assert.ok(!fold.hasAttribute("open"));
+    assert.equal(fixesOn(fold)[0].findAll((e) => tag(e) === "button" && e.textContent === "Fix Literal Text").length, 1);
+  });
+
+  it("a header fix button opens its section before it runs", () => {
+    const s = screen(literal());
+    const fold = foldNamed(s.root, "Fixes Needed");
+    fixesOn(fold)[0].findAll((e) => tag(e) === "button")[0].click();
+    assert.ok(fold.hasAttribute("open"));
+    assert.equal(s.posted.filter((m) => m.op === "previewManifestText").length, 1);
+  });
+
+  it("Fixes Needed stays when the check failed and no language is listed", () => {
+    const s = screen({ ...literal(), view: "failed", error: { line: "The check failed.", ref: null }, languages: [] });
+    assert.ok(foldNamed(s.root, "Fixes Needed"));
+  });
+
+  it("a go-to request waits for the real page, then is acted on once", () => {
+    const focus = { section: "languages", n: 1 };
+    const s = screen(stateFor({ view: "first_check", focus }));
+    assert.equal(s.posted.filter((m) => m.op === "focusDone").length, 0);
+    s.update(stateFor({ focus }));
+    assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
+    assert.deepEqual(s.posted.filter((m) => m.op === "focusDone").map((m) => m.args), [{ n: 1 }]);
+  });
+
   it("the Save to Project bar is outside every section", () => {
     const base = stateFor();
     const save = { changes: 1, fields: ["dnt_terms"], refused: [], items: [{ field: "dnt_terms", added: [], removed: [] }] };
@@ -238,7 +271,12 @@ describe("languages density: states with a warning keep the fix in the same sect
     assert.ok(shown[0].findAll((e) => tag(e) === "button" && e.textContent === "Allow Changes").length === 1);
     assert.ok(!foldNamed(closed.root, "Files, changes, commits and old project data").textContent.includes("Open this section for the fix."));
     // Open (the default for this warning): the fix is inside, so the header carries none.
-    assert.equal(fixesOf(screen(stateFor(warn)).root).length, 0);
+    const open = screen(stateFor(warn));
+    assert.equal(fixesOf(open.root).length, 0);
+    // Closed by hand: the header gets the fix back without a redraw.
+    const fold = foldNamed(open.root, "Files, changes, commits and old project data");
+    (fold.children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement).fire("click");
+    assert.equal(fixesOf(open.root).length, 1);
   });
 });
 

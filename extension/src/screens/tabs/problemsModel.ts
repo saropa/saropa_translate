@@ -494,7 +494,7 @@ export interface ProblemsState {
   checkedAt: string | null;
   /** Not available: the card's words and its one way out (a VS Code command from the allow-list). */
   /** `arg` is the command's one argument (W9: openScreen's tab, now that Overview's place is on another screen). */
-  unavailable?: { title: string; why: string; action: { label: string; command: string; arg?: string } | null };
+  unavailable?: { title: string; why: string; action: { label: string; command: string; arg?: unknown } | null };
   /** Failed: one plain line, the fix when known, the log path and a token to open it. */
   error?: { line: string; fix: string | null; log: string | null; logRef: string | null; cause?: CauseCard };
   /** True when the rows below a failure are the last good check, not the current one. */

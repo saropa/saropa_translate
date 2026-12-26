@@ -659,6 +659,13 @@ export const controller: TabController = {
     ctx = stepped(ctx);
     const locale = (args as { locale?: unknown } | null)?.locale;
     switch (op) {
+      case "focusDone":
+        // The page acted on a "go to" request, so it is dropped: closing and reopening Setup must not replay it.
+        // Only the request it names, so a newer one is kept.
+        if ((ctx.memory.focus as { n?: number } | undefined)?.n === (args as { n?: unknown } | null)?.n) {
+          delete ctx.memory.focus;
+        }
+        return;
       case "addLanguage":
         // Overview's add (the result target "general"), drawn by the language list.
         ctx.memory.resultAt = "list";
@@ -853,7 +860,10 @@ export const controller: TabController = {
     // them. The number makes each request new, so a redraw does not reopen what the person has closed since.
     const section = (args as { section?: unknown } | null)?.section;
     if (section === "languages" || section === "git") {
-      const n = ((ctx.memory.focus as { n?: number } | undefined)?.n || 0) + 1;
+      // Counted apart from the request, which is dropped once the page acted on it: a number used twice would be
+      // ignored by a page that had already seen it.
+      const n = ((ctx.memory.focusCount as number | undefined) || 0) + 1;
+      ctx.memory.focusCount = n;
       ctx.memory.focus = { section, n };
       return;
     }

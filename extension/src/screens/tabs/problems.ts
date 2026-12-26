@@ -511,7 +511,8 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   // W9: Overview is gone. The Translate home shows a missing prerequisite with its fix; Setup > Languages chooses the
   // English file and adds languages.
   const home = { label: t("Open Translate"), command: "saropaTranslate.openScreen", arg: "translate" };
-  const languages = { label: t("Open Languages"), command: "saropaTranslate.openScreen", arg: "languages" };
+  // The section is named: Setup > Languages opens with its language sections closed.
+  const languages = { label: t("Open Languages"), command: "saropaTranslate.openScreen", arg: ["languages", { section: "languages" }] };
   if (!ctx.project || prereq?.state === "no_folder") {
     return { title: t("No folder is open"), why: t("Open your app's folder to see its translation problems."),
       action: { label: t("Open Folder"), command: "vscode.openFolder" } };

@@ -306,7 +306,10 @@
     // The count is named again here so the collapsible source check sees every section gives its pill.
     const fold = kit.fold(Object.assign({}, spec, { count: spec.count, class: "kit-card lang-fold " + (spec.class || ""),
       // An open section holds its fixes inside, so the header does not repeat them.
-      fixes: shown || (spec.open && kit.foldChoice(spec.id) === undefined) ? [] : spec.fixes }));
+      fixes: shown || (spec.open && kit.foldChoice(spec.id) === undefined) ? [] : spec.fixes,
+      // Fix: a section drawn open got no header fixes, and closing it by hand redraws nothing, so it showed its
+      // warning with no button. The header's fixes follow each open and close.
+      onToggle: function (open) { fold.update({ fixes: open ? [] : spec.fixes || [] }); } }));
     keepOpen(fold, spec.id);
     if (spec.focus) { openSection(fold, spec.id); } else if (spec.reveal) { fold.reveal(); }
     return fold;
@@ -316,6 +319,20 @@
   function focused(state, section) {
     const f = state.focus;
     return Boolean(f && f.n !== focusSeen && f.section === section);
+  }
+
+  /**
+   * The "go to" request is used up: the person's own open or close wins from here on. Only once the part it names
+   * was drawn (a first-check or unavailable page has none, so the request waits for the real one). The host is
+   * told, so a panel closed and opened again does not replay it over what the person closed since.
+   */
+  function useFocus(state, ctx) {
+    const f = state.focus;
+    if (!f || f.n === focusSeen || state.view === "first_check" || state.view === "unavailable") { return; }
+    // A failed check with no list draws the files part but not the language sections.
+    if (f.section === "languages" && state.view === "failed" && state.error && !state.languages.length) { return; }
+    focusSeen = f.n;
+    ctx.op("focusDone", { n: f.n });
   }
 
   /** The Selected Languages section: one row per language, with the number chosen on its header. */
@@ -685,28 +702,33 @@
     parts().notesPart(state, holder, ctx);
     // Each warning with its button, for the closed header (style guide 7.22).
     const fixes = [];
+    // Fix: a header button's run bar sits inside the closed section, so the click showed nothing while it ran.
+    // Every header button opens the section first.
+    let fold = null;
+    const run = function (op, args) { openSection(fold, "languages.fixes"); ctx.op(op, args); };
     const literal = notes.filter(function (n) { return n.ruleId === "manifest.literal_string"; })[0];
     if (literal) {
       // A read-only project has no button: the sentence says to edit by hand.
       fixes.push(state.approval === "read_only" ? { text: t("overview.manifest_text.read_only") }
         : { text: literal.title || literal.detail, label: t("overview.manifest_text.fix"), busyOnClick: false,
-          onClick: function () { ctx.op("previewManifestText", null); } });
+          onClick: function () { run("previewManifestText", null); } });
     }
     const files = notes.filter(function (n) { return n.ruleId === "settings.manifest_not_listed" && n.evidence; })
       .map(function (n) { return n.evidence; });
     if (files.length > 1) {
       fixes.push({ text: t("languages.more.unlisted_many", { count: kit.number(files.length) }),
-        label: t("overview.notes.add_all", { count: kit.number(files.length) }), onClick: function () { ctx.op("addAllResources", null); } });
+        label: t("overview.notes.add_all", { count: kit.number(files.length) }), onClick: function () { run("addAllResources", null); } });
     } else if (files.length) {
       fixes.push({ text: t("languages.more.unlisted", { file: files[0] }), label: t("overview.unlisted.add"),
-        onClick: function () { ctx.op("addResource", { file: files[0], target: "notes" }); } });
+        onClick: function () { run("addResource", { file: files[0], target: "notes" }); } });
     }
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem" : notes.length ? "attention" : null;
     // A question, a preview or an outcome inside must be seen.
     const asks = Boolean(state.confirm) && state.confirmFor === "notes";
-    return sectionFold({ id: "languages.fixes", title: t("languages.fixes.title"), level: level, fixes: fixes, count: notes.length,
+    fold = sectionFold({ id: "languages.fixes", title: t("languages.fixes.title"), level: level, fixes: fixes, count: notes.length,
       countLabel: tp("languages.more.count", notes.length, { count: kit.number(notes.length) }),
-      reveal: asks || shows, children: [holder] }).node;
+      reveal: asks || shows, children: [holder] });
+    return fold.node;
   }
 
   /** The Regional English section: Overview's regional rows only; null when the project has none. */
@@ -913,6 +935,8 @@
       // so a healthy project's closed header still carries its pill.
       count: todo, countLabel: tp("languages.more.count", todo, { count: kit.number(todo) }),
       open: wantOpen,
+      // Closing it by hand redraws nothing, so the header's fixes follow each open and close (as in sectionFold).
+      onToggle: function (open) { fold.update({ fixes: open ? [] : fixes }); },
       children: [files.node, hubSection(state, ctx), elsewhereSection(state, ctx), changesPart(state, ctx), gitSection(state, ctx),
         afterSection(state, ctx), legacy ? legacy.node : null] });
     // A result or a question inside must not sit in a closed part.
@@ -1093,7 +1117,9 @@
       unread ? null : addFold(state, ctx),
       // Outside every section: it covers each unsaved change on the page (languages, English file, list, tone, names).
       unread ? null : parts().saveBar(state, ctx),
-      unread ? null : fixesFold(state, ctx),
+      // Drawn even with no list after a failed check: these fixes come from the settings, not from the check, and
+      // the section is absent by itself when there is nothing to fix.
+      fixesFold(state, ctx),
       // W11: the model each language uses.
       unread ? null : modelCard(state, ctx),
       // Two more closed folds hold everything else (old project data is a section of the first) (density limit); each
@@ -1123,8 +1149,7 @@
       lastKey = key;
       body.replaceChildren();
       kit.append(body, draw(state, ctx));
-      // The "go to" request is used up: the person's own open or close wins from here on.
-      if (state.focus) { focusSeen = state.focus.n; }
+      useFocus(state, ctx);
       // One "waits for the run" line per card, however many controls wait (the host pass does the same later).
       kit.settleWhy(body);
     },

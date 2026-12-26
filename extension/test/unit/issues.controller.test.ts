@@ -110,7 +110,7 @@ describe("Issues view model", () => {
     const noFiles = rig({ checks: { project: passed("project", fixture<ProjectCheck>("project-check.no-files.json")) } }).state();
     assert.equal(noFiles.status, "unavailable");
     // W9: Overview is gone; the English file is chosen on Setup > Languages, opened through the openScreen command.
-    assert.equal(noFiles.unavailable!.action!.arg, "languages");
+    assert.deepEqual(noFiles.unavailable!.action!.arg, ["languages", { section: "languages" }]);
     const pre = rig({ checks: { prereq: passed("prereq", { state: "no_python" }) } }).state();
     assert.equal(pre.status, "unavailable");
   });

@@ -47,6 +47,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
 - Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
+- Setup > Languages: a section closed by hand keeps its fix button on its header, a header fix button opens its section so its progress shows, and Fixes Needed stays after a failed check with no language listed.
+- Change Languages and Open Languages buttons open the language sections even while the page is still loading, and do not reopen closed sections when Setup is opened again.
 
 ### Updated
 
