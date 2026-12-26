@@ -21,6 +21,7 @@
   "review.head.waiting.one": "{count} text needs a look",
   "review.head.waiting.other": "{count} texts need a look",
   "review.head.held_back": "A check stopped {count} of them. Redo them, or edit them yourself.",
+  "review.head.held_back_read_only": "A check stopped {count} of them.",
   "review.head.nothing": "Nothing waiting",
   "review.head.nothing_detail": "Every translation that needed a look has been decided.",
   "review.failed.fix": "Press Try Again, or open [the log](log:last) to see why.",

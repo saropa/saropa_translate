@@ -196,7 +196,7 @@ describe("translate screen states", () => {
     const change = button(l.panel, "Change Languages");
     assert.ok(change.classList.contains("btn-link"));
     change.click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
     // No Open Engine: Start Ollama clears the step in place.
     assert.equal(l.panel.querySelectorAll("button").filter((b) => b.textContent === "Open Engine").length, 0);
   });
@@ -377,7 +377,7 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /Model:Qwen 3\.5 9B \(French: Gemma 3 12B\)Change Model/);
     assert.match(l.panel.textContent, /Background runs:This project is not included\.Change Background Runs/);
     button(l.panel, "Change Languages").click();
-    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
     button(l.panel, "Change Model").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
     button(l.panel, "Change Background Runs").click();
@@ -534,7 +534,7 @@ describe("translate screen states", () => {
     assert.doesNotMatch(l.panel.textContent, /Overview tab/);
     // UI plan 4.4c: the fix opens Setup > Languages, never a Check page.
     button(l.panel, "Add Regional English").click();
-    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(l.posted[l.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
   });
 
   it("regional files on disk that the settings lack read as found, not as Not set up, each with its fix", () => {
@@ -559,7 +559,7 @@ describe("translate screen states", () => {
     const failed = show("ready", { regional: { ...empty, found: [{ locale: "en-AU", folder: "some/folder", covered: false }],
       foundNote: { level: "problem", line: "some/folder could not be set up." } } });
     button(failed.panel, "Open Languages").click();
-    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+    assert.deepEqual(failed.posted[failed.posted.length - 1], { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
   });
 
   it("the same language in two uncovered folders gets a Set Up This Folder for each, also when it is already in the settings", () => {

@@ -594,7 +594,7 @@ describe("Issues screen", () => {
     assert.equal(buttons(item(s.panel(), 3), "Show in Problems").length, 1);
     buttons(item(s.panel(), 3), "Open Languages")[0].click();
     assert.deepEqual(s.posted.filter((x) => x.type === "command").pop(),
-      { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+      { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
   });
 
   it("a failed read with a sync error offers Update Issue List once; mixed reports are updated, not closed", () => {

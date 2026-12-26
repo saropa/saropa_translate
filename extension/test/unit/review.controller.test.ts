@@ -737,6 +737,27 @@ describe("review tab: other actions", () => {
     }
   });
 
+  // Fix (owner report): a read-only project showed Allow Changes, and every click answered "the screen was out of
+  // date". Its exports go outside the project, which is how the screen knows it can never be written.
+  it("a read-only project offers no approval and never calls the screen out of date", async () => {
+    const r = rig({ checks: { review: ok("review", { ...reviewData(false), exportFolder: "D:\\tool_data" }) } });
+    assert.equal(r.view().readOnly, true);
+    assert.equal(r.view().approvalSwitch, null);
+    for (const op of ["approveProject", "import"]) {
+      await controller.handle(op, null, r.ctx);
+      assert.deepEqual([r.view().notice!.tone, r.view().notice!.text], ["neutral", "Saropa Translate never changes this project."]);
+    }
+    assert.equal(r.runs.length, 0);
+    // Nothing can clear the list, so it is no badge count and no warning color.
+    assert.equal(controller.count!(r.ctx), null);
+    assert.equal(controller.level!(r.ctx), null);
+    // A project that is only not allowed yet keeps its count and its button.
+    const needed = rig({ checks: { review: ok("review", reviewData(false)) } });
+    assert.equal(needed.view().readOnly, false);
+    assert.ok(needed.view().approvalSwitch);
+    assert.ok(controller.count!(needed.ctx)! > 0);
+  });
+
   it("Keep and Keep New write only the tool's journal, so they still send the folder", async () => {
     const r = rig({ checks: { review: ok("review", reviewData(false)) } });
     await controller.handle("keepNew", { chip: "redone", ids: [] }, r.ctx);

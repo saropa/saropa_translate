@@ -496,7 +496,7 @@ describe("reports: handover walk fixes", () => {
     const s = screen({ ...v, release: { ...v.release, state: "only_english", blockers: [] } });
     s.button("Choose Languages")!.click();
     assert.deepEqual(s.posted.find((m) => m.type === "command"),
-      { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
+      { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
   });
 
   it("says why Export is off with no files, and that a failed check exports the last good one", () => {

@@ -290,7 +290,7 @@ describe("languages screen: Bring In Old Project Data", () => {
     const s = drawn(languagesState(r.ctx));
     const fold = foldOf(s.root);
     assert.equal(s.buttons("Undo").length, 2);
-    assert.match(fold.textContent, /Press Save to Project, under the list of languages/);
+    assert.match(fold.textContent, /Press Save to Project, under Add New Languages/);
     assert.match(fold.textContent, /Brought in 40 entries\./);
     assert.match(fold.textContent, /They are not imported until Import Corrections runs\./);
     s.buttons("Import Corrections")[0].click();

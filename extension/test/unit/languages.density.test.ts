@@ -1,7 +1,8 @@
 /*
  * Setup > Languages density limit (owner: the screens are too dense and confusing): in the default state the page
- * shows one main button and at most nine controls (the budget was six until the Add Top 10 / Top 20 buttons and the Model for each language fold were added on purpose; Bring In Old Project Data is a section of the Files, changes, commits
- * and old project data fold, so it adds no control of its own), folds never nest, and nothing the page used to show is gone:
+ * shows one main button and at most nine controls (in practice Translate and the section headers: the language list
+ * and the Add controls are closed sections), and nothing the page used to show is gone. The one fold inside a fold is
+ * a labeled expander in Fixes Needed (style guide 5.3):
  * every item that left the surface is inside a labelled fold or the tooltip of an (i) icon.
  *
  * "Visible control" means what a person can click without opening anything: a button, link, input, drop-down,
@@ -109,23 +110,24 @@ describe("languages density: the default state", () => {
       const s = screen(state);
       assert.deepEqual(s.errors, []);
       const { page } = visible(s.root);
-      // Budget is 9: Translate, the Add pick list and button, Add Top 10 and Top 20, the three fold headers, and Keep This List while the default list is unconfirmed.
+      // Budget is 9: Translate and the section headers.
       assert.ok(page.length <= 9, `${page.length} controls: ${page.map((e) => e.textContent || tag(e)).join(" | ")}`);
       assert.equal(blueButtons(s.root).length, 1, "exactly one blue button");
     });
   }
 
-  it("a healthy project shows eight: Translate, the Add pick list and button, the two Add Top buttons, and the three fold headers", () => {
+  it("a healthy project shows Translate and five closed section headers", () => {
     const { page, rows } = visible(screen(stateFor()).root);
-    assert.deepEqual(page.map(tag), ["button", "select", "button", "button", "button", "summary", "summary", "summary"]);
+    assert.deepEqual(page.map(tag), ["button", "summary", "summary", "summary", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
-    assert.equal(page[2].textContent, "Add Arabic");
-    // Add Top 10 / Top 20 (1e18338c) sit right after the single Add button; the Model for each language fold (1689b480) is the first fold.
-    assert.deepEqual(page.slice(3, 5).map((e) => e.textContent), ["Add Top 10 Languages", "Add Top 20 Languages"]);
-    assert.deepEqual(page.slice(5).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")),
-      ["Model for each language", "Files, changes, commits and old project data", "Tone and wording"]);
-    // One remove x per language is a list row, counted apart.
-    assert.equal(rows.length, 8);
+    assert.deepEqual(page.slice(1).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")),
+      ["Selected Languages", "Add New Languages", "Model for each language", "Files, changes, commits and old project data", "Tone and wording"]);
+    // The language rows wait inside their closed section.
+    assert.equal(rows.length, 0);
+    // The header's pill is the number of languages selected.
+    const selected = foldNamed(screen(stateFor()).root, "Selected Languages");
+    assert.ok(!selected.hasAttribute("open"));
+    assert.equal(selected.findAll((e) => cls(e).includes("kit-fold-count"))[0].textContent, "8");
   });
 
   it("folds never nest and a card sits at most one level inside a fold, in every state", () => {
@@ -136,10 +138,60 @@ describe("languages density: the default state", () => {
     }
   });
 
-  it("at most three folds on the page", () => {
+  it("at most five folds on the page with nothing to fix", () => {
     for (const [, state] of defaults) {
-      assert.ok(region(screen(state).root).findAll((e) => tag(e) === "details").length <= 3);
+      assert.ok(region(screen(state).root).findAll((e) => tag(e) === "details").length <= 5);
     }
+  });
+});
+
+describe("languages sections", () => {
+  const note = (ruleId: string, evidence: string) => ({ ruleId, evidence, level: "attention", title: "Literal text",
+    detail: "Literal text in the manifest.", fix: "Replace it.", ref: null, gone: false });
+  const literal = () => stateFor({ notes: [note("manifest.literal_string", "package.json:1")] });
+  const fixesOn = (fold: FakeElement) => fold.findAll((e) => cls(e).includes("kit-fold-fixes") && !e.hidden);
+
+  it("Fixes Needed is a closed section with its count and button on the header; absent with nothing to fix", () => {
+    const fold = foldNamed(screen(literal()).root, "Fixes Needed");
+    assert.ok(!fold.hasAttribute("open"));
+    assert.equal(fold.findAll((e) => cls(e).includes("kit-fold-count"))[0].textContent, "1");
+    assert.ok(fixesOn(fold)[0].findAll((e) => tag(e) === "button" && e.textContent === "Fix Literal Text").length === 1);
+    // The card's places are a closed expander below the fix button.
+    const inner = fold.findAll((e) => tag(e) === "details" && e !== fold);
+    assert.equal(inner.length, 1);
+    assert.ok(!inner[0].hasAttribute("open"));
+    assert.ok(!region(screen(stateFor()).root).textContent.includes("Fixes Needed"));
+  });
+
+  it("the Save to Project bar is outside every section", () => {
+    const base = stateFor();
+    const save = { changes: 1, fields: ["dnt_terms"], refused: [], items: [{ field: "dnt_terms", added: [], removed: [] }] };
+    const s = screen({ ...base, config: { ...base.config!, save } });
+    assert.ok(visible(s.root).page.some((e) => e.textContent === "Save to Project"));
+  });
+
+  it("Add New Languages says Needs attention while no list file is chosen, with its fix on the closed header", () => {
+    const fold = foldNamed(screen(stateFor({ lists: { state: "unclear", text: "Name the list file.", choices: [] } })).root, "Add New Languages");
+    assert.ok(!fold.hasAttribute("open"));
+    assert.ok(fold.textContent.includes("Needs attention"));
+    assert.ok(fixesOn(fold)[0].textContent.includes("Name the list file."));
+  });
+
+  it("a section the person clicked inside stays open when the next state draws it again", () => {
+    const state = stateFor({ lists: { state: "found", text: "Found.", choices: [], note: { level: "ok", line: "Stored." } } });
+    const s = screen(state);
+    const fold = foldNamed(s.root, "Add New Languages");
+    assert.ok(fold.hasAttribute("open"), "a result inside opens it");
+    // fire() bubbles to the section body, as a browser click does.
+    fold.findAll((e) => tag(e) === "button")[0].fire("click");
+    s.update({ ...state, lists: { ...state.lists!, note: null } });
+    assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
+  });
+
+  it("a go-to request opens the language sections", () => {
+    const s = screen(stateFor({ focus: { section: "languages", n: 1 } }));
+    assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
+    assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
   });
 });
 
@@ -266,7 +318,7 @@ describe("languages density: nothing is removed, it moved", () => {
   it("the share translated stays on each row; the default-languages sentence and its button stay visible", () => {
     const s = screen(stateFor({ fromDefaults: true }));
     assert.ok(region(s.root).textContent.includes("99% translated"));
-    assert.ok(visible(s.root).page.some((e) => e.textContent === "Keep This List"));
+    assert.ok(foldNamed(s.root, "Selected Languages").findAll((e) => e.textContent === "Keep This List").length >= 1);
   });
 });
 

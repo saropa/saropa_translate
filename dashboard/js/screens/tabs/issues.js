@@ -1038,7 +1038,7 @@
     /** "Open Languages": Setup > Languages, the one page where a project's languages are added. */
     function languagesButton() {
       return kit.button({ label: t("issues.action.languages"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
-        onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } });
+        onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); } });
     }
 
     /**
