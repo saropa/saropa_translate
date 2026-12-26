@@ -356,7 +356,8 @@
       // A check the person stopped says so in place of the failure line and the checked time (one signal).
       const stopped = !busy && f && f.stopped ? f.stopped : null;
       const shape = (busy ? "busy" : "idle") + "|" + (first ? "first" : "again") + "|" + (f && f.checkedAt || "")
-        + "|" + (failed && !stopped ? JSON.stringify(failed) : "") + "|" + (stopped ? JSON.stringify(stopped) : "");
+        + "|" + (failed && !stopped ? JSON.stringify(failed) : "") + "|" + (stopped ? JSON.stringify(stopped) : "")
+        + "|" + (f && f.coverage || "");
       if (freshShape === shape && freshWords !== null) {
         if (busy && freshWords !== words) {
           freshWordsNode.textContent = words;
@@ -398,6 +399,8 @@
         freshness.appendChild(first ? el("span", { class: "screen-muted", text: t("kit.header.not_checked") })
           : kit.relTime(f.checkedAt, "kit.header.checked"));
       }
+      // The one count of the project (the same words as Status), beside the time of the check it came from.
+      if (f && f.coverage) { freshness.appendChild(el("span", { class: "screen-muted", text: f.coverage })); }
     }
 
     /**

@@ -1857,11 +1857,6 @@
       v.rows.hidden = empty;
       v.emptyText.textContent = empty ? t("overview.filter.none." + v.filterId) : "";
     }
-    v.progressHolder = el("div", { class: "ov-progress" });
-    v.progressKey = null;
-    v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
-      // The pill counts the languages the chart draws; updateProgress sets it (0 until there is a history).
-      count: 0, countLabel: tp("overview.progress.charted", 0), class: "ov-progress-section", children: v.progressHolder });
     // The section's own act, beside its title: the home's separate "Languages:" line (a repeat of these rows)
     // held it before.
     v.changeLanguages = el("span", { class: "ov-change-languages" });
@@ -1881,7 +1876,7 @@
     // No box around the two: the list is the section, the chart a closed part below it (one level, plan 5.3).
     // The texts behind each language's counts are listed and fixed on Problems: one link there, not a second list here.
     v.node = el("div", { class: "ov ov-table" }, [v.languages, el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })), v.progressFold.node]);
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } }))]);
     /** Redraw from the home's table and the screen's open question. */
     v.update = function (table, confirm) {
       // The remembered sort (this panel's memory) is told to the extension once, on the first table.
@@ -1926,15 +1921,6 @@
       v.languageRows = table.languages;
       v.state = state;
       applyFilter();
-      try {
-        updateProgress(v, state);
-      } catch (err) {
-        // A chart that cannot draw must not hide the rows above it (one part never hides another).
-        v.progressKey = null;
-        v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
-        // The failure is also reported and named in the chart's own holder, so it is not mistaken for "no data".
-        kit.showError(v.progressHolder, kit.reportError("overview: draw the progress chart", err), { into: v.progressHolder });
-      }
     };
     /** The rows of one language, for a hand-over that lands on it (Translate's focus). */
     v.rowOf = function (locale) {
@@ -1943,10 +1929,9 @@
       if (part && part.node.hidden) { choose("all"); }
       return part ? part.node : null;
     };
-    /** The tab is going away: the menus and the chart let go of their listeners. */
+    /** The tab is going away: the menus let go of their listeners. */
     v.destroy = function () {
       Object.keys(v.rowParts).forEach(function (locale) { v.rowParts[locale].menu.destroy(); });
-      if (v.progress) { v.progress.destroy(); }
     };
     return v;
   }
@@ -1959,6 +1944,31 @@
     const share = function (r) { return r.cleanPct === null || r.cleanPct === undefined ? Infinity : Number(r.cleanPct); };
     return (rows || []).slice().sort(function (a, b) { return share(a) - share(b) || String(a.name).localeCompare(String(b.name)); })
       .slice(0, n).map(function (r) { return r.locale; });
+  }
+
+  /**
+   * Progress over time as one closed section (Translate > Status): {node, update(state), destroy()}.
+   * state: {history: {name, progress} or null, languages: [{locale, name, cleanPct}]}.
+   */
+  function progressSection(title) {
+    const v = { progressKey: null, progress: null, progressHolder: el("div", { class: "ov-progress" }) };
+    // The pill counts the languages the chart draws; updateProgress sets it (0 until there is a history).
+    v.progressFold = kit.fold({ id: "fold.overview.progress", title: title, titleClass: "ov-section-title",
+      count: 0, countLabel: tp("overview.progress.charted", 0), class: "ov-progress-section", children: v.progressHolder });
+    return {
+      node: v.progressFold.node,
+      update: function (state) {
+        try {
+          updateProgress(v, state);
+        } catch (err) {
+          // A chart that cannot draw must not hide the rows above it, and is reported in its own holder.
+          v.progressKey = null;
+          v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+          kit.showError(v.progressHolder, kit.reportError("overview: draw the progress chart", err), { into: v.progressHolder });
+        }
+      },
+      destroy: function () { if (v.progress) { v.progress.destroy(); } }
+    };
   }
 
   /** The chart: drawn once, redrawn only when the history changed (so the line draws in once per change). */
@@ -2015,5 +2025,5 @@
    */
   root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice, sourceUnnamed: sourceUnnamed, extensionEnglish: extensionEnglish,
     unlistedBlock: unlistedBlock, resultLine: resultLine, confirmFor: confirmFor, allowButton: allowButton,
-    projectSettingsContent: projectSettingsContent, languageTable: languageTable, makeCard: makeCard, notesPart: notesPart };
+    projectSettingsContent: projectSettingsContent, languageTable: languageTable, progressSection: progressSection, makeCard: makeCard, notesPart: notesPart };
 })(typeof window !== "undefined" ? window : globalThis);

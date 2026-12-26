@@ -220,9 +220,9 @@ describe("protocol (contract C-B)", () => {
 describe("registry", () => {
   it("one controller per tab, each in its own screen, prerequisite first", () => {
     assert.deepEqual(registryProblems(), []);
-    // W11: 18 tabs: Setup 3 (Languages, After Translating, Project Settings), This PC 5 (Engine, Models, Projects, Background Helper, PC Settings), Translate 4 (Translate, Review, Finish, Website), Check 3
+    // W11: 18 tabs: Setup 3 (Languages, After Translating, Project Settings), This PC 5 (Engine, Models, Projects, Background Helper, PC Settings), Translate 5 (Status, Translate, Activity, Review, Finish, Website), Check 3
     // (Problems, Issues, Reports: W9 merged Overview into the Translate home), plus Check > Logs (the dated run logs) and Setup > After Translating.
-    assert.equal(TABS.length, 18);
+    assert.equal(TABS.length, 19);
     for (const c of TABS) {
       assert.equal(c.checks[0], "prereq", c.id);
       assert.ok(Array.isArray(c.controls));

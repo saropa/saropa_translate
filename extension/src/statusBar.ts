@@ -247,6 +247,8 @@ export interface BarInput {
   broken: number;
   /** Warnings, counted only when the option says they are problems (else 0). */
   warnings: number;
+  /** The one count ("85% done, 132,383 left"); absent when the last check gave none. */
+  coverage?: string;
   /** When the project was last checked, already formatted, or "". */
   checked: string;
   /** Problems now minus problems at the check before, or null when there is nothing to compare. */
@@ -614,6 +616,11 @@ function projectItem(input: BarInput, t: Translate,
   if (input.failed) {
     // The fix is named when the tool named the cause (7.11); the click opens the failure card.
     return item("problem", t("Saropa: check failed"), [input.failedHelp, t("Click to open Translate.")].filter(Boolean).join("\n"));
+  }
+  // One count everywhere: with it, the item says the same percent and left as the Status screen. It still shows
+  // only when something needs attention.
+  if (input.coverage && input.broken + input.warnings > 0) {
+    return item(input.broken > 0 ? "problem" : "attention", t("Saropa: {line}", { line: input.coverage }), t("Click to open Translate."));
   }
   if (input.broken > 0 && input.warnings === 0) {
     return item("problem", t("Saropa: {count} translated wrongly", { count: input.number(input.broken) }), t("Click to open Translate."));

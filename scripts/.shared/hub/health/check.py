@@ -482,7 +482,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     # check and never cleared.
     try:
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
-                        audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION)
+                        audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION,
+                        coverage=doc["coverage"])
         # The record the next check compares with: this check's translations and their anchors.
         outdated.save(hub, found.folder, outdated.collect(judged.pairs))
     except OSError as exc:

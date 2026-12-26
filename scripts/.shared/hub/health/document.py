@@ -23,6 +23,7 @@ from hub.validate import HARD
 from hub.validate.format import blowup_limit
 
 from . import kinds as K
+from .coverage import coverage
 from .catalogs import Catalogs, extra_keys
 
 SCHEMA = "project-check.v1"
@@ -50,7 +51,9 @@ def base_document(*, generated_at: str, project: dict, state: str) -> dict:
             "checker": {"version": "", "last_version": None},
             "extra_keys": {"count": 0, "items": []}, "saved_translations": None, "outdated_tracking": None,
             "incremental": {"reread": 0, "reused": 0}, "audit_file": None, "report_left_out": [],
-            "removals": empty_removals(), "broken_files": []}
+            "removals": empty_removals(), "broken_files": [],
+            # The one count every screen shows (coverage.py).
+            "coverage": coverage([])}
 
 
 # The removed texts a document lists at most (repeats first); the totals stay exact.
@@ -380,6 +383,7 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     # Additive to project-check.v1: the language files that could not be read, each with its card's facts.
     doc["broken_files"] = list(catalogs.broken)
     doc["release"] = _release(rows, unused_count, len(catalogs.broken))
+    doc["coverage"] = coverage(languages, len(catalogs.broken))
     doc["report_left_out"] = report_left_out()
     # Without --incremental nothing was reused, by definition.
     doc["incremental"] = {"reread": len(catalogs.reread), "reused": len(catalogs.reused) if incremental else 0}

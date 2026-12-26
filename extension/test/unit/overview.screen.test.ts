@@ -81,6 +81,8 @@ function partsTab(win: any) {
   let table: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cards: Record<string, any> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let chart: any = null;
   let cardBox: FakeElement, notesBox: FakeElement, saveBox: FakeElement;
   return {
     mount: (node: FakeElement) => {
@@ -102,6 +104,12 @@ function partsTab(win: any) {
         holder!.appendChild(notesBox);
       }
       table.update(s, s.confirm ? { ...s.confirm, anchor: s.confirmFor } : null);
+      // Progress over time, its own section now (Translate > Status draws it).
+      if (!chart) {
+        chart = P.progressSection("Progress over time");
+        holder!.appendChild(chart.node);
+      }
+      chart.update(s);
       saveBox.replaceChildren(P.saveBar(s, ctx));
       const seen: Record<string, boolean> = {};
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

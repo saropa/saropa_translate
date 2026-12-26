@@ -20,6 +20,7 @@
  * Every user-facing string goes through vscode.l10n.t (bundles in l10n/, manifest strings in
  * package.nls.json); no first-person voice; every command gives a visible outcome.
  */
+import { coverageLine, coverageOf } from "./screens/coverage";
 import { behindOf } from "./jobBehind";
 import { execFile, spawn } from "child_process";
 import * as crypto from "crypto";
@@ -190,6 +191,12 @@ function reportExit(context: string, file: string, args: readonly string[], resu
   reportError(context, new Error((result.stderr || result.stdout || `exit code ${result.code}`).trim().split(/\r?\n/).filter((l) => l.trim()).pop() || `exit code ${result.code}`), {
     quiet: true, severity: "warning", command: [file, ...args].join(" "), exitCode: result.code,
     stderrTail: (result.stderr || result.stdout || "").split(/\r?\n/).filter((l) => l.trim()).slice(-20).join("\n") });
+}
+
+/** The status bar's one count, or nothing when the last check gave none. */
+function coverageProp(data: unknown, number: (value: number) => string): { coverage?: string } {
+  const counted = coverageOf(data);
+  return counted ? { coverage: coverageLine(t, number, counted) } : {};
 }
 
 /** Everything one activation holds. */
@@ -1218,7 +1225,7 @@ class Extension {
       // The prerequisite check reruns on every window focus; showing it would flicker.
       checking: CHECK_KINDS.some((k) => k !== "prereq" && this.scheduler.isRunning(k)),
       blocked: prereqReason(this.scheduler.get("prereq"), t), failed: folder && !!project && !project.ok,
-      broken, warnings, change, history,
+      broken, warnings, change, history, ...coverageProp(folder ? goodData(project)?.data : null, number),
       checked: checked ? time(checked) : "", number,
       screenOpen: this.screenVisible(), failure: folder ? this.otherFailure() : null,
       failedHelp: this.failureHelp("project"),

@@ -41,6 +41,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Added
 
+- A Status page, first under Translate: one row per project with a status, one percent done, a warning count, set-aside texts, links to its settings, last log, report and AI handover file, Undo for regional English written in the background, and Progress over time (moved from the home). The percent and texts left are now one count, shown the same in the tab header, the sidebar and the status bar.
 - Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
 - The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
 

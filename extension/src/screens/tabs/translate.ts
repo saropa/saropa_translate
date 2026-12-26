@@ -2604,7 +2604,6 @@ export const controller: TabController = {
   // The review check says whether the project may be written at all. projconf names the found text list
   // place and the translation file patterns; settings carries the registry entry (background runs, read-only
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
-  // W9: history carries Progress over time for the language table (Overview's chart, moved here).
   // holding: texts a stopped run left unsaved, with the card that saves them.
   checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history", "holding", "readiness"],
   // The waiting-text count in the headline comes from the flutter check, and the header is the only place its
@@ -2646,7 +2645,6 @@ export const controller: TabController = {
     { fn: "engines.pull", label: "Download Model", gate: "download" },
     // W9: Overview's language table and Progress over time, and a row's Export of that one language's report.
     { fn: "health", label: "Language table", gate: "auto" },
-    { fn: "status.progress", label: "Progress over time", gate: "auto" },
     { fn: "report", label: "Export", gate: "write" },
     // Moved off this tab (UI plan 4.4, items 6a, 6b and 35): the background helper (daemon.serve) to Setup >
     // Settings, the project choices (projconf.change, settings.set) to Setup > Languages, and the background-run

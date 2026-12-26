@@ -20,6 +20,9 @@ from hub.write.commit import ProjectRef, end_run
 
 _log = logging.getLogger(__name__)
 
+# The backup run of a job's rule-made English is the job id with this ending.
+RUN_SUFFIX = "-v"
+
 
 def _refused_file(hub_root: Path, name: str) -> Path:
     """Where the refused rule values of project *name* are kept (the hub folder, never the project)."""
@@ -35,6 +38,55 @@ def _refused(hub_root: Path | None, name: str) -> set[tuple]:
     except (OSError, ValueError, TypeError):
         # A lost list only means the refused values are tried once more.
         return set()
+
+
+def _undone_file(hub_root: Path, name: str) -> Path:
+    """Where the rule runs of project *name* that were undone are listed."""
+    return Path(hub_root) / "daemon" / "rule_undone" / f"{name}.json"
+
+
+def _undone(hub_root: Path, name: str) -> set[str]:
+    """The run ids already undone; empty when none were saved or the file cannot be read."""
+    try:
+        return {str(x) for x in json.loads(_undone_file(hub_root, name).read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        # A lost list only offers an Undo again; the restore itself then says nothing is left.
+        return set()
+
+
+def undoable_run(hub_root: Path, name: str, backup_root: Path | None = None) -> str | None:
+    """The newest backup run of rule-made English (``<job id>-v``) that has not been undone, or None."""
+    from hub.write import backup, restore  # noqa: PLC0415 - the write layer, loaded on use
+
+    try:
+        runs = restore.list_runs(backup_root or backup.default_root(), name)
+    except OSError:
+        return None
+    done = _undone(hub_root, name)
+    # Only the newest: an older run's values were built on by a newer one.
+    newest = next((r.run_id for r in runs if r.run_id.endswith(RUN_SUFFIX)), None)
+    return newest if newest and newest not in done else None
+
+
+def after_undo(project: ProjectRef, hub_root: Path, run_id: str, items: Sequence, created: Sequence) -> None:
+    """Remember that *run_id* was undone, so the next idle check does not write the same values again.
+
+    The values the rules would now write for the restored texts are held back like refused ones. A changed
+    English text gives a new value, which is written; ``variants`` (Regional English) ignores the list.
+    """
+    taken = {(i.key, i.locale) for i in items}
+    plan = generate.plan_variants(project, sorted({locale for _key, locale in taken}))
+    held = {(w.ref.path, w.key, w.locale, w.value) for w in plan.writes if (w.key, w.locale) in taken}
+    # A language file the run created and the Undo removed is not created again either.
+    if created:
+        held |= {(path, "", locale, "") for path, locale in plan.missing_files}
+    _remember(hub_root, project.name, held)
+    file = _undone_file(hub_root, project.name)
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(sorted(_undone(hub_root, project.name) | {run_id})), encoding="utf-8")
+    except OSError:
+        _log.exception("could not save the undone rule run of %s", project.name)
 
 
 def pending_locales(project: ProjectRef, hub_root: Path | None, only: Sequence[str] = ()) -> list[str]:

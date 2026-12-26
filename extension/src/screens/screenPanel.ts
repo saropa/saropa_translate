@@ -24,6 +24,7 @@ import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
 import { findPathLinks } from "../pathLinks";
 import { JobRow, Translate } from "../types";
+import { coverageLine, coverageOf } from "./coverage";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
@@ -1064,6 +1065,13 @@ export class ScreenHost {
       paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: visibleTabs(section).map((id) => this.tabCount(id)),
     };
+    // The one count in the header of the project's screens (Translate, Check), from the last good project check.
+    const project = this.deps.scheduler.get("project");
+    const counted = section === "run" || section === "audit"
+      ? coverageOf(project?.data ?? project?.lastGood?.data) : null;
+    if (counted) {
+      frame.coverage = coverageLine(this.deps.t, (n) => n.toLocaleString("en-US"), counted);
+    }
     // A click that failed while a run holds the run bar: its own line, added only while there is one.
     const clicked = this.deps.runs.clickLine?.(section);
     if (clicked) {

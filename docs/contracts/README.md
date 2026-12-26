@@ -60,6 +60,7 @@ here changes the screens and the fixtures with it. Fixtures are in
 |---|---|---|
 | [settings.v1.md](settings.v1.md) | `settings show --json`, `settings history --json` | W2-15 |
 | [projects-list.v1.md](projects-list.v1.md) | `projects list --json` | W2-15 |
+| [projects-status.v1.md](projects-status.v1.md) | `projects status --json` | Status page |
 | [keys-list.md](keys-list.md) | `keys list --json` | W2-15 |
 | [daemon-status.v1.md](daemon-status.v1.md) | `daemon status --json` | W2-15 |
 | [jobs.v2.md](jobs.v2.md) | the helper's status document and job record (`GET /api/status`, `status.json`) | Activity plan Step 2 |

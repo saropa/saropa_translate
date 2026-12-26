@@ -267,7 +267,7 @@ class JobRunner:
         tags = [t for t in rule_made_locales(project.config) if (not wanted or t in wanted) and t not in left_out]
         if not tags or not self._allowed(job):
             return
-        run_id = f"{job['job_id']}-v"
+        run_id = f"{job['job_id']}{rule_english.RUN_SUFFIX}"
         try:
             written = rule_english.make(project, self.hub_root, tags, run_id)
         except Exception:  # noqa: BLE001 - rule English must not stop the other languages

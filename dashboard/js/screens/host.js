@@ -32,7 +32,7 @@
   // "logs": Check > Logs, the dated run logs read in place.
   // "translators": Check > For Translators, the manual tools for people who read the language.
   // "activity": Translate > Activity, the one list of what runs, waits and finished today.
-  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "activity", "review", "finish", "website",
+  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "status", "translate", "activity", "review", "finish", "website",
     "benchmark", "translators", "helper", "projectSettings"];
   const SECTION_IDS = ["setup", "audit", "run", "pc"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"

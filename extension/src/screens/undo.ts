@@ -15,7 +15,7 @@
  * No vscode import: tested without VS Code.
  */
 import { CheckKind } from "../checks/types";
-import { TabContext } from "./tab";
+import { TabContext, TabRunRequest } from "./tab";
 import { approvalRefusal, approvalState, oneClickExtras } from "./approval";
 
 /** What a reversible write leaves behind for its Undo. */
@@ -86,6 +86,11 @@ export interface UndoOffer {
    * old values), not `restore --run ID`, since a redo writes its old values to the journal rather than a backup.
    */
   redo?: true;
+  /**
+   * The write went into a project that is not open here (Status). The open project's approval does not apply, and
+   * nothing of the open project is declared as written; the tool's own write gate answers for that project.
+   */
+  otherProject?: true;
 }
 
 /** What the Undo button's one-click token carries back to the tab's confirm(). */
@@ -221,6 +226,20 @@ export function backupRunOf(json: unknown): string | null {
   return typeof run === "string" && run ? run : null;
 }
 
+/** The `restore` run of a single-run Undo. */
+function restoreRequest(ctx: TabContext, offer: UndoOffer): TabRunRequest {
+  const request = { label: ctx.t("Undoing"), script: "translate" as const,
+    args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
+    log: "onFailure" as const, resultInTab: true };
+  // Another project's files: nothing of the open project is written, so nothing of it is declared.
+  if (offer.otherProject) {
+    return request;
+  }
+  // Undo writes the project's files back: the languages the offer names, else no translation file (the list, a
+  // config). Fix: safe fixes' Undo declared none, so its restored files were never committed.
+  return { ...request, writesProject: true, writesLocales: offer.locales ?? [] };
+}
+
 /**
  * Undo after its button's click: runs `restore --run ID --apply --json` for the card's offer and leaves the
  * outcome in the card. Done, or refused for good (changed since, already undone, bad backup): the offer goes.
@@ -241,7 +260,7 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   // Fix: the Undo of a settings-copy change (toolCopyOnly) was refused on an unapproved or read-only project,
   // although the change itself ran there and restore needs no approval for it.
   // Several Undo commands (offer.commands) are the same kind: the tool answers for each project itself.
-  const approval = offer.command || offer.commands || offer.toolCopyOnly ? "ok_or_unknown" : approvalState(ctx);
+  const approval = offer.command || offer.commands || offer.toolCopyOnly || offer.otherProject ? "ok_or_unknown" : approvalState(ctx);
   if (approval !== "ok_or_unknown") {
     // A read-only project can never be allowed: that line is plain information, not a warning without a fix.
     // Fix: the shared refusal said "Press Allow Changes at the top of this tab", a button many tabs that draw
@@ -265,11 +284,7 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
   const outcome = offer.command
     // The tool's own records only (the issue history): no project file, so nothing to declare or commit.
     ? await ctx.run({ label: ctx.t("Undoing"), script: "translate", args: offer.command, log: "onFailure", resultInTab: true })
-    : await ctx.run({ label: ctx.t("Undoing"), script: "translate",
-      args: ["restore", offer.project, "--run", offer.run, "--apply", ...(offer.includeProtected ? ["--include-protected"] : []), "--json"],
-      // Undo writes the project's files back: the languages the offer names, else no translation file (the
-      // list, a config). Fix: safe fixes' Undo declared none, so its restored files were never committed.
-      writesProject: true, writesLocales: offer.locales ?? [], log: "onFailure", resultInTab: true });
+    : await ctx.run(restoreRequest(ctx, offer));
   const doc = (outcome.json || null) as { refused_reason?: unknown; summary?: unknown; ok?: unknown; reason?: unknown } | null;
   // restore names its refusal in refused_reason; an Undo command answers ok false with its sentence in reason.
   // Either refusal is for good: the record changed after the write, so the button would only refuse again.

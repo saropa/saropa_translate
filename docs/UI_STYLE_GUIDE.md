@@ -17,11 +17,13 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Four sidebar sections, translation first**: Translate (Translate, Activity, Review, Commit), Check (Problems, Reports,
+1. **Four sidebar sections, translation first**: Translate (Status, Translate, Activity, Review, Commit), Check (Problems, Reports,
    Logs; the Issues record is Problems' History view), Setup (Languages, After Translating, Project Settings), This PC
    (Engine, Models, Projects, Background Helper, PC Settings). Tab ids: `projectSettings`, `helper`, `settings`;
    Models is `benchmark`. Translate's first tab is the home: the Translate button or the steps that block it, the
-   run's one line (4), and the language table (Overview is no tab; its repair cards are on Problems, its project notes
+   run's one line (4), and the language table. Status is every project's list: one row each, the open one first,
+   with a status, one percent, a warning count and links, no detail; Progress over time sits under it, closed
+   (Overview is no tab; its repair cards are on Problems, its project notes
    on Setup > Languages, its export and Check Every Project on Reports). In its healthy default state the home shows the
    Translate button and closed section headers only (This run: languages, model, Background, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Setup holds the open project's own setup: Languages (the project's languages and a model row per language), After

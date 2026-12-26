@@ -32,7 +32,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Setup > Languages > Brand words: the list's layers and the suggested words, read only (checks/kinds/brands.ts).
   "brands",
   // Problems' Brief for AI Tool card: the texts that need an AI coding tool, and the briefs saved before (checks/kinds/handover.ts).
-  "handover"] as const;
+  "handover",
+  // Translate > Status: every project's saved count and newest files (checks/kinds/status.ts).
+  "status"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
