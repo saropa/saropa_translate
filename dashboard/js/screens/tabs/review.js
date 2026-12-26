@@ -170,6 +170,14 @@
       return Boolean(state && state.scope === "every");
     }
 
+    /**
+     * True when the list is the open project's and the tool never writes it. state.readOnly describes the open
+     * folder only, so over every project (writable ones included) it must not quiet the screen or remove actions.
+     */
+    function readOnly() {
+      return Boolean(state && state.readOnly) && !every();
+    }
+
     /** The rows of the chip on screen. */
     function chipRows() {
       return (state && state.rows || []).filter(function (r) { return r.chips.indexOf(chip) >= 0; });
@@ -574,7 +582,8 @@
       // The header is marked only when the preview failed or the project refuses the write, so a closed
       // section never hides either.
       p.restoreSection.count(r.runs.length);
-      restoreMark = r.error ? "problem" : r.refused ? "attention" : null;
+      // A read-only project's refusal is no warning (7.11): no button can clear it, so the header stays unmarked.
+      restoreMark = r.error ? "problem" : r.refused && !readOnly() ? "attention" : null;
       readPreview();
       p.restoreRun.replaceChildren();
       r.runs.forEach(function (run) {
@@ -600,7 +609,7 @@
         if (r.logRef) { p.restoreStatus.appendChild(logButton(r.logRef)); }
       } else if (r.items && !r.items.length) {
         say("neutral", t("review.restore.empty"));
-      } else if (r.refused && state.readOnly) {
+      } else if (r.refused && readOnly()) {
         // Fix: a read-only project can never be allowed, so this is a plain fact with no button.
         say("neutral", t("kit.approval.read_only"));
       } else if (r.refused) {
@@ -705,7 +714,7 @@
       // it cannot put back with no fix of its own (rule 7.11: no warning state without its fix in the same card). The
       // card now carries the same Allow Changes button, or a sentence saying where the control is.
       // Not on a read-only project: the line above already says it is never changed, and no button could help.
-      if (sing.items.length && r.refused && !r.loading && !state.readOnly) {
+      if (sing.items.length && r.refused && !r.loading && !readOnly()) {
         const allow = kit.allowButton({ state: "needed", primary: false, switch: state.approvalSwitch || null,
           onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject", null); } });
         kit.append(p.singularStatus, [kit.status({ level: "attention" }).node,
@@ -792,13 +801,13 @@
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
       // A failed recheck already says so in red; the last good list keeps a plain headline.
       // A read-only project's list is information only: nothing here can clear it, so it is no warning (7.11).
-      const tone = state.lastGood || (state.readOnly && state.total) ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
+      const tone = state.lastGood || (readOnly() && state.total) ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
       // Plan 5.7: held-back texts are the critical fact, so the headline says how many a check stopped,
       // once, in plain words; the chips and groups below stay uncolored.
       const spec = state.total
         ? { tone: tone, title: tp("review.head.waiting", state.total),
           // "Redo them, or edit them yourself" is not offered where the tool would refuse both.
-          detail: heldBack ? t(state.readOnly ? "review.head.held_back_read_only" : "review.head.held_back",
+          detail: heldBack ? t(readOnly() ? "review.head.held_back_read_only" : "review.head.held_back",
             { count: kit.number(heldBack) }) : null }
         : { tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail") };
       // The same headline is kept while it says the same, so the primary button inside it keeps its focus.
@@ -839,7 +848,7 @@
       }
       // Fix (owner report): a read-only project drew the "not allowed yet" line with Allow Changes. It has no
       // token, so every click answered "the screen was out of date". It says the fact and offers no button.
-      if (state.readOnly) {
+      if (readOnly()) {
         p.approval.replaceChildren(kit.approvalLine({ state: "read_only" }), p.approvalSlot);
         ensureIn(p.headline, p.approval);
         return;
@@ -1189,20 +1198,21 @@
           }
         };
         add("review.bulk.keep", "keep", !every() && REDO_CHIPS.indexOf(chip) >= 0);
-        add("review.bulk.restore", "restore", chip === "redone");
+        add("review.bulk.restore", "restore", chip === "redone" && !readOnly());
         // A text a check stops cannot be approved, so those two groups do not offer it.
-        add("review.bulk.approve", "approve", ACTION_CHIPS.indexOf(chip) >= 0 && !(every() && (chip === "held_back" || chip === "stricter")));
-        add("review.bulk.lock", "lock", ACTION_CHIPS.indexOf(chip) >= 0);
+        add("review.bulk.approve", "approve", ACTION_CHIPS.indexOf(chip) >= 0 && !readOnly() && !(every() && (chip === "held_back" || chip === "stricter")));
+        add("review.bulk.lock", "lock", ACTION_CHIPS.indexOf(chip) >= 0 && !readOnly());
         add("review.bulk.english", "useEnglish", every() && (chip === "held_back" || chip === "stricter"));
       }
       p.bulk.hidden = !n;
       // The row above the list holds only the bulk buttons now (and the primary of Approved and Locked):
       // with neither, it takes no room.
       p.actions.hidden = p.bulk.hidden && (inHead || p.primary.hidden);
-      p.mark.hidden = !state.markChanged;
+      // Marking and importing write the project, so neither is offered where the tool would refuse them.
+      p.mark.hidden = !state.markChanged || readOnly();
       p.mark.querySelectorAll(".btn-label")[0].textContent = tp("review.more.mark", state.markChanged || 0);
       p.exportBtn.hidden = !chipCount() || every();
-      p.importBtn.hidden = every();
+      p.importBtn.hidden = every() || readOnly();
       // With every button hidden there is no section to open (set again below after the bulk links).
       const whole = chipCount();
       p.allEnglish.hidden = !(every() && chip === "held_back" && whole && !n);
@@ -1237,7 +1247,8 @@
       const waiting = ACTION_CHIPS.map(function (id) {
         return (state.chips.find(function (c) { return c.id === id; }) || null);
       }).filter(function (c) { return c && c.count > 0; });
-      const show = Boolean(p.headline) && waiting.length > 1;
+      // Each step names a fix ("Redo 54 Texts"), and a read-only project has none to offer.
+      const show = Boolean(p.headline) && waiting.length > 1 && !readOnly();
       p.stepsSection.node.hidden = !show;
       if (!show) { return; }
       // The list is the first part of "More tools" (it was in the headline, repeating the picker's counts).
@@ -1362,7 +1373,10 @@
         }
       } else if (row.redone) {
         inline.push(kit.button({ label: t("review.row.keep_new"), onClick: one("keepNew") }));
-        inline.push(kit.button({ label: t("review.row.restore"), onClick: one("restore") }));
+        if (!readOnly()) { inline.push(kit.button({ label: t("review.row.restore"), onClick: one("restore") })); }
+      } else if (readOnly()) {
+        // Keep writes only the tool's journal; every other row action writes the project and would be refused.
+        if (chip !== "approved" && chip !== "locked") { inline.push(kit.button({ label: t("review.row.keep"), onClick: one("keep") })); }
       } else if (chip === "approved") {
         inline.push(kit.button({ label: t("review.row.lock"), onClick: one("lock") }));
       } else if (chip === "locked") {
@@ -1409,7 +1423,11 @@
         // A glossary entry belongs to the open project (settings UI plan 4.5), so not over every project.
         { id: "glossary", word: t("review.row.glossary"), label: t("review.menu.glossary"), hidden: every() || !row.english }
       ];
-      allItems.forEach(function (item) { if (inlineWords.indexOf(item.word) >= 0) { item.hidden = true; } });
+      // Read-only: the menu keeps only what writes the tool's own files (Keep, Keep New, Add to Glossary).
+      const toolOnly = ["keep", "keepNew", "glossary"];
+      allItems.forEach(function (item) {
+        if (inlineWords.indexOf(item.word) >= 0 || (readOnly() && toolOnly.indexOf(item.id) < 0)) { item.hidden = true; }
+      });
       const menu = kit.menu({ label: t("review.row.menu", { text: row.english }), items: allItems, onSelect: function (id) {
         if (id === "edit") { startEdit(row); return; }
         if (id === "glossary") { startGlossary(row); return; }

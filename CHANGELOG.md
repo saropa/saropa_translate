@@ -35,20 +35,26 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.15.1] - Unreleased
+## [0.16.10] - Unreleased
+
+ [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-10)
 
 ### Fixed
 
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.
+- Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
 - This PC > Projects: a project whose settings were not yet saved into its own folder is no longer reported as unreadable by background runs; a read that does fail now says why, opens the file at fault and has Check Again.
 - This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
+- Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
 
 ### Updated
 
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
+
+---
 
 ## [0.15.0] - 2026-12-23
 

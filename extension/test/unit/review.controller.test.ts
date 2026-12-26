@@ -758,6 +758,14 @@ describe("review tab: other actions", () => {
     assert.ok(controller.count!(needed.ctx)! > 0);
   });
 
+  // A failed protection check also sends exports to the tool's folder; that must not read as "never changed".
+  it("a failed protection check does not call the project read-only", () => {
+    const data = { ...reviewData(false), exportFolder: "D:\\tool_data", protectionUnknown: true };
+    const r = rig({ checks: { review: ok("review", data) } });
+    assert.equal(r.view().readOnly, false);
+    assert.ok(r.view().approvalSwitch);
+  });
+
   it("Keep and Keep New write only the tool's journal, so they still send the folder", async () => {
     const r = rig({ checks: { review: ok("review", reviewData(false)) } });
     await controller.handle("keepNew", { chip: "redone", ids: [] }, r.ctx);
