@@ -26,8 +26,9 @@ from hub.prompts.languages import ENGLISH_NAMES  # noqa: E402
 _REPO = _SHARED.parents[1]
 _TS = _REPO / "extension" / "src" / "screens" / "tabs" / "settings.ts"
 _FLAGS = _REPO / "dashboard" / "js" / "screens" / "flags.js"
-# Rows of the flag table that are not target locales: the source language and its variant.
-_FLAG_EXTRA = {"en", "en-GB"}
+# Rows of the flag table that are not target locales: the source language and its regional variants,
+# which have flags of their own.
+_FLAG_EXTRA = {"en", "en-GB", "en-AU", "en-IE", "en-NZ"}
 
 
 def _text(path: Path) -> str:

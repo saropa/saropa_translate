@@ -19,8 +19,10 @@
   // instead of a flag; every target language now has a shipped flag. Catalan has no country, so it
   // takes Catalonia's flag (es-ct); Tamil takes India's, where most of its speakers live. es-419 stays
   // null on purpose: Latin America has no single flag, so country() falls back to Spanish's flag.
+  // en-AU, en-IE and en-NZ are regional English with their own flag, so each has a row (the rows also put
+  // au, ie and nz in SHIPPED, which is what lets country() draw them instead of the neutral badge).
   const LANGUAGES = {
-    "en": "us", "en-GB": "gb", "ar": "sa", "bg": "bg", "bn": "bd", "ca": "es-ct", "cs": "cz", "da": "dk",
+    "en": "us", "en-GB": "gb", "en-AU": "au", "en-IE": "ie", "en-NZ": "nz", "ar": "sa", "bg": "bg", "bn": "bd", "ca": "es-ct", "cs": "cz", "da": "dk",
     "de": "de", "el": "gr", "es": "es", "es-419": null, "es-ES": "es", "es-MX": "mx", "et": "ee",
     "fa": "ir", "fi": "fi", "fil": "ph", "fr": "fr", "fr-CA": "ca", "fr-FR": "fr",
     "he": "il", "hi": "in", "hr": "hr", "hu": "hu", "id": "id", "it": "it", "ja": "jp", "ko": "kr",
@@ -77,7 +79,7 @@
       .find(function (c) { return SHIPPED.indexOf(c) >= 0; });
     if (own) { return own; }
     // Fix: a "pt" shown as "Brazilian Portuguese" drew Portugal, because only the code was looked up.
-    // Fix (owner report): an English variant without a shipped flag of its own (en-AU, en-IE, en-NZ) drew the US
+    // Fix (owner report): an English variant without a shipped flag of its own (en-ZA, for one) drew the US
     // flag, another country's; it takes the neutral badge instead.
     if (parts[0] === "en" && parts.length > 1 && SHIPPED.indexOf(parts[1]) < 0) { return null; }
     const named = namedTag(name, parts[0]);

@@ -44,6 +44,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - A read-only project made so by a folder you added has a Remove protection button beside the reason; it takes effect at once and offers Undo.
 - Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
 - The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
+- Australian, Irish and New Zealand English (en-AU, en-IE, en-NZ) show their own flag instead of the neutral badge.
 
 ### Fixed
 
