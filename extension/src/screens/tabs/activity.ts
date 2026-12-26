@@ -43,7 +43,7 @@ const ENDED = new Set(["done", "failed", "stopped"]);
 // A model download continues from its part file (Ollama pull and the llama.cpp download both do), so it keeps Pause;
 // an install, a program move or a removal has no point to continue from.
 const NO_PAUSE_KINDS = new Set(["compare", "speed_test", "trial", "meaning_check", "after_run", "install_engine", "remove_model",
-  // A file change and a regional adapt have no point to continue from; while they wait they can still be paused.
+  // A file change and a regional adapt have no point to continue from; while they wait they are moved or removed.
   "change", "adapt"]);
 
 /** Who started a row, in plain words on the screen (plan section 3: "who started it and how"). */
