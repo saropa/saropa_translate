@@ -1627,3 +1627,14 @@ describe("Problems screen: the causes fold", () => {
     assert.match(fold.textContent, /\d+ broken texts? \(\d+ causes\)\./);
   });
 });
+
+describe("Problems screen: the Only English link", () => {
+  it("opens Setup > Languages at its language sections, like the button beside it", () => {
+    const s = screen();
+    const state = model({ checks: { project: passed("project", fixture("project-check.only-english.json")) } });
+    s.show(state);
+    s.panel().findAll((el) => el.tagName === "a" && el.textContent === "Setup > Languages")[0].click();
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen",
+      args: ["languages", { section: "languages" }] });
+  });
+});

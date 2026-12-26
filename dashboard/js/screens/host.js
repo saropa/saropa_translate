@@ -158,7 +158,8 @@
 
   /**
    * Open the place a message names with link markup (kit.linkPaths): a screen ("[words](tab:problems)"), a screen for
-   * one project ("tab:languages?project=NAME", the project arrives decoded), the last run log ("log:last") or the exact
+   * one project ("tab:languages?project=NAME", the project arrives decoded), one section of a screen
+   * ("tab:languages:languages"), the last run log ("log:last") or the exact
    * file a token names ("ref:TOKEN", a failing job's own log). A part of the same screen ("here:ID") never reaches here
    * (kit.showAnchor handles it). Every command is on the screen command allow-list (protocol.ts SCREEN_COMMANDS).
    */
@@ -172,8 +173,11 @@
       send({ type: "command", command: "saropaTranslate.openLastLog" });
       return;
     }
+    // "tab:screen:section" opens the screen at one part of it, for a screen whose sections are closed by default.
+    const [screen, section] = id.split(":");
     // A project-scoped screen: the focus object carries the project (extension.ts openScreen routes it).
-    send({ type: "command", command: "saropaTranslate.openScreen", args: project ? [id, { inProject: project }] : id });
+    const focus = project ? { inProject: project } : section ? { section: section } : null;
+    send({ type: "command", command: "saropaTranslate.openScreen", args: focus ? [screen, focus] : screen });
   }
   kit.setTargetOpener(openTarget);
 

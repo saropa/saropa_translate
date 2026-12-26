@@ -18,7 +18,7 @@ Scope: VS Code extension and dashboard screen; no Python change. Commits under r
 - A go-to request was used up by the loading page, leaving the sections closed.
 - A go-to request replayed after Setup was closed and reopened, reopening sections the person had closed. The page now tells the host (`focusDone`), and request numbers are counted apart so a later one is not ignored.
 - Fixes Needed vanished after a failed check with no language listed.
-- Open Languages on Problems and Issues opened with the language sections closed.
+- Open Languages on Problems and Issues, and the `Setup > Languages` link in the "Only English so far" sentence, opened with the language sections closed. Link markup now names a section (`tab:languages:languages`).
 
 ### Warnings on Setup > Languages
 
@@ -35,10 +35,6 @@ Scope: VS Code extension and dashboard screen; no Python change. Commits under r
 | Added words (brand names) status | its header fix |
 | Check failed | Try Again, log link |
 
-### Left as is
-
-The `[Setup > Languages](tab:languages)` link inside the "Only English so far" sentence on Problems opens the page with the sections closed; the Open Languages button beside it opens them. Link markup carries no section.
-
 ### Verification
 
-`npx tsc -p .` and `node --test` per file: languages.density 29, languages.tab 47, languages.legacy 18, languages.brands 24, languages.format 7, overview.screen 50, overview.controller 71, project.settings 34, screens.collapsible 17, screens.kit 85, webviewHtml 6, inventory 21, issues.screen 39, issues.controller 67, problemsPanel 34, problems.screen 86, problems.controller 125, reports.tab 51, translate.screen 102; all passed. `scripts/build.py check` passed. The screen was not rendered in VS Code.
+`npx tsc -p .` and `node --test` per file: languages.density 29, languages.tab 47, languages.legacy 18, languages.brands 24, languages.format 7, overview.screen 50, overview.controller 71, project.settings 34, screens.collapsible 17, screens.kit 85, webviewHtml 6, inventory 21, issues.screen 39, issues.controller 67, problemsPanel 34, problems.screen 87, problems.controller 125, reports.tab 51, translate.screen 102; all passed. `scripts/build.py check` passed. The screen was not rendered in VS Code.

@@ -52,6 +52,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
 - Setup > Languages: a section closed by hand keeps its fix button on its header, a header fix button opens its section so its progress shows, and Fixes Needed stays after a failed check with no language listed.
 - Change Languages and Open Languages buttons open the language sections even while the page is still loading, and do not reopen closed sections when Setup is opened again.
+- Problems with only English: the Setup > Languages link opens the language sections, like the button beside it.
 
 ### Updated
 

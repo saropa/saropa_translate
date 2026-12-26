@@ -527,7 +527,9 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
   // listed even before a second language exists, so they are not hidden behind "add a language".
   if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
-    return { title: t("Only English so far"), why: t("Add a language on [Setup > Languages](tab:languages); its problems will show here."), action: languages };
+    return { title: t("Only English so far"), // The link names the section like the button. Added after translating, so the string and its translations stay.
+      why: t("Add a language on [Setup > Languages](tab:languages); its problems will show here.")
+        .replace("(tab:languages)", "(tab:languages:languages)"), action: languages };
   }
   return null;
 }
