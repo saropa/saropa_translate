@@ -153,6 +153,10 @@ export interface LanguageRow {
   broken: number;
   missing: number;
   fallback: number;
+  /** A variant: made by rules or translated by a model; null for a plain language. */
+  madeBy: "rules" | "model" | null;
+  /** Texts the rules have still to write; no model translates them. */
+  rulesPending: number;
   /** The clean and complete share from Python ("95.6"), or null when there is nothing to count. */
   cleanPct: string | null;
   /** "neutral": only missing texts, and this build cannot translate them (nothing to fix, so no warning). */
@@ -308,8 +312,8 @@ interface Memory {
   sort?: SortOrder;
   /** The chosen status filter, kept like the sort. */
   filter?: StatusFilter;
-  /** The running action's target ("card:finish", "lang:de"), or undefined. */
-  busy?: string;
+  /** The targets of the actions still waiting or running ("card:finish", "lang:de"); several can be queued at once. */
+  busy?: string[];
   results?: Record<string, StoredResult>;
   confirmFor?: string | null;
   /** The previewed literal-text fix, kept until it is written, cancelled or found stale. */
@@ -479,12 +483,12 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     const target = "lang:" + l.locale;
     const row: LanguageRow = {
       locale: l.locale, name: l.name, total: l.total, clean: l.clean, warnings: l.warnings, broken: l.broken,
-      missing: l.missing, fallback: l.english_fallback, cleanPct: l.clean_pct, reasons: l.reasons || [],
+      missing: l.missing, fallback: l.english_fallback, madeBy: l.made_by ?? null, rulesPending: l.rules_pending || 0, cleanPct: l.clean_pct, reasons: l.reasons || [],
       level: languageLevel(l),
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
       bad: bad[l.locale] || 0,
-      menu: [], off: {}, busy: m.busy === target, result: shownResult(ctx, target),
+      menu: [], off: {}, busy: !!m.busy?.includes(target), result: shownResult(ctx, target),
       running: writing(l.locale),
     };
     // A write the tool would refuse is not offered; the headline says how to allow it.
@@ -493,7 +497,8 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     // can never write there. "needed" keeps it, since Translate asks for the approval itself. The row
     // says to edit the file by hand instead.
     const readOnly = approvalState(ctx) === "read_only";
-    row.menu = menuFor(row, listed.has(l.locale)).filter((item) =>
+    // A rule-made language is never offered to a model, broken texts included.
+    row.menu = menuFor(row, listed.has(l.locale)).filter((item) => !(row.madeBy === "rules" && MODEL_ITEMS.includes(item))).filter((item) =>
       (!blocked || !WRITE_ITEMS.includes(item)) && !(readOnly && item === "translate_missing"));
     for (const item of row.menu) {
       // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
@@ -511,14 +516,18 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (approvalState(ctx) === "read_only" && row.broken + row.warnings + row.missing > 0) {
       row.level = "neutral";
     }
+    // Texts the rules still owe are a plain fact on the row: the regional card holds what clears them.
+    if (row.rulesPending > 0 && !row.broken && !row.warnings) {
+      row.level = "neutral";
+    }
     return row;
   });
   // A language found on disk but not in the check (it is not in the settings yet) still gets a row.
   for (const locale of diskOnly) {
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
-        fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
-        menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: writing(locale),
+        fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
+        menu: ["add_to_list"], off: {}, busy: !!m.busy?.includes("lang:" + locale), running: writing(locale),
         result: shownResult(ctx, "lang:" + locale) });
     }
   }
@@ -563,7 +572,7 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
   const card = (id: CardId, languages: SuggestionCard["languages"], model: boolean, total?: number, more = false): SuggestionCard => ({
     id, languages, total: total ?? languages.reduce((sum, l) => sum + l.count, 0), more, model,
     off: model && !ctx.translation ? "translation_off" : null,
-    busy: m.busy === "card:" + id, result: shownResult(ctx, "card:" + id),
+    busy: !!m.busy?.includes("card:" + id), result: shownResult(ctx, "card:" + id),
     // Only Repairs writes the project from here. Cleanup changes only the tool's saved copy, and Few texts
     // left hands over to Translate (UI plan 4.6), so neither needs the approval on this screen.
     // The finish card is held only on a read-only project, where the Translate it opens could never write.
@@ -724,7 +733,9 @@ export function overviewState(ctx: TabContext): OverviewState {
     // The notes card's line too: Add to Settings and Add All there offer Undo of their one change (plan 9.8).
     saveResult: shownResult(ctx, "save"), notesResult: shownResult(ctx, "notes"),
     manifestText: { plan: m.manifestPlan || null, result: m.results?.manifestText || null, stale: !!m.manifestStale }, approval: approvalState(ctx), approvalResult, approvalSwitch: sw,
-    translation: ctx.translation, dev: ctx.dev, busy: !!m.busy,
+    // Never a tab-wide lock: a click while an action waits or runs joins the Activity queue (only the row or card
+    // whose own action is under way waits, marked by its own `busy`).
+    translation: ctx.translation, dev: ctx.dev, busy: false,
     // Built in every view, so the choices follow the same checks as the rest; the screen draws them
     // in the result view beside the language list.
     projectSettings: overviewSettingsView(ctx),
@@ -1071,7 +1082,7 @@ export function languageTableView(ctx: TabContext): LanguageTableView {
   const rows = rowsNow(ctx);
   const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", filter: m.filter || "all",
     languages: [],
-    change: null, confirmFor: m.confirmFor || null, busy: !!m.busy, translation: ctx.translation, approval: approvalState(ctx),
+    change: null, confirmFor: m.confirmFor || null, busy: false, translation: ctx.translation, approval: approvalState(ctx),
     outdated: outdatedView(ctx) };
   // A failure is shown even with nothing good before it: the home says why the table is empty, with Check Again.
   if (!rows.length) {
@@ -1146,12 +1157,14 @@ function plural(ctx: TabContext, count: number, one: string, other: string, args
 /** Run one CLI command for a target, with the busy mark on that target until it ends. */
 async function runFor(ctx: TabContext, target: string, request: Parameters<TabContext["run"]>[0]): Promise<RunOutcome> {
   const m = mem(ctx);
-  m.busy = target;
+  m.busy = [...(m.busy ?? []), target];
   ctx.refresh();
   try {
     return await ctx.run(request);
   } finally {
-    m.busy = undefined;
+    // One mark per action: an action on another target stays marked until its own run ends.
+    const at = m.busy.indexOf(target);
+    m.busy = m.busy.filter((_, i) => i !== at);
   }
 }
 
@@ -1406,7 +1419,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             ? ctx.t("Added {count}: {languages}. Save to the project to keep it.", { count: 1, languages })
             : ctx.t("Added {count}: {languages}. Save to the project to keep them.", { count: resourceCount(value), languages });
         })(),
-        "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
+        // The files that left the list are named: a second English set never goes without a word.
+        "set-source": doc?.removed?.length
+          ? ctx.t("The English file is now {file}. Taken off the settings list: {removed}. Save to the project to keep it.", { file: value, removed: doc.removed.join(", ") })
+          : ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
         // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
         "add-resources": resourceCount(value) === 1
@@ -1423,11 +1439,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // toolCopyOnly: the change wrote only the tool's settings copy (no approval asked), so its Undo asks none.
         offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
           toolCopyOnly: true,
-          text: resources ? ctx.t("The settings before this change are kept as a backup.")
+          text: resources || op === "set-source" ? ctx.t("The settings before this change are kept as a backup.")
             : ctx.t("The language list before this change is kept as a backup."),
           // Fix: add-locales fell into the Remove Language wording ("is back in the project's languages"), which is the
           // opposite of what Undo does for an add: it takes the added languages out again.
-          done: resources ? ctx.t("Undone: the files are left out of the settings again.")
+          done: op === "set-source" ? ctx.t("Undone: the English file list is as it was.")
+            : resources ? ctx.t("Undone: the files are left out of the settings again.")
             : op === "add-locales" ? (resourceCount(value) === 1 ? ctx.t("Undone: the added language is removed again.")
               : ctx.t("Undone: the added languages are removed again."))
             : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
@@ -1736,17 +1753,13 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (row && (refused(ctx, "lang:" + row.locale) || outdatedRefused(ctx, "lang:" + row.locale))) {
       return;
     }
-    // A stale click (nothing left to repair, or a run already under way) says which in the row's card.
+    // A stale click (nothing left to repair) says so in the row's card.
     if (!row || !row.broken) {
       sayStale(ctx, (args as { locale?: unknown } | null)?.locale, ctx.t("Already repaired. The list is updated."));
       return;
     }
-    const busy = mem(ctx).busy;
-    if (busy) {
-      // The row's own action shows its spinner; a line would replace that action's result.
-      if (busy !== "lang:" + row.locale) {
-        sayStale(ctx, row.locale, ctx.t("Nothing was started: another action is running on this screen."));
-      }
+    // Only this row's own action holds it back (its spinner says so); another row's joins the Activity queue.
+    if (mem(ctx).busy?.includes("lang:" + row.locale)) {
       ctx.refresh();
       return;
     }

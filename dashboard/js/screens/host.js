@@ -306,6 +306,21 @@
     }
   }
 
+  // Per tab, the position of the section whose Remove protection was clicked.
+  const unprotectAt = {};
+
+  /** Draw the outcome of Remove protection, with Undo, in the clicked section (UI errors rule). */
+  function drawUnprotect(tab, view, ctx, panel) {
+    Array.prototype.slice.call(panel.querySelectorAll(".kit-unprotect")).forEach(function (n) { n.remove(); });
+    if (!view) { return; }
+    const el = kit.el;
+    const card = panel.children[unprotectAt[tab]] || panel.children[0] || panel;
+    card.appendChild(el("div", { class: "kit-undo kit-unprotect", role: "status" }, [
+      el("p", { class: "kit-undo-text" }, [el("span", { text: view.text })]),
+      view.undo ? el("div", { class: "kit-actions" }, [kit.button({ label: view.undo, kind: "secondary",
+        onClick: function () { ctx.op("undoUnprotect"); } })]) : null]));
+  }
+
   /** Hand a tab its latest state; the busy look of its buttons ends because the answer arrived. */
   function deliver(tab) {
     const impl = impls[tab];
@@ -316,8 +331,15 @@
     const held = Boolean(before && before !== panel && panel.contains && panel.contains(before));
     try {
       // The tool's reason behind the read-only sentence, set before the tab draws it.
-      kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy);
+      kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy, function (event) {
+        // Note which section of the tab was clicked: the sentence goes away, its outcome must appear there.
+        let at = event.target;
+        while (at.parentNode && at.parentNode !== panel) { at = at.parentNode; }
+        unprotectAt[tab] = Array.prototype.indexOf.call(panel.children, at);
+        ctx.op("unprotectFolder");
+      });
       impl.update(states[tab], ctx);
+      drawUnprotect(tab, states[tab] && states[tab].unprotect, ctx, panel);
       // Fix (review): a failure line drawn straight into the panel by an earlier failed update (tabFailed) stayed on
       // screen for good, even after the tab drew correctly again. A good update takes it off; failures inside cards
       // are the cards' own and are replaced with their card.

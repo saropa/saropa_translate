@@ -292,8 +292,14 @@ export interface ProjectCheck {
   state: "ok" | "no_files" | "only_english" | "failed";
   source: { locale: string; files: { resource: string; texts: number }[] };
   totals: { languages: number; texts: number; broken: number; warnings: number; missing: number; unused: number; unused_pending: boolean };
+  /** Why the rules may not write this project's variant files; null when they may. Absent from an older tool. */
+  rules_blocked?: "read_only" | "not_allowed" | null;
   languages: { locale: string; name: string; total: number; clean: number; warnings: number; broken: number; missing: number;
     english_fallback: number; clean_pct: string;
+    /** Texts the rules have still to write (never counted as missing); absent from an older tool. */
+    rules_pending?: number;
+    /** A regional or script variant: made by rules, or translated by a model. Null or absent for a plain language. */
+    made_by?: "rules" | "model" | null;
     /** Why this language has broken texts and warnings (exact counts); absent from an older tool. */
     reasons?: { kind: ProblemKind; severity: ProblemSeverity; count: number }[] }[];
   groups: { kind: ProblemKind; severity: ProblemSeverity; count: number; checks: string[] }[];
@@ -423,7 +429,7 @@ export interface BrokenFile {
 
 /** repair.v1 (`translate.py repair <project> --preview --json`). */
 export interface RepairPreview {
-  repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form" | "restore_line_break" | "collapse_repeat" | "remove_control_token";
+  repairs: { id: string; problem_id: string; kind: "restore_placeholder_name" | "restore_lost_placeholder" | "add_plural_form" | "restore_line_break" | "collapse_repeat" | "remove_control_token" | "restore_edge_space";
     resource: string; key: string; locale: string; before: string; after: string;
     highlight: { before: [number, number][]; after: [number, number][] }; needs_review: boolean; revalidated: boolean }[];
   /** Rows with no safe fix. `reason`, `key` and `locale` are absent from an older tool; the last two also for an id that matched nothing. */
@@ -718,6 +724,8 @@ export interface ProjectConfigChange {
   /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
   counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;
+  /** Only an applied set-source that took English files off the settings list: those files. */
+  removed?: string[];
   /** Plan 9.8, only for an applied remove-locale: the backup run `restore --run ID --apply` undoes. */
   backup_run?: string;
 }

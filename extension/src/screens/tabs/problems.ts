@@ -113,7 +113,7 @@ import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, 
   queueBrief, undoBrief } from "./problemsHandover";
 // Fix All: every language in one click (rule fixes, the model, one brief, Check Result) (problemsFixAll.ts).
 import { FIX_EVERYTHING_ANCHOR, FIX_EVERYTHING_KEY, FIX_EVERYTHING_UNDO, FIX_EVERYTHING_OPS, FixAllDeps, checkEverything, closeEverything, copyEverything,
-  fixEverything, fixEverythingView, fixingEverything, stopFixEverything } from "./problemsFixAll";
+  fixEverything, fixEverythingView, fixingEverything, modelUndoStands, stopFixEverything, takeBackModelSteps } from "./problemsFixAll";
 // Fix This Language: one guided flow per language that composes the rule repairs and the briefs above (problemsGuided.ts).
 import { FixSummary, GUIDED_OPS, GuidedDeps, GuidedScope, guidedAnchor, guidedCheck, guidedDismiss, guidedOwns, guidedStart, guidedUndoAi, guidedView,
   rowsComplete } from "./problemsGuided";
@@ -257,6 +257,8 @@ interface Memory {
    * check lands between two writes, so it cannot say all that one action wrote.
    */
   wrote?: Set<string>;
+  /** The result lines made by Fix All's step 1: their Undo takes the model's later writes back first. */
+  fixAllUndos?: string[];
   /** Rows written successfully, hidden until a newer project check replaces the one they came from. */
   gone: string[];
   goneAt: string | null;
@@ -744,7 +746,8 @@ function repairsView(ctx: TabContext): ProblemsState["repairs"] {
   cards = cards.map((c) => ({ ...c, split }));
   // No card, no token: the approval key is shared, so a token is issued only where a card can draw its button.
   const sw = cards.length ? approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow })) : null;
-  return { cards, confirmFor: m.confirmFor ?? null, busy: !!m.busy, approval: approvalState(ctx), approvalSwitch: sw, app };
+  return { cards, confirmFor: m.confirmFor ?? null, // No tab-wide lock: a click while another action waits joins the Activity queue.
+    busy: false, approval: approvalState(ctx), approvalSwitch: sw, app };
 }
 
 /** True only when the newest project check finished and lists no broken text. */
@@ -834,10 +837,14 @@ function fixAllDeps(ctx: TabContext): FixAllDeps {
       }
       const rows = new Set<string>();
       memoryOf(run).wrote = rows;
+      const seq = memoryOf(run).undoSeq;
       try {
         // Its own total: project file fixes and bad-translation removals hide no row, so rows alone undercounted.
         return { changed: await doFixProblems(run), rows };
       } finally {
+        // The result line this step made (the one Undo over its parts), also when it was stopped part-way.
+        const mine = memoryOf(run).undos.filter((e) => Number(e.id.slice(e.id.lastIndexOf("-") + 1)) > seq);
+        (memoryOf(run).fixAllUndos ??= []).push(...mine.map((e) => e.id));
         delete memoryOf(run).wrote;
       }
     },
@@ -882,7 +889,7 @@ function problemsBaseState(ctx: TabContext): ProblemsState {
     status: "not_checked", checkedAt: null, stale: false,
     totals: { broken: 0, warnings: 0, missing: 0, unused: null, languages: 0 }, unusedPending: false, truncated: false,
     languages: [], groups: [], rows: [], known: 0, canHideKnown: false, busy: mem.busy.slice(), errors: { ...mem.errors },
-    notice: noticeView(ctx, mem.notice), undos: undoViews(mem), bad: buildBad(repairs?.bad || null),
+    notice: noticeView(ctx, mem.notice), undos: undoViews(mem, ctx), bad: buildBad(repairs?.bad || null),
     focus: mem.focus ? { ...mem.focus, seq: mem.focusSeq } : null,
     dev: ctx.dev, translation: ctx.translation,
     // Watched, not run: the catalog texts appear once any screen has read the settings (plain words until then).
@@ -1537,7 +1544,7 @@ function setResult(ctx: TabContext, tone: "ok" | "warn" | "bad" | "neutral", tex
  * twice) show once: the newest, and the older one comes back when that Undo went through, so no card repeats
  * itself and no Undo is lost.
  */
-function undoViews(mem: Memory): ProblemsState["undos"] {
+function undoViews(mem: Memory, ctx: TabContext): ProblemsState["undos"] {
   const seen = new Set<string>();
   return mem.undos.slice().reverse().filter((e) => {
     const alike = `${e.subject}\u001f${e.title}`;
@@ -1546,7 +1553,10 @@ function undoViews(mem: Memory): ProblemsState["undos"] {
     }
     seen.add(alike);
     return true;
-  }).map((e) => ({ id: e.id, tone: e.tone, text: e.text, subject: e.subject, anchor: e.anchor,
+  }).map((e) => ({ id: e.id, tone: e.tone,
+    // Said before the click: this Undo reaches further than the line's own fix.
+    text: mem.fixAllUndos?.includes(e.id) && modelUndoStands(ctx) ? `${e.text} ${ctx.t("Undo also takes back what the model translated afterwards.")}` : e.text,
+    subject: e.subject, anchor: e.anchor,
     ...(e.busy ? { busy: true as const } : {}), ...(e.logRef ? { logRef: e.logRef } : {}) }));
 }
 
@@ -2981,6 +2991,11 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
   clearNotice(mem);
   ctx.refresh();
   try {
+    // Fix All's step 1: the model's later writes go back first (takeBackModelSteps says why).
+    if (mem.fixAllUndos?.includes(entry.id) && !await takeBackModelSteps(ctx)) {
+      keepUndo(ctx, entry, "bad", ctx.t("The model's changes could not be taken back. The Fix All card says why. Clear that, then press Undo again."));
+      return;
+    }
     await runEntry(ctx, entry);
   } finally {
     // Whatever happened, a line that is still there takes a click again.

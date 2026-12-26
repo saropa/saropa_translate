@@ -116,6 +116,8 @@ describe("review screen", () => {
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Redo 2 Texts");
     assert.ok(s.screen.textContent.includes("4 texts listed"));
+    // Rows are built when their language is opened.
+    openGroups(s.screen);
     assert.ok(s.screen.textContent.includes("Made by Qwen, version unknown"));
     assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
@@ -258,6 +260,41 @@ describe("review screen", () => {
     assert.deepEqual(s.win.warnings, []);
   });
 
+  it("a stopped language opens to one line per reason; texts show only inside an opened reason", () => {
+    const s = load();
+    const v = viewOf(READY) as { rows: { id: string; chips: string[]; locale: string; why?: object }[]; groups: Record<string, unknown> };
+    const held = v.rows.find((r) => r.chips.includes("held_back"))!;
+    held.why = { held_back: "placeholders" };
+    // 60 counted, one sent: the reason's line says 60 and offers the next page.
+    v.groups.held_back = [{ locale: held.locale, project: "", count: 60, reasons: [{ code: "placeholders", count: 60 }] }];
+    s.tab(v);
+    pickGroup(s.screen, "held_back");
+    s.win.advance(1000);
+    const groups = () => byClass(s.screen, "kit-group");
+    assert.equal(groups().length, 2, "the language and its one reason");
+    assert.equal(byClass(s.screen, "review-row").length, 0, "nothing built while closed");
+    assert.ok(groups()[1].textContent.includes("Placeholders or markup differ from the English"));
+    byClass(groups()[0], "kit-group-toggle")[0].click();
+    assert.equal(byClass(s.screen, "review-row").length, 0, "the reason is still closed");
+    byClass(groups()[1], "kit-group-toggle")[0].click();
+    assert.equal(byClass(s.screen, "review-row").length, 1);
+    // A redraw (refresh, Keep, Redo) keeps both open.
+    s.tab(v);
+    assert.ok(!groups()[0].classList.contains("is-collapsed"));
+    assert.ok(!groups()[1].classList.contains("is-collapsed"));
+    buttons(s.screen, "Show 50 More Texts")[0].click();
+    const more = s.ops().pop()!;
+    assert.equal(more.op, "more");
+    assert.equal((more.args as { reason: string }).reason, "placeholders");
+    // The reason's Redo names the group, so it covers the texts not sent too.
+    buttons(groups()[1], "Redo 60 Texts")[0].click();
+    const redo = s.ops().pop()!;
+    assert.equal(redo.op, "redo");
+    assert.deepEqual([(redo.args as { from: string }).from, (redo.args as { reason: string }).reason], ["group", "placeholders"]);
+    // Keeping a whole group cannot be undone, so it is not offered.
+    assert.equal(buttons(s.screen, "Keep All").length, 0);
+  });
+
   // Overview's Review Waiting Texts on a language row hands its language over; the picker shows it chosen.
   it("the Language picker offers every listed language by name, shows the chosen one and sends a change", () => {
     const s = load();
@@ -294,7 +331,8 @@ describe("review screen", () => {
     const op = s.ops().pop()!;
     assert.equal(op.op, "approve");
     assert.equal((op.args as { from: string }).from, "group");
-    assert.ok((op.args as { ids: string[] }).ids.length > 0);
+    // The op names the group; the extension finds its texts.
+    assert.ok((op.args as { locale: string }).locale);
     // A held-back group is redone, not approved.
     pickGroup(s.screen, "held_back");
     assert.ok(byClass(s.screen, "kit-group-action").some((a) => a.textContent.startsWith("Redo 1 ")));
@@ -332,6 +370,7 @@ describe("review screen", () => {
     pickGroup(s.screen, "redone");
     assert.equal(primaries(s.screen)[0].textContent, "Keep 1 New Text");
     assert.ok(!shown(byClass(s.screen, "review-model")[0]));
+    openGroups(s.screen);
     const compare = byClass(s.screen, "review-compare");
     assert.equal(compare.length, 1);
     assert.ok(compare[0].textContent.includes("家"));
@@ -346,6 +385,7 @@ describe("review screen", () => {
   it("ticking a row names the count and shows the bulk buttons", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openGroups(s.screen);
     const box = s.screen.findAll((el) => el.tagName === "input" && el.classList.contains("kit-row-box"))[0];
     box.checked = true;
     box.dispatch("change");
@@ -611,7 +651,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
       refused: "protected", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
     assert.equal(s.screen.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 0);
     assert.ok(byClass(s.screen, "kit-approval")[0].textContent.includes("Saropa Translate never changes this project."));
-    assert.ok(!s.screen.textContent.includes("Redo them, or edit them yourself."));
+    assert.ok(!s.screen.textContent.includes("Open a language to see why, or redo them."));
     assert.ok(!s.screen.textContent.includes("not allowed yet"));
     // The closed "More tools" header carries no warning mark for a refusal nothing can clear.
     assert.equal(levelsIn(byClass(s.screen, "review-tab")[0], "attention").length, 0);
@@ -688,7 +728,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
       approval: { approved: false, name: "my_app", protected: true } }) };
     s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), scope: "every" });
-    assert.ok(s.screen.textContent.includes("Redo them, or edit them yourself."));
+    assert.ok(s.screen.textContent.includes("Open a language to see why, or redo them."));
   });
 
   it("a failed earlier-redos read offers Read Redos Again, and an undecided redo is gray", () => {

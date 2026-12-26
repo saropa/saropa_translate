@@ -1010,17 +1010,16 @@ describe("run service (contract C-C)", () => {
     assert.equal(marks[marks.length - 1], true);
   });
 
-  it("one run per screen; another screen may run at the same time", async () => {
+  it("a second run of a screen starts beside the first: no screen has a run lane of its own", async () => {
+    // Writes and model runs are ordered by the Activity queue; reads like these run at once, never refused as busy.
     const { s, spawn } = service();
     const first = s.start({ tab: "problems", label: "A", script: "translate", args: [], log: "onFailure" });
-    const second = await s.start({ tab: "issues", label: "B", script: "translate", args: [], log: "onFailure" });
-    assert.equal(second.reason, "busy");
-    void s.start({ tab: "review", label: "C", script: "build", args: ["test"], log: "onFailure" });
-    assert.equal(spawn.calls.length, 2);
-    assert.ok(spawn.calls[1].args.includes(path.join("T", "scripts", "build.py")));
-    spawn.calls[0].child.close(0);
-    spawn.calls[1].child.close(0);
-    assert.equal((await first).ok, true);
+    const second = s.start({ tab: "issues", label: "B", script: "translate", args: [], log: "onFailure" });
+    const third = s.start({ tab: "review", label: "C", script: "build", args: ["test"], log: "onFailure" });
+    assert.equal(spawn.calls.length, 3);
+    assert.ok(spawn.calls[2].args.includes(path.join("T", "scripts", "build.py")));
+    spawn.calls.forEach((call) => call.child.close(0));
+    assert.deepEqual((await Promise.all([first, second, third])).map((o) => o.ok), [true, true, true]);
   });
 
   it("a run marked as the screen's own says so on every state; any other run does not", async () => {

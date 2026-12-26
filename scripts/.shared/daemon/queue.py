@@ -587,11 +587,35 @@ def pace(done: int, total: int, started_at: str | None, now: datetime) -> dict |
     return {"per_minute": round(per_minute, 1), "ends_at": _clock.stamp(ends) if ends else None}
 
 
+def row_consent(job: Mapping) -> Mapping | None:
+    """The go-ahead a status row reports for *job*; None only while a child job really waits for one.
+
+    Fix: a ``strings`` job (``job.v1``) has no ``consent`` field, so its row reported null and Activity said
+    "Waits for your go-ahead" for a job the helper never holds for one (``service.tick`` gates only
+    ``CHILD_KINDS``). Its go-ahead is its owner record (D1) or agent record (D36), so that is what the row says:
+    the idle switch is ``schedule``, a terminal ``terminal``, a dashboard or extension click ``click``.
+    """
+    if isinstance(job.get("consent"), Mapping):
+        return job["consent"]
+    owner = job.get("owner")
+    # A child job with no consent stays null: the helper holds it (service.tick).
+    if schema.job_kind(job) != schema.KIND_STRINGS or not isinstance(owner, Mapping):
+        return None
+    if schema.is_agent(owner):
+        by = schema.CONSENT_AGENT
+    elif job.get("origin") == schema.ORIGIN_IDLE_SWITCH:
+        # Queued by the "Translate when the PC is idle" switch, not by a click on this job.
+        by = schema.CONSENT_SCHEDULE
+    else:
+        by = schema.CONSENT_TERMINAL if owner.get("surface") == "cli" else schema.CONSENT_CLICK
+    return {"by": by, "at": owner.get("created_at")}
+
+
 def v2_fields(entry: JobEntry, done: int, failed: int, now: datetime, current: Mapping | None) -> dict:
     """The fields ``jobs.v2`` adds to a job row (``docs/contracts/jobs.v2.md``)."""
     job = entry.job
     kind = schema.job_kind(job)
-    consent = job.get("consent") if isinstance(job.get("consent"), Mapping) else None
+    consent = row_consent(job)
     live = entry.progress
     if kind == schema.KIND_STRINGS:
         # The in-process worker: its counts are the finished texts; its item is the daemon's current text.

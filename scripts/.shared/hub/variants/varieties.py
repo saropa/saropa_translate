@@ -85,6 +85,13 @@ class Language:
         return tuple(v for v in self.varieties if is_traditional_chinese(v) == bare_traditional)
 
 
+def display_name(tag: str) -> str | None:
+    """The screen name ``varieties.json`` gives *tag* (the rule-made English tags, which no prompt table names)."""
+    data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
+    row = (data.get("languages") or {}).get(language_of(tag)) or {}
+    return next((name for known, name in (row.get("display_names") or {}).items() if fold(known) == fold(tag)), None)
+
+
 @lru_cache(maxsize=1)
 def table() -> Mapping[str, Language]:
     """Every language of ``varieties.json``, by lower-case language code; read once per process."""

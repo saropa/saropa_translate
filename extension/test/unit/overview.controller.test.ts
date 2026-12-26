@@ -998,6 +998,16 @@ describe("overview actions", () => {
     assert.ok(cancelled.rec.refreshes > 0, "a cancelled picker still ends the busy look");
   });
 
+  it("Use This File names the English files it took off the list and offers Undo", async () => {
+    const changed = { ...fixture<Record<string, unknown>>("project-config-change.ok.json"), removed: ["assets/en.json"], backup_run: "projconf-change-r2" };
+    const t = fakeCtx(results("project-check.no-files.json"), { picked: path.join(FOLDER, "lib", "l10n", "app_en.arb"),
+      outcomes: [{ ok: true, json: changed }] });
+    await controllerWith(t.rec).handle("pickSource", null, t.ctx);
+    const result = overviewState(t.ctx).result!;
+    assert.match(result.line, /Taken off the settings list: assets\/en\.json\./);
+    assert.ok(result.undo, "the change can be taken back");
+  });
+
   it("Check Every Project runs for everyone, developer functions or not (gap 18)", async () => {
     const user = fakeCtx(results());
     await controllerWith(user.rec).handle("checkAll", null, user.ctx);

@@ -44,13 +44,13 @@ export class MockLiveBackend implements Backend {
   readonly loads: LoadRequest[] = [];
   readonly answers: Record<string, unknown> = {
     "levels.preview": { affected: 2, matched: 2, skipped_blocked: 0, needs_reason: false },
-    "levels.apply": { affected: 2, refused: [], jobs: [] },
+    "levels.apply": { queued: true, affected: 2, refused: [], jobs: ["j1"] },
     "settings.change": { status: "applied", problems: [] },
     "keys.set": { status: "present", value: "must-never-come-back" },
     "keys.delete": { status: "absent" },
     "setup.apply": { applied: true, text: "Created." },
     "keyscan.preview_remove": { lines: ["remove a.b from fr.json"] },
-    "keyscan.remove": { removed: 1, refused: [], source_edits: [], text: "Removed." },
+    "keyscan.remove": { queued: true, jobs: ["j2"], source_edits: [], text: "" },
   };
   constructor(readonly bundleData: Record<string, unknown> = bundle("live")) {}
 

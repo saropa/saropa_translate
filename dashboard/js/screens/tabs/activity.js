@@ -28,17 +28,24 @@
   // The three lists, in the order they are drawn.
   const LISTS = ["now", "waiting", "finished"];
 
-  /** The words of who started a row ("You clicked", "Terminal", "Background", "An agent"). */
+  /**
+   * The words of who started a row, or who added one that has not started ("Added by ..."): a waiting job that never
+   * ran was not "started". Nothing when the helper does not say who.
+   */
   function startedBy(item) {
-    return t("activity.tab.by." + item.startedBy);
+    if (item.startedBy === "unknown") { return ""; }
+    const waiting = item.source === "helper" && (item.state === "queued" || (item.state === "paused" && !item.startedAt));
+    return t("activity.tab." + (waiting ? "added." : "by.") + item.startedBy);
   }
 
   /** The line under a waiting row: why it waits, in plain words. */
   function whyLine(item) {
     if (!item.why) { return ""; }
+    // The helper's own sentence for the job at the head of the line (memory, PC in use...), as it sent it.
+    if (item.why === "reason") { return item.reason; }
     // A queued row with jobs ahead says who and how many, in place of the vaguer "Runs next" / "Runs after the jobs
-    // above it" (same facts, one line, no repeated text). Consent and background waits keep their own reason.
-    if (item.behind && (item.why === "next" || item.why === "later")) {
+    // above it" / "Runs when the PC is idle" (same facts, one line). Consent and held waits keep their own reason.
+    if (item.behind && ["next", "later", "background", "overnight"].indexOf(item.why) >= 0) {
       return item.behind.project
         ? t("activity.tab.why.behind", { project: item.behind.project, n: kit.number(item.behind.ahead) })
         : t("activity.tab.why.behind_unnamed", { n: kit.number(item.behind.ahead) });
@@ -83,7 +90,12 @@
 
   // The icon of each control (style guide 5.2: a quiet row button carries its icon, the at-rest cue that it is an action).
   const CONTROL_ICONS = { pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
-    cancel: "close", resume: "debug-continue", runNext: "arrow-up", up: "chevron-up", down: "chevron-down", openLog: "go-to-file" };
+    cancel: "close", remove: "close", resume: "debug-continue", runNow: "debug-start", runNext: "arrow-up", up: "chevron-up",
+    down: "chevron-down", openLog: "go-to-file" };
+  // The controls whose effect the label alone does not say: a tooltip says it before the click (there is no Undo for
+  // Remove: a removed job has ended and the helper has no action that brings it back).
+  const CONTROL_HINTS = { forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
+    remove: "activity.tab.control.remove.hint" };
 
   /** What one control does when clicked: a window run's message, or the helper job op. */
   function act(item, control, ctx) {
@@ -133,21 +145,19 @@
     let controlsKey = null;
     let goneKey = null;
     let goneFold = null;
-    let goneSlot = null;
+    let slot = null;
+    /** The row's own slot, made once: a refused control or a failed log open is answered in this row. */
+    function ensureSlot(id) {
+      if (slot) { return; }
+      slot = kit.runSlot("row:" + id);
+      node.appendChild(slot);
+    }
     // Selecting a row shows its log beside the list; clicking it again goes back to the running row's.
     kit.listen(pick, "click", "activity makeRow: pick click", function () {
       if (item) { ctx.op("select", { id: item.id }); }
     });
-    /**
-     * "Log removed or moved" with the logs that remain, in the row. The run slot is kept (once made) so a click that
-     * still finds nothing says why in this row (the frame places the line in the slot named by the row's id).
-     */
+    /** "Log removed or moved" with the logs that remain, in the row. */
     function drawGone(next) {
-      if (!goneSlot) {
-        // One slot per row, always present: an open that fails after a race is answered here, never at the top.
-        goneSlot = kit.runSlot("row:" + next.id);
-        node.appendChild(goneSlot);
-      }
       gone.hidden = !next.logGone;
       if (!next.logGone) { goneKey = null; return; }
       const left = Array.isArray(next.logsLeft) ? next.logsLeft : [];
@@ -196,6 +206,7 @@
         kit.statusFrame(note, next.note && next.noteLevel === "attention" ? "attention" : null);
         pick.setAttribute("aria-pressed", next.id === selectedId ? "true" : "false");
         node.classList.toggle("is-selected", next.id === selectedId);
+        ensureSlot(next.id);
         drawGone(next);
         failedFix.hidden = !(next.state === "failed" && !next.logGone && next.actions.indexOf("openLog") < 0);
         const key = next.actions.join(",");
@@ -206,10 +217,12 @@
             // Pause and Stop look pressed at once (7.9); the next state ends it.
             // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
             // tooltip says beforehand what it ends and what happens to the text in flight.
-            return kit.button({ label: controlLabel(control), kind: "secondary", icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog",
+            // Run Now is the row's one go button, so it alone is primary.
+            return kit.button({ label: controlLabel(control), kind: control === "runNow" ? "primary" : "secondary",
+              icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog",
               // Open Log on a row gets its Copy Path twin (the run's log path); the row's other controls do not.
               copyPath: control === "openLog",
-              title: control === "forceStop" ? t("activity.tab.control.forceStop.hint") : undefined,
+              title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : undefined,
               onClick: function () { act(item, control, ctx); } });
           }));
         }
@@ -394,7 +407,54 @@
               el("span", { class: "activity-label", text: r.label }),
               r.project ? el("span", { class: "kit-muted", text: r.project }) : null
             ]),
-            r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null
+            r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null,
+            // A process that writes a log offers it with the same button and Copy Path as a job row.
+            r.logRef ? el("div", { class: "kit-actions activity-actions" }, [kit.button({ label: controlLabel("openLog"),
+              kind: "secondary", icon: CONTROL_ICONS.openLog, busyOnClick: false, copyPath: true,
+              onClick: function () { ctx.openRef(r.logRef); } })]) : null
+          ]);
+        }));
+      }
+    };
+  }
+
+  /**
+   * "Logs and settings files": where the logs and the all-projects settings files are, shown whether or not anything
+   * runs. Each path is the button that opens it (a folder, or a file not made yet, shows the folder in the file
+   * manager), with Copy Path beside it. A missing one says "Not made yet." as plain information.
+   */
+  function filesSection(ctx) {
+    const list = el("ul", { class: "kit-rows activity-rows" });
+    const note = el("p", { class: "kit-muted activity-empty", role: "status" });
+    const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title.files") },
+      [el("h3", { class: "activity-title", text: t("activity.tab.title.files") }), list, note]);
+    let shown = null;
+    /** The opener of one row: an existing file opens by its token; anything else goes through the tab's ops. */
+    function opener(row) {
+      const file = !!row.ref;
+      return kit.button({ label: row.path, kind: "secondary", icon: file ? "go-to-file" : "folder-opened", busyOnClick: false,
+        title: file ? t("activity.tab.files.open_file") : t("activity.tab.files.open_folder"),
+        ariaLabel: t("activity.tab.files." + row.what),
+        copyPath: file ? true : function () { ctx.op("fileCopy", { id: row.id }); },
+        onClick: function () { if (file) { ctx.openRef(row.ref); } else { ctx.op("fileReveal", { id: row.id }); } } });
+    }
+    return {
+      node: node,
+      update: function (files) {
+        // A host that cannot say where the files are sends no rows: no empty heading.
+        node.hidden = !files || !files.rows.length;
+        note.textContent = files && files.note ? t("activity.tab.files.note." + files.note) : "";
+        note.hidden = !note.textContent;
+        // Rows are rebuilt only when a path or its presence changes, so a button under the pointer stays.
+        const key = JSON.stringify(files && files.rows);
+        if (key === shown) { return; }
+        shown = key;
+        list.replaceChildren();
+        kit.append(list, (files ? files.rows : []).map(function (row) {
+          return el("li", { class: "kit-row activity-file" }, [
+            el("span", { class: "activity-label", text: t("activity.tab.files." + row.what) }),
+            row.exists ? null : el("span", { class: "kit-muted", text: t("activity.tab.files.not_made") }),
+            row.path ? opener(row) : null
           ]);
         }));
       }
@@ -443,10 +503,11 @@
         [parts.logTitle, parts.logActions, parts.logCut, text]);
       parts.log.hidden = true;
       parts.others = othersSection(ctx);
+      parts.files = filesSection(ctx);
       // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
       // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
+        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
@@ -464,6 +525,7 @@
       parts.moreFold.node.hidden = !more;
       if (more) { parts.moreFold.update({ count: more, countLabel: kit.tp("activity.tab.finished_more.count", more) }); }
       parts.others.update(state.others || null);
+      parts.files.update(state.files || null);
       drawLog(state.log, ctx);
       schedule(!!(state.log && state.log.live), ctx);
       // Any button that showed busy for a click is answered by this state (7.9).

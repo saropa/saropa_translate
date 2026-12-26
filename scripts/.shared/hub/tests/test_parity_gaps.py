@@ -274,6 +274,10 @@ class OrphanGateTests(_Temp):
         class Index:
             """Stand-in for the git index."""
 
+            def committed(self, rel):
+                """No last commit: every text is judged."""
+                return None
+
             def staged(self):
                 """Staged paths."""
                 return set(staged or ())
@@ -329,6 +333,10 @@ class DuplicateGateTests(_Temp):
         """Run the gate; *staged* maps paths to index bytes (git is faked)."""
         class Index:
             """Stand-in for the git index."""
+
+            def committed(self, rel):
+                """No last commit: every text is judged."""
+                return None
 
             def staged(self):
                 """Staged paths."""
@@ -387,6 +395,10 @@ class DuplicateGateTests(_Temp):
 
         class Index:
             """The second registry was never added to git."""
+
+            def committed(self, rel):
+                """No last commit: every text is judged."""
+                return None
 
             def staged(self):
                 """Nothing from the registry resource's sources is staged."""

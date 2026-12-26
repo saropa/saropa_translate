@@ -247,7 +247,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Regional English and (WS27) the regional versions of other languages: one tick per language sends
   // variants --locale for the ticked ones; the regional fixes send --remake-adapted and --adopt-unknown for one
   // version, and Adapt with the Model --adapt with --language per language whose adapt switch is on.
-  control("variants", "translate", { flags: [{ flag: "--adapt", by: "screens/tabs/translateVarieties.ts" },
+  // --auto is sent by services/rulesAuto.ts, which writes the rule-made versions by itself.
+  control("variants", "translate", { flags: [{ flag: "--auto", by: "services/rulesAuto.ts" },
+    { flag: "--adapt", by: "screens/tabs/translateVarieties.ts" },
     { flag: "--language", by: "screens/tabs/translateVarieties.ts" }, { flag: "--remake-adapted", by: "screens/tabs/translateVarieties.ts" },
     { flag: "--adopt-unknown", by: "screens/tabs/translateVarieties.ts" }] }),
   // WS27 Design 8a: the Regional differences card fills itself from the tab's check; Show more reads the next page.

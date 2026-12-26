@@ -234,7 +234,8 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
          only: Callable[[adapter_base.ResourceRef, list[adapter_base.ResourceRef]], bool] | None = None,
          missing: list[Missing] | None = None,
          duplicates: list[Duplicate] | None = None,
-         orphans: list[Orphan] | None = None) -> list[Item]:
+         orphans: list[Orphan] | None = None,
+         before: Reader | None = None) -> list[Item]:
     """Hard findings over the project's configured catalogs.
 
     *reader* supplies file bytes (default: the working tree); the files are
@@ -245,7 +246,10 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
     *duplicates* is a list, repeated symbolic keys are appended to it; with
     *only*, just those of a bundle whose English is selected. When
     *orphans* is a list, keys of the selected locale files that no English
-    source has are appended to it. Raises
+    source has are appended to it. *before* reads the files as the last
+    commit holds them: a text whose value and English are both unchanged
+    from there is not judged, so a commit is stopped only for what it
+    changes, never for older problems in a file it happens to touch. Raises
     GateError when no file was checked or a file is unreadable.
     """
     root = Path(project.root)
@@ -267,7 +271,9 @@ def scan(project: ProjectRef, *, reader: Reader | None = None,
                 # Selection (staged files) and the English refs themselves are skipped.
                 if ref.is_source or (only is not None and not only(ref, sources)):
                     continue
-                items += _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad, missing)
+                committed = _committed(adapter, ref, sources, before, view) if before is not None else {}
+                items += _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad, missing,
+                                   committed)
                 checked += 1
         # Inside the view's lifetime: the sources are read through it too.
         if duplicates is not None:
@@ -396,8 +402,40 @@ def _disk(root: Path, rel: str) -> bytes | None:
     return safe_read.read_bytes(path, "baseline._disk") if path.is_file() else None
 
 
+def _committed(adapter, ref, sources, before: Reader, view: Path) -> dict[tuple[str, str], tuple[str, str]]:
+    """``(source path, key) -> (English, value)`` of one locale file as the last commit holds it.
+
+    Why: the commit check judged every value of a staged file, so one new or
+    corrected string was stopped by older broken texts beside it that the
+    commit never touched. Anything that cannot be read from the last commit (a
+    new file, no commit yet, a damaged old file) is left out, so its texts are
+    judged: unsure never passes a text unseen.
+    """
+    # A folder of its own, so the old bytes never overwrite the staged ones the gate judges.
+    old = view / ".committed"
+    for rel in [ref.path] + [s.path for s in sources]:
+        data = before(rel)
+        if data is None:
+            return {}
+        dest = old / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    out: dict[tuple[str, str], tuple[str, str]] = {}
+    for source in sources:
+        try:
+            entries = adapter.read(old, ref, source)
+        except adapter_base.AdapterError:
+            # The last commit's file was damaged: nothing of it counts as already seen.
+            return {}
+        for entry in entries:
+            # A key the old file lacked has no old value to compare with.
+            if entry.value is not None:
+                out[(source.path, entry.key)] = (entry.english, entry.value)
+    return out
+
+
 def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_bad,
-              missing: list[Missing] | None) -> list[Item]:
+              missing: list[Missing] | None, committed: dict | None = None) -> list[Item]:
     """Hard findings of one locale file, read through the temporary view."""
     for rel in [ref.path] + [s.path for s in sources]:
         data = read(rel)
@@ -422,6 +460,10 @@ def _scan_ref(project, res, adapter, ref, sources, read, view, protected, known_
             if entry.value is None:
                 if missing is not None and not project.config.english_only_ok(res.name, entry.key, ref.locale):
                     missing.append(Missing(ref.path, entry.key, ref.locale))
+                continue
+            # Same text for the same English as in the last commit: this commit did not cause its problems. Also
+            # skips validating it, so a commit of a few strings no longer validates a whole catalog.
+            if committed and committed.get((source.path, entry.key)) == (entry.english, entry.value):
                 continue
             sid = StringId(ref.path, entry.key, ref.locale)
             ctx = validate_context(project, res, entry, ref.locale, known_bad.values_for(sid))

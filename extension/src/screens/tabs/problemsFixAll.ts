@@ -17,7 +17,7 @@
  * No vscode import: tested without VS Code.
  */
 import { RunState } from "../protocol";
-import { UndoLine, offerUndo, standingOffer, undoLine } from "../undo";
+import { UndoLine, applyStandingUndo, offerUndo, setAsideUndo, standingOffer, undoLine } from "../undo";
 import { RunOutcome } from "../runService";
 import { TabContext, TabRunRequest } from "../tab";
 import { stepped, stopSteps } from "../steps";
@@ -74,6 +74,8 @@ interface Flow {
   /** Texts in the briefs, and after Check Result how many of them the AI tool fixed. */
   briefTexts: number;
   aiFixed: number | null;
+  /** The model run that was paused, so its resumed part joins the step's Undo; null while none waits. */
+  paused: { id: string; card: string; project: string; locales: string[] | "all"; putBack: (() => void) | null } | null;
   /** The run under way, for Stop; and whether Stop was pressed. */
   runId: string | null;
   stopAsked: boolean;
@@ -212,6 +214,11 @@ export function fixEverythingView(ctx: TabContext, rows: readonly RowView[], cut
 function watched(ctx: TabContext, f: Flow): TabContext {
   const base = stepped(ctx);
   const onState = (state: Readonly<RunState>): void => {
+    // A paused model run that was resumed, after the flow ended: only its Undo is kept up to date.
+    if (f.paused && f.paused.id === state.id) {
+      resumed(base, f, state);
+      return;
+    }
     f.runId = state.id;
     // Counts belong to the two model steps only; they are one total over both (texts sent, then texts planned).
     const redoing = f.model === "running";
@@ -251,6 +258,23 @@ function watched(ctx: TabContext, f: Flow): TabContext {
     }
   } });
   return derived;
+}
+
+/**
+ * The resumed part of a paused model run. While it writes, the step's Undo is taken off the card (restoring under a
+ * running write would be undone by it); when it ends, or pauses again, the offer covers every backup run so far.
+ */
+function resumed(ctx: TabContext, f: Flow, state: Readonly<RunState>): void {
+  const paused = f.paused!;
+  if (state.phase === "running") {
+    paused.putBack ??= setAsideUndo(ctx, paused.card);
+  } else {
+    paused.putBack?.();
+    paused.putBack = null;
+    f.parts = [...(state.parts ?? [])];
+    keepUndo(ctx, f, paused.project, paused.card, paused.locales);
+  }
+  ctx.refresh();
 }
 
 /** A line of the flow, with no path or button unless given. */
@@ -304,7 +328,7 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
     return;
   }
   const f: Flow = { rules: "waiting", model: "waiting", translate: "waiting", brief: "waiting", check: "waiting",
-    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0, uncounted: false,
+    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0, uncounted: false, paused: null,
     parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [], combined: "", broke: false, notes: [] };
   (ctx.memory as Memory).fixEverything = f;
   // The last flow's Undo lines stay: they are its only way back, and a new write joins them (keepUndo).
@@ -523,7 +547,15 @@ async function redoStep(ctx: TabContext, f: Flow, project: string, texts: RowVie
     keepUndo(ctx, f, project, UNDO_REDO, locales);
   }
   f.progress = null;
+  pausedRun(f, outcome, UNDO_REDO, project, locales);
   return modelEnded(ctx, f, "model", outcome);
+}
+
+/** Remember a paused model run, so what its resumed part writes joins the step's Undo (resumed). */
+function pausedRun(f: Flow, outcome: RunOutcome, card: string, project: string, locales: string[] | "all"): void {
+  if (outcome.reason === "paused" && outcome.runId) {
+    f.paused = { id: outcome.runId, card, project, locales, putBack: null };
+  }
 }
 
 /** How a model run ended, on its step. False when the person stopped or paused it. */
@@ -577,7 +609,8 @@ async function translateStep(ctx: TabContext, f: Flow, project: string): Promise
       const before: number = plan.ready;
       const outcome: RunOutcome = await ctx.run({ label: ctx.t("Translating {count} texts", { count: before }), script: "translate",
         args: runArgs(project, [], { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: "all", log: "always" });
-      const ended = modelEnded(ctx, f, "translate", outcome);
+      pausedRun(f, outcome, UNDO_RUN, project, "all");
+    const ended = modelEnded(ctx, f, "translate", outcome);
       // What is left after this run, as the tool counts it; also after a stop or failure, so "translated" is true.
       const next = ended ? await planRun(ctx, f, project) : null;
       if (next) {
@@ -741,3 +774,19 @@ export const fixAllFiles = {
   writeTemp: (body: string): string => handoverHooks.writeTemp(body),
   removeTemp: (file: string): void => handoverHooks.removeTemp(file),
 };
+
+/**
+ * Step 1's Undo also takes back what the model wrote after it, newest first. Without this the removal of unused texts
+ * could not be undone at all: its Undo restores whole files, which the later translations had changed. False when a
+ * part did not go back; its card line says why.
+ */
+export async function takeBackModelSteps(ctx: TabContext): Promise<boolean> {
+  // The translation run wrote last, so it goes back first. One action: Stop on one starts no further one.
+  ctx = stepped(ctx);
+  return await applyStandingUndo(ctx, UNDO_RUN) && await applyStandingUndo(ctx, UNDO_REDO);
+}
+
+/** True while a model step's Undo still stands, so step 1's Undo line says what it takes back with it. */
+export function modelUndoStands(ctx: TabContext): boolean {
+  return !!(standingOffer(ctx, UNDO_RUN) || standingOffer(ctx, UNDO_REDO));
+}

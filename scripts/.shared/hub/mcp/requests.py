@@ -177,8 +177,17 @@ def _finish(root: Path, record: Mapping, source: Path, state: str, **extra: obje
 QueueJob = Callable[[dict, "str | None"], str]
 
 
+def settle(root: Path, request_id: str, state: str, **extra: object) -> None:
+    """Record how a queued change ended on its result file, so the agent's status call can say so."""
+    path = folder(root) / RESULTS / f"{_check_id(request_id)}.json"
+    record = _read(path)
+    # No result file: nothing asks about this request any more.
+    if record is not None:
+        _write(path, {**record, "state": state, "decided_at": _stamp(), **extra})
+
+
 def ingest(root: Path, queue_job: QueueJob, now: _dt.datetime) -> list[dict]:
-    """Queue every job request in the inbox (the daemon calls this each poll); returns the results.
+    """Queue every request in the inbox (the daemon calls this each poll); returns the results.
 
     The access level is read again here, for the job's own project, so a
     request made just before the user lowered the level is refused.
@@ -192,7 +201,7 @@ def ingest(root: Path, queue_job: QueueJob, now: _dt.datetime) -> list[dict]:
     for path in sorted(base.glob("a-*.json")):
         record = _read(path)
         # A damaged or foreign file is set aside with a reason, never guessed at.
-        if record is None or record.get("schema") != SCHEMA or record.get("tool") != JOB_TOOL:
+        if record is None or record.get("schema") != SCHEMA or record.get("tool") not in ACT_TOOLS:
             bad = {"request_id": path.stem, "tool": None, "project": None}
             results.append(_finish(root, bad, path, REFUSED, problems=["request file is damaged"]))
             continue
@@ -209,9 +218,13 @@ def ingest(root: Path, queue_job: QueueJob, now: _dt.datetime) -> list[dict]:
                                     agent_env=list(record.get("agent_env") or []))
         limits, window = job_limits(args, level)
         try:
-            job = schema.new_job(owner, str(project), list(args.get("locales") or []), now,
-                                 levels=list(args.get("levels") or ["missing"]), keys=list(args.get("keys") or []),
-                                 window=window, limits=limits, agent_level=level.effective)
+            if record["tool"] == JOB_TOOL:
+                job = schema.new_job(owner, str(project), list(args.get("locales") or []), now,
+                                     levels=list(args.get("levels") or ["missing"]),
+                                     keys=list(args.get("keys") or []), window=window, limits=limits,
+                                     agent_level=level.effective)
+            else:
+                job = _change_job(root, record, owner, level.effective, now)
             job_id = queue_job(job, level.effective)
         except schema.JobRefused as exc:
             results.append(_finish(root, record, path, REFUSED, problems=list(exc.problems)))
@@ -221,6 +234,22 @@ def ingest(root: Path, queue_job: QueueJob, now: _dt.datetime) -> list[dict]:
             continue
         results.append(_finish(root, record, path, QUEUED, job_id=job_id))
     return results
+
+
+def _change_job(root: Path, record: Mapping, owner: Mapping, agent_level: str, now: _dt.datetime) -> dict:
+    """The job of an agent's write: ``mcp --carry-out`` with the agent's own consent.
+
+    An agent consent gives the child neither the click confirmation nor the model go-ahead; the command checks
+    the project's access level again when it runs.
+    """
+    from daemon import job_inputs, schema  # noqa: PLC0415
+    from hub.mcp import tools  # noqa: PLC0415 - loaded on use
+    project = str(record.get("project"))
+    args = ["mcp", "--carry-out", job_inputs.write(root, dict(record)), "--settings-dir", str(root)]
+    return schema.new_child_job(owner, schema.KIND_CHANGE, {"script": "translate", "args": args}, now,
+                                project=project, label=tools.queued_label(record["tool"], project),
+                                consent=schema.consent_record(schema.CONSENT_AGENT, schema.AGENT_SURFACE, now),
+                                agent_level=agent_level)
 
 
 def job_limits(args: Mapping, level) -> tuple[dict, str]:

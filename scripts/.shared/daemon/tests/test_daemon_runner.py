@@ -26,6 +26,7 @@ import unittest  # noqa: E402
 from daemon import api, runner, schema, service  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
 from daemon import journal as jn  # noqa: E402
+from daemon import locks  # noqa: E402
 from daemon import queue as q  # noqa: E402
 from daemon import status as st  # noqa: E402
 
@@ -60,6 +61,18 @@ class FakeProcess:
             if self.polls < 0:
                 self.returncode = self.code
         return self.returncode
+
+
+class FreeMutex:
+    """A GPU mutex nobody else holds (test_daemon_gpu_holder's stand-in imports this file, so it cannot be used)."""
+
+    def wait(self, _timeout_ms):
+        """Always taken at once."""
+        return "acquired"
+
+    def release(self):
+        """Released."""
+        return True
 
 
 class Rig:
@@ -339,7 +352,10 @@ class ServiceTests(unittest.TestCase):
 
     def daemon(self):
         """A helper over the temp hub folder whose child runner spawns the fake process."""
-        svc = service.Service(self.root, clock=self.clock)
+        # Fix: without a stand-in the helper takes the real machine-wide GPU mutex, so a real model job running on
+        # this PC left these tests' translate jobs "queued".
+        svc = service.Service(self.root, clock=self.clock,
+                              gpu_lock=locks.GpuLock(FreeMutex(), service.daemon_folder(self.root)))
 
         def spawn(argv, _env, _cwd):
             self.spawned.append(argv)

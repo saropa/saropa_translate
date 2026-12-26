@@ -222,7 +222,8 @@ def _sort_and_cut(rows: list[dict], locale: str | None = None) -> tuple[list[dic
     return kept, len(kept) < len(rows)
 
 
-def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str]) -> list[dict]:
+def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str],
+               made_by: dict[str, str] | None = None) -> list[dict]:
     """One row per target language, in project order, with the five parts adding up to ``total``."""
     rows: dict[str, dict] = {}
     for pair in catalogs.pairs:
@@ -233,14 +234,17 @@ def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str]) -> l
         soft = {f["key"] for f in r["findings"] + r["old_findings"]} - hard - fallback
         row = rows.setdefault(pair.locale, {"locale": pair.locale, "name": names.get(pair.locale, pair.locale),
                                             "total": 0, "clean": 0, "warnings": 0, "broken": 0, "missing": 0,
-                                            "english_fallback": 0, "clean_pct": None})
+                                            "english_fallback": 0, "clean_pct": None, "rules_pending": 0,
+                                            "made_by": (made_by or {}).get(pair.locale)})
         row["total"] += r["texts"]
         row["broken"] += len(hard)
         row["warnings"] += len(soft)
         row["missing"] += len(r["missing"])
         row["english_fallback"] += len(fallback) + r["english_only"]
+        row["rules_pending"] += r.get("rules_pending", 0)
     for row in rows.values():
-        parts = row["broken"] + row["warnings"] + row["missing"] + row["english_fallback"]
+        # Texts the rules still owe are not complete yet, though they are no work for a model.
+        parts = row["broken"] + row["warnings"] + row["missing"] + row["english_fallback"] + row["rules_pending"]
         # Clamped: a damaged count must never print a negative clean figure.
         row["clean"] = max(0, row["total"] - parts)
         row["clean_pct"] = floor_share(row["clean"], row["total"])
@@ -354,7 +358,8 @@ def fingerprint(rows: list[dict], unused: list[dict], languages: list[dict]) -> 
 
 
 def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, str], baseline: frozenset,
-         where: dict, unused: list[dict] | None, incremental: bool, rows_locale: str | None = None) -> tuple[list[dict], int | None]:
+         where: dict, unused: list[dict] | None, incremental: bool, rows_locale: str | None = None,
+         made_by: dict[str, str] | None = None) -> tuple[list[dict], int | None]:
     """Fill an ``ok`` document from the judged files; returns all rows (uncut) and the unused count.
 
     *unused* is None when the unused scan could not run: the count is then
@@ -363,7 +368,7 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     rows = _rows(catalogs, baseline, where)
     # Built up from code by an ID: shown, never counted or offered for removal (ruling R31).
     unused_count = None if unused is None else sum(1 for u in unused if not u["dynamic"])
-    languages = _languages(catalogs, order, names)
+    languages = _languages(catalogs, order, names, made_by)
     _add_reasons(languages, rows)
     kept, truncated = _sort_and_cut(list(rows), rows_locale)
     doc["source"]["files"] = catalogs.sources

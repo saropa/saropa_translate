@@ -76,6 +76,8 @@ CODES: tuple[str, ...] = (
     # A run added new languages to the project's own language lists before translating (hub.write.locale_register):
     # one notice per pass with the languages, the files and the ONE backup run Undo restores.
     "locales_registered",
+    # After a run, the rules wrote the variant files (hub.cli.run.rules_after): the count and the backup run Undo restores.
+    "rules_written",
     # A run or its count skipped languages whose translation file cannot be read, and did the rest
     # (hub.cli.run._report_skipped_languages). A notice of a run that ended well: it names the languages and why.
     "languages_skipped",
