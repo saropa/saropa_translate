@@ -61,7 +61,7 @@ describe("Fix All", () => {
     await withFiles(async () => {
       const r = allRig();
       r.state();
-      await r.clickOneClick("fixEverything");
+      await r.clickOneClick("everything");
       const verbs = r.runs.map((x) => verb(x.args)).filter((v) => v !== "catalog_check" && v !== "after_run");
       assert.deepEqual(verbs, ["repair", "redo run", "handover make"]);
       // The click allows the model run and nothing else.
@@ -77,7 +77,7 @@ describe("Fix All", () => {
   it("does nothing without the click: a plain confirm of the op never starts a run", async () => {
     const r = allRig();
     r.state();
-    await controller.confirm!("tok:fixEverything", r.ctx);
+    await controller.confirm!("tok:everything", r.ctx);
     assert.equal(r.runs.length, 0);
   });
 
@@ -85,7 +85,7 @@ describe("Fix All", () => {
     await withFiles(async () => {
       const r = allRig({ "redo run": () => ({ ok: false, reason: "cancel" }) });
       r.state();
-      await r.clickOneClick("fixEverything");
+      await r.clickOneClick("everything");
       assert.ok(!r.runs.some((x) => verb(x.args) === "handover make"));
       const flow = r.state().everything!.flow!;
       assert.deepEqual([flow.stage, flow.model, flow.brief], ["halted", "stopped", "waiting"]);
@@ -96,7 +96,7 @@ describe("Fix All", () => {
     await withFiles(async () => {
       const r = allRig({ "redo run": () => ({ ok: false, code: 1, summary: "Ollama is not running." }) });
       r.state();
-      await r.clickOneClick("fixEverything");
+      await r.clickOneClick("everything");
       const flow = r.state().everything!.flow!;
       assert.deepEqual([flow.model, flow.brief], ["failed", "done"]);
       assert.match(flow.notes[0].text, /^The model run failed\. Ollama is not running\..*press Fix All\.$/);
@@ -147,7 +147,7 @@ describe("Fix All", () => {
         return { json: fixture("repair-apply.ok.json") };
       } });
       r.state();
-      await r.clickOneClick("fixEverything");
+      await r.clickOneClick("everything");
       await asked;
       assert.equal(runsAfterAsk, runsAtAsk, "the refused click started nothing");
     });
