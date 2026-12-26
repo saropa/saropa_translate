@@ -5,6 +5,9 @@
  * Commit (moved here from Check > Reports). The view model is built by extension/src/screens/tabs/finish.ts
  * (FinishView; the commit check's part by commitCheck.ts).
  *
+ * Each group is a collapsible section (kit.fold): Commit (first, always open: its button and the automatic commit's
+ * setting stay in view) and sections needing action start open, the others closed; a
+ * choice the person made is kept across redraws.
  * Each part has its own slot and is redrawn only when its own data changes, so the commit message being typed
  * and the focused button survive a redraw. Every warning carries its fix in the same card (style guide 7.11).
  */
@@ -37,6 +40,71 @@
   /** A card with its title; the slots inside it are drawn separately. */
   function card(title, children) {
     return el("section", { class: "finish-card", "aria-label": title }, [el("h3", { class: "finish-title", text: title }), children]);
+  }
+
+  // Sections that opened by themselves because they needed action. Kept for the life of the tab so a redraw after the
+  // action succeeded does not close the section on its own result. A click on a header still wins (kit.fold remembers it).
+  let opened = {};
+
+  /**
+   * One group of the tab as a collapsible section (kit.fold), so the page is not one long flat list. The header shows
+   * a count or a short state while closed. spec: {count, countLabel, fact (the state words when nothing is counted),
+   * open (the section needs action), asking (an open question, which must not sit in a closed section), fixes (its
+   * warnings with their buttons, shown on the closed header, style guide 7.22), level, word, note, class, children}.
+   */
+  function section(id, title, spec) {
+    let part = null;
+    const fixes = (spec.fixes || []).map(function (f) {
+      if (!f.onClick) { return f; }
+      // A fix pressed on a closed header opens the section, so its progress and result are seen.
+      return Object.assign({}, f, { onClick: function (event) { part.node.saropaSection.open(); f.onClick(event); } });
+    });
+    // The header carries the warnings only while closed; open, the same lines are inside and would be drawn twice.
+    const headerFixes = function (open) { part.update({ fixes: open ? [] : fixes }); };
+    const need = Boolean(spec.open || spec.asking || fixes.length);
+    if (need) { opened[id] = true; }
+    const level = spec.level !== undefined ? spec.level : fixes.length ? "attention" : null;
+    part = kit.fold({ id: id, title: title, class: kit.names("finish-card", spec.class), count: spec.count, countLabel: spec.countLabel,
+      fact: spec.fact, level: level, word: spec.word, note: spec.note, open: need || Boolean(opened[id]),
+      onToggle: headerFixes, children: spec.children });
+    // A question waits for an answer, so it opens the section even over an earlier choice to close it.
+    if (spec.asking) { part.reveal(); }
+    headerFixes(part.isOpen());
+    return part.node;
+  }
+
+  /** The closed header's Allow Changes: the same act as the approval line's button, or null when nothing is blocked. */
+  function allowFix(text, sw, onAllow, ctx) {
+    // Already allowed: the approval line draws nothing either.
+    if (sw && sw.allowed) { return null; }
+    return { text: text, label: t("kit.approval.button"), disabled: Boolean(sw && sw.busy), onClick: function (event) {
+      // As in kit's Allow Changes: a scripted click never widens what may be written.
+      if (event && event.isTrusted === false) { return; }
+      if (sw) { ctx.confirm(sw.token); } else { onAllow(); }
+    } };
+  }
+
+  /** The header form of a change's failed or refused result (commit, merge, publish check); null when it worked. */
+  function checkNoteFix(n, failedKey, ctx) {
+    if (!n || ["installed", "removed", "repaired"].indexOf(n.code) >= 0) { return null; }
+    const refused = n.code === "refused";
+    const fix = refused ? t("finish.guard.refused_fix") : t(n.logRef ? "finish.guard.failed_log_fix" : "finish.guard.failed_fix");
+    const out = { text: (n.text || t(failedKey)) + " " + fix };
+    // A refusal is read again; a failure with a log opens it; otherwise the sentence says to try again.
+    if (refused) {
+      out.label = t("finish.guard.recheck");
+      out.onClick = function () { ctx.op("recheckReports"); };
+    } else if (n.logRef) {
+      out.label = t("kit.run.open_log");
+      out.onClick = function () { ctx.openRef(n.logRef); };
+    }
+    return out;
+  }
+
+  /** A header fix that reads the checks again, for a refusal cleared at its cause. */
+  function recheckFix(reason, ctx) {
+    return { text: reason + " " + t("finish.guard.refused_fix"), label: t("finish.guard.recheck"),
+      onClick: function () { ctx.op("recheckReports"); } };
   }
 
   /** One status line: a plain icon and word, the sentence, and the button that clears it (style guide 7.11). */
@@ -299,8 +367,11 @@
     return null;
   }
 
-  /** The files card: headline, the message, Commit, the automatic commit's state, the result and both lists. */
-  function filesCard(state, ctx) {
+  /**
+   * The Commit section (message, Commit, the automatic commit's state, the result) and the Changed Files section
+   * (headline and both lists). Commit comes first: under a long file list it was out of view.
+   */
+  function filesCard(state, ctx, stale) {
     const ticked = tickedPaths(state);
     const n = state.files.length;
     const head = filesHead(state, ctx);
@@ -323,19 +394,74 @@
     // Fix: with nothing to commit, a lone Open Source Control button sat under "No translation files to commit"
     // with nothing to say why. It is drawn only beside files that can be committed.
     const actions = n || ticked.length ? el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]) : null;
-    // Commit sits above the lists, with the automatic commit beside it: below 16 files neither was in view.
-    return [
-      head,
-      n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
-      n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
-      actions,
-      runningLine(state, ctx),
-      own ? noteLine(noteLevel(n2.code), noteWords(n2), noteFix(n2, state, ctx)) : null,
-      own && n2.code === "commit_failed" ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null,
-      autoStatus(state, ctx),
-      n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
-      history
-    ];
+    // Changed Files. The header counts the files; where the list is not known it says so instead of a false 0.
+    const p = state.patterns;
+    const unread = p === "failed" || p === "unreadable";
+    const unknown = !n && (unread || p === "reading" || p === "none" || state.writing || state.rereading);
+    const fileFixes = [];
+    // A failed recheck keeps the last good lists, and its warning is this section's.
+    if (state.lastGood) {
+      fileFixes.push({ text: ((state.error && state.error.line) || t("finish.failed.line")) + " " + t("finish.failed.fix"),
+        label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } });
+    }
+    if (unread) {
+      const e = state.patternsError || {};
+      const s = state.settingsFile || { name: null, copyDamaged: false };
+      fileFixes.push({ text: (e.line || t("finish.patterns.failed")) + " " + (p === "unreadable" ? repairLine(s) : t("finish.patterns.failed_fix")),
+        label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } });
+    }
+    const files = section("finish.files", t("finish.files.title"), {
+      count: unknown ? undefined : n, countLabel: tp("finish.files.headline", n),
+      fact: unknown ? t(p === "none" ? "finish.section.not_set_up" : "finish.section.not_read") : undefined,
+      // Files waiting, or no file pattern to choose from, is something for the person to do.
+      open: n > 0 || p === "none" || Boolean(state.writing), fixes: fileFixes,
+      children: [stale, head,
+        n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
+        history] });
+    // Commit: always drawn and open, so the Commit button and the automatic commit's setting are never hidden.
+    const a = state.auto;
+    const committing = Boolean(state.committingSince) || state.busy === "commit";
+    const busy = Boolean(state.busy);
+    // The closed header's buttons mirror the lines inside; Commit Again needs ticked files and a branch.
+    const again = ticked.length && state.branch ? { label: t("finish.commit.again"), disabled: busy,
+      onClick: function () { ctx.op("commit", { message: message ? message.value : state.message, paths: ticked }); } } : null;
+    const unlock = { label: t("finish.lock.remove"), disabled: busy, onClick: function () { ctx.op("removeLock"); } };
+    const commitFixes = [];
+    // While a commit is under way the last failure is being retried, so it is not repeated on the header.
+    const autoFailed = Boolean(a && a.failed) && !committing;
+    if (autoFailed && a.failedLock) {
+      commitFixes.push(Object.assign({ text: t("finish.auto.locked", { file: a.failedLock }) }, unlock));
+    } else if (autoFailed && a.failedSlow) {
+      commitFixes.push(Object.assign({ text: t("finish.auto.slow") }, again));
+    } else if (autoFailed && a.failedStep) {
+      commitFixes.push({ text: t("finish.auto.step_failed", { message: a.failed }), label: t("finish.auto.open_steps"),
+        onClick: function () { ctx.op("openLanguages"); } });
+    } else if (autoFailed) {
+      commitFixes.push({ text: t("finish.auto.failed", { message: a.failed }) + " " + t("finish.auto.failed_fix") });
+    }
+    const failedCommit = own && n2.code === "commit_failed";
+    // A refused commit says what to do; a changed list or a diff that did not open says it in its own sentence.
+    if (own && noteLevel(n2.code) === "attention") {
+      commitFixes.push(Object.assign({ text: noteWords(n2) + (failedCommit ? " " + t("finish.note.commit_failed_fix") : "") },
+        n2.code === "commit_locked" ? unlock : n2.code === "commit_slow" ? again : null));
+    }
+    const refused = autoFailed || failedCommit || Boolean(own && (n2.code === "commit_slow" || n2.code === "commit_locked"));
+    // With nothing to commit the header says the last result, else whether the automatic commit is on.
+    const fact = committing ? t("finish.commit.busy") : refused ? t("finish.section.refused")
+      : n || ticked.length ? tp("finish.section.ticked", ticked.length)
+      : own && n2.code === "committed" ? t("finish.note.committed")
+      : t(state.settings.commitAfterReview ? "finish.section.auto_on" : "finish.section.auto_off");
+    return [section("finish.commit", t("finish.commit.title"), {
+      fact: fact, open: true, fixes: commitFixes,
+      children: [
+        n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
+        n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
+        actions,
+        runningLine(state, ctx),
+        own ? noteLine(noteLevel(n2.code), noteWords(n2), noteFix(n2, state, ctx)) : null,
+        failedCommit ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null,
+        autoStatus(state, ctx)
+      ] }), files];
   }
 
   /** The last commit and Push: Undo Commit until pushed, Push to {remote}/{branch}, a failed push with Push Again. */
@@ -367,7 +493,22 @@
     const redundant = l && (l.pushed ? own && n.code === "pushed" : Boolean(p && p.ahead));
     const where = l && !redundant ? t(l.pushed ? "finish.last.pushed" : "finish.last.not_pushed") : null;
     // Without a commit of this tool the card is only about pushing, so it is not titled "Last commit".
-    return card(t(!l && p ? "finish.push.title" : "finish.last.title"), [
+    // The closed header's warnings, each with the same button as the line inside.
+    const toScm = { label: t("finish.scm"), onClick: function () { ctx.command("workbench.view.scm"); } };
+    const toPush = p && p.target ? { label: t("finish.push.again"), disabled: busy, onClick: function () { ctx.op("push"); } } : toScm;
+    const fixes = [];
+    if (pushFailed) { fixes.push(Object.assign({ text: t("finish.push.failed", { message: l.pushError }) }, toPush)); }
+    if (own && noteLevel(n.code) === "attention") {
+      fixes.push(Object.assign({ text: noteWords(n) + (n.code === "undo_failed" ? " " + t("finish.note.undo_failed_fix") : "") },
+        n.code === "push_failed" ? toPush : needsScm ? toScm : null));
+    }
+    // The header says where the work stands: pushed or not, else what is waiting, else what the last click did.
+    const fact = l ? t(l.pushed ? "finish.section.pushed" : "finish.section.not_pushed")
+      : p ? tp("finish.section.to_push", p.ahead || 0) : noteWords(n);
+    return section("finish.last", t(!l && p ? "finish.push.title" : "finish.last.title"), {
+      fact: fact, fixes: fixes,
+      // Something to push or a fresh result needs a look; a pushed commit does not.
+      open: Boolean((p && p.target && (p.ahead || (l && !l.pushed))) || own), children: [
       l ? [
         el("p", { text: l.message }),
         el("p", { class: "kit-muted" }, [tp("finish.last.detail", l.files, { sha: l.sha }), " ", kit.relTime(l.at)]),
@@ -393,7 +534,7 @@
         n.code === "push_failed" ? (p && p.target ? pushButton(t("finish.push.again")) : scmButton(ctx)) : needsScm ? scmButton(ctx) : null) : null,
       // A failed undo says what to do next, as a refused commit does.
       own && n.code === "undo_failed" ? el("p", { class: "kit-muted", text: t("finish.note.undo_failed_fix") }) : null
-    ]);
+    ] });
   }
 
   /**
@@ -403,11 +544,14 @@
   function settingsCard(state, ctx) {
     const s = state.settings;
     const onOff = function (on) { return t(on ? "finish.settings.on" : "finish.settings.off"); };
-    return card(t("finish.settings.title"), [
+    // Drawn only while Git cannot be read; it is then the one place the automatic commit's setting shows, so it is open.
+    const fact = t(s.commitAfterReview && s.pushAfterCommit ? "finish.section.commit_push"
+      : s.commitAfterReview ? "finish.section.commit_only" : s.pushAfterCommit ? "finish.section.push_only" : "finish.settings.off");
+    return section("finish.settings", t("finish.settings.title"), { fact: fact, open: true, children: [
       el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.commit") }), el("span", { class: "kit-muted", text: onOff(s.commitAfterReview) })]),
       el("p", { class: "finish-setting" }, [el("span", { text: t("finish.settings.push") }), el("span", { class: "kit-muted", text: onOff(s.pushAfterCommit) })]),
       el("div", { class: "kit-actions" }, languagesButton(ctx, "finish.settings.change"))
-    ]);
+    ] });
   }
 
   /** Open Log for a result that wrote one; null without a log. */
@@ -447,7 +591,9 @@
    */
   function guardCard(state, ctx) {
     const g = state.guard;
-    if (g.state === "loading") { return card(t("finish.guard.title"), kit.skeleton("list", 1)); }
+    if (g.state === "loading") {
+      return section("finish.guard", t("finish.guard.title"), { fact: t("finish.section.checking"), children: kit.skeleton("list", 1) });
+    }
     const asking = Boolean(state.confirm) && g.pending !== null;
     const preview = g.preview;
     // A button that cannot work is left out, never shown disabled without a reason.
@@ -477,7 +623,24 @@
     // refused, so then the Allow Changes line below is the first step and the button comes after it.
     const repair = g.stale && !approve ? kit.button({ label: t("finish.guard.repair"), kind: "secondary", busyOnClick: true,
       onClick: function () { ctx.op("guardRepair"); } }) : null;
-    return card(t("finish.guard.title"), [
+    // The closed header's warnings. The merge check's are included, since this section holds it.
+    const merged = m && m.state !== "loading" ? mergeParts(state).fixes(ctx) : [];
+    const fixes = [
+      g.stale ? Object.assign({ text: g.stale.reason },
+        approve ? null : { label: t("finish.guard.repair"), onClick: function () { ctx.op("guardRepair"); } }) : null
+    ].concat(rest.map(function (r) { return recheckFix(r.reason, ctx); }),
+      usesMerge.map(function (r) {
+        return Object.assign({ text: r.reason },
+          mergeAsking ? null : { label: t("finish.merge.remove"), onClick: function () { ctx.op("mergeRemove"); } });
+      }),
+      approve ? allowFix(t("finish.guard.approve"), g.approvalSwitch, function () { ctx.op("approveProject"); }, ctx) : null,
+      approve && refusedNote ? { text: refusedNote.text || t("finish.guard.approve_failed") } : null,
+      checkNoteFix(g.note, "finish.guard.failed", ctx), merged).filter(Boolean);
+    const fact = g.stale ? t("finish.section.repair")
+      : t(g.state === "installed" ? "finish.settings.on" : g.state === "absent" ? "finish.settings.off" : "finish.section.not_read");
+    return section("finish.guard", t("finish.guard.title"), { fact: fact, fixes: fixes, asking: asking || mergeAsking,
+      // A result of the last click, or a check that could not be read, is worth seeing at once.
+      open: Boolean(g.note || g.state === "unknown" || (m && (m.note || m.state === "unknown"))), children: [
       // "On. Git stops..." would contradict a check that cannot work, so the warning stands in its place.
       g.stale ? noteLine("attention", g.stale.reason, repair) : el("p", { text: status }),
       // A commit stopped by wrong texts is cleared on Problems; this card only links there.
@@ -509,7 +672,7 @@
       // The commit check's run bar (progress, failure) appears under its button.
       kit.runSlot("guard"),
       guardNote(g.note, ctx)
-    ]);
+    ] });
   }
 
   /** The merge check's last click (added, removed, refused, failed), worded like the commit check's. */
@@ -524,6 +687,26 @@
       [n.code === "refused" ? guardRecheck(ctx) : null, logButton(n.logRef, ctx)]);
   }
 
+  /** The merge check's refusals, split by the fix each one takes, and their closed-header form. */
+  function mergeParts(state) {
+    const g = state.guard;
+    const m = g.merge;
+    // Adding it before the commit check stands is refused; the fix is that button, in this line.
+    const needsCommit = m.refused.filter(function (r) { return /\.no_commit_check$/.test(r.reason_key); });
+    // The approval refusal is carried by the card's one approval line; a refusal the commit check already says is not
+    // said twice (the same text on one card).
+    const said = g.refused.map(function (r) { return r.reason; });
+    const others = m.refused.filter(function (r) {
+      return !/\.(no_commit_check|not_approved)$/.test(r.reason_key) && said.indexOf(r.reason) < 0;
+    });
+    return { needsCommit: needsCommit, others: others, fixes: function (ctx) {
+      return needsCommit.map(function (r) {
+        return { text: r.reason, label: t("finish.guard.install"), onClick: function () { ctx.op("guardInstall"); } };
+      }).concat(others.map(function (r) { return recheckFix(r.reason, ctx); }),
+        checkNoteFix(m.note, "finish.merge.failed", ctx)).filter(Boolean);
+    } };
+  }
+
   /**
    * Check Before Every Merge, a control of the commit check's card: a clean merge runs no commit hook, so this puts the
    * same check in the repository's merge hook. `removalShown`: the commit check's own line already carries Remove Merge
@@ -535,20 +718,18 @@
     if (m.state === "loading") { return null; }
     const asking = Boolean(state.confirm) && m.pending !== null;
     const preview = m.preview;
-    // Adding it before the commit check stands is refused; the fix is that button, in this line.
-    const needsCommit = m.refused.filter(function (r) { return /\.no_commit_check$/.test(r.reason_key); });
-    // The approval refusal is carried by the card's one approval line; a refusal the commit check already says is not
-    // said twice (the same text on one card).
-    const said = g.refused.map(function (r) { return r.reason; });
-    const others = m.refused.filter(function (r) {
-      return !/\.(no_commit_check|not_approved)$/.test(r.reason_key) && said.indexOf(r.reason) < 0;
-    });
+    const parts = mergeParts(state);
+    const needsCommit = parts.needsCommit;
+    const others = parts.others;
     const blocked = Boolean(m.refused.length) || !preview;
     const change = m.state === "unknown" || asking || blocked || (m.state === "installed" && removalShown) ? null : kit.button({
       label: t(m.state === "installed" ? "finish.merge.remove" : "finish.merge.install"), kind: "secondary", busyOnClick: false,
       onClick: function () { ctx.op(m.state === "installed" ? "mergeRemove" : "mergeInstall"); } });
     const status = t(m.state === "installed" ? "finish.merge.on" : m.state === "absent" ? "finish.merge.off" : "finish.merge.unknown_body");
-    return el("div", { class: "finish-merge" }, [
+    const fact = t(m.state === "installed" ? "finish.settings.on" : m.state === "absent" ? "finish.settings.off" : "finish.section.not_read");
+    // A section inside the commit check's section: the merge check is that check's second hook.
+    const node = section("finish.merge", t("finish.merge.title"), { fact: fact, fixes: parts.fixes(ctx), asking: asking,
+      open: Boolean(m.note || m.state === "unknown"), class: "finish-merge", children: [
       el("p", { text: status }),
       needsCommit.map(function (r) {
         return noteLine("attention", r.reason, kit.button({ label: t("finish.guard.install"), kind: "secondary", busyOnClick: false,
@@ -565,7 +746,10 @@
       change ? el("div", { class: "kit-actions" }, change) : null,
       m.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
       mergeNote(m.note, ctx)
-    ]);
+    ] });
+    // Not a card of its own: its lines stay part of the commit check's card.
+    node.classList.remove("finish-card");
+    return node;
   }
 
   /** The publish check's last click (added, removed, refused, failed), worded like the commit check's. */
@@ -587,9 +771,15 @@
    */
   function publishCard(state, ctx) {
     const p = state.publish;
-    if (p.state === "loading") { return card(t("finish.publish.title"), kit.skeleton("list", 1)); }
+    const title = t("finish.publish.title");
+    if (p.state === "loading") {
+      return section("finish.publish", title, { fact: t("finish.section.checking"), children: kit.skeleton("list", 1) });
+    }
     // No publish, release or deploy step: one plain line, nothing to add the check to.
-    if (p.state === "none") { return card(t("finish.publish.title"), el("p", { class: "kit-muted", text: t("finish.publish.none") })); }
+    if (p.state === "none") {
+      return section("finish.publish", title, { fact: t("finish.section.no_step"),
+        children: el("p", { class: "kit-muted", text: t("finish.publish.none") }) });
+    }
     const asking = Boolean(state.confirm) && p.pending !== null;
     const preview = p.preview;
     const byHand = Boolean(preview && preview.byHand);
@@ -614,7 +804,11 @@
         ctx.op("publishStep", { step: value });
       });
     }
-    return card(t("finish.publish.title"), [
+    const fixes = others.map(function (r) { return recheckFix(r.reason, ctx); })
+      .concat(checkNoteFix(p.note, "finish.publish.failed", ctx)).filter(Boolean);
+    const fact = t(p.state === "installed" ? "finish.settings.on" : p.state === "absent" ? "finish.settings.off" : "finish.section.not_read");
+    return section("finish.publish", title, { fact: fact, fixes: fixes, asking: asking,
+      open: Boolean(p.note || p.state === "unknown"), children: [
       el("p", { text: status }),
       pick ? el("label", { class: "finish-pick" }, [el("span", { class: "kit-muted", text: t("finish.publish.pick") + " " }), pick]) : null,
       others.map(function (r) { return noteLine("attention", r.reason); }),
@@ -631,7 +825,7 @@
       p.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
       kit.runSlot("publish"),
       publishNote(p.note, ctx)
-    ]);
+    ] });
   }
 
   /** One item behind a failed gate: its project file as a link, with the tool's own words about it. */
@@ -673,7 +867,7 @@
   }
 
   /**
-   * Project Checks (gates.v1): a closed fold. Run Project Checks reads files only; each gate is a row with its verdict,
+   * Project Checks (gates.v1): a section, closed until something in it needs action. Run Project Checks reads files only; each gate is a row with its verdict,
    * the files behind a failure and its fix. The header carries the worst status, so a closed fold never hides a failure.
    */
   function gatesFold(state, ctx) {
@@ -688,10 +882,33 @@
     const level = g.state === "running" ? "checking" : g.worst === "failed" ? "problem" : g.worst === "ok" ? "ok" : null;
     const word = g.worst === "failed" ? tp("finish.gates.failed_word", failed, { count: kit.number(failed) })
       : g.worst === "ok" ? t("finish.gates.passed") : null;
+    // A closed header names each failed gate and each refusal, with its button where it has one (style guide 7.22).
+    const gateFixes = g.gates.filter(function (r) { return !r.ok; }).map(function (r) {
+      const out = { text: r.title + ": " + r.message + (r.fix ? " " + r.fix.text : "") };
+      // As in the row: the fix button waits while the approval it needs is missing.
+      if (r.fix && r.fix.kind === "action" && !g.needsApproval) {
+        out.label = r.fix.label;
+        out.disabled = busy;
+        out.onClick = function () { ctx.op("gatesAccept", { gate: r.id }); };
+      }
+      return out;
+    });
+    const n = g.note;
+    // Accepted is a success, and a read-only refusal is plain information: neither is a warning.
+    const noteFix = !n || n.code === "accepted" || (n.code === "refused" && n.readOnly) ? null : n.code === "refused"
+      ? { text: (n.text || t("finish.gates.refused")) + (n.notApproved ? "" : " " + t("finish.gates.refused_fix")) }
+      : Object.assign({ text: (n.text || t("finish.gates.failed")) + " " + t(n.logRef ? "finish.gates.failed_log_fix" : "finish.gates.failed_fix") },
+        n.logRef ? { label: t("kit.run.open_log"), onClick: function () { ctx.openRef(n.logRef); } } : null);
+    const fixes = gateFixes.concat(
+      approve ? allowFix(t("finish.gates.approve"), g.approvalSwitch, function () { ctx.op("gatesApprove"); }, ctx) : null,
+      approve && g.approvalNote ? { text: g.approvalNote.text || t("finish.guard.approve_failed") } : null,
+      noteFix).filter(Boolean);
     // Style guide 7.17: the header's pill is the number of checks inside (0 before the first read lists them).
-    const fold = kit.fold({ id: "finish.gates", title: t("finish.gates.title"), class: "kit-card finish-gates",
+    return section("finish.gates", t("finish.gates.title"), { class: "kit-card finish-gates",
       count: g.gates.length, countLabel: kit.tp("finish.gates.count", g.gates.length),
-      level: level, word: word, note: g.worst === null && g.state !== "running" ? t("finish.gates.not_run") : "",
+      level: level || (fixes.length ? "attention" : null), word: word,
+      note: g.worst === null && g.state !== "running" ? t("finish.gates.not_run") : "",
+      fixes: fixes, asking: asking, open: Boolean(g.note),
       children: [
         el("p", { class: "kit-muted", text: t("finish.gates.about") }),
         g.gates.length ? el("ul", { class: "finish-gate-list" }, g.gates.map(function (r) { return gateRow(r, g, ctx); })) : null,
@@ -704,9 +921,6 @@
         kit.runSlot("gates"),
         gatesNote(g.note, ctx)
       ] });
-    // A question or a result inside must not sit in a closed fold.
-    if (asking || g.note || approve) { fold.reveal(); }
-    return fold.node;
   }
 
   /** Every state that replaces the lists: no project, no Git, no repository, a failed first read. */
@@ -749,6 +963,8 @@
       holder.appendChild(first.node);
       slots = null;
       typed = null;
+      // A new tab forgets which sections opened by themselves; the person's own choices are kept by kit.fold.
+      opened = {};
     },
     /** A new view model: redraw only the parts that changed. */
     update: function (state, ctx) {
@@ -762,7 +978,7 @@
           guard: slot("finish-slot"), publish: slot("finish-slot"), gates: slot("finish-slot") };
         // No heading of its own: the verdict inside ("3 translation files changed") is this section's title, and
         // a "Changed translation files" heading above it said the same thing twice.
-        slots.filesCard = el("section", { class: "finish-card", "aria-label": t("finish.files.title") }, slots.files.node);
+        slots.filesCard = el("div", { class: "finish-slot" }, slots.files.node);
         holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.publish.node,
           slots.gates.node, slots.settings.node);
       }
@@ -802,14 +1018,14 @@
         state.patterns, state.patternsError, state.writing, state.rereading,
         state.settingsFile, state.settings, state.autoPending, state.committingSince];
       slots.files.draw(files, function () {
-        return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
+        const stale = [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
           retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
           // Fix: this failure offered no way to its log, unlike the first-read failure.
           onOpenLog: state.error && state.error.logRef ? function () { ctx.openRef(state.error.logRef); } : null }) : null,
         // The lists below are from the last read that worked, so their age is said above them.
         state.lastGood && state.checkedAt
-          ? el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")) : null,
-        filesCard(state, ctx)];
+          ? el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")) : null];
+        return filesCard(state, ctx, stale);
       });
       slots.last.draw([state.last, state.push, state.busy, state.note, state.files.length], function () { return lastCard(state, ctx); });
     },
