@@ -49,6 +49,10 @@ class FakeIndex:
         path = self.root / rel
         return path.read_bytes() if path.is_file() else None
 
+    def committed(self, rel: str) -> bytes | None:
+        """No last commit: every text of a staged file is judged."""
+        return None
+
 
 class _Base(unittest.TestCase):
     """A project with one old damaged value (a: {0} dropped)."""
@@ -234,6 +238,28 @@ class CheckCliTests(_Base):
                                    "--format",
                                    # Where the first list's Undo backup goes; it changes no verdict.
                                    "--backup-root"})
+
+    def test_older_damage_does_not_stop_a_commit(self):
+        """Only texts changed since the last commit can stop it; "--fail-on any" still judges every text."""
+        path = wp.ref("de").path
+        old = (self.root / path).read_bytes()
+        # The commit changes only the clean key b; key a was already damaged in the last commit.
+        git = FakeIndex(self.root, {path: old.replace(b"Speichern", b"Sichern")})
+        git.committed = lambda rel: (self.root / rel).read_bytes()
+        code, out = self.run_check("--staged", git=git)
+        self.assertEqual(code, check_cli.EXIT_OK, out)
+        self.assertIn("changed since the last commit", out)
+        self.assertEqual(self.run_check("--staged", "--fail-on", "any", git=git)[0], check_cli.EXIT_FINDINGS)
+
+    def test_a_newly_damaged_text_still_stops_it(self):
+        """A value this commit changes into a broken one blocks, last commit or not."""
+        path = wp.ref("de").path
+        old = (self.root / path).read_bytes()
+        git = FakeIndex(self.root, {path: old.replace("Öffnen".encode("utf-8"), b"Auf")})
+        git.committed = lambda rel: (self.root / rel).read_bytes()
+        code, out = self.run_check("--staged", git=git)
+        self.assertEqual(code, check_cli.EXIT_FINDINGS, out)
+        self.assertIn(" a [de] parity.count", out)
 
     def test_cannot_judge_is_an_error(self):
         """Unreadable staged file or a broken config exit 2 (blocks the commit)."""

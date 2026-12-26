@@ -22,7 +22,11 @@ project named by its registered name whose changes the owner approved
 
 ``--staged`` reads every configured file from the git index (the bytes the
 commit will hold), not from the working tree, and checks the locale files
-that are staged or whose English file is staged.
+that are staged or whose English file is staged. In them it judges only the
+texts whose value or English differs from the last commit (``HEAD``), so an
+older problem never stops a commit that did not touch it; the run without
+``--staged`` (publish) still fails on it, and ``--fail-on any`` judges every
+text of the staged files.
 
 ``audit --fail-on new`` belongs to WS07's ``audit``; it uses
 ``hub.write.baseline`` the same way (WS09 plan, "Open items found").
@@ -106,6 +110,13 @@ class GitIndex:
             return self._git("show", f":./{rel}")
         except bl.GateError:
             # A configured file not in the index is missing from the commit.
+            return None
+
+    def committed(self, rel: str) -> bytes | None:
+        """Bytes of *rel* in the last commit, or None (a new file, or no commit yet: its texts are all judged)."""
+        try:
+            return self._git("show", f"HEAD:./{rel}")
+        except bl.GateError:
             return None
 
 
@@ -268,8 +279,9 @@ def run(args) -> int:
                 else:
                     _say(t("write.check.nothing_staged"))
                 return EXIT_OK
+            # Older problems in a staged file must not stop this commit; "any" asks for every text on purpose.
             items = bl.scan(project, reader=index.read, only=only, missing=missing, duplicates=repeated,
-                            orphans=orphaned)
+                            orphans=orphaned, before=None if args.fail_on == "any" else index.committed)
         else:
             items = bl.scan(project, missing=missing, duplicates=repeated, orphans=orphaned)
             checked = _count(project, None)
@@ -338,6 +350,9 @@ def _report(args, project: ProjectRef, path: Path, as_json: bool, *, checked: in
     # After init the "initialized" line is the whole report.
     if not args.init:
         _say(t("write.check.ok", count=checked))
+        # A pass at commit time says what it covered, so it is not read as "the whole catalog is clean".
+        if args.staged and args.fail_on == "new":
+            _say(t("write.check.changed_only"))
     return EXIT_OK
 
 

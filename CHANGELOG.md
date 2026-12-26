@@ -74,6 +74,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - An old project data row marked as a warning always says what to do.
 - This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
 - The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
+- Commit check: only texts your commit changes can stop it (older problems stay listed in Problems), an "https://" joined to a German word is no longer read as a link, Japanese and Chinese joiners may drop the English space, and runs and Fix All now repair lost edge spaces and "=1" plural texts that were shown for 0, with Undo.
 - Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
 - Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
 - Regional versions of texts written by a person in an older variety are now made without waiting for a review.
