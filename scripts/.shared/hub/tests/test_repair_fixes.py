@@ -151,6 +151,40 @@ class LostTests(unittest.TestCase):
         self.assertEqual(fix.after, "{days, plural, =1{Ein Tag} other{{days}: fertig}}")
 
 
+class ZeroAndEdgeTests(unittest.TestCase):
+    """The "=0" repair of a "=1" text shown for 0, and restore_edge_space."""
+
+    def test_one_with_no_digit_gets_an_explicit_zero(self):
+        """French and Portuguese show "=1" for 0: naming 0 with the "other" text cures it, words untouched."""
+        english = "{count, plural, =1{Unread message} other{Unread messages}}"
+        value = "{count, plural, =1{Message non lu} other{Messages non lus}}"
+        for locale in ("fr", "pt"):
+            with self.subTest(locale=locale):
+                fix = fixes.plural_fix(english, value, ctx(locale))
+                self.assertEqual(fix.after, "{count, plural, =0{Messages non lus} =1{Message non lu} "
+                                            "other{Messages non lus}}")
+                self.assertTrue(clean(english, fix.after, ctx(locale)))
+
+    def test_russian_one_still_needs_words(self):
+        """Russian shows "=1" for 21: no "=0" helps, so the text is left for a translation."""
+        with self.assertRaises(fixes.NoFix) as caught:
+            fixes.plural_fix("{n, plural, =1{One file} other{{n} files}}",
+                             "{n, plural, =1{Один файл} few{{n} файла} many{{n} файлов} other{{n} файла}}", ctx("ru"))
+        self.assertEqual(caught.exception.reason_key, fixes.PLURAL_NEEDS_WORDS)
+
+    def test_edge_space_copied_from_english(self):
+        """A joiner that lost its spaces gets them back; the word is untouched."""
+        fix = fixes.edge_space_fix(" and ", "e")
+        self.assertEqual((fix.kind, fix.after, fix.needs_review), (fixes.EDGE_SPACE, " e ", False))
+        self.assertEqual(fixes.edge_space_fix("; ", ";").after, "; ")
+        self.assertEqual(fixes.edge_space_fix(" ", "").after, " ")
+
+    def test_missing_words_are_not_spacing(self):
+        """An empty value for English with words is a translation's job."""
+        with self.assertRaises(fixes.NoFix):
+            fixes.edge_space_fix(" and ", "")
+
+
 class PluralTests(unittest.TestCase):
     """add_plural_form: only a text that is right by construction, always marked for review."""
 

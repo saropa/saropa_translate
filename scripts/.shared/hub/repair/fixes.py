@@ -64,6 +64,9 @@ SINGULAR_FORM = "restore_singular_form"
 # A repeated word or phrase said once (repeat_fix): what is left is a whole translation by itself.
 REPEAT_COLLAPSE = "collapse_repeat"
 
+# Leading or trailing space put back exactly as the English has it (edge_space_fix).
+EDGE_SPACE = "restore_edge_space"
+
 # repair.v1 skip reasons (catalog keys in hub/l10n/locales/en/repair.json).
 NO_SAFE_FIX = "repair.skip.no_safe_fix"
 AMBIGUOUS_POSITION = "repair.skip.ambiguous_position"
@@ -477,6 +480,24 @@ def _exact_form_shared(branch: IcuBranch, block: IcuBlock, locale: str) -> bool:
     return branch.selector in cldr_plurals.flutter_exact_spread(locale, selectors) or not locale
 
 
+def _zero_from_other(value: str, block: IcuBlock, branch: IcuBranch, other: IcuBranch, locale: str) -> Edit | None:
+    """The edit adding ``=0{<other>}`` before a ``=1`` form Flutter shows for 0, or None when that would be wrong.
+
+    Why: gen-l10n compiles ``=1`` into ``one``, which French and Portuguese
+    also use for 0, so "=1{Unread message}" was shown for none. A text with no
+    digit cannot become ``one{{n} ...}``, but naming 0 makes the app choose
+    exactly as English does. Only for ``=1`` in a language whose ``one`` is 0
+    and 1 (the plural check allows that added ``=0``, ``icu._selectors``);
+    Russian 21 needs real words, so it is left to a translation.
+    """
+    named = {b.selector for b in block.branches}
+    # A block that already names 0 (either spelling), or another selector, is not this case.
+    if branch.selector != "=1" or named & {"=0", "zero"} or not cldr_plurals.flutter_zero_one(locale):
+        return None
+    at = _selector_start(value, block, "=1")
+    return Edit(at, at, f"=0{{{value[other.start:other.end]}}} ")
+
+
 def _count_token(block: IcuBlock, other: IcuBranch | None, profile: str) -> str:
     """The count placeholder in the value's own syntax: "#" or "{argument}".
 
@@ -557,6 +578,10 @@ def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: b
       with its own words and the count in place of its one digit ``N``
       (``_keyword_from_exact``), and likewise a ``zero``, ``one`` or ``two``
       form that writes its own number;
+    * in ARB, a ``=1`` text with no digit to turn into the count ("Unread
+      message"), shown for 0 and 1 only (French, Portuguese), gets an added
+      ``=0`` that copies ``other``: the ``=1`` words stay for 1, and 0 reads
+      what English shows for 0 (``_zero_from_other``);
     * outside ARB, a missing ``one`` built the same way from the block's
       ``=1`` text, where the language's ``one`` holds 1 (``_one_from_exact``).
 
@@ -593,6 +618,8 @@ def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: b
         # flags a selectordinal.
         swap = [b for b in block.branches if (*path, f"{block.argument}:{b.selector}") in shared] \
             if other and block.icu_type == "plural" else []
+        # "=N" forms left in place because an added "=0" cured them.
+        kept: set[str] = set()
         for branch in swap:
             keyword = not branch.selector.startswith("=")
             # A keyword form beside a count the message already writes must lose its digit, not gain a second
@@ -600,9 +627,17 @@ def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: b
             if keyword and shared[(*path, f"{block.argument}:{branch.selector}")]:
                 raise NoFix(PLURAL_NEEDS_WORDS)
             body = _keyword_from_exact(value, branch, "{" + block.argument + "}")
-            # No digit "N" to turn into the count: copying "other" instead gave wrong words, so nothing is written.
+            # No digit "N" to turn into the count: replacing the form with "other" gave wrong words. Where only 0 is
+            # the extra count, naming 0 separately keeps every written word and is right by construction.
             if body is None:
-                raise NoFix(PLURAL_NEEDS_WORDS)
+                zero = _zero_from_other(value, block, branch, other, ctx.locale) \
+                    if not shared[(*path, f"{block.argument}:{branch.selector}")] else None
+                if zero is None:
+                    raise NoFix(PLURAL_NEEDS_WORDS)
+                edits.append(zero)
+                # The "=1" form stays as written: it is not swapped, and 0 now counts as named.
+                kept.add(branch.selector)
+                continue
             # A keyword form keeps its selector: only its body changes.
             if keyword:
                 edits.append(Edit(branch.start, branch.end, body))
@@ -610,8 +645,12 @@ def plural_fix(english: str, value: str, ctx: ValidateContext, *, keep_shared: b
             at = _selector_start(value, block, branch.selector)
             name = cldr_plurals.FLUTTER_TWINS[branch.selector]
             edits.append(Edit(at, branch.end + 1, f"{name}{{{body}}}"))
-        selectors = [b.selector for b in block.branches if b not in swap]
-        selectors += [cldr_plurals.FLUTTER_TWINS.get(b.selector, b.selector) for b in swap]
+        swapped = [b for b in swap if b.selector not in kept]
+        selectors = [b.selector for b in block.branches if b not in swapped]
+        selectors += [cldr_plurals.FLUTTER_TWINS.get(b.selector, b.selector) for b in swapped]
+        # The added "=0" covers the count 0, so no keyword is owed for it.
+        if kept:
+            selectors.append("=0")
         explicit = frozenset(int(s[1:]) for s in selectors if s.startswith("="))
         # ARB: adding the keyword twin of an "=N" form would override that form.
         required = cldr_plurals.required(ctx.locale, explicit, ordinal=block.icu_type == "selectordinal",
@@ -894,6 +933,38 @@ def repeat_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     # A bracket closer dropped with its opener is a second, separate removal: the ends no longer line up, so the
     # collapsed text itself is the fix, with nothing marked, rather than a mark on the wrong characters.
     return fix if fix.after == collapsed else Fix(REPEAT_COLLAPSE, collapsed, (), (), False)
+
+
+def edge_space_fix(english: str, value: str) -> Fix:
+    """*value* with the English leading and trailing whitespace (``restore_edge_space``).
+
+    Why: a joiner such as " and " stored as "e" glues the words around it
+    ("XeY") and nothing repaired it, so it stayed blocking the commit check.
+    Mechanical: no word changes, only the space at the two ends, which the
+    check requires byte for byte. Languages that write no space there are not
+    flagged (``parity._unspaced_edge``), so they never reach this.
+    """
+    core = value.strip()
+    # English that is only space (a sentence joiner " ") is the whole text; an empty value takes it as it is.
+    if not english.strip():
+        after = english
+    elif not core:
+        # Words are missing altogether: that is a translation's job, not spacing.
+        raise NoFix(NO_SAFE_FIX)
+    else:
+        lead = english[:len(english) - len(english.lstrip())]
+        trail = english[len(english.rstrip()):]
+        after = lead + core + trail
+    # Nothing to change means the finding is about something this cannot reach.
+    if after == value:
+        raise NoFix(NO_SAFE_FIX)
+    head = len(value) - len(value.lstrip())
+    edits = [Edit(0, len(value), after)] if not core else [
+        Edit(0, head, after[:len(after) - len(after.lstrip())]),
+        Edit(len(value.rstrip()), len(value), after[len(after.rstrip()):])]
+    # Only the ends that differ are marked as changed.
+    edits = [e for e in edits if value[e.start:e.end] != e.text]
+    return apply_edits(value, edits, EDGE_SPACE, needs_review=False)
 
 
 def control_token_fix(english: str, value: str) -> Fix:

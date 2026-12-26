@@ -54,7 +54,9 @@ _PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # Braces, square brackets and backticks end a URL: they open a token,
     # close an ICU branch or a markdown link text, and never belong to an
     # address in these catalogs.
-    ("url", re.compile(r"(?:https?|ftp)://[^\s<>\"'`{}\[\]]+")),
+    # The host cannot start with a hyphen or dot. Fix (false positive): German "https://-Link" ("an https:// link")
+    # was read as a URL the English lacked, while the English bare "https://" is plain text.
+    ("url", re.compile(r"(?:https?|ftp)://(?![-.])[^\s<>\"'`{}\[\]]+")),
     ("email", re.compile(r"(?<![\w.%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")),
     # Bare domains with a listed top-level domain (plan 3.5 "listed domain"),
     # with an optional path ("github.com/saropa"), which is an address too.
