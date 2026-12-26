@@ -423,3 +423,17 @@ describe("finish screen: Project Checks", () => {
     assert.match(ok.screen.textContent, /Accepted: 10 texts in 2 files\. The counts are saved in \.saropa\/translate\/literal_baseline\.json\./);
   });
 });
+
+describe("finish screen: a read-only project", () => {
+  it("lists the files with no ticks, commit or checks, and says why with no warning", () => {
+    const d = show(view({ readOnly: true, readOnlyWhy: { why: "A reason." } }));
+    assert.equal(d.screen.findAll((e) => e.tagName === "input" && e.getAttribute("type") === "checkbox").length, 0);
+    for (const label of ["Commit 1 Translation File", "Add Merge Check", "Remove Commit Check", "Check Again"]) {
+      assert.equal(d.buttons(label).length, 0, label);
+    }
+    assert.equal(d.buttons("Show Changes").length, 1);
+    assert.match(d.screen.textContent, /never changes this project/);
+    assert.ok(d.screen.findAll((e) => e.getAttribute("title") === "A reason.").length > 0);
+    assert.equal(d.screen.findAll((e) => e.classList.contains("level-attention")).length, 0);
+  });
+});

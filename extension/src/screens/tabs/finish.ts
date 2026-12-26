@@ -37,6 +37,7 @@
  * No vscode import: tested with temporary repositories and a fake diff.
  */
 import { stepped } from "../steps";
+import { approvalState } from "../approval";
 import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
 import * as fs from "fs";
@@ -82,6 +83,11 @@ export interface FinishView {
    * sentence; ok: the lists below.
    */
   status: "no_folder" | "no_host" | "loading" | "failed" | "no_git" | "no_repo" | "ok";
+  /**
+   * Present (true) when the tool never writes this project: the files are listed with Show Changes only, with no
+   * ticks, commit, undo, push or commit and publish checks.
+   */
+  readOnly?: true;
   checkedAt: string | null;
   /** The failed read's plain line and its log token, when it failed. */
   error: { line: string; logRef: string | null } | null;
@@ -337,7 +343,7 @@ function state(ctx: TabContext): FinishView {
     files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
     last: null, push: null, settings, auto: null, autoPending: false, committingSince: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx),
-    gates: gatesView(ctx) };
+    gates: gatesView(ctx), ...(approvalState(ctx) === "read_only" ? { readOnly: true as const } : {}) };
   if (!ctx.project) {
     return { ...base, status: "no_folder" };
   }
@@ -383,6 +389,8 @@ function state(ctx: TabContext): FinishView {
     auto: autoOf(pending, settings),
     autoPending: settings.commitAfterReview && !!pending,
     committingSince: committingSince(ctx.project.folder),
+    // Read-only: nothing of the commit, its record or the push is offered or waited for.
+    ...(base.readOnly ? { last: null, push: null, auto: null, autoPending: false } : {}),
   };
 }
 
@@ -511,6 +519,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       ctx.open?.("languages", { section: (args as { section?: string } | null)?.section || "git" });
       ctx.refresh();
       return;
+  }
+  // Fix: a read-only project took Commit, Undo, Push and Remove Git Lock. Git is not the tool's to change there; the
+  // redraw shows the read-only card, so a click from an older screen is not silent.
+  if (approvalState(ctx) === "read_only" && ["commit", "undo", "push", "removeLock", "tick"].includes(op)) {
+    ctx.refresh();
+    return;
   }
   // Every other op needs Git and a read of it; without them the tab already says why.
   if (!folder || !git || !data || data.state !== "ok") {
@@ -734,7 +748,8 @@ export const controller: TabController = {
     if (!data || data.state !== "ok") {
       return null;
     }
-    return filesOf(ctx, data).translation.length || null;
+    // Read-only: no commit is offered, so no number asks for one.
+    return approvalState(ctx) === "read_only" ? null : filesOf(ctx, data).translation.length || null;
   },
   handle,
   /**

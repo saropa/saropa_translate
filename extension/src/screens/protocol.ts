@@ -394,6 +394,8 @@ export interface Frame {
    */
   outdated?: { text: string; fix: RunFix };
   run: RunState | null;
+  /** A click that failed while `run` holds the run bar: drawn in that click's own card (its anchor). */
+  clickLine?: RunState | null;
   /**
    * Additive: the screen's paused translation run (phase "paused"), drawn as its own bar with Resume and
    * Stop; absent or null when none waits. Separate from `run` so other runs never hide it.

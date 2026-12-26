@@ -142,6 +142,19 @@ describe("translate screen states", () => {
     assert.match(show("read_only").panel.textContent, /Saropa Translate never changes this project\./);
   });
 
+  it("a read-only project's cards carry the sentence with its reason, and no warning or failure mark", () => {
+    const l = show("read_only", { approvalError: "Saropa Translate never changes this project.",
+      readOnlyWhy: { why: "A reason." } });
+    const marked = (root: FakeElement) => root.findAll((e) => e.classList.contains("level-attention") || e.classList.contains("level-problem"));
+    for (const line of l.panel.querySelectorAll(".translate-approval-error")) {
+      assert.equal(marked(line).length, 0);
+    }
+    const approval = l.panel.querySelectorAll(".kit-approval")[0];
+    assert.equal(approval.findAll((e) => e.classList.contains("codicon-warning")).length, 0);
+    assert.equal(approval.findAll((e) => e.getAttribute("title") === "A reason.").length, 1);
+    assert.equal(marked(approval).length, 0);
+  });
+
   // Fix (review): a frame update (run progress, a recheck) set the button's disabled from the run
   // bar alone, re-enabling Allow Changes while its own click was still being acted on.
   it("a frame update keeps Allow Changes waiting while its click is acted on", () => {

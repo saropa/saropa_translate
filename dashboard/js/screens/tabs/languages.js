@@ -494,7 +494,8 @@
     // read-only cannot be changed, so it is plain info.
     return section("languages.changes.title", t("languages.changes.backup"), [
       el("div", { class: "set-setting-head" }, [
-        el("span", { text: readOnly ? t("languages.changes.read_only") : allowed ? t("languages.changes.on") : t("languages.changes.off") }),
+        readOnly ? kit.withReadOnlyWhy(el("span", { text: t("languages.changes.read_only") }))
+          : el("span", { text: allowed ? t("languages.changes.on") : t("languages.changes.off") }),
         readOnly ? null : el("span", { class: "set-setting-control" }, node)]),
       // The warning's fix in words beside its switch (7.11): "Not allowed" alone did not say what to do.
       state.approval === "needed" && !allowed ? el("p", { text: t("languages.changes.turn_on") }) : null,
@@ -997,7 +998,7 @@
       counts ? el("p", { text: counts }) : null,
       k.groups.length ? el("ul", { class: "lang-legacy-groups" }, k.groups.map(function (g) { return legacyGroup(k.id, g, ctx); })) : null,
       // Preview works but writing would not: not approved is cleared by Allow Changes in this fold; the others by the sentence.
-      blocked ? legacyLine(blocked.approval ? "attention" : "problem", threeSentences(blocked)) : null,
+      blocked ? legacyLine(blocked.readOnly ? null : blocked.approval ? "attention" : "problem", threeSentences(blocked)) : null,
       k.applied ? legacyLine("ok", tp("languages.legacy.applied", k.written, { count: kit.number(k.written) })) : null,
       k.corrections && !L.needsApproval ? legacyLine(null, t("languages.legacy.corrections", { file: k.corrections.file }),
         kit.button({ label: t("languages.legacy.import_corrections"), kind: "secondary", busyOnClick: false, disabled: busy,

@@ -474,6 +474,11 @@ export interface TabController {
   /** The click on this tab's confirm bar, already checked by the host to be the one it issued. */
   confirm?(confirmId: string, ctx: TabContext): Promise<void>;
   /**
+   * A one-click button's token no longer acts (used, or the action changed): say in that card that nothing ran.
+   * `key` is the button's one-click key. ctx is not a click. Absent: the tab is only sent again.
+   */
+  stale?(key: string, ctx: TabContext): void;
+  /**
    * Ask a blocked run's confirmation again (Run Again), for a tab that keeps state beside the question or
    * whose run may have done part of its work. Absent: the host asks it as it was. ctx is not a click.
    * `blocked.failedAt` is when the blocked run ended.

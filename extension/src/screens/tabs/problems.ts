@@ -66,7 +66,7 @@
  * from its confirm click; every op ends in something visible (a run on the run bar, a confirm bar,
  * a row turning red or leaving, or a notice line); one result never hides another.
  */
-import { safe, t } from "../../errorReport";
+import { reportError, safe, t } from "../../errorReport";
 import { traced } from "./tabTrap";
 import { UndoData, backupRunOf, isUndoData, offerUndo, runUndo } from "../undo";
 import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, resolveConflictFile, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
@@ -1435,6 +1435,11 @@ function guidedDeps(ctx: TabContext): GuidedDeps {
  * (R-P14: those are written only from their own Accept).
  */
 async function fixByRule(ctx: TabContext, rows: RowView[]): Promise<void> {
+  // The clicked rows left the list (fixed or translated since): "no safe fix" would be untrue of them.
+  if (!rows.length) {
+    setNotice(ctx, "neutral", ctx.t("Already dealt with. The list is updated."));
+    return;
+  }
   const { byRule, review } = splitFixes(rows);
   if (!byRule.length) {
     // Only suggestions to check were chosen: the line names their fix, the Accept on each row.
@@ -2136,6 +2141,20 @@ async function resolveConflictHere(ctx: TabContext, data: ResolveConflictData): 
     locales: data.locale ? [data.locale] : "all" } : null, "", result.log);
 }
 
+/**
+ * An action threw while its rows were spinning: the rows are released, each with why, and the clicked card says what
+ * failed, why and what to do, with the log. `unsaved`: the throw was the temporary selection file.
+ */
+function releaseRows(ctx: TabContext, mem: Memory, ids: string[], err: unknown, unsaved: boolean): void {
+  const reported = reportError("problems row action", err,
+    { what: unsaved ? t("The selection could not be saved.") : t("The action did not finish.") });
+  const line = unsaved
+    ? ctx.t("Nothing was changed: the list of texts could not be saved in this PC's temporary folder. Free some disk space, then press the button again.")
+    : ctx.t("The action did not finish. {why} Open [the log](log:last) for the details.", { why: reported.why });
+  endRows(ctx, mem, [], Object.fromEntries(ids.map((id) => [id, line])), ids);
+  setNotice(ctx, "bad", line, false, reported.logFile);
+}
+
 /** Write the selected fixes through repair --apply, then show what was written and what was refused. */
 async function doFix(ctx: TabContext, rows: RowView[]): Promise<FixSummary> {
   // The fixes, then the known-problems tidy: Stop on the fixes keeps the tidy from starting (steps.ts).
@@ -2143,15 +2162,22 @@ async function doFix(ctx: TabContext, rows: RowView[]): Promise<FixSummary> {
   const mem = memoryOf(ctx);
   const ids = rows.map((r) => r.id);
   startRows(ctx, mem, ids);
-  const file = problemsFiles.writeTemp(JSON.stringify(rows.map((r) => r.repair!.id)));
+  // Written inside the guarded part: a full temporary folder used to leave these rows spinning.
+  let file: string | null = null;
   let outcome: RunOutcome;
   try {
+    file = problemsFiles.writeTemp(JSON.stringify(rows.map((r) => r.repair!.id)));
     outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Writing 1 fix") : ctx.t("Writing {count} fixes", { count: rows.length }),
       script: "translate", args: repairApplyArgs(projectArg(ctx), file), log: "always",
       // The fixes go into the chosen rows' languages. The result is said by this tab with the run's log.
       writesProject: true, writesLocales: localesOf(rows), resultInTab: true });
+  } catch (err) {
+    releaseRows(ctx, mem, ids, err, file === null);
+    return { written: [], refused: ids.length, answered: false, canceled: false };
   } finally {
-    problemsFiles.removeTemp(file);
+    if (file !== null) {
+      problemsFiles.removeTemp(file);
+    }
   }
   const result = repairApplyResult(outcome.json);
   const byRepair = new Map(rows.map((r) => [r.repair!.id, r.id]));
@@ -2216,14 +2242,21 @@ async function doRevert(ctx: TabContext, rows: RowView[], repeats = false): Prom
   startRows(ctx, mem, ids);
   // The ids are the rows' own problem ids: the tool works the rows out again from the files and refuses an id whose
   // text changed since the check, so an old list never removes a text nobody looked at.
-  const file = problemsFiles.writeTemp(JSON.stringify(ids));
+  // Written inside the guarded part, as in doFix: the rows are released when it cannot be.
+  let file: string | null = null;
   let outcome: RunOutcome;
   try {
+    file = problemsFiles.writeTemp(JSON.stringify(ids));
     outcome = await ctx.run({ label: rows.length === 1 ? ctx.t("Reverting 1 text to English") : ctx.t("Reverting {count} texts to English", { count: rows.length }),
       script: "translate", args: revertEnglishArgs(projectArg(ctx), file, repeats), log: "always",
       writesProject: true, writesLocales: localesOf(rows), resultInTab: true });
+  } catch (err) {
+    releaseRows(ctx, mem, ids, err, file === null);
+    return;
   } finally {
-    problemsFiles.removeTemp(file);
+    if (file !== null) {
+      problemsFiles.removeTemp(file);
+    }
   }
   const result = repairApplyResult(outcome.json);
   const written = (result?.written || []).filter((id) => ids.includes(id));
@@ -2640,15 +2673,20 @@ async function dismissLabels(ctx: TabContext, rows: RowView[] | null, reason: st
   const leaving = rows ?? problemsState(ctx).rows.filter((r) => r.kind === kind);
   const ids = leaving.map((r) => r.id);
   startRows(ctx, mem, ids);
-  const file = rows
-    ? problemsFiles.writeTemp(JSON.stringify(rows.map((r) => ({ resource: r.resource, key: r.key, locale: r.locale })))) : null;
+  // Written inside the guarded part, as in doFix: the rows are released when it cannot be.
+  let file: string | null = null;
   let outcome: RunOutcome;
   try {
+    file = rows
+      ? problemsFiles.writeTemp(JSON.stringify(rows.map((r) => ({ resource: r.resource, key: r.key, locale: r.locale })))) : null;
     outcome = await ctx.run({ label: ctx.t("Dismissing short label warnings"), script: "translate",
       args: dismissLabelArgs(projectArg(ctx), file, reason, OWN_CHECK_KINDS[kind]), log: "onFailure", item: labelsItem(ctx),
       // Review fix: this declared the leaving rows' languages, so those rows read as being written. findings
       // accept only records the dismissal (protected.jsonl, or the tool's store); no translation file changes.
       writesProject: true, writesLocales: [] });
+  } catch (err) {
+    releaseRows(ctx, mem, ids, err, !!rows && file === null);
+    return [];
   } finally {
     if (file) {
       problemsFiles.removeTemp(file);
@@ -2879,7 +2917,8 @@ async function doGlossary(ctx: TabContext, row: RowView, termArg: unknown, trans
 async function doRetry(ctx: TabContext, row: RowView): Promise<void> {
   // The go-ahead belongs to a person: only the confirm click runs a model.
   if (!ctx.clicked) {
-    ctx.refresh();
+    // A redraw alone read as a dead button.
+    setNotice(ctx, "neutral", ctx.t("Nothing was started: that button was out of date. The list is updated."));
     return;
   }
   // repeat "confirm": if Ollama is not running, Run Again starts exactly the run this click confirmed.
@@ -3306,7 +3345,7 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
     case "fixEverything":
       // The click is the go-ahead for the model: a call that is not the click starts nothing.
       if (!ctx.clicked) {
-        ctx.refresh();
+        setNotice(ctx, "neutral", ctx.t("Nothing was started: that button was out of date. The list is updated."));
         return;
       }
       try {
@@ -4328,6 +4367,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 export const controller: TabController & { focus(args: unknown, ctx: TabContext): void } = {
   id: "problems",
   section: "audit",
+  // A stale Fix All or Fix N Problems click: the card says nothing ran instead of only redrawing.
+  stale(key, ctx) {
+    if (key === FIX_ALL_KEY || key === FIX_EVERYTHING_KEY) {
+      setNotice(ctx, "neutral", ctx.t("Nothing was started: that button was out of date. The list is updated."));
+    }
+  },
   // The prerequisite check comes first on every tab: without Python nothing else can run (plan 4A.2).
   // "after_run": the Repairs needed card says whether the step that updates the app's files ran since a repair.
   // "app_files": which translated texts the app's own copy of the files does not hold yet (by content).

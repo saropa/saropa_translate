@@ -346,3 +346,14 @@ describe("review model: newer checks, every project and restore", () => {
     assert.deepEqual(m.parseOldGenerator({ schema: "redo-check.v1", would_overwrite: true, generator_files: ["g.py"] }), ["g.py"]);
   });
 });
+
+describe("review model: why a project is read-only", () => {
+  it("carries the tool's protected_by, and only with protected", () => {
+    const list = (extra: Record<string, unknown>) => m.parseApproval({ schema: "projects-list.v1",
+      projects: [{ name: "a", path: "D:/a", migration_approved: false, ...extra }] }, "D:/a");
+    const by = { rule: "folder", value: "D:/a" };
+    assert.deepEqual(list({ protected: true, protected_by: by }).protectedBy, by);
+    assert.equal(list({ protected: false, protected_by: by }).protectedBy, undefined);
+    assert.equal(list({ protected: true, protected_by: { rule: "other", value: "x" } }).protectedBy, undefined);
+  });
+});
