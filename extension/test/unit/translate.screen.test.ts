@@ -182,13 +182,14 @@ describe("translate screen states", () => {
     assert.equal(l.panel.querySelectorAll("input.translate-tick").length, 0);
     button(l.panel, "Translate 114 Texts").click();
     button(l.panel, "Preview Texts").click();
-    // W9 (UX redesign 7.2): a row with broken texts carries Fix {n}, not the tab's primary.
-    const fix = button(l.panel, "View 2 Errors");
+    // W9 (UX redesign 7.2): a row with broken texts carries Finish, not the tab's primary.
+    const fix = button(l.panel, "Finish Japanese");
     assert.ok(!fix.classList.contains("btn-primary"));
     fix.click();
+    // The row's fix is Finish for that language: its click only opens Status.
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", { locale: "ja" }] });
     const ops = l.posted.filter((m) => m.type === "op").map((m) => m.op);
-    assert.deepEqual(ops, ["translate", "preview", "showProblems"]);
-    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1)!.args, { locale: "ja", severity: "broken" });
+    assert.deepEqual(ops, ["translate", "preview"]);
     assert.equal(l.posted.filter((m) => m.type === "confirm").length, 0);
     const held = show("finished_held");
     button(held.panel, "Show 12 Held-Back Texts").click();
@@ -510,8 +511,8 @@ describe("translate screen states", () => {
     assert.equal(named(l.panel, "Translate Only German").textContent, "Translate");
     named(l.panel, "Translate Only German").click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: "translate", confirmId: "tok:only:de" });
-    // A row with broken texts has Fix {n} on the closed row, beside its Translate.
-    assert.equal(button(l.panel, "View 2 Errors").textContent, "View 2 Errors");
+    // A row with broken texts has Finish on the closed row, beside its Translate.
+    assert.equal(button(l.panel, "Finish Japanese").textContent, "Finish Japanese");
     named(l.panel, "Translate Only Portuguese (Brazil)").click();
     assert.deepEqual(l.posted.at(-1), { type: "op", tab: "translate", op: "translateOnly", args: { locale: "pt-BR" } });
     // No row offers the repair or cleanup items: they moved to Problems.

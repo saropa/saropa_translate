@@ -322,8 +322,8 @@ export function doubledPluralTexts(result: CheckResult | null): number {
 /** The sidebar sentence for doubled plural forms; it names the button so the row carries its own fix. */
 function pluralReason(count: number, t: Translate): string {
   return count === 1
-    ? t("1 text has a doubled plural form. Open [Problems](tab:problems) and press Fix Plural Texts.")
-    : t("{count} texts have a doubled plural form. Open [Problems](tab:problems) and press Fix Plural Texts.", { count });
+    ? t("1 text has a doubled plural form. Press Finish on [Status](tab:status).")
+    : t("{count} texts have a doubled plural form. Press Finish on [Status](tab:status).", { count });
 }
 
 /** The two entries that read the project check: Problems and Translate. */

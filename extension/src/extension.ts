@@ -2506,7 +2506,7 @@ class Extension {
         collection.set(vscode.Uri.file(file), [mark]);
       },
       clear: () => collection.clear(),
-    }, t);
+    }, t, () => readChoices((key, def) => this.config().get(key, def)).level !== "off");
     this.context.subscriptions.push(collection, vscode.workspace.onDidSaveTextDocument(safeHandler("settings file saved", (doc: vscode.TextDocument) => {
       if (this.settingsMarks?.needsCheck(this.projectFolder(), doc.uri.fsPath, !this.scheduler.watch.isSuspended)) {
         this.scheduler.request("projconf", "settings file saved");
@@ -2699,6 +2699,11 @@ class Extension {
     // The panel choices (and the settings-check gear option they follow) redraw the panel from the newest result.
     if (["problemsPanel", "audit.includeSettingsCheck"].some((key) => e.affectsConfiguration(`${SECTION}.${key}`))) {
       this.panel?.choicesChanged(this.scheduler.get("project"));
+      // The damaged-settings mark follows the same switch, from the newest kept check (none kept: nothing to mark).
+      const kept = this.scheduler.get<ProjectConfig>("projconf");
+      if (kept) {
+        this.settingsMarks?.checked(this.projectFolder(), kept);
+      }
     }
     // The screens read the gear options and the developer flag at init, so they start again.
     this.screens.optionsChanged();

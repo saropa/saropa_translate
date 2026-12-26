@@ -208,7 +208,8 @@ describe("Problems screen: the list", () => {
     assert.equal(rowIds(s.panel()).length, 0);
     const placeholder = s.panel().findAll((el) => el.classList.contains("kit-group") && el.textContent.includes("Placeholder changed"))[0];
     assert.ok(placeholder.textContent.includes("In 2 languages."));
-    assert.equal(buttons(placeholder, "Fix 1 by Rule").length, 1);
+    // Fixing by rule is a Finish step: a cause offers no bulk write of its own.
+    assert.equal(buttons(placeholder, "Fix 1 by Rule").length, 0);
     openGroups(s.panel());
     const ids = rowIds(s.panel());
     assert.equal(ids[0], "p-d68b22b2b420118f");
@@ -434,10 +435,12 @@ describe("Problems screen: other states", () => {
   it("the saved bad translations card shows its count before the click", () => {
     const s = screen();
     s.show(model());
-    const b = buttons(s.panel(), "Remove 2 Bad Translations")[0];
     assert.ok(s.panel().textContent.includes("2 of 4,200 saved translations, kept for reuse, fail the checks."));
-    b.click();
-    assert.equal(s.ops().pop()!.op, "forgetBad");
+    // Finish's rule step removes them (status.finish.test.ts); the card links there.
+    assert.equal(buttons(s.panel(), "Remove 2 Bad Translations").length, 0);
+    const card = s.panel().findAll((el) => el.classList.contains("pr-bad-slot"))[0];
+    buttons(card, "Finish")[0].click();
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", {}] });
   });
 });
 
@@ -1074,7 +1077,7 @@ describe("Problems screen: a failed check still draws each fix (model render, no
 });
 
 describe("Problems screen: doubled plural forms", () => {
-  it("draws the files with one button, which only asks; a project never written gets the hand fix instead", () => {
+  it("draws the files with a link to Finish; a project never written gets the hand fix instead", () => {
     const scr = screen();
     const state = { ...model(), plurals: { texts: 3, left: 0, readOnly: false, files: [{ file: "lib/l10n/app_bn.arb", locale: "bn", texts: 3,
       more: 2, changes: [{ key: "kAvatars", before: "{n, plural, =1{x} one{{n} y} other{z}}", after: "{n, plural, one{{n} y} other{z}}" }] }] } };
@@ -1088,8 +1091,9 @@ describe("Problems screen: doubled plural forms", () => {
     assert.match(text, /2 more texts in this file are not listed here/);
     const fold = scr.panel().querySelectorAll(".pr-plurals-file")[0] as unknown as { hasAttribute(name: string): boolean } | undefined;
     assert.ok(fold && !fold.hasAttribute("open"), "the changes start collapsed");
-    buttons(scr.panel(), "Fix 3 Plural Texts")[0].click();
-    assert.equal(scr.ops().at(-1)!.op, "fixPlurals");
+    assert.equal(buttons(scr.panel(), "Fix 3 Plural Texts").length, 0);
+    buttons(scr.panel().findAll((el) => el.classList.contains("pr-plurals-slot"))[0], "Finish")[0].click();
+    assert.deepEqual(scr.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", {}] });
     scr.show({ ...state, plurals: { ...state.plurals, readOnly: true } });
     assert.equal(buttons(scr.panel(), "Fix 3 Plural Texts").length, 0);
     assert.match(scr.panel().textContent, /Make the changes shown above by hand/);
@@ -1244,7 +1248,7 @@ describe("Problems screen: walk fixes", () => {
     assert.match(fix.getAttribute("aria-label") || "", /^Fix by fixed rules/);
   });
 
-  it("item 9: a failed check with no earlier list shows the failure alone with Try Again; stale rows keep Fix off", () => {
+  it("item 9: a failed check with no earlier list shows the failure alone with Try Again; stale rows offer no bulk fix", () => {
     const s = screen();
     s.show(model({ checks: { project: { kind: "project", at: "2026-11-30T14:05:00Z", ok: false, data: null,
       lastGood: null, error: { line: "The check did not finish." } } } }));
@@ -1256,9 +1260,7 @@ describe("Problems screen: walk fixes", () => {
     s.show(model({ checks: { project: { kind: "project", at: "2026-11-30T14:05:00Z", ok: false, data: null,
       lastGood: { at: "2026-11-30T13:00:00Z", data: good }, error: { line: "The check did not finish." } } } }));
     // Both fixable texts, the plural one included (owner decision 2026-12-14).
-    const fix = buttons(s.panel(), "Fix 2 Texts by Rule")[0];
-    assert.ok(fix.disabled);
-    assert.match(fix.getAttribute("title") || "", /The last check failed/);
+    assert.equal(buttons(s.panel(), "Fix 2 Texts by Rule").length, 0);
   });
 
   it("item 10: a row an import left out offers Edit, which opens its field", () => {
@@ -1273,7 +1275,7 @@ describe("Problems screen: walk fixes", () => {
     assert.equal(row(s.panel(), "p-07a8a3536d3d47fe").findAll((el) => el.tagName === "textarea").length, 1);
   });
 
-  it("item 19: bulk buttons count texts, not rows", () => {
+  it("item 19: a selection offers no bulk fix by rule", () => {
     const s = screen();
     const m = model();
     const fix = m.rows.find((r) => r.id === "p-d68b22b2b420118f")!;
@@ -1284,7 +1286,7 @@ describe("Problems screen: walk fixes", () => {
     s.panel().findAll((el) => el.tagName === "button" && /^Select All \d+ in This View$/.test(el.textContent) && shown(el))[0].click();
     // The bulk bar names the texts, not the rows: the two rows of one text count once (plus the plural fix's text, a
     // fix by rule since the owner decision of 2026-12-14).
-    assert.ok(buttons(s.panel(), "Fix 2 by Rule").length >= 1);
+    assert.equal(buttons(s.panel(), "Fix 2 by Rule").length, 0);
     assert.equal(buttons(s.panel(), "Fix 3 by Rule").length, 0);
   });
 });
@@ -1317,22 +1319,13 @@ describe("problems screen: the Repairs needed card's counts and the app's files"
     return { s, card };
   };
 
-  it("shows each count with its own button", () => {
+  it("shows each count with one Finish link and no bulk repair button", () => {
     const { s, card } = drawn({ fix: 235, check: 0, retranslate: 6816 });
     assert.match(card().textContent, /235 broken texts can be fixed now/);
     assert.match(card().textContent, /6,816 broken texts need a new translation/);
-    buttons(card(), "Fix Texts")[0].click();
-    assert.deepEqual(s.ops().at(-1)!.args, { id: "repairs", act: "fix" });
-    const again = drawn({ fix: 235, check: 0, retranslate: 6816 });
-    buttons(again.card(), "Retranslate Texts")[0].click();
-    assert.deepEqual(again.s.ops().at(-1)!.args, { id: "repairs", act: "retranslate" });
-  });
-
-  it("offers no Fix button when no rule can fix anything", () => {
-    const { card } = drawn({ fix: 0, check: 0, retranslate: 4 });
-    assert.match(card().textContent, /0 broken texts can be fixed now/);
-    assert.equal(buttons(card(), "Fix Texts").length, 0);
-    assert.equal(buttons(card(), "Retranslate Texts").length, 1);
+    assert.equal(buttons(card(), "Fix Texts").length + buttons(card(), "Retranslate Texts").length, 0);
+    buttons(card(), "Finish")[0].click();
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", {}] });
   });
 
   it("warns that the app files are not updated, with Run Update in the same card", () => {
@@ -1431,11 +1424,11 @@ describe("problems screen: the Repairs needed card, review fixes", () => {
     assert.ok(s.posted.some((m) => (m as { type?: string; ref?: string }).type === "openRef" && (m as { ref?: string }).ref === "ref1"));
   });
 
-  it("says retranslation is not counted yet, and keeps its button", () => {
+  it("says retranslation is not counted yet, and keeps the Finish link", () => {
     const { card } = drawn({ fix: 2, check: 0, retranslate: null }, { update: null, result: null });
     assert.match(card.textContent, /The texts that need a new translation are not counted yet\./);
     assert.match(card.textContent, /2 broken texts can be fixed now/);
-    assert.equal(buttons(card, "Retranslate Texts").length, 1);
+    assert.equal(buttons(card, "Finish").length, 1);
   });
 });
 
@@ -1450,8 +1443,8 @@ describe("Problems screen: the simple view", () => {
     s.simple = true;
     s.show(model());
     const panel = s.panel();
-    const fix = panel.findAll((el) => el.tagName === "button" && /^Fix \d+ Problems?$/.test(el.textContent) && shown(el));
-    assert.equal(fix.length, 1);
+    assert.equal(panel.findAll((el) => el.tagName === "button" && /^Fix \d+ Problems?$/.test(el.textContent)).length, 0);
+    assert.equal(buttons(panel, "Finish").filter(shown).length, 1);
     assert.equal(buttons(panel, "History").length, 1);
     // The tools (chips, search, export) wait behind the History toggle.
     assert.equal(panel.findAll((el) => el.tagName === "input" && el.getAttribute("type") !== "checkbox" && shown(el)).length, 0);
@@ -1459,13 +1452,8 @@ describe("Problems screen: the simple view", () => {
     // (Fix N by Rule, or Hand Over) sits in its group header (plan 5.3), so it is part of the header.
     const inHeader = (el: FakeElement): boolean => { for (let at: FakeElement | null = el; at; at = at.parentNode as FakeElement | null) { if (at.classList?.contains("kit-group-action")) { return true; } } return false; };
     const nonGroup = visibleControls(panel).filter((el) => !el.classList.contains("kit-group-toggle") && !el.classList.contains("kit-row-open") && !inHeader(el));
-    // Fix, History and the one Translate link, plus one Fix This Language button for each of the first three languages
-    // (the others wait in a closed section, so the controls in sight stay at six or fewer however many languages there are).
-    const guided = nonGroup.filter((c) => c.textContent === "Fix This Language");
-    // Plus Fix All (owner request), the tab's one blue button.
-    assert.equal(nonGroup.filter((c) => c.textContent === "Fix All With Model").length, 1);
-    assert.equal(nonGroup.length - guided.length, 4, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
-    assert.ok(guided.length >= 1 && guided.length <= 3, `Fix This Language buttons in sight: ${guided.length}`);
+    // Finish, History and the one Translate link: no Fix All and no Fix This Language.
+    assert.equal(nonGroup.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
     // Each cause has exactly one action: Fix by Rule where a rule fixes some of its texts, otherwise Hand Over.
     const groups = panel.findAll((el) => el.classList.contains("kit-group") && shown(el));
     const actions = groups.map((g) => g.findAll((el) => el.tagName === "button" && el.parentNode !== null && inHeader(el) && shown(el)
@@ -1485,13 +1473,13 @@ describe("Problems screen: the simple view", () => {
     assert.ok(s.panel().findAll((el) => el.tagName === "input" && el.getAttribute("type") !== "checkbox" && shown(el)).length > 0);
   });
 
-  it("clicking Fix N Problems redeems the button's one-click token, never an op that runs a model", () => {
+  it("Finish opens the project's Status row, and the screen itself starts nothing", () => {
     const s = screen();
     s.simple = true;
-    const m = model();
-    s.show(m);
-    s.panel().findAll((el) => el.tagName === "button" && /^Fix \d+ Problems?$/.test(el.textContent))[0].click();
-    assert.ok(s.posted.some((x) => x.type === "confirm" && x.confirmId === m.fixAll!.token));
+    s.show(model());
+    buttons(s.panel(), "Finish")[0].click();
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", {}] });
+    assert.ok(!s.posted.some((x) => x.type === "confirm"));
   });
 });
 

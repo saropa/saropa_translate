@@ -153,7 +153,7 @@ describe("translate density: nothing was removed, only moved behind a labeled se
     for (const part of ["All", "Needs repair", "Needs translation", "Sort by", "A to Z", "Completeness", "55 to translate"]) {
       assert.ok(text.includes(part), part);
     }
-    for (const label of ["View 2 Errors", "Show in Problems", "More actions for French", "More actions for German", "More actions for Japanese"]) {
+    for (const label of ["Finish Japanese", "Show in Problems", "More actions for French", "More actions for German", "More actions for Japanese"]) {
       assert.equal(sectionOf(anywhere(l.panel, label)), "Languages", label);
     }
   });
@@ -194,7 +194,7 @@ describe("translate density: feedback is never hidden in a closed section", () =
   it("a language row's question, result or run opens the Languages section", () => {
     assert.ok(controls(show("running").panel).some((c) => c.textContent === "Translate 51"), "the running row is in view");
     const l = show("ready");
-    assert.ok(!visible(anywhere(l.panel, "View 2 Errors"), l.panel), "closed by default");
+    assert.ok(!visible(anywhere(l.panel, "Finish Japanese"), l.panel), "closed by default");
   });
 
   it("every fixture draws with no missing string", () => {

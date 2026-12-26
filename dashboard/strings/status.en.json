@@ -32,6 +32,8 @@
   "status.unavailable": "Python or the tool files are missing, so no status can be read.",
   "status.unavailable.fix": "Open Engine",
   "status.button.finish": "Finish",
+  "status.button.finish_every": "All Languages",
+  "status.button.finish_language": "Finish {language}",
   "status.button.stop": "Stop",
   "status.button.helper": "Open Background Helper",
   "status.button.allow": "Allow Changes",

@@ -30,6 +30,7 @@
   "problems_export.failed.help": "Save the failed translations of a project as a report for an AI (reads the project only, no model)",
   "problems_export.failed.opt.no_save": "print the result only; save no report",
   "problems_export.failed.opt.left": "list every text left, missing ones included, and save the pages Finish hands over",
+  "problems_export.failed.opt.locale": "with --left, list only this language (repeatable)",
   "problems_export.failed.error.save": "Cannot save the failed translations report: {error}",
   "problems_export.failed.done": "{items} failed translations in {languages} languages.",
   "problems_export.failed.file": "Report: {file}",

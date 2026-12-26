@@ -3285,7 +3285,19 @@
     }
   }
 
+  /**
+   * The one fix for leftover texts on any screen (plans/overview_status_and_finish.md section 3): a way to the open
+   * project's Status row, where Finish is. With a *locale*, the row's button works on that language alone. It only
+   * opens a screen, so no run or approval holds it here; the row itself asks for those.
+   */
+  function finishLink(ctx, locale, name, lead) {
+    return button({ label: locale ? t("kit.finish_language", { language: name || locale }) : t("kit.finish"), icon: "check-all",
+      kind: lead ? "primary" : "secondary", busyOnClick: false,
+      onClick: function () { ctx.command("saropaTranslate.openScreen", ["status", locale ? { locale: locale } : {}]); } });
+  }
+
   root.SaropaKit = {
+    finishLink: finishLink,
     guard: guard, guardTick: guardTick, listen: listen, showError: showError,
     setLinks: setLinks, linkPaths: linkPaths, pathToken: pathToken, setTargetOpener: setTargetOpener, plain: plain, enc: enc, aid: aid, anchor: anchor, showAnchor: showAnchor,
     level: level, status: status, statusFrame: statusFrame, saveNote: saveNote, flag: flag, setFlags: setFlags,

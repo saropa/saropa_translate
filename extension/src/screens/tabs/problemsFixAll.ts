@@ -440,9 +440,9 @@ interface Plan {
 }
 
 /** Read the plan, or null with the flow's line saying why it could not be read. */
-async function planRun(ctx: TabContext, f: Flow, project: string): Promise<Plan | null> {
+async function planRun(ctx: TabContext, f: Flow, project: string, only: string[] = []): Promise<Plan | null> {
   const outcome = await ctx.run({ label: ctx.t("Counting the texts to translate"), script: "translate",
-    args: [...runArgs(project, [], { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
+    args: [...runArgs(project, only, { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
   const doc = outcome.json as { schema?: unknown; by_locale?: Record<string, { missing?: number; changed?: number; broken?: number; model?: string | null }>;
     held_total?: unknown; unreadable?: unknown[] } | null;
   if (!outcome.ok || doc?.schema !== "run-dry.v1" || !doc.by_locale) {
@@ -590,10 +590,12 @@ function modelEnded(ctx: TabContext, f: Flow, step: "model" | "translate", outco
  * Step 3: the Translate button's run over every language. It has no cap of its own, but a queued job or a run that ends
  * early can leave texts, so it runs again while each run lowers the count; what is left is then said with why.
  */
-export async function translateStep(ctx: TabContext, f: Flow, project: string): Promise<boolean> {
+export async function translateStep(ctx: TabContext, f: Flow, project: string, only: string[] = []): Promise<boolean> {
   // Several runs in a row are one action: Stop between them holds (steps.ts).
   ctx = stepped(ctx);
-  let plan = await planRun(ctx, f, project);
+  // Finish for one language narrows the count and every run to it; an empty list is every language.
+  const scope = only.length ? only : "all" as const;
+  let plan = await planRun(ctx, f, project, only);
   if (f.stopAsked) {
     stopHere(ctx, f, "translate");
     return false;
@@ -614,11 +616,11 @@ export async function translateStep(ctx: TabContext, f: Flow, project: string): 
     while (plan.ready) {
       const before: number = plan.ready;
       const outcome: RunOutcome = await ctx.run({ label: ctx.t("Translating {count} texts", { count: before }), script: "translate",
-        args: runArgs(project, [], { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: "all", log: "always" });
-      pausedRun(f, outcome, UNDO_RUN, project, "all");
+        args: runArgs(project, only, { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: scope, log: "always" });
+      pausedRun(f, outcome, UNDO_RUN, project, scope);
     const ended = modelEnded(ctx, f, "translate", outcome);
       // What is left after this run, as the tool counts it; also after a stop or failure, so "translated" is true.
-      const next = ended ? await planRun(ctx, f, project) : null;
+      const next = ended ? await planRun(ctx, f, project, only) : null;
       if (next) {
         f.translated = Math.max(0, f.planned - next.ready);
         plan = next;
@@ -636,7 +638,7 @@ export async function translateStep(ctx: TabContext, f: Flow, project: string): 
     }
   } finally {
     // Whatever was written can be taken back, however the loop ended.
-    keepUndo(ctx, f, project, UNDO_RUN, "all");
+    keepUndo(ctx, f, project, UNDO_RUN, scope);
   }
   f.progress = null;
   if ((f.translate as AllStep) === "stopped") {

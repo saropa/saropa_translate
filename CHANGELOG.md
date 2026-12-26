@@ -37,7 +37,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ## [0.16.0] - Unreleased
 
-Adds a Status page with unified progress counts and one-click Fix All across every language on Problems, makes Review optional and grouped, queues runs on Activity instead of refusing clicks, writes rule-based regional variants automatically without a model, and improves read-only project handling, commit checks, and collapsible screens. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
+Adds a Status page with unified progress counts and a one-click Finish on Status that replaces the separate bulk fix buttons, makes Review optional and grouped, queues runs on Activity instead of refusing clicks, writes rule-based regional variants automatically without a model, and improves read-only project handling, commit checks, and collapsible screens. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
 
 ### Added
 
@@ -100,6 +100,9 @@ Adds a Status page with unified progress counts and one-click Fix All across eve
 
 ### Updated
 
+- Finish is now the only bulk fix button: Fix All, Fix N Problems, Fix by rule on a cause or a selection, Fix This Language, Remove Bad Translations, Fix Plural Texts, the Repairs needed buttons and Queue for Next Run are gone, and each place links to Finish; Finish now also removes duplicate texts and fixes plural texts, and can work on one language. Single-text fixes stay.
+- The tool adds nothing to VS Code's Problems tab unless turned on: `saropaTranslate.problemsPanel.level` is now Off by default (a saved choice is kept).
+- `plural_forms` and `failed_report --left` accept `--locale` to work on one language.
 - Translate > Commit is grouped into collapsible sections, each with its count or state on the header; sections that need action start open, the rest closed, and your open or closed choice is kept.
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.

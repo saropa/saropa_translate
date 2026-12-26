@@ -1333,9 +1333,8 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
       // A language the project's own language lists cannot take: the job's log names the list file to edit.
       parts.push(ctx.t("Skipped {language}: the project's own language lists cannot take it. Open [the job's log](log:last) to see which list file to edit, then queue the language again.", { language }));
     } else if (r.code === "duplicate_keys") {
-      // A duplicate still skipped is one whose fix failed: the row's button tries it again. The row is named, not
-      // placed ("below" depended on the layout).
-      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Remove Duplicate Texts on the {language} row of the language table.", { language }));
+      // A duplicate still skipped is one whose fix failed: Finish's third step tries it again.
+      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Finish on [Status](tab:status).", { language }));
     } else {
       // Any other read error is corrected in the file the row opens.
       parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Correct it from the {language} row of the language table.", { language }));
@@ -1694,8 +1693,7 @@ export interface HomeTable extends LanguageTableView {
 /**
  * The row line of a language the count left out because its file cannot be read (run-dry.v1 `unreadable`), or null.
  * Owner bug report (contacts): one damaged Arabic file stopped the count and the run of every language. Now only that
- * language is left out, and its row says so with the fix: Remove Duplicate Texts for a duplicate (run in place, result
- * and Undo on this row), else Open File. A newer line on the row (the fix's own result) wins, since it says more.
+ * language is left out, and its row says so with the fix: Finish for a duplicate, else Open File. A newer line on the row (the fix's own result) wins, since it says more.
  */
 function unreadableLine(ctx: TabContext, locale: string): HomeTable["languages"][number]["result"] {
   const bad = dataOf(ctx.check<TranslateFacts>("flutter"))?.unreadable?.find((u) => u.locale === locale);
@@ -1705,7 +1703,7 @@ function unreadableLine(ctx: TabContext, locale: string): HomeTable["languages"]
   const text = causeText(ctx.t, { code: bad.code, facts: { file: bad.file, detail: bad.detail, locale, ...(bad.key ? { key: bad.key } : {}) } }, "translate");
   const action = screenFix(text.action, ctx, "lang:" + locale);
   // Owner decision: a duplicate is not skipped. Translate fixes the file first and translates the language with the
-  // rest, so the row says what will happen (attention, with Remove Duplicate Texts to do it now), never "not translated".
+  // rest, so the row says what will happen (attention, with Finish to do it now), never "not translated".
   if (bad.code === "duplicate_keys") {
     return { level: "attention", line: `${text.line} ${text.fix}`, ...(action ? { action } : {}) };
   }

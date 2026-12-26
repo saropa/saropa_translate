@@ -101,3 +101,24 @@ describe("status screen", () => {
     assert.ok(l.posted.some((m) => m.type === "op" && m.op === "open"));
   });
 });
+
+// Plan section 3: another screen's Finish link may name one language; the row's button then works on that one alone.
+describe("Status > Finish for one language", () => {
+  it("labels the button with the language and offers the way back to every language", () => {
+    const status = { kind: "status", at: "2026-12-26T14:03:00Z", ok: true, data: { projects: [saved("b")] }, lastGood: null } as CheckResult;
+    const tokens: unknown[] = [];
+    const ctx = {
+      t: (text: string) => text, memory: {}, project: { name: "b", folder: path.join("D:", "src", "b") },
+      check: (kind: string) => (kind === "status" ? status : null), ref: (file: string) => "ref:" + file,
+      jobs: () => [], oneClick: (_key: string, data: unknown) => { tokens.push(data); return "token"; }, openProject: async () => true,
+    } as unknown as TabContext;
+    controller.focus!({ locale: "de" }, ctx);
+    const state = controller.state(ctx) as StatusView;
+    assert.deepEqual(tokens.at(-1), { kind: "finish", name: "b", locale: "de" });
+    const labels = show(state).screen.findAll((el) => el.tagName === "button").map((b) => b.textContent);
+    assert.ok(labels.includes("Finish de") && labels.includes("All Languages"), labels.join(", "));
+    // Opened again without a language: the whole project.
+    controller.focus!(undefined, ctx);
+    assert.equal((controller.state(ctx) as StatusView).rows[0].finish!.locale, null);
+  });
+});

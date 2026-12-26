@@ -48,6 +48,8 @@ def configure(parser) -> None:
     parser.add_argument("project", help=t("problems_export.opt.project"))
     parser.add_argument("--no-save", dest="no_save", action="store_true", help=t("problems_export.failed.opt.no_save"))
     parser.add_argument("--left", action="store_true", help=t("problems_export.failed.opt.left"))
+    # Finish for one language: its two pages list that language only.
+    parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("problems_export.failed.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("problems_export.opt.json"))
 
 
@@ -110,6 +112,10 @@ def run(args) -> int:
     try:
         snap = fr.snapshot(hub, folder)
         doc = fr.build(snap, generated_at=utc_stamp(), hub=hub, everything=args.left)
+        # Finish for one language hands over that language's texts only.
+        if args.left and args.locale:
+            doc = {**doc, "items": [i for i in doc["items"] if i["locale"] in args.locale]}
+            doc["counts"] = {**doc["counts"], "items": len(doc["items"]), "languages": len({i["locale"] for i in doc["items"]})}
     except fr.ReportError as exc:
         # The catalog line for the person, the technical cause after it for the log.
         _common.err(t("problems_export.error.read", error=" ".join(p for p in (t(exc.reason_key), exc.detail) if p)))

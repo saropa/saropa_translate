@@ -279,6 +279,12 @@ class LeftTests(_Base):
         self.assertIn("Not translated yet.", person)
         self.assertIn('"key": "banner"', Path(res["ai"]).read_text(encoding="utf-8"))
 
+    def test_left_for_one_language_lists_that_language_only(self):
+        """Finish for one language: its two pages hand over that language's texts and no other."""
+        res = self.result("--left", "--locale", "de")
+        self.assertEqual((res["items"], res["languages"]), (2, 1))
+        self.assertNotIn("(fr)", Path(res["report"]).read_text(encoding="utf-8"))
+
     def test_nothing_left_removes_the_old_pages(self):
         """Once nothing is left, an earlier page no longer hands over done texts."""
         first = self.result("--left")

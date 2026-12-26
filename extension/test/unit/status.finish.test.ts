@@ -53,6 +53,8 @@ async function finishRig(on: Record<string, Answer> = {}) {
       saved: {}, names: {} } }),
     variants: () => ({ json: { schema: "variants-run.v1", backup_run: "variants-1" } }),
     repair: () => ({ json: fixture("repair-apply.ok.json") }),
+    plural_forms: () => ({ json: { schema: "plural-forms-apply.v1", texts: 0, files: [], failed: [], refused: null, backup: null, backup_run: null } }),
+    duplicate_keys: () => ({ json: { schema: "duplicate-keys.v1", refused: null, backup_run: "dup-1" } }),
     after_run: () => ({ json: { schema: "after-run-result.v1", runs: [], refused: [], skipped: [] } }),
     count: () => ({ json: { schema: "run-dry.v1", held_total: 0,
       by_locale: translated ? {} : { de: { missing: 1, changed: 0, broken: 0, model: "m" } } } }),
@@ -71,6 +73,7 @@ async function finishRig(on: Record<string, Answer> = {}) {
   const r = rig({ outcome: (req) => answers[verb(req.args)]?.(req) ?? {} });
   let clicked = false;
   let pending: unknown = null;
+  let only: string | undefined;
   /** A context over the rig's, with the temporary project; a new one stands for a reloaded window. */
   const context = (): TabContext => {
     const ctx = Object.create(r.ctx) as TabContext;
@@ -88,9 +91,11 @@ async function finishRig(on: Record<string, Answer> = {}) {
     folder, data, runs: r.runs,
     get ctx() { return ctx; },
     reload() { ctx = context(); },
+    /** The language the next click's button is for, as a link from another screen sets it. */
+    click(locale?: string) { only = locale; },
     async finish(): Promise<void> {
       clicked = true;
-      pending = { kind: "finish", name: "my_app" };
+      pending = { kind: "finish", name: "my_app", ...(only ? { locale: only } : {}) };
       try {
         await status.confirm!("tok", ctx);
       } finally {
@@ -160,3 +165,50 @@ describe("Status > Finish", () => {
     assert.match(f.view().note!.text, /Imported/);
   });
 });
+
+/** Each bulk button that was removed (plan section 3), with the run of one Finish click that does its work. */
+describe("Status > Finish does the removed buttons' work", () => {
+  /** Run one click over a project whose count names a file with a duplicate and, optionally, one language. */
+  async function clicked(locale?: string) {
+    let counted = 0;
+    const f = await finishRig({ count: () => ({ json: { schema: "run-dry.v1", held_total: 0,
+      by_locale: counted++ < 2 ? { de: { missing: 1, changed: 0, broken: 0, model: "m" } } : {},
+      unreadable: [{ code: "duplicate_keys", file: "lib/l10n/app_fr.arb", locale: "fr" }] } }) });
+    f.click(locale);
+    await f.finish();
+    return { f, args: f.runs.map((x) => x.args), verbs: f.verbs() };
+  }
+
+  it("Remove Duplicate Texts: step 3 removes them from the file the count names, with Undo", async () => {
+    const { args } = await clicked();
+    assert.deepEqual(args.find((a) => a[0] === "duplicate_keys"),
+      ["duplicate_keys", "my_app", "--file", "lib/l10n/app_fr.arb", "--apply", "--json"]);
+  });
+
+  it("Fix Plural Texts: step 3 runs the plural fix before the model", async () => {
+    const { args, verbs } = await clicked();
+    assert.deepEqual(args.find((a) => a[0] === "plural_forms"), ["plural_forms", "--apply", "--json", "--", "my_app"]);
+    assert.ok(verbs.indexOf("plural_forms") < verbs.indexOf("run"));
+  });
+
+  it("Fix N Problems, Fix Texts by Rule, cause Fix and Remove Bad Translations: step 3 runs Problems' rule fixes", async () => {
+    const { verbs } = await clicked();
+    assert.ok(verbs.includes("repair"));
+  });
+
+  it("Fix All and Translate: the missing texts go to the model in the same click", async () => {
+    const { f, verbs } = await clicked();
+    assert.ok(verbs.includes("run") && f.runs.some((x) => x.ownerGo));
+  });
+
+  it("Fix This Language and the language row's fix: every step is narrowed to that language", async () => {
+    const { f, args } = await clicked("de");
+    const one = (verbName: string): string[] => args.find((a) => verb(a) === verbName)!;
+    assert.ok(one("variants").join(" ").includes("--locale de"));
+    assert.ok(one("plural_forms").join(" ").includes("--locale de"));
+    assert.ok(one("run").join(" ").includes("--locale de"));
+    assert.deepEqual(one("failed_report"), ["failed_report", "my_app", "--left", "--locale", "de", "--json"]);
+    assert.equal((f.saved() as { locale?: string }).locale, "de");
+  });
+});
+

@@ -545,14 +545,13 @@ describe("Brief for AI Tool screen", () => {
     assert.match(card.textContent, /A text the brief did not list changed\./);
     assert.match(card.textContent, /Checks passed\. They cannot confirm the meaning\./);
     // The warning's fix (Undo AI Edits) and the others the hub named, one button each.
-    ["Brief for the 3 Texts Left", "Queue for Next Run", "Undo AI Edits", "Check Meaning with Model"].forEach((label) => {
+    ["Brief for the 3 Texts Left", "Finish", "Undo AI Edits", "Check Meaning with Model"].forEach((label) => {
       assert.ok(buttons(card, label).length >= 1, label);
     });
     buttons(card, "Brief for the 3 Texts Left")[0].click();
     buttons(card, "Undo AI Edits")[0].click();
-    buttons(card, "Queue for Next Run")[0].click();
     buttons(card, "Check Meaning with Model")[0].click();
-    assert.deepEqual(s.ops().map((m) => m.op), ["followupBrief", "undoBrief", "queueBrief", "meaningBrief"]);
+    assert.deepEqual(s.ops().map((m) => m.op), ["followupBrief", "undoBrief", "meaningBrief"]);
     s.ops().forEach((m) => assert.deepEqual(m.args, { card: FR }));
   });
 

@@ -30,6 +30,8 @@ function short(entries: PanelEntry[]): string[] {
 }
 
 const choices = (level: PanelLevel, extra: Partial<PanelChoices> = {}): PanelChoices => ({ ...DEFAULT_CHOICES, level, ...extra });
+/** The choices once the panel is turned on at "Broken and warnings": the default is Off (owner ruling). */
+const ON = choices("warnings");
 
 describe("problems panel: entries per level", () => {
   // The rows every level but Off shares, in document order.
@@ -46,8 +48,8 @@ describe("problems panel: entries per level", () => {
       [...broken, ...unused, "error scripts/engine.py:2 engine.url_hardcoded"]);
   });
 
-  it("Broken and warnings (the default): adds warnings, short labels and the high note on its whole file", () => {
-    assert.deepEqual(short(panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t)),
+  it("Broken and warnings (once on): adds warnings, short labels and the high note on its whole file", () => {
+    assert.deepEqual(short(panelEntries(doc(), ON, FOLDER, t)),
       [...broken, ...warnings, ...unused, "error scripts/engine.py:2 engine.url_hardcoded", "warning scripts/publish.py:1 publish.no_l10n"]);
   });
 
@@ -71,7 +73,7 @@ describe("problems panel: entries per level", () => {
   });
 
   it("an unknown line goes on line 1 and says so; unused hints are faded", () => {
-    const entries = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t);
+    const entries = panelEntries(doc(), ON, FOLDER, t);
     const noLine = entries.find((e) => e.code === "p-0000000000000002")!;
     assert.ok(noLine.message.includes("Its line is not known; it is shown on line 1."));
     assert.ok(!entries.find((e) => e.code === "p-0000000000000001")!.message.includes("not known"));
@@ -95,12 +97,12 @@ describe("problems panel: entries per level", () => {
 describe("problems panel: cap and remainder", () => {
   it("a truncated document gives one remainder entry on the English file, linking to the Problems screen", () => {
     const d = { ...doc(), problems_truncated: true };
-    const entries = panelEntries(d, DEFAULT_CHOICES, FOLDER, t);
+    const entries = panelEntries(d, ON, FOLDER, t);
     // groups: 3 broken, 1 + 1 warning rows; the document holds all of them (the known one counts): nothing more.
     assert.equal(entries.filter((e) => e.code === REMAINDER_CODE).length, 0);
     // The groups say 1,203 broken rows; the document holds 3: 1,200 more.
     const bigger = { ...d, groups: d.groups.map((g) => g.severity === "broken" ? { ...g, count: 1203 } : g) };
-    const remainder = panelEntries(bigger, DEFAULT_CHOICES, FOLDER, t).filter((e) => e.code === REMAINDER_CODE);
+    const remainder = panelEntries(bigger, ON, FOLDER, t).filter((e) => e.code === REMAINDER_CODE);
     assert.equal(remainder.length, 1);
     assert.equal(remainder[0].file, "lib/l10n/app_en.arb");
     assert.equal(remainder[0].severity, "information");
@@ -109,7 +111,7 @@ describe("problems panel: cap and remainder", () => {
   });
 
   it("no remainder when nothing was left out", () => {
-    assert.ok(!panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).some((e) => e.code === REMAINDER_CODE));
+    assert.ok(!panelEntries(doc(), ON, FOLDER, t).some((e) => e.code === REMAINDER_CODE));
   });
 
   it("never lists more than the contract cap of one severity", () => {
@@ -164,7 +166,7 @@ describe("problems panel: flood control per file", () => {
 
 describe("problems panel: quick fix targets", () => {
   it("a text opens its row by problem id; an unused text by its key; a settings note opens the notes page", () => {
-    const entries = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t);
+    const entries = panelEntries(doc(), ON, FOLDER, t);
     assert.deepEqual(entries.find((e) => e.code === "p-0000000000000001")!.target,
       { command: FINDING_LINK, args: { project: FOLDER, key: "greeting", locale: "de", problemId: "p-0000000000000001" } });
     assert.deepEqual(entries.find((e) => e.code === "unused:leftover")!.target, { command: FINDING_LINK, args: { project: FOLDER, key: "leftover" } });
@@ -198,7 +200,7 @@ describe("problems panel: controller", () => {
   it("finds the quick fix of a shown diagnostic by its line and message, since the code is a shared rule name", () => {
     const { c } = make();
     c.onResult(ok(), FOLDER);
-    const entry = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).find((e) => e.code === "p-0000000000000001")!;
+    const entry = panelEntries(doc(), ON, FOLDER, t).find((e) => e.code === "p-0000000000000001")!;
     assert.deepEqual(c.targetAt(entry.line, entry.message), entry.target);
     assert.equal(c.targetAt(entry.line, "[placeholder_changed] other text"), null);
   });
@@ -290,7 +292,7 @@ describe("problems panel: helpers", () => {
     assert.deepEqual([...map.keys()], [path.join(FOLDER, "a", "b.arb")]);
     const values: Record<string, unknown> = { "problemsPanel.level": "loud", "audit.includeSettingsCheck": false };
     const get = <T>(key: string, def: T): T => (key in values ? values[key] as T : def);
-    assert.deepEqual(readChoices(get), { level: "warnings", unused: true, settings: false });
+    assert.deepEqual(readChoices(get), { level: "off", unused: true, settings: false });
   });
 });
 
@@ -309,9 +311,9 @@ describe("problems panel: fix on the line", () => {
 
   it("the controller finds the fix by line and message, and forgets it with the entries", () => {
     const files: Map<string, PanelEntry[]>[] = [];
-    const controller = new PanelController({ replace: (m) => files.push(m), clear: () => files.push(new Map()) }, () => DEFAULT_CHOICES, t);
+    const controller = new PanelController({ replace: (m) => files.push(m), clear: () => files.push(new Map()) }, () => ON, t);
     controller.onResult({ kind: "project", ok: true, at: "t", data: doc() } as unknown as CheckResult, FOLDER);
-    const entry = panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).find((e) => e.fix)!;
+    const entry = panelEntries(doc(), ON, FOLDER, t).find((e) => e.fix)!;
     assert.equal(controller.fixAt(entry.line, entry.message)?.key, entry.fix!.key);
     controller.folderChanged(path.join(FOLDER, "other"));
     assert.equal(controller.fixAt(entry.line, entry.message), null);
@@ -356,7 +358,7 @@ describe("problems panel: age of held entries", () => {
     const calls: string[][] = [];
     const sink = { replace: (files: Map<string, PanelEntry[]>) => { calls.push([...files.values()].flat().map((e) => e.code)); }, clear: () => { calls.push([]); } };
     let clock = NOW;
-    const c = new PanelController(sink, () => DEFAULT_CHOICES, t, () => clock);
+    const c = new PanelController(sink, () => ON, t, () => clock);
     c.onResult({ kind: "project", at: minutesAgo(5), ok: true, data: doc(), lastGood: null }, FOLDER);
     assert.ok(!calls.at(-1)!.includes("saropa.held"));
     const failure: CheckResult = { kind: "project", at: "y", ok: false, data: null, lastGood: { at: minutesAgo(5), data: doc() }, error: { line: "boom" } };
@@ -378,5 +380,17 @@ describe("problems panel: age of held entries", () => {
     assert.deepEqual(JSON.parse(decodeURIComponent(uri.split("?")[1])), [{ page: "problems", project: "demo" }]);
     // A finding entry sits on its own line, so it points nowhere else.
     assert.equal(pageLinkUri({ command: FINDING_LINK, args: { project: "demo", key: "k" } }), null);
+  });
+});
+
+describe("Problems panel: off unless turned on", () => {
+  it("a new install lists nothing, and turning the setting on brings the entries back", () => {
+    assert.equal(DEFAULT_CHOICES.level, "off");
+    assert.equal(panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).length, 0);
+    assert.ok(panelEntries(doc(), ON, FOLDER, t).length > 0);
+    // The contributed default agrees: VS Code hands out this value when nothing was saved.
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "package.json"), "utf8"));
+    const sections = ([] as { properties: Record<string, { default: unknown }> }[]).concat(pkg.contributes.configuration);
+    assert.equal(sections.map((x) => x.properties["saropaTranslate.problemsPanel.level"]).find(Boolean)!.default, "off");
   });
 });

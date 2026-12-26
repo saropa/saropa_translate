@@ -389,12 +389,9 @@ describe("Fix All", () => {
     assert.equal(listing(true), true);
   });
 
-  it("draws the card, the grouped briefs and each row's own texts", () => {
+  it("draws no Fix All card, and each row still shows its own texts", () => {
     const root = draw(allRig().state(), false);
-    const card = root.findAll((el) => el.classList.contains("pr-everything"))[0];
-    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent === "Fix All With Model").length, 1);
-    assert.match(card.textContent, /runs the local model/);
-    assert.match(card.textContent, /Not translated: 48\. Unused: 1\./);
+    assert.equal(root.findAll((el) => el.tagName === "button" && /^Fix All/.test(el.textContent)).length, 0);
     // A cause group's title opens to rows that show English, the translation and what is wrong.
     openGroups(root);
     const row = root.findAll((el) => el.classList.contains("pr-compact-texts"))[0];

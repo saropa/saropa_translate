@@ -40,8 +40,11 @@ export class SettingsMarks {
   /** The tool's own copy once it was reported damaged: it lies outside the project, where no file watch looks. */
   private copy: string | null = null;
 
-  /** `port` draws the mark; `t` translates its message. */
-  constructor(private readonly port: MarkPort, private readonly t: Translate) {}
+  /**
+   * `port` draws the mark; `t` translates its message; `on` says whether the person turned the Problems panel
+   * entries on (saropaTranslate.problemsPanel.level is not Off).
+   */
+  constructor(private readonly port: MarkPort, private readonly t: Translate, private readonly on: () => boolean = () => true) {}
 
   /** One finished settings check of the open project. */
   checked(folder: string | null, result: CheckResult<ProjectConfig>): void {
@@ -53,8 +56,9 @@ export class SettingsMarks {
     const place = error ? failingPlace(error) : null;
     const name = result.ok ? result.data?.saved?.file : null;
     const file = error?.copy_path || (folder && name ? path.join(folder, name) : null);
-    // Valid, unknown, or a problem with no line: nothing is marked.
-    if (!error || !place || !file) {
+    // Valid, unknown, or a problem with no line: nothing is marked. Nothing either while the panel entries are off
+    // (owner ruling: the tool adds no Problems entry unless turned on); the settings screens still say it.
+    if (!this.on() || !error || !place || !file) {
       this.port.clear();
       return;
     }

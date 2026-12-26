@@ -2227,9 +2227,9 @@ function controllerGate(r: Awaited<ReturnType<typeof rig>>) {
 // Owner rule: a language without issues is never blocked. A helper job that left out an unreadable language names
 // it under its "Also running" row with where the fix is; a job that skipped nothing says nothing.
 describe("helper job skipped languages", () => {
-  it("names the skipped language and the Remove Duplicate Texts fix", () => {
+  it("names the skipped language and the Finish fix", () => {
     const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "ar", code: "duplicate_keys" }] });
-    assert.equal(text, "Skipped ar: its translation file cannot be read. Press Remove Duplicate Texts on the ar row of the language table.");
+    assert.equal(text, "Skipped ar: its translation file cannot be read. Press Finish on [Status](tab:status).");
   });
 
   it("points any other read error at the language's row", () => {
@@ -2332,14 +2332,15 @@ describe("duplicate fixes stay on their rows", () => {
     const names: Record<string, string> = { ar: "Arabic", de: "German" };
     const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "de", code: "file_unreadable" },
       { locale: "de", code: "file_unreadable" }] }, (l) => names[l]) || "";
-    assert.equal(text, "Skipped Arabic: its translation file cannot be read. Press Remove Duplicate Texts on the Arabic row of the language table. "
+    assert.equal(text, "Skipped Arabic: its translation file cannot be read. Press Finish on [Status](tab:status). "
       + "Skipped German: its translation file cannot be read. Correct it from the German row of the language table.");
   });
 
   it("names the row in the helper's line, with no position word", () => {
     for (const code of ["duplicate_keys", "file_unreadable"]) {
       const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code }] }) || "";
-      assert.match(text, /the ar row of the language table/);
+      // A duplicate's fix is Finish; any other read error is corrected from the language's row.
+      assert.match(text, code === "duplicate_keys" ? /Press Finish on \[Status\]/ : /the ar row of the language table/);
       assert.doesNotMatch(text, /(below|above)/);
     }
   });

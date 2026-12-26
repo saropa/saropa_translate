@@ -23,6 +23,7 @@ import { defaultMessage } from "../../git/autoCommit";
 import { normalizeLineEndings } from "../../git/commitPrep";
 import { FinishFile, GitFailed, classify, commitFiles, committingSince, readGitState, translationPatterns } from "../../git/finishModel";
 import { approvalName, approvalState } from "../approval";
+import { duplicateKeysArgs } from "../duplicates";
 import { RunOutcome } from "../runService";
 import { stepped } from "../steps";
 import { TabContext, TabRunRequest } from "../tab";
@@ -31,8 +32,9 @@ import { runBeforeSteps } from "./afterRunSteps";
 import { controller as problems, fixAllDeps, ruleFailure, ruleUndos } from "./problems";
 import { Flow, isFailed, newFlow, redoStep, translateStep, watched } from "./problemsFixAll";
 import { answerJson, failedHooks } from "./problemsFailed";
-import { RowView, canRetranslate } from "./problemsModel";
+import { RowView, canRetranslate, pluralApplyArgs, pluralApplyResult } from "./problemsModel";
 import { approveProjectArgs, importArgs, newImportRunId } from "./reviewModel";
+import { runArgs } from "./translate";
 
 /** The number of steps, as the row counts them. */
 export const FINISH_STEPS = 9;
@@ -40,10 +42,12 @@ export const FINISH_STEPS = 9;
 const ENDED = FINISH_STEPS + 1;
 
 /** The Undo cards a Finish can leave (the two model steps are Fix All's own cards). */
-const UNDO_CARDS = ["finishRegional", "finishImport", "fixAllRedo", "fixAllTranslate"];
+const UNDO_CARDS = ["finishRegional", "finishDuplicates", "finishPlurals", "finishImport", "fixAllRedo", "fixAllTranslate"];
 
 /** What is kept in the tool's data folder between clicks, reloads and restarts. */
 export interface Saved {
+  /** The one language this flow is for, or null for every language. */
+  locale?: string | null;
   /** The first unfinished step (1 to 9), or 10 when all are done. */
   next: number;
   /** Changed translation files before the flow wrote anything, path to content hash: not Finish's to commit. */
@@ -96,6 +100,9 @@ export interface FinishView {
   reportRef: string | null;
   /** The Allow Changes button's token while the tool may not write this project. */
   allowToken: string | null;
+  /** The language the button works on (and its name), or null for every language. */
+  locale: string | null;
+  localeName: string | null;
   undos: UndoLine[];
   ruleUndos: { id: string; text: string; busy: boolean }[];
   note: { tone: "ok" | "bad" | "neutral"; text: string } | null;
@@ -106,8 +113,8 @@ function memory(ctx: TabContext): Memory {
 }
 
 /** A new flow's saved form. */
-function fresh(baseline: Saved["baseline"]): Saved {
-  return { next: 1, baseline, redone: [], end: null, committed: null, uncommitted: 0, left: null, ai: null, report: null };
+function fresh(baseline: Saved["baseline"], locale: string | null = null): Saved {
+  return { locale, next: 1, baseline, redone: [], end: null, committed: null, uncommitted: 0, left: null, ai: null, report: null };
 }
 
 /** The saved state file of a project, or null when the host gives no data folder. */
@@ -164,7 +171,7 @@ export function unfinished(ctx: TabContext, name: string): boolean {
 }
 
 /** The row's view. `offer` says whether the row's numbers give Finish something to do. */
-export function finishView(ctx: TabContext, name: string, offer: boolean): FinishView {
+export function finishView(ctx: TabContext, name: string, offer: boolean, focus: string | null = null): FinishView {
   const mem = memory(ctx);
   const run = mem.finishRun ?? null;
   const saved = savedOf(ctx, name);
@@ -177,13 +184,19 @@ export function finishView(ctx: TabContext, name: string, offer: boolean): Finis
   const why = queued ? queued.cause || queued.reason || null : run ? null : saved?.end?.why || null;
   const log = run ? null : saved?.end?.log ?? null;
   const resumable = !!saved && saved.next > 1 && saved.next < ENDED;
+  // The language a link from another screen asked for; else the one an unfinished (or running) flow is for.
+  const locale = run || (resumable && !focus) ? saved?.locale ?? null : focus;
+  // A language link offers Finish even when the row's own numbers were not read yet.
+  const can = offer || resumable || !!focus;
+  const languages = ctx.check<ProjectCheck>("project")?.data?.languages ?? [];
   return {
-    token: !run && !needsAllow && (offer || resumable) ? ctx.oneClick?.(`finish:${name}`, { kind: "finish", name }) ?? null : null,
+    locale, localeName: locale ? languages.find((l) => l.locale === locale)?.name ?? locale : null,
+    token: !run && !needsAllow && can ? ctx.oneClick?.(`finish:${name}`, { kind: "finish", name, ...(locale ? { locale } : {}) }) ?? null : null,
     status, step: run ? run.step : Math.min(saved?.next ?? 1, FINISH_STEPS), total: FINISH_STEPS,
     progress: run?.flow.progress ?? null, stopping: !!run?.flow.stopAsked, why, logRef: log ? ctx.ref(log) : null,
     committed: saved?.committed ?? null, uncommitted: saved?.uncommitted ?? 0, left: run ? null : saved?.left ?? null,
     canCopy: !run && !!saved?.ai, reportRef: !run && saved?.report ? ctx.ref(saved.report) : null,
-    allowToken: needsAllow && !run && (offer || resumable) ? ctx.oneClick?.(`finishAllow:${name}`, { kind: "finishAllow", name }) ?? null : null,
+    allowToken: needsAllow && !run && can ? ctx.oneClick?.(`finishAllow:${name}`, { kind: "finishAllow", name }) ?? null : null,
     // Undo waits while the flow writes: restoring under a running write would be undone by it.
     undos: run ? [] : UNDO_CARDS.map((c) => undoLine(ctx, c)).filter((u): u is UndoLine => !!u),
     ruleUndos: run || !mem.finishProblems ? [] : ruleUndos(problemsContext(ctx, null)),
@@ -270,8 +283,15 @@ async function checkProject(ctx: TabContext, a: Attempt): Promise<ProjectCheck> 
 
 /** Step 2: regional English and other regional versions by rules. No model. */
 async function regional(ctx: TabContext, a: Attempt): Promise<void> {
+  const only = a.saved.locale;
   const outcome = await ctx.run({ label: a.ctx.t("Making regional English"), script: "translate",
-    args: ["variants", a.project, "--json"], log: "onFailure", resultInTab: true, writesProject: true, writesLocales: "all" });
+    args: ["variants", a.project, ...(only ? ["--locale", only] : []), "--json"], log: "onFailure", resultInTab: true,
+    writesProject: true, writesLocales: only ? [only] : "all" });
+  // Exit 2 for one language: the tool has no regional rules for that tag, so this step has nothing to do.
+  if (only && outcome.code === 2) {
+    a.bad = null;
+    return;
+  }
   const doc = outcome.json as { schema?: string } | null;
   // Exit 1 with a document means some value was refused: the rest was written, and the texts left are listed at the end.
   if (doc?.schema !== "variants-run.v1") {
@@ -286,10 +306,13 @@ async function regional(ctx: TabContext, a: Attempt): Promise<void> {
 
 /** Steps 3 and 6: everything Problems' Fix N Problems does (rule fixes, unused texts, bad saved translations, files). */
 async function fixByRule(ctx: TabContext, a: Attempt): Promise<void> {
+  // Both run before the rules: a file with duplicate texts is left out of every list until it is fixed.
+  await removeDuplicateTexts(ctx, a);
+  await fixPluralTexts(ctx, a);
   const own = problemsContext(ctx, a.check);
   // A failure line left by an earlier attempt would fail this one too when there is nothing left to fix.
   delete own.memory.notice;
-  const deps = fixAllDeps(own);
+  const deps = fixAllDeps(own, a.saved.locale ?? null);
   await deps.loadEverything(own);
   if (deps.blocked(own)) {
     throw new Halt("failed", ruleFailure(own) || a.ctx.t("Changes to this project are not allowed, or this window is out of date."));
@@ -299,6 +322,66 @@ async function fixByRule(ctx: TabContext, a: Attempt): Promise<void> {
   const why = ruleFailure(own);
   if (why) {
     throw new Halt("failed", why, a.bad?.log ?? null);
+  }
+}
+
+/**
+ * Step 3, first part: the old Remove Duplicate Texts. The translate step's count names each language file it cannot
+ * read; one that lists a text twice is fixed by `duplicate_keys`, with a backup and Undo. No model: a dry count.
+ */
+async function removeDuplicateTexts(ctx: TabContext, a: Attempt): Promise<void> {
+  const only = a.saved.locale ? [a.saved.locale] : [];
+  const count = await ctx.run({ label: a.ctx.t("Looking for duplicate texts"), script: "translate",
+    args: [...runArgs(a.project, only, { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
+  const rows = (count.json as { unreadable?: { code?: string; file?: string; locale?: string }[] } | null)?.unreadable ?? [];
+  const runs: string[] = [];
+  try {
+    for (const row of rows.filter((r) => r.code === "duplicate_keys" && r.file)) {
+      stoppedCheck(a);
+      const outcome = await ctx.run({ label: a.ctx.t("Removing duplicate texts"), script: "translate",
+        args: duplicateKeysArgs(a.project, row.file!), log: "onFailure", resultInTab: true, writesProject: true,
+        writesLocales: row.locale ? [row.locale] : "all" });
+      const doc = outcome.json as { schema?: string; refused?: string | null; backup_run?: string | null } | null;
+      // A refusal or no answer stops here with the reason: the language would silently stay untranslated.
+      if (doc?.schema !== "duplicate-keys.v1" || doc.refused) {
+        throw doc?.refused ? new Halt("failed", doc.refused, outcome.log ?? null)
+          : failed(a, a.ctx.t("The duplicate texts in {file} were not removed.", { file: row.file! }));
+      }
+      if (doc.backup_run) {
+        runs.push(doc.backup_run);
+      }
+    }
+  } finally {
+    // Also after a failure part-way: what was written can be taken back.
+    for (const run of runs) {
+      offerUndo(a.ctx, "finishDuplicates", { run, project: a.project, text: a.ctx.t("Duplicate texts were removed. A backup is kept."),
+        done: a.ctx.t("Undone: the files are back as they were, duplicates included."), recheck: ["project", "status"], locales: "all" });
+    }
+  }
+}
+
+/** Step 3, second part: the old Fix Plural Texts (`plural_forms --apply`, rules only, backup and Undo). */
+async function fixPluralTexts(ctx: TabContext, a: Attempt): Promise<void> {
+  stoppedCheck(a);
+  const only = a.saved.locale;
+  const args = pluralApplyArgs(a.project);
+  const outcome = await ctx.run({ label: a.ctx.t("Fixing plural texts"), script: "translate",
+    // Before the "--" of the project name, which ends the options.
+    args: only ? [args[0], "--locale", only, ...args.slice(1)] : args, log: "onFailure", resultInTab: true,
+    writesProject: true, writesLocales: only ? [only] : "all" });
+  stoppedCheck(a);
+  const result = pluralApplyResult(outcome.json);
+  if (!result || result.refused) {
+    throw result?.refused ? new Halt("failed", result.refused, outcome.log ?? null) : failed(a, a.ctx.t("The plural texts were not fixed."));
+  }
+  if (result.backupRun) {
+    offerUndo(a.ctx, "finishPlurals", { run: result.backupRun, project: a.project, text: a.ctx.t("Plural texts were fixed. A backup is kept."),
+      done: a.ctx.t("Undone: the plural texts are back as they were."), recheck: ["project", "status"], locales: "all" });
+  }
+  // A file that was not written keeps its texts: said with the file and what to do, never passed over.
+  if (result.failed.length) {
+    throw new Halt("failed", a.ctx.t("Plural texts in {file} were not written: {why} Close or save that file, then press Finish.",
+      { file: result.failed[0].resource, why: result.failed[0].reason }), outcome.log ?? null);
   }
 }
 
@@ -314,7 +397,7 @@ async function beforeModel(ctx: TabContext, a: Attempt): Promise<void> {
 /** Step 4: everything not translated, by the Translate button's own run. */
 async function translateMissing(ctx: TabContext, a: Attempt): Promise<void> {
   a.flow.sent = 0;
-  await translateStep(ctx, a.flow, a.project);
+  await translateStep(ctx, a.flow, a.project, a.saved.locale ? [a.saved.locale] : []);
   stoppedCheck(a);
   if (a.flow.translate === "stopped") {
     throw new Halt("stopped");
@@ -332,7 +415,8 @@ async function redoBroken(ctx: TabContext, a: Attempt): Promise<void> {
   await deps.loadEverything(own);
   const textOf = (r: RowView): string => `${r.resource}|${r.locale}|${r.key}`;
   const tried = new Set(a.saved.redone);
-  const rows = deps.rows().filter((r) => isFailed(r) && canRetranslate(r) && !tried.has(textOf(r)));
+  const only = a.saved.locale;
+  const rows = deps.rows().filter((r) => isFailed(r) && canRetranslate(r) && !tried.has(textOf(r)) && (!only || r.locale === only));
   // One entry per text: two checks on one text are two rows but one translation.
   const texts = [...new Map(rows.map((r) => [textOf(r), r])).values()];
   if (!texts.length) {
@@ -418,7 +502,7 @@ async function commit(ctx: TabContext, a: Attempt): Promise<void> {
 /** Steps 8 and 9: the file for an AI and the report for a person, from one read of the project. */
 async function handOver(ctx: TabContext, a: Attempt): Promise<void> {
   const outcome = await ctx.run({ label: a.ctx.t("Writing the files for an AI and a person"), script: "translate",
-    args: ["failed_report", a.project, "--left", "--json"], log: "onFailure", resultInTab: true });
+    args: ["failed_report", a.project, "--left", ...(a.saved.locale ? ["--locale", a.saved.locale] : []), "--json"], log: "onFailure", resultInTab: true });
   const doc = outcome.json as { schema?: string; items?: number; ai?: string | null; report?: string | null } | null;
   if (!outcome.ok || doc?.schema !== "finish-left.v1") {
     throw failed(a, a.ctx.t("The files for an AI and a person could not be written."));
@@ -506,7 +590,7 @@ async function chain(ctx: TabContext, a: Attempt, name: string): Promise<void> {
  * Finish, after its click (and Import Answers, from step 6). Every end is saved and drawn in the row: all steps done,
  * stopped, paused, or failed with why and the log.
  */
-export async function runFinish(ctx: TabContext, name: string, saved?: Saved): Promise<void> {
+export async function runFinish(ctx: TabContext, name: string, saved?: Saved, locale: string | null = null): Promise<void> {
   // One action: after Stop, no later step starts a run (steps.ts).
   ctx = stepped(ctx);
   const mem = memory(ctx);
@@ -516,8 +600,12 @@ export async function runFinish(ctx: TabContext, name: string, saved?: Saved): P
     return;
   }
   const old = saved ?? savedOf(ctx, name);
-  // A finished flow starts over; an unfinished one continues where it was.
-  const state = old && old.next < ENDED ? { ...old, end: null } : fresh(null);
+  // A finished flow starts over; an unfinished one for the same language continues where it was. Another language
+  // starts over too, keeping the unfinished flow's baseline so what that one wrote is still committed. Import Answers
+  // passes its own saved state, whose language stands.
+  const pending = old && old.next < ENDED ? old : null;
+  const state = pending && (saved || (pending.locale ?? null) === locale) ? { ...pending, end: null }
+    : fresh(pending?.baseline ?? null, locale);
   const flow = newFlow();
   mem.finishRun = { flow, step: state.next };
   mem.finishNote = null;
@@ -627,7 +715,7 @@ export async function importFinish(ctx: TabContext, name: string): Promise<void>
   }
   const old = savedOf(ctx, name);
   // A finished flow's files are committed, so the import starts a new one with what is changed now as its start.
-  const state: Saved = old && old.next < ENDED ? old : { ...fresh(null), left: old?.left ?? null, ai: old?.ai ?? null, report: old?.report ?? null };
+  const state: Saved = old && old.next < ENDED ? old : { ...fresh(null, old?.locale ?? null), left: old?.left ?? null, ai: old?.ai ?? null, report: old?.report ?? null };
   const probe: Attempt = { ctx, folder: ctx.project.folder, flow: newFlow(), saved: state, bad: null, check: null, project: name };
   const runId = newImportRunId();
   let outcome: RunOutcome;

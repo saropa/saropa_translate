@@ -35,6 +35,8 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    languages), Projects (the tool-wide list of projects: Background on or off, priority, Open Project), Background Helper
    and PC Settings (tool-wide). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
+   Finish is the only bulk fix button on any screen. A warning about leftover texts carries `kit.finishLink`, which opens
+   the Status row (for one language where the warning names one). Fixes of one text stay on that text.
 2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are
    collapsed by default. Entries are icon plus name. The only extra text is:
    - a count that asks for attention (Translate, Commit, Problems; never Review), with its unit in the

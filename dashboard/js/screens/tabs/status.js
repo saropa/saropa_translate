@@ -36,7 +36,8 @@
   /** Finish, while its click has something to do. The one blue button of the tab: it moves the task forward. */
   function finishButton(row, ctx) {
     const f = row.finish;
-    return f && f.token ? kit.button({ label: t("status.button.finish"), icon: "check-all", kind: "primary",
+    return f && f.token ? kit.button({ label: f.localeName ? t("status.button.finish_language", { language: f.localeName }) : t("status.button.finish"),
+      icon: "check-all", kind: "primary",
       onClick: function (event) { kit.tokenClick(event, f.token, ctx.confirm); } }) : null;
   }
 
@@ -112,6 +113,9 @@
     const here = row.here ? [
       row.level === "checking" ? opener(t("status.button.activity"), "arrow-right", function () { screen("activity"); }) : null,
       finishButton(row, ctx),
+      // One language asked for by another screen: the way back to the whole project.
+      row.finish && row.finish.token && row.finish.locale
+        ? opener(t("status.button.finish_every"), "list-unordered", function () { ctx.op("finishEvery"); }) : null,
       row.state === "unreadable" ? opener(t("status.button.open_translate"), "arrow-right", function () { screen("translate"); }) : null,
       row.broken ? opener(t("status.button.problems"), "arrow-right", function () { screen("problems"); }) : null,
       opener(t("status.button.languages"), "list-unordered", function () { screen("translate"); }),

@@ -356,15 +356,23 @@ class _Case(unittest.TestCase):
         """Remove the temp folder."""
         self._tmp.cleanup()
 
-    def run_cli(self, mode: str):
+    def run_cli(self, mode: str, *more: str):
         """Run the command with the temp hub and backup root; returns (code, document)."""
-        code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.project.name, mode, "--json",
+        code, out, _err = wp.run_cli(cli, ["--settings-dir", str(self.hub), self.project.name, mode, *more, "--json",
                                            "--backup-root", str(self.backups)])
         return code, json.loads(out)
 
 
 class CommandTests(_Case):
     """Preview and apply end to end."""
+
+    def test_one_language_leaves_the_others_alone(self):
+        """Finish for one language (--locale): another language's scan lists nothing and writes nothing."""
+        code, doc = self.run_cli("--preview", "--locale", "fr")
+        self.assertEqual((code, doc["texts"], doc["files"]), (0, 0, []))
+        code, doc = self.run_cli("--preview", "--locale", "de")
+        self.assertEqual((code, doc["texts"]), (0, 1))
+        self.assertEqual(self.german.read_bytes(), GERMAN)
 
     def test_preview_writes_nothing(self):
         """The count, files and each change before and after, and both files as they were."""

@@ -73,6 +73,8 @@ const OPENING = "status.opening";
 const FAILED = "status.openFailed";
 const OFFERED = "status.offered";
 const HERE = "status.here";
+/** The language another screen's Finish link asked for; the open project's button then works on it alone. */
+const ONLY = "status.finishLocale";
 
 /** The newest rows, or the last good ones while a recheck failed. */
 function rowsOf(ctx: TabContext): ProjectStatus[] | null {
@@ -146,7 +148,8 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
     opening: ctx.memory[OPENING] === project.name,
     // Finish writes only the open project, and never one the tool may not write.
     finish: here && !readOnly(ctx, project.name)
-      ? finishView(ctx, project.name, state === "left" || state === "unreadable" || state === "unchecked") : null };
+      ? finishView(ctx, project.name, state === "left" || state === "unreadable" || state === "unchecked",
+        (ctx.memory[ONLY] as string | null | undefined) ?? null) : null };
 }
 
 /** Progress over time of the open project: the history check's points and the languages' names. */
@@ -219,6 +222,12 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   const name = String((args as { name?: unknown } | null)?.name ?? ctx.memory[HERE] ?? "");
+  // The row's way back from one language to Finish for every language.
+  if (op === "finishEvery") {
+    ctx.memory[ONLY] = null;
+    ctx.refresh();
+    return;
+  }
   if (op === "finishStop") {
     stopFinish(ctx);
     return;
@@ -244,10 +253,10 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   // Finish and Import Answers start many runs: Stop holds across them (steps.ts).
   ctx = stepped(ctx);
   const data = ctx.confirmData();
-  const click = data as { kind?: string; name?: string } | null;
+  const click = data as { kind?: string; name?: string; locale?: string } | null;
   // Only a real click carries the go-ahead for Finish's model runs.
   if (ctx.clicked && click?.name && click.kind === "finish") {
-    await runFinish(ctx, click.name);
+    await runFinish(ctx, click.name, undefined, click.locale ?? null);
     return;
   }
   if (ctx.clicked && click?.name && click.kind === "finishAllow") {
@@ -276,6 +285,11 @@ export const controller: TabController = {
   watches: ["project", "history", "settings", "review"],
   controls,
   state,
+  /** Opened by another screen's Finish link: {locale} is one language, none is the whole project. */
+  focus(focus, ctx) {
+    const locale = (focus as { locale?: unknown } | null | undefined)?.locale;
+    ctx.memory[ONLY] = typeof locale === "string" && locale ? locale : null;
+  },
   // The sidebar shows the count on the Translate row and in this row's tooltip, so no number is repeated here.
   count: () => null,
   handle,
