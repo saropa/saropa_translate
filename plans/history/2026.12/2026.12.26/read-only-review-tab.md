@@ -35,3 +35,41 @@ The Review screen looked only at "not approved". No one-click token is issued fo
 ### Tests
 
 Compiled with `npx tsc -p .`, then `node --test` on single files. Pass: review.screen (60), review.controller (78), review.model (30), style.guards (52), markers.guards (4), strings.keys (1), errorWords.guards (27), benchmark.trial, conflicts, finish.checks, finish.controller, overview.controller, problems.controller, problems.long, problems.plurals, project.settings, suite, translate.controller, tryTexts, website, errorReportTopLevel, logRoot, captureLog, checks.steps.guard, errorCoverage. Not checked in a real VS Code window.
+
+## Finish Report (2026-12-26, second pass)
+
+Scope: VS Code extension, dashboard screens, one Python test file and the changelog. No Python code changed.
+
+### Hardening
+
+- The Overview test "groups the settings notes of one kind into one card with its fix" did not fail: it passed alone, in six runs of its whole file, and against a build of commit 6256076d. Nothing was changed for it.
+- A read-only project offers Keep New (headline, language group and row). The tool accepts `redo keep` there and leaves the project unchanged, now covered by a test.
+- Every level change on the command line is refused for a protected project, also with an approval on record, now covered by a test.
+- Group tips, the row menu name (no inline button) and the backup sentence have read-only wording; the "replace texts a person wrote" box is hidden there.
+- The read-only sentence is neutral on Website, Translate, Problems and Setup > Languages; the refused Website write has no failure heading or "not done" header.
+
+### Read-only is stated by the tool
+
+`projects list --json` already carried `protected` for each registered project. The Review check now passes it on, and the shared approval state reads it before any recorded approval. The inference from an export folder outside the project, and the `protectionUnknown` marker that guarded it, are removed. A protected project with an approval on record now reads as read-only on every screen.
+
+### Warnings whose drawing changed
+
+| Screen | Line on a read-only project | Fix |
+| --- | --- | --- |
+| Review | none | neutral facts only |
+| Website | refused write, save and test lines | none needed: neutral |
+| Translate | refused start, holding line, approval line | none needed: neutral |
+| Problems | notice that carried Allow Changes | none needed: neutral, no button |
+| Setup > Languages | token-less Allow Changes line | none needed: neutral |
+
+The other warnings of these screens were not re-listed: their code is unchanged.
+
+### Left as is
+
+- A folder the tool has not registered has no answer, so actions are offered and the tool refuses the write.
+- An older tool without `protected` leaves Allow Changes drawn, and the tool refuses the approval.
+- Row tick boxes stay on a read-only project, since Export uses them.
+
+### Tests
+
+Compiled with `npx tsc -p .`, then `node --test` on single files: every extension test file that mentions approval, read-only, the review check or log folders passed, as did `test_accept_protected.py` (9 tests, isolated cache) and `scripts/build.py check`. The neutral styling of the Translate cards and Website lines has no screen test. Not checked in a real VS Code window.
