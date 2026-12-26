@@ -602,6 +602,19 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 1);
   });
 
+  // Fix (owner report): the read-only project drew "not allowed yet" with an Allow Changes that could never work.
+  it("a read-only project says it is never changed and draws no Allow Changes anywhere", () => {
+    const s = load();
+    const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
+      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+    s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
+      refused: "protected", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
+    assert.equal(s.screen.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 0);
+    assert.ok(byClass(s.screen, "kit-approval")[0].textContent.includes("Saropa Translate never changes this project."));
+    assert.ok(!s.screen.textContent.includes("Redo them, or edit them yourself."));
+    assert.ok(!s.screen.textContent.includes("not allowed yet"));
+  });
+
   it("a failed earlier-redos read offers Read Redos Again, and an undecided redo is gray", () => {
     const s = load();
     const past = { runs: [], run: "", decision: "", loading: false, error: "Could not read", entries: null };

@@ -2053,7 +2053,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         case "openLanguages":
           // The language list, the approval and the file choices live on Setup > Languages (UI plan 4.3a).
           if (ctx.open) {
-            ctx.open("languages");
+            // The language sections are closed by default, so the request names them.
+            ctx.open("languages", { section: "languages" });
           } else {
             ctx.refresh();
           }

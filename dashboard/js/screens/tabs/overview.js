@@ -99,8 +99,6 @@
     if (!manifestSlotNode) { manifestSlotNode = kit.runSlot(MANIFEST_TEXT_TARGET); }
     return manifestSlotNode;
   }
-  // More changed lines than this go behind a closed part with their count, so a long fix does not push the screen away.
-  const MANIFEST_ROWS_OPEN = 6;
 
   /**
    * One change since the last check as a plain phrase: "2 new problems", "4 missing texts filled".
@@ -936,9 +934,9 @@
       allow ? el("div", { class: "kit-actions" }, allow) : null,
       readOnly ? el("p", { class: "kit-muted", text: t("overview.save.read_only") }) : null,
       confirmFor(state, "save", ctx),
-      // With no button, the reason a stale Save click did not start shows here. A line with Undo shows too
-      // (plan 9.8): after an Undo the changes are unsaved again, so the bar is back with how the Undo ended.
-      blocked || (state.saveResult && state.saveResult.undo) ? resultLine(state.saveResult, "save", ctx) : null,
+      // Why a save did not start or failed, and how an Undo ended (plan 9.8). Fix: a failed save left the bar with
+      // unsaved changes and its error line was not drawn, so the click seemed to do nothing.
+      resultLine(state.saveResult, "save", ctx),
       // Progress or failure of Save to Project appears under its button.
       kit.runSlot("save")
     ]), readOnly ? "neutral" : "attention");
@@ -1010,9 +1008,8 @@
   }
 
   /**
-   * The settings notes: a collapsible part that is already filled (no Show button; plan 7.4). Its
-   * header carries the count and the worst note's color, border and icon (green when there are none),
-   * so the part reads closed. Returns null when the notes are hidden (the gear option).
+   * The settings notes as cards, one per kind. No fold of its own: Setup > Languages puts them in its Fixes Needed
+   * section, whose header carries the count, the status and the fix. Returns null when the notes are hidden.
    */
   function notesBlock(state, ctx) {
     const notes = state.notes;
@@ -1021,29 +1018,25 @@
       // vanish unexplained (null notes also mean "hidden by the gear option", which stays silent).
       return state.hubRepo ? hubRepoNotice(ctx) : null;
     }
-    // The worst note sets the part's level: one red note makes it red, else yellow, else green.
-    const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem"
-      : notes.length ? "attention" : "ok";
     const groups = noteGroups(notes);
     // The card of the left-out files is gone once its last file is added; its outcome then shows under the
     // list, so an Add to Settings click never ends with nothing on screen.
     const orphaned = !groups.some(function (g) { return g.key === MANIFEST_NOT_LISTED; });
-    return kit.fold({ id: "fold.overview.notes", title: t("overview.notes.title"), level: level, class: "ov-notes",
-      // The note count is the header's pill (0 shown as "0"), not part of the title text (style guide 7.17).
-      count: notes.length, countLabel: tp("overview.notes.count", notes.length),
-      // The header pill carries its fix too (no warning without its fix): one line, visible while the part is closed.
-      note: notes.length ? t("overview.notes.next") : "",
-      children: [
-        groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
-          : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
-        // The record of these notes (Open, Fixed, Ignored) lives on Problems, History: one place for fixes and history.
-        notes.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "issues"); } })) : null,
-        orphaned ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
-        // The run slot is one node: it is placed here only while no card holds it and an outcome is kept here.
-        orphaned && state.notesResult ? notesSlot() : null] }).node;
+    // The same for the literal-text card: a written fix removes its note, and its outcome must stay.
+    const written = !groups.some(function (g) { return g.key === MANIFEST_LITERAL; }) && state.manifestText
+      ? state.manifestText.result : null;
+    return el("div", { class: "ov-notes" }, [
+      groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
+        : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
+      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null,
+      // The record of these notes (Open, Fixed, Ignored) lives on Problems, History: one place for fixes and history.
+      notes.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
+        onClick: function () { ctx.command("saropaTranslate.openScreen", "issues"); } })) : null,
+      orphaned ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
+      // The run slot is one node: it is placed here only while no card holds it and an outcome is kept here.
+      orphaned && state.notesResult ? notesSlot() : null,
+      written ? resultLine(written, MANIFEST_TEXT_TARGET, ctx) : null]);
   }
-
   /**
    * One group per kind of note (rule id), worst level first: 64 near-identical notes become one card
    * with one fix, not 64 rows. Order inside a group is the order the tool sent.
@@ -1116,20 +1109,7 @@
           onClick: function () { ctx.op("previewManifestText", null); } })));
     } else {
       const rows = plan.changes.map(manifestChangeRow);
-      parts.push(el("p", { class: "ov-mt-summary", text: tp("overview.manifest_text.summary", plan.keys.length,
-        { count: kit.number(plan.keys.length) }) }));
-      // A long list is one closed part with its count, so the card stays short.
-      parts.push(rows.length > MANIFEST_ROWS_OPEN
-        ? kit.fold({ id: "fold.overview.manifest_text", title: t("overview.manifest_text.show_all"),
-          // The number of changed lines is the pill; the title only says what opens.
-          count: rows.length, countLabel: tp("overview.manifest_text.lines", rows.length),
-          class: "ov-mt-changes", children: el("ul", { class: "ov-mt-list" }, rows) }).node
-        : el("ul", { class: "ov-mt-list" }, rows));
-      if (plan.skipped.length) {
-        // Texts the tool could not place exactly are left as they are; each says why, and the places below name them.
-        parts.push(el("p", { class: "kit-muted", text: tp("overview.manifest_text.skipped", plan.skipped.length,
-          { count: kit.number(plan.skipped.length) }) }));
-      }
+      // The buttons come first (owner): the fix is at the top of the card, the preview below it.
       const allow = allowButton(state, ctx);
       parts.push(el("div", { class: "kit-actions" }, [
         // Allow Changes replaces the write button while the project may not be written; read-only has neither.
@@ -1137,6 +1117,18 @@
           onClick: function () { ctx.op("writeManifestText", null); } })),
         kit.button({ label: t("overview.manifest_text.cancel"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("cancelManifestText", null); } })]));
+      parts.push(el("p", { class: "ov-mt-summary", text: tp("overview.manifest_text.summary", plan.keys.length,
+        { count: kit.number(plan.keys.length) }) }));
+      // The changed lines are one closed part with their count, so the card stays short.
+      parts.push(kit.fold({ id: "fold.overview.manifest_text", title: t("overview.manifest_text.show_all"),
+        // The number of changed lines is the pill; the title only says what opens.
+        count: rows.length, countLabel: tp("overview.manifest_text.lines", rows.length),
+        class: "ov-mt-changes", children: el("ul", { class: "ov-mt-list" }, rows) }).node);
+      if (plan.skipped.length) {
+        // Texts the tool could not place exactly are left as they are; each says why, and the places below name them.
+        parts.push(el("p", { class: "kit-muted", text: tp("overview.manifest_text.skipped", plan.skipped.length,
+          { count: kit.number(plan.skipped.length) }) }));
+      }
       if (readOnly) { parts.push(el("p", { class: "kit-muted", text: t("overview.manifest_text.read_only") })); }
     }
     // The outcome and the run bar open in this card, next to the button that asked.
@@ -1178,30 +1170,33 @@
         // showed nothing. The target sends the run bar and result to this card.
         canAdd ? kit.button({ label: t("overview.unlisted.add"), onClick: function () { ctx.op("addResource", { file: n.evidence, target: NOTES_TARGET }); } }) : null]);
     });
-    // Few places are listed in the card; many go behind a closed part with their count.
+    // Without Add All, the per-file Add buttons ARE the fix, so those rows stay at the top of the card. Otherwise
+    // the list of places is closed by default (owner): the fix button is above it, and nothing is removed.
+    const inline = canAdd && !addAll;
     const placesNode = !places.length ? null
-      : (many && !canAdd && places.length > 3)
-        ? kit.fold({ id: "fold.overview.notes." + g.key, title: t("overview.notes.places"),
+      : inline ? el("ul", { class: "ov-source-list" }, places)
+        : kit.fold({ id: "fold.overview.notes." + g.key, title: t("overview.notes.places"),
           // The place count is the pill, so the title carries no number.
           count: places.length, countLabel: tp("overview.notes.places_count", places.length), class: "ov-note-places",
-          children: el("ul", { class: "ov-source-list" }, places) }).node
-        : el("ul", { class: "ov-source-list" }, places);
+          children: el("ul", { class: "ov-source-list" }, places) }).node;
     return kit.statusFrame(el("li", { class: "ov-note ov-note-group" }, [
       el("div", { class: "ov-note-head" }, [kit.status({ level: g.level, compact: true }).node,
         el("strong", { text: g.title }), many ? kit.pill(el("span", { class: "kit-count", text: String(g.items.length) }), g.items.length) : null]),
-      // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
-      many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
-      // Fix: the fallback pointed at "the file named on this card" even for a note that names no file.
-      el("p", { class: "ov-note-fix", text: g.fix || t(places.length ? "overview.notes.fix_generic" : "overview.notes.fix_no_file") }),
+      // The fix comes first: the button, then what it reports.
       addAll ? el("div", { class: "kit-actions" }, addAll) : null,
+      inline ? placesNode : null,
       // The question, the outcome and the run bar of Add All open in this card, next to the button
       // that asked (a result must not sit elsewhere on the screen).
       canAdd ? confirmFor(state, NOTES_TARGET, ctx) : null,
       canAdd ? resultLine(state.notesResult, NOTES_TARGET, ctx) : null,
       canAdd ? notesSlot() : null,
-      // The literal-text kind: one-click fix with its diff inline.
+      // The literal-text kind: one-click fix with its diff closed below the buttons.
       g.key === MANIFEST_LITERAL ? manifestTextBlock(state, ctx) : null,
-      placesNode]), g.level);
+      // A single note says its own specifics; a group says only the kind (its notes differ in a number or a file).
+      many ? null : el("p", { class: "kit-muted", text: g.items[0].detail }),
+      // Fix: the fallback pointed at "the file named on this card" even for a note that names no file.
+      el("p", { class: "ov-note-fix", text: g.fix || t(places.length ? "overview.notes.fix_generic" : "overview.notes.fix_no_file") }),
+      inline ? null : placesNode]), g.level);
   }
 
   /** The settings notes in a holder that is kept between updates (the result view). */

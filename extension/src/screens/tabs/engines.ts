@@ -749,7 +749,7 @@ function withClearAction(n: FlowNode, upgradeDismissed: boolean): FlowNode {
         commandArg: ["languages", { pick: "source" }] };
     } else {
       // Only the source language: Setup > Languages adds languages (the one language page, owner ruling).
-      clear = { op: "command", label: "engines.action.open_languages", command: "saropaTranslate.openScreen", commandArg: "languages" };
+      clear = { op: "command", label: "engines.action.open_languages", command: "saropaTranslate.openScreen", commandArg: ["languages", { section: "languages" }] };
     }
   }
   return clear ? { ...n, clear } : n;

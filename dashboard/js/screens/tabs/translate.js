@@ -64,7 +64,8 @@
 
   /** Open Setup > Languages, where the project's languages are chosen (no detour to a Check page, UI plan 4.4c). */
   function openLanguages() {
-    ctx.command("saropaTranslate.openScreen", "languages");
+    // The language sections are closed by default, so the request names them.
+    ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]);
   }
 
   /** True while any run of this screen is under way. */
@@ -1221,7 +1222,7 @@
       ].concat(looseBlocks, [
         loose.length ? el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") }) : null,
         loose.length && note && note.level === "problem" ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })) : null,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); } })) : null,
         // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
         foundNoteNodes(note),
         // Undo of the last Set Up This Folder, or how the Undo ended (shared kit.undoLine).
@@ -1237,7 +1238,7 @@
       view.regional.appendChild(card("regional", t("translate.regional.title"), "neutral", t("translate.regional.word_none"), [
         el("p", { class: "kit-muted", text: t("translate.regional.none") }),
         el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add"), busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } }))], false, t("translate.regional.word_none")));
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); } }))], false, t("translate.regional.word_none")));
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
@@ -2007,7 +2008,7 @@
     } else {
       // Only English: languages are chosen on Setup > Languages (the one language page, owner ruling); that page's
       // Translate button returns here.
-      actions = [kit.primary(t("translate.unavailable.choose_languages"), run("saropaTranslate.openScreen", "languages"), { busyOnClick: false })];
+      actions = [kit.primary(t("translate.unavailable.choose_languages"), run("saropaTranslate.openScreen", ["languages", { section: "languages" }]), { busyOnClick: false })];
     }
     return kit.unavailable({ title: t("translate.unavailable." + id + ".title"), why: t("translate.unavailable." + id + ".why"),
       actions: actions });

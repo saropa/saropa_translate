@@ -526,7 +526,7 @@ describe("overview actions", () => {
     assert.equal(rec.runs.length + rec.confirms.length, 0);
     // The language list lives on Setup > Languages; the headline link and the row menu open it.
     await c.handle("openLanguages", null, ctx);
-    assert.deepEqual(rec.opened.at(-1), { tab: "languages", focus: undefined });
+    assert.deepEqual(rec.opened.at(-1), { tab: "languages", focus: { section: "languages" } });
   });
 
   // Item 28 (Overview part): repair --apply is refused by the host in an outdated window, so Overview's
