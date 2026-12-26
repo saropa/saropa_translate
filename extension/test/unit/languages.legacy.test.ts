@@ -281,6 +281,27 @@ describe("languages screen: Bring In Old Project Data", () => {
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "confirm", tab: "languages", confirmId: "tok:approval:legacy" });
   });
 
+  it("a read-only project's held-back kind is neutral and Import Corrections is not offered", async () => {
+    const r = rig({ list: "legacy-import.list", preview: "legacy-import.preview.blocked", apply: "legacy-import.apply" });
+    await controller.handle("legacyPick", null, r.ctx);
+    await controller.handle("legacyPreview", null, r.ctx);
+    await controller.handle("legacyApply", null, r.ctx);
+    await r.answer();
+    assert.ok(r.view().kinds.some((k) => k.corrections), "the writable twin offers it");
+    const before = r.ctx.check;
+    const data = { attention: null, levels: null, approval: { approved: true, name: "my_app", protected: true } };
+    r.ctx.check = <T>(kind: Parameters<typeof before>[0]) => (kind === "review"
+      ? { kind, at: "2026-12-04T10:00:00Z", ok: true, data: data as T, lastGood: null } : before<T>(kind));
+    assert.ok(r.view().kinds.every((k) => !k.corrections));
+    assert.equal(r.view().needsApproval, false);
+    const blocked = { what: "The known problems cannot be written.", why: "Protected.", do: "Nothing.", approval: false, readOnly: true as const };
+    const state = languagesState(r.ctx);
+    const s = drawn({ ...state, legacy: { ...state.legacy!, kinds: state.legacy!.kinds.map((k, i) => (i ? k : { ...k, applyBlocked: blocked })) } });
+    const note = foldOf(s.root).findAll((e) => e.classList.contains("lang-note") && e.textContent.includes("cannot be written."));
+    assert.equal(note.length, 1);
+    assert.equal(note[0].findAll((e) => e.classList.contains("kit-status")).length, 0);
+  });
+
   it("after Bring In Data: an Undo per backup run, the Save to Project sentence, and the Import Corrections button", async () => {
     const r = rig({ list: "legacy-import.list", preview: "legacy-import.preview", apply: "legacy-import.apply" });
     await controller.handle("legacyPick", null, r.ctx);

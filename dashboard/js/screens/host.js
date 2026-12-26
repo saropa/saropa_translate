@@ -315,6 +315,8 @@
     const before = root.document.activeElement;
     const held = Boolean(before && before !== panel && panel.contains && panel.contains(before));
     try {
+      // The tool's reason behind the read-only sentence, set before the tab draws it.
+      kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy);
       impl.update(states[tab], ctx);
       // Fix (review): a failure line drawn straight into the panel by an earlier failed update (tabFailed) stayed on
       // screen for good, even after the tab drew correctly again. A good update takes it off; failures inside cards

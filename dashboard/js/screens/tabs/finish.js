@@ -116,6 +116,12 @@
     ]);
   }
 
+  /** A card of a write a read-only project never takes: the neutral sentence with its reason, and no warning. */
+  function readOnlyCard(id, title, actions) {
+    return section(id, title, { fact: t("finish.section.read_only"), open: id === "finish.commit",
+      children: [el("p", { class: "kit-muted" }, kit.withReadOnlyWhy(el("span", { text: t("kit.approval.read_only") }))), actions || null] });
+  }
+
   /** Opens VS Code's own Source Control view (allowed screen command), for anything beyond this tab. */
   function scmButton(ctx, kind) {
     return kit.button({ label: t("finish.scm"), icon: "source-control", kind: kind || "secondary", busyOnClick: false,
@@ -141,7 +147,9 @@
     kit.listen(box, "change", "finish fileRow: box change", function () { ctx.op("tick", { path: f.path, on: box.checked }); });
     // kit-row: Show Changes is drawn as a text action, since list rows carry no boxed buttons (style guide 5.2).
     return el("li", { class: "kit-row finish-row" }, [
-      el("label", { class: "finish-file" }, [box, el("span", { class: "finish-path", text: f.path })]),
+      // A tick only chooses what Commit takes, so a read-only project (no commit) has none.
+      state.readOnly ? el("span", { class: "finish-file finish-path", text: f.path })
+        : el("label", { class: "finish-file" }, [box, el("span", { class: "finish-path", text: f.path })]),
       f.language ? el("span", { text: f.language }) : null,
       el("span", { class: "kit-muted", text: t("finish.change." + f.change) }),
       // A removed file has no new text to compare, but its committed text still opens.
@@ -457,6 +465,10 @@
       : n || ticked.length ? tp("finish.section.ticked", ticked.length)
       : own && n2.code === "committed" ? t("finish.note.committed")
       : t(state.settings.commitAfterReview ? "finish.section.auto_on" : "finish.section.auto_off");
+    // Read-only: no commit here. One neutral line, and Source Control for a person's own edits.
+    if (state.readOnly) {
+      return [readOnlyCard("finish.commit", t("finish.commit.title"), n ? el("div", { class: "kit-actions" }, scmButton(ctx)) : null), files];
+    }
     return [section("finish.commit", t("finish.commit.title"), {
       fact: fact, open: true, fixes: commitFixes,
       children: [
@@ -606,6 +618,8 @@
    * (style guide 7.11). Adding or removing asks in an inline bar that shows the lines written.
    */
   function guardCard(state, ctx) {
+    // The tool refuses to add or remove a check there, and nothing clears that: no warning, no Check Again.
+    if (state.readOnly) { return readOnlyCard("finish.guard", t("finish.guard.title")); }
     const g = state.guard;
     if (g.state === "loading") {
       return section("finish.guard", t("finish.guard.title"), { fact: t("finish.section.checking"), children: kit.skeleton("list", 1) });
@@ -813,6 +827,7 @@
   function publishCard(state, ctx) {
     const p = state.publish;
     const title = t("finish.publish.title");
+    if (state.readOnly) { return readOnlyCard("finish.publish", title); }
     if (p.state === "loading") {
       return section("finish.publish", title, { fact: t("finish.section.checking"), children: kit.skeleton("list", 1) });
     }
@@ -961,7 +976,7 @@
       children: [
         el("p", { class: "kit-muted", text: t("finish.gates.about") }),
         g.gates.length ? el("ul", { class: "finish-gate-list" }, g.gates.map(function (r) { return gateRow(r, g, ctx); })) : null,
-        g.readOnly ? el("p", { class: "kit-muted", text: t("finish.gates.read_only") }) : null,
+        g.readOnly ? el("p", { class: "kit-muted" }, kit.withReadOnlyWhy(el("span", { text: t("finish.gates.read_only") }))) : null,
         approve ? [kit.approvalLine({ state: "needed", text: t("finish.gates.approve"), primary: false, switch: g.approvalSwitch || null,
           onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("gatesApprove"); } }),
         g.approvalNote ? noteLine("attention", g.approvalNote.text || t("finish.guard.approve_failed"), logButton(g.approvalNote.logRef, ctx)) : null] : null,

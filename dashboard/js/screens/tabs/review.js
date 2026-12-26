@@ -1212,7 +1212,9 @@
         add("review.bulk.lock", "lock", ACTION_CHIPS.indexOf(chip) >= 0 && !readOnly());
         add("review.bulk.english", "useEnglish", every() && (chip === "held_back" || chip === "stricter"));
       }
-      p.bulk.hidden = !n;
+      // Fix: on a read-only Approved or Locked list the ticked rows have no button here (Export is under More
+      // actions), and the empty row still took room.
+      p.bulk.hidden = !n || !p.bulk.children.length;
       // The row above the list holds only the bulk buttons now (and the primary of Approved and Locked):
       // with neither, it takes no room.
       p.actions.hidden = p.bulk.hidden && (inHead || p.primary.hidden);

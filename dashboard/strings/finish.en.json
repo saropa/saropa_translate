@@ -169,6 +169,7 @@
   "finish.gates.failed_word.other": "{count} failed",
   "finish.gates.more": "and {count} more",
   "finish.gates.approve": "Accepting counts writes into this project, so changes must be allowed first.",
+  "finish.section.read_only": "Read only",
   "finish.gates.read_only": "Saropa Translate never changes this project, so its counts cannot be accepted here.",
   "finish.gates.accepted": "Accepted: {total} texts in {files} files. The counts are saved in {file}.",
   "finish.gates.failed": "The project checks could not run.",

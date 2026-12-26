@@ -2394,6 +2394,24 @@
    * screen header. Disallow is the switch on Setup > Languages, and Allow Changes
    * shows only where a write is blocked, beside the action it holds back.
    */
+  // The reason of the read-only project whose state is being drawn (host.js sets it before each draw).
+  let readOnlyWhy = null;
+
+  /** {why, link?} from the state (approval.ts readOnlyWhy), or nothing. */
+  function setReadOnlyWhy(value) { readOnlyWhy = value || null; }
+
+  /**
+   * The read-only sentence with its "why": a tooltip on the sentence and, for a folder added in the settings, the
+   * link to it after the sentence (a tooltip cannot be clicked). Returns the nodes to put where the sentence went.
+   */
+  function withReadOnlyWhy(node) {
+    if (!readOnlyWhy) { return [node]; }
+    node.setAttribute("title", readOnlyWhy.why);
+    node.setAttribute("aria-description", readOnlyWhy.why);
+    // linkPaths turns the markup into the link once the tab is drawn.
+    return [node, readOnlyWhy.link ? el("span", { class: "kit-readonly-why", text: readOnlyWhy.link }) : null];
+  }
+
   function approvalLine(spec) {
     const s = spec || {};
     const sw = s.switch || null;
@@ -2412,8 +2430,9 @@
       // Plain icon, no pill outline: the warning is the icon plus its sentence, and the fix button is beside it.
       // Fix (UI guide 7.11): the read-only line drew the same warning icon with no button, since nothing can
       // be allowed there. It is a plain fact, so it gets the untoned info icon (neutral, not a warning).
-      el("p", { class: "kit-approval-text" }, [needed ? icon("warning", { tone: "warn" }) : icon("info"),
-        el("span", { text: needed ? s.text || t("kit.approval.text") : t("kit.approval.read_only") })]),
+      el("p", { class: "kit-approval-text" }, needed
+        ? [icon("warning", { tone: "warn" }), el("span", { text: s.text || t("kit.approval.text") })]
+        : [icon("info")].concat(withReadOnlyWhy(el("span", { text: t("kit.approval.read_only") })))),
       // Only a blocked write gets the button; a read-only project can never be allowed.
       needed ? allowButton(s) : null
     ]);
@@ -3193,7 +3212,7 @@
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
-    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, allowButton: allowButton, withWhy: withWhy, settleWhy: settleWhy, empty: empty, stateView: stateView, stubTab: stubTab,
+    fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, setReadOnlyWhy: setReadOnlyWhy, withReadOnlyWhy: withReadOnlyWhy, allowButton: allowButton, withWhy: withWhy, settleWhy: settleWhy, empty: empty, stateView: stateView, stubTab: stubTab,
     confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,

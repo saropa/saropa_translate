@@ -120,6 +120,8 @@ export interface Approval {
    * can change that. Every screen reads read-only from here, never from where reports or exports go.
    */
   protected?: true;
+  /** The tool's reason for `protected` (projects-list.v1 `protected_by`): which rule, and the name or folder. */
+  protectedBy?: { rule: "name" | "folder" | "variable"; value: string };
   /**
    * Every registered project's folder by name, from the same list. Every-project runs name projects by
    * name; their write declaration needs folders (RunRequest.writesIn). Absent when the list was unreadable.
@@ -255,6 +257,14 @@ export function samePath(a: string, b: string): boolean {
   return !!a && !!b && norm(a) === norm(b);
 }
 
+/** `protected_by` as the Approval carries it; an older tool, or an unknown rule, gives no reason. */
+function protectedByOf(raw: unknown): Pick<Approval, "protectedBy"> {
+  const r = record(raw);
+  const rule = r?.rule;
+  return (rule === "name" || rule === "folder" || rule === "variable") && typeof r?.value === "string"
+    ? { protectedBy: { rule, value: r.value } } : {};
+}
+
 /** This project's approval from `projects list --json` (projects-list.v1), matched by folder. */
 export function parseApproval(output: unknown, folder: string): Approval {
   const raw = record(jsonOf(output));
@@ -276,7 +286,7 @@ export function parseApproval(output: unknown, folder: string): Approval {
   }
   return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null, folders,
     // The tool's own word on read-only; an older tool sends none, and its write command still refuses.
-    ...(entry.protected === true ? { protected: true as const } : {}) };
+    ...(entry.protected === true ? { protected: true as const, ...protectedByOf(entry.protected_by) } : {}) };
 }
 
 /** One stored translation a newer check fails (`levels preview --format json` rows[]). */

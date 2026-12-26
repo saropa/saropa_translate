@@ -7,6 +7,7 @@
       "active": true,
       "migration_approved": true,
       "protected": false,
+      "protected_by": null,
       "locales": [],
       "rank": 1
     },
@@ -16,6 +17,7 @@
       "active": false,
       "migration_approved": false,
       "protected": false,
+      "protected_by": null,
       "locales": [
         "de"
       ],

@@ -644,6 +644,21 @@ describe("website screen", () => {
   const stateFor = (checks = results(), memory: Record<string, unknown> = {}, over: Partial<WebsiteState> = {}) =>
     ({ ...websiteState(fakeCtx(checks, { memory }).ctx), ...over, confirm: null });
 
+  it("a read-only project's lines are neutral: no mark, the reason on the sentence, a link to the setting", () => {
+    const st = stateFor();
+    const line = "Saropa Translate never changes this project.";
+    const s = screen({ ...st, approval: { ...st.approval, state: "read_only", switch: null, note: { text: line, logRef: null } },
+      readOnlyWhy: { why: "A reason.", link: "[Folder Settings](tab:settings#folders)" } });
+    for (const note of s.root.findAll((e) => e.classList.contains("lang-note") && e.textContent.includes(line))) {
+      assert.equal(note.findAll((e) => e.classList.contains("kit-status")).length, 0);
+    }
+    const approval = s.root.findAll((e) => e.classList.contains("kit-approval"))[0];
+    assert.equal(approval.findAll((e) => e.getAttribute("title") === "A reason.").length, 1);
+    assert.equal(approval.findAll((e) => e.classList.contains("codicon-warning")).length, 0);
+    assert.ok(approval.textContent.includes("Folder Settings") && !approval.textContent.includes("](tab:"), "drawn as a link");
+    assert.equal(s.buttons("Allow Changes").length, 0);
+  });
+
   // Fix: the scope switch disabled itself on click and the build's tick flipped and disabled itself; a refusal sent no
   // state that redrew them, so they stayed that way.
   it("a scope switch and the update-source tick the tool left unchanged are restored and enabled, with a line saying so", () => {

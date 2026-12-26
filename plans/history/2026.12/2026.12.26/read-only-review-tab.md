@@ -73,3 +73,26 @@ The other warnings of these screens were not re-listed: their code is unchanged.
 ### Tests
 
 Compiled with `npx tsc -p .`, then `node --test` on single files: every extension test file that mentions approval, read-only, the review check or log folders passed, as did `test_accept_protected.py` (9 tests, isolated cache) and `scripts/build.py check`. The neutral styling of the Translate cards and Website lines has no screen test. Not checked in a real VS Code window.
+
+## Finish Report (2026-12-26, third pass)
+
+Scope: VS Code extension, dashboard screens, the tool's project list and tests.
+
+### Changes
+
+- `projects list --json` carries `protected_by` (`name`, `folder` or `variable`, with its value); the read-only sentence shows it as a tooltip, with a link to Folder Settings for an added folder.
+- The Commit tab offered ticks, commit, push and the commit and publish checks on a read-only project; they are no longer offered and the clicks are ignored.
+- Legacy import drew its refusal as a failure and offered Import Corrections there; both are corrected.
+- A guard test keeps screens from reading the recorded approval outside `approval.ts`; the two reads in Review were replaced.
+- Review row ticks stay: Export applies to every read-only list. The empty bulk row under ticked Approved or Locked rows is no longer drawn.
+- No code review skill pass; the diff was self-checked once.
+
+### Warnings on the touched screens
+
+| Screen | Line | Fix |
+| --- | --- | --- |
+| Commit (read-only) | commit, commit check, publish check | none needed: neutral, no button |
+| Setup > Languages legacy import (read-only) | refused kind | none needed: neutral |
+| Review, Website, Translate, Setup > Languages | read-only sentence | none needed: neutral, with its reason |
+
+Warnings of writable projects are unchanged. Not checked in a real VS Code window.
