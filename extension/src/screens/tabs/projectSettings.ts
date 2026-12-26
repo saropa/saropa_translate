@@ -32,7 +32,7 @@
  *         with the catalog's confirm sentence and saves only from that click (`settings set project:NAME`);
  *   - C6  Reuse translations from other projects: Exact matches or Off; C7 the per-language choice in a
  *         disclosure (`settings set project:NAME settings.tm.share` / `settings.tm.locales.<tag>`);
- *   - E1  Include this project in background runs: a switch (`projects set-active NAME on|off`);
+ *   - E1  Background: a switch (`projects set-active NAME on|off`);
  *   - D13 What this app is and D14 Who uses it: two text boxes saved by one Save App Details button
  *         (`projconf change --op set-app-description` / `set-app-audience`). While no description is set, the
  *         box starts with the tool's suggestion from the project's own files, marked as not saved yet.

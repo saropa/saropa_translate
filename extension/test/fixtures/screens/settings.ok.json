@@ -230,7 +230,7 @@
         "place": "settings",
         "developer": false,
         "label": "Checked projects",
-        "about": "Every project the tool knows about. Background runs and their order are set on [This PC > Projects](tab:projects); changes are allowed on each project's own Languages page."
+        "about": "Every project the tool knows about. The Background switch and the order are set on [This PC > Projects](tab:projects); changes are allowed on each project's own Languages page."
       },
       {
         "id": "engine_tuning",
@@ -2620,7 +2620,7 @@
         "confirm": null,
         "set_scope": null,
         "set_path": null,
-        "label": "Include this project in background runs",
+        "label": "Background",
         "about": "When on, this project takes part in checks and background runs. When off, it is skipped until turned on again.",
         "read_only_reason": null
       },

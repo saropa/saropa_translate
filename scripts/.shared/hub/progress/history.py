@@ -137,7 +137,11 @@ def add_live_state(point: dict, project_root: Path, name: str, config=None, hub:
     try:
         # Loaded only when the caller has none: the project's own file is the default.
         if config is None:
-            config = project_config.load(project_root, name)
+            # Imported on use: the command layer imports this module.
+            from hub.cli._common import held_settings  # noqa: PLC0415
+            # Fix: the tool's own settings copy was not passed, so such a project recorded no review states.
+            held = held_settings(project_root, hub) if hub else None
+            config = project_config.load(project_root, name, fallback=held)
         # The caller's hub folder, so the review states honor the acceptances kept there.
         # An unreadable language file is left out, so the other languages' review counts are still recorded (owner
         # rule: a language without issues is never blocked); that language simply has no counts this time.
@@ -210,11 +214,17 @@ def record(root: Path, project_root: Path, block: dict, *, time: str, source: st
 def record_audit(root: Path, project_root: Path, name: str, source: str) -> str | None:
     """Audit *project_root* (read only, no model) and record the point; the reason when it failed."""
     try:
-        config = project_config.load(project_root, name)
+        # Imported on use: the command layer imports this module.
+        from hub.cli._common import held_settings  # noqa: PLC0415
+        # Fix: the tool's own settings copy was not passed, so a project not yet saved into its folder recorded no
+        # history at all, while every command read it.
+        config = project_config.load(project_root, name, fallback=held_settings(project_root, root))
         # *root* is the hub folder: without it a read-only project's accepted findings were counted again.
         doc = _audit.build([_audit.audit_project(project_root, config, hub=root)])
         record(root, project_root, doc["projects"][0], time=doc["generated_at"], source=source,
-               validator_version=doc["validator_version"])
+               validator_version=doc["validator_version"],
+               # The settings already read, so the live state is measured from the same ones.
+               config=config)
     except Exception as exc:  # noqa: BLE001 - history must never turn a finished run into a failure
         return f"{type(exc).__name__}: {exc}"
     return None

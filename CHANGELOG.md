@@ -59,6 +59,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: a section closed by hand keeps its fix button on its header, a header fix button opens its section so its progress shows, and Fixes Needed stays after a failed check with no language listed.
 - Change Languages and Open Languages buttons open the language sections even while the page is still loading, and do not reopen closed sections when Setup is opened again.
 - Problems with only English: the Setup > Languages link opens the language sections, like the button beside it.
+- This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
+- The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
 
 ### Updated
 

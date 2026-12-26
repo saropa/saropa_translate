@@ -48,7 +48,7 @@ import { pinLog } from "../../pathLinks";
 export const LANGUAGES_TAB = "languages";
 
 /**
- * The catalog row of "Include this project in background runs" (E1, the registry's "active"). Owner ruling:
+ * The catalog row of "Background" (E1, the registry's "active"). Owner ruling:
  * which projects take part is set only on the tool-wide Projects page, so this page shows it read-only and
  * never sends a change for it. E3 (which languages a background run translates) is this project's own
  * setup and stays editable here.

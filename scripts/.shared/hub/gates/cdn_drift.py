@@ -25,10 +25,11 @@ DEFAULT_FILES = ("scripts/**/*.py", "lib/**/*.dart")
 DEFAULT_PATTERNS = (r"pub-[0-9a-f]+\.r2\.dev",)
 
 
-def find(root: Path) -> tuple[dict[str, dict[str, list[str]]], int]:
+def find(root: Path, hub: Path | None = None) -> tuple[dict[str, dict[str, list[str]]], int]:
     """``({pattern: {host text: sorted project-relative files}}, files scanned)``."""
     root = Path(root)
-    own = _settings.block(root, "cdn_urls")
+    # *hub* goes with the read so a settings copy in a chosen data folder is found.
+    own = _settings.block(root, "cdn_urls", hub)
     files = tuple(own.get("files") or DEFAULT_FILES)
     patterns = tuple(own.get("patterns") or DEFAULT_PATTERNS)
     compiled = [(p, re.compile(p)) for p in patterns]
@@ -48,9 +49,10 @@ def find(root: Path) -> tuple[dict[str, dict[str, list[str]]], int]:
     return {p: {h: sorted(f) for h, f in hosts.items()} for p, hosts in found.items()}, scanned
 
 
-def run(root: Path) -> dict:
+def run(root: Path, hub: Path | None = None) -> dict:
     """The gate result for the project at *root* (see ``hub.gates.runner`` for the shape)."""
-    found, scanned = find(root)
+    # *hub* picks the data folder the project's settings copy is read from.
+    found, scanned = find(root, hub)
     drifted = {p: hosts for p, hosts in found.items() if len(hosts) > 1}
     seen = sorted({h for hosts in found.values() for h in hosts})
     data = {"scanned": scanned, "hosts": seen}
