@@ -58,6 +58,17 @@ function show(state: Record<string, unknown>) {
 }
 
 describe("finish screen", () => {
+  // Owner requirement: the Commit button and the automatic commit's setting are never behind a closed section.
+  it("draws the Commit section first and open, with or without files to commit", () => {
+    for (const over of [{}, { files: [], history: [] }]) {
+      const d = show(view(over));
+      const folds = d.screen.findAll((e) => e.tagName === "details" && e.getAttribute("data-fold") !== null);
+      assert.equal(folds[0].getAttribute("data-fold"), "finish.commit");
+      assert.equal(folds[0].hasAttribute("open"), true);
+      assert.match(folds[0].textContent, /Commit the translation files after each run: Off/);
+    }
+  });
+
   it("never says every file matches while the patterns are unknown or a run is writing", () => {
     const empty = { files: [], history: [] };
     const clean = show(view({ ...empty, patterns: "ok", writing: false }));
