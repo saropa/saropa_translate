@@ -185,6 +185,8 @@ export interface ScreenHostDeps {
   logFolders?(): string[];
   /** The tool's other log files (logFile.findOtherLogs), for TabContext.otherLogs and the Logs tab. */
   otherLogs?(): string[];
+  /** The data folder and older data folders, for TabContext.logPlaces (Activity's "Logs and settings files"). */
+  logPlaces?(): { data: string; legacy: readonly string[] };
 }
 
 /** Script errors a screen may report per panel load before the rest are dropped (a loop must not flood the log). */
@@ -263,8 +265,6 @@ export class ScreenHost {
   private readonly lastFrames = new Map<SectionId, string>();
   private readonly lastStates = new Map<TabId, string>();
   private readonly memory = new Map<TabId, Record<string, unknown>>();
-  /** Tab -> one-click keys whose Start Ollama was refused because the screen had a run under way. */
-  private readonly refusedStarts = new Map<TabId, Set<string>>();
   /** Runs that failed because Ollama was not running, for Run Again. */
   private readonly blocked = new BlockedRuns();
   /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
@@ -617,13 +617,6 @@ export class ScreenHost {
       return;
     }
     this.sendFrame(section);
-    // The run that refused a Start Ollama has ended: its "wait" line is taken off the card.
-    for (const tab of [...this.refusedStarts.keys()]) {
-      if (sectionOf(tab) === section) {
-        this.refusedStarts.delete(tab);
-        this.sendTab(tab);
-      }
-    }
     this.liveRunsChanged();
   }
 
@@ -666,7 +659,6 @@ export class ScreenHost {
     this.oneClicks.clear();
     this.refs.clear();
     this.memory.clear();
-    this.refusedStarts.clear();
     this.blocked.clear();
     // A filter handed over for the old project's languages means nothing in the new one.
     this.focuses.clear();
@@ -1196,14 +1188,8 @@ export class ScreenHost {
   /** A redeemed Run Again click: open the blocked run's confirmation again. */
   private async askAgain(tab: TabId, key: string, data: RunAgainData): Promise<void> {
     const held = this.blocked.get(tab, data.anchor);
-    this.refusedStarts.get(tab)?.delete(key);
     // Ollama stopped again, or a newer run replaced the offer: the redraw shows the card as it now is.
     if (!canRunAgain(held, this.deps.scheduler.get("engines"))) {
-      return;
-    }
-    // Confirming now could only be refused, and the tab's result line would replace the blocked one.
-    if (this.deps.runs.busy(sectionOf(tab))) {
-      this.refuse(tab, key);
       return;
     }
     const controller = this.controller(tab);
@@ -1250,13 +1236,6 @@ export class ScreenHost {
     }
   }
 
-  /** Say under a one-click button that its click was refused because the screen is busy. */
-  private refuse(tab: TabId, key: string): void {
-    const keys = this.refusedStarts.get(tab) ?? new Set<string>();
-    keys.add(key);
-    this.refusedStarts.set(tab, keys);
-  }
-
   /** Take "that button was out of date" lines off the in-place buttons once something newer happened. */
   private dropStaleNotes(): void {
     this.oneClicks.clearStale([`${START_OLLAMA_OP}:`, "runAgain:"]);
@@ -1269,14 +1248,7 @@ export class ScreenHost {
    * that worked rechecks the tab, so a check card that failed because Ollama was down clears itself.
    */
   private async startOllamaFrom(tab: TabId, key: string, data: StartOllamaData): Promise<void> {
-    this.refusedStarts.get(tab)?.delete(key);
     const outcome = await startOllama(this.ctx(tab, true, data, data.anchor));
-    // Fix (review): a screen with a run under way keeps that run's bar, so report() showed nothing and the
-    // click looked dead. The card says so under its button instead (fixNote).
-    if (outcome.reason === "busy" && this.deps.runs.busy(sectionOf(tab))) {
-      this.refuse(tab, key);
-      return;
-    }
     // A start that was refused before anything ran (fixture mode, no tool files) has no run bar of its own.
     // (A start already under way on another screen is reported by the run service itself.)
     if (outcome.reason === "disabled" || outcome.reason === "no_tool") {
@@ -1291,9 +1263,6 @@ export class ScreenHost {
 
   /** Why the last click on a one-click fix of a tab started nothing, or undefined. */
   private fixNote(tab: TabId, key: string): string | undefined {
-    if (this.refusedStarts.get(tab)?.has(key) && this.deps.runs.busy(sectionOf(tab))) {
-      return this.deps.t("Nothing started: another run is under way on this screen. Press the button again when it ends.");
-    }
     // A click that arrived with a token that no longer acts (OneClickStore).
     return this.oneClicks.status(tab, key).stale
       ? this.deps.t("Nothing started: that button was out of date. Press it again.") : undefined;
@@ -1517,7 +1486,6 @@ export class ScreenHost {
       runAgain: (card) => this.runAgain(tab, card),
       // A card's own Stop (Fix All) ends its run exactly as the run bar's Stop does.
       stopRun: (runId) => this.deps.runs.stop(runId),
-      refuseFix: (key) => this.refuse(tab, key),
       // The languages every live run writes, whichever screen started it (optional on run service test doubles).
       writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },
       // A click that writes row by row is still writing between its runs; Finish must not call the files settled.
@@ -1570,6 +1538,8 @@ export class ScreenHost {
       // The reports folders the Logs tab lists; none when the host cannot say (tests, older hosts).
       logFolders: () => this.deps.logFolders?.() ?? [],
       otherLogs: () => this.deps.otherLogs?.() ?? [],
+      // Where the all-projects files and logs live (Activity); left out when the host cannot say.
+      logPlaces: this.deps.logPlaces ? () => this.deps.logPlaces!() : undefined,
       // A click that started nothing says why in its own card (the click's anchor), with its fix when one exists.
       notice: (line, fix) => {
         this.deps.runs.report(tab, this.deps.t("Action"), line, anchor, fix);

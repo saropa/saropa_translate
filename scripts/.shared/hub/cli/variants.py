@@ -61,6 +61,10 @@ Exit codes: 0 done (or nothing to do), 1 some value or file was refused,
 """
 from __future__ import annotations
 
+import argparse
+import io
+import json
+
 import contextlib
 import sys
 import uuid
@@ -111,6 +115,8 @@ def configure(parser) -> None:
     parser.add_argument("--remake-adapted", dest="remake_adapted", action="store_true",
                         help=t("variants.opt.remake_adapted"))
     parser.add_argument("--adapt", action="store_true", help=t("variants.opt.adapt"))
+    # The run the tool starts by itself: never a model, and a project it may not write is left alone without error.
+    parser.add_argument("--auto", action="store_true", help=t("variants.opt.auto"))
 
 
 def new_run_id() -> str:
@@ -457,6 +463,27 @@ def _run_adapt(project: ProjectRef, args, glossary, scope: list[str], go: GoAhea
     return merged, code
 
 
+def make_by_rules(name: str, root: Path) -> dict:
+    """Write what the rules owe project *name*, as ``variants <name> --auto`` does; returns its run document.
+
+    Called after a translation run, so region files follow the texts just
+    written without a click. Rules only (no ``--adapt``, so no model), with the
+    run's own backup for Undo.
+    """
+    parser = argparse.ArgumentParser()
+    configure(parser)
+    args = parser.parse_args([name, "--auto", "--json"])
+    args.settings_dir = str(root)
+    held = io.StringIO()
+    # The command answers with one JSON document on stdout; its text lines already go to stderr.
+    with contextlib.redirect_stdout(held):
+        code = run(args)
+    try:
+        return json.loads(held.getvalue())
+    except ValueError:
+        return {"ok": code == EXIT_OK, "written": 0, "backup_run": None}
+
+
 def run(args) -> int:
     """Run ``variants``; returns the exit code."""
     problem = _usage_problem(args)
@@ -476,6 +503,12 @@ def run(args) -> int:
     # Before the "none configured" text: the document says that with empty lists.
     if args.json and args.dry_run:
         _common.print_json(_document(project, plan, vplan))
+        return EXIT_OK
+    # --auto: nothing to do in a project that may not be written, so say nothing and fail nothing; the screens
+    # word why from the project check (rules_blocked) with their own fix.
+    if args.auto and write_refusal(target, root) is not None:
+        if args.json:
+            _common.print_json(_run_document(project, {}, EXIT_OK))
         return EXIT_OK
     if not args.json:
         return _write(args, target, project, plan, vplan, glossary, root, {})

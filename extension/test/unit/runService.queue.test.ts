@@ -25,7 +25,7 @@ const REDO: RunRequest = { tab: "review", label: "Redoing", script: "translate",
 /** Compare Models: queued as kind compare since Step 6. */
 const BENCH: RunRequest = { tab: "benchmark", label: "Comparing models", script: "translate", args: ["bench_run", "--size", "s"],
   ownerGo: true, click: true, log: "always", anchor: "bench" };
-/** Regional English adapted by the model: a model run that is no job kind of the plan, so it runs in this window. */
+/** Regional English adapted by the model: a model run, queued as kind adapt. */
 const ADAPT: RunRequest = { tab: "translate", label: "Adapting", script: "translate", args: ["variants", PROJECT, "--adapt", "--language", "en"],
   ownerGo: true, click: true, writesProject: true, writesLocales: "all", log: "always" };
 
@@ -229,9 +229,10 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     void helper.s.start(TRANSLATE);
     await flush();
     assert.equal(helper.line.submitted.length, 1, "the line runs one job at a time; the helper's job is not in the way");
+    // Without the go-ahead the adapt cannot join the line as a model job, nor as a plain change (no writesProject).
     const { s, line, spawn } = service();
-    void s.start(ADAPT);
-    assert.equal(spawn.calls.length, 1, "a regional adapt still runs in this window");
+    void s.start({ ...ADAPT, ownerGo: false, writesProject: false, writesLocales: undefined });
+    assert.equal(spawn.calls.length, 1, "a model run of this window");
     const outcome = await s.start(TRANSLATE);
     assert.equal(outcome.reason, "busy");
     assert.equal(outcome.cause?.code, "model_busy");
@@ -248,7 +249,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     void without.s.start(TRANSLATE);
     assert.equal(without.spawn.calls.length, 1);
     const { s, line, spawn } = service();
-    void s.start({ ...TRANSLATE, ownerGo: false });
+    void s.start({ ...TRANSLATE, ownerGo: false, writesProject: false, writesLocales: undefined });
     assert.equal(spawn.calls.length, 1);
     void s.start({ ...TRANSLATE, tab: "problems", args: ["run", PROJECT, "--dry-run", "--json"] });
     assert.equal(line.submitted.length, 0, "a count runs no model and stays a quick action");
@@ -270,7 +271,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.deepEqual(outcome.json, { runs: [] });
     assert.equal(s.state("setup"), null, "nothing ran, so no bar is left behind");
     // Any other run without a click stays a quick action here.
-    void s.start({ ...TRANSLATE, ownerGo: false, args: ["after_run", PROJECT, "list", "--json"] });
+    void s.start({ tab: "after", label: "List", script: "translate", args: ["after_run", PROJECT, "list", "--json"], log: "always" });
     assert.equal(line.submitted.length, 1);
   });
 
@@ -290,7 +291,7 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(kind(["bench_speed", "--slots", "1,2", "--i-said-run-it"]), "speed_test");
     assert.equal(kind(["engines", "trial", "--new", "q"]), "trial");
     assert.equal(kind(["semantic_check", "--project", PROJECT, "--locales", "de", "--json"]), "meaning_check");
-    assert.equal(kind(["variants", PROJECT, "--adapt"]), null, "no job kind of the plan");
+    assert.equal(kind(["variants", PROJECT, "--adapt"]), "adapt");
     assert.equal(kind(["run", PROJECT, "--dry-run"]), null, "a count loads no model");
     assert.equal(kind(["engines", "ollama", "start"]), null, "starting Ollama is no job");
   });
@@ -392,5 +393,77 @@ describe("a helper job that ends failed", () => {
     assert.equal(last.anchor, "run", "drawn in the card that was clicked, not the screen header");
     assert.equal(last.userStarted, true, "so the failure toast is raised");
     assert.ok(last.summary, "the card shows the cause");
+  });
+});
+
+// Owner ruling: no screen has a run lane of its own. A click that writes joins the Activity queue; a read never waits.
+describe("every write goes through the queue, and nothing is refused for a busy screen", () => {
+  /** A Review level change: a write with no model and no go-ahead. */
+  const APPROVE: RunRequest = { tab: "review", label: "Approving", script: "translate", args: ["levels", "approve", "demo"],
+    writesProject: true, writesLocales: [], log: "always" };
+  /** A quick read the Review tab asks for by itself. */
+  const READ: RunRequest = { tab: "review", label: "Reading the backup", script: "translate", args: ["restore", "x", "--dry-run"],
+    log: "onFailure", auto: true, resultInTab: true };
+
+  it("queues a write behind a redo as a change job, and keeps its card until it ends", async () => {
+    const { s, line, spawn } = service();
+    void s.start(REDO);
+    const pending = s.start(APPROVE);
+    await flush();
+    assert.equal(spawn.calls.length, 0);
+    assert.deepEqual(line.submitted.map((j) => j.kind), ["redo", "change"]);
+    assert.equal(line.submitted[1].byItself, undefined, "a person's click, not the tool by itself");
+    assert.equal(s.state("run")!.waiting, true);
+    line.move("j2", { state: "done", result: { code: 0, json: { ok: true } } });
+    assert.deepEqual((await pending).json, { ok: true });
+  });
+
+  it("starts two reads at once beside a queued write, and the write keeps the run bar", async () => {
+    const { s, spawn } = service();
+    void s.start(APPROVE);
+    void s.start(READ);
+    void s.start(READ);
+    await flush();
+    assert.equal(spawn.calls.length, 2, "neither read is refused or waits");
+    assert.equal(s.state("run")!.label, "Approving");
+  });
+
+  it("sends a picked list that would go on stdin as a file of the job, removed when it ends", async () => {
+    const { s, line } = service();
+    const pending = s.start({ ...APPROVE, args: ["keyscan", "remove", "--items", "-", "--json"], stdin: "[]" });
+    await flush();
+    const file = line.submitted[0].args[3];
+    assert.equal(fs.readFileSync(file, "utf8"), "[]");
+    line.move("j1", { state: "done", result: { code: 0 } });
+    await pending;
+    assert.ok(!fs.existsSync(file));
+  });
+
+  it("without the helper's line, a second write waits its turn instead of being refused", async () => {
+    const { s, spawn } = service({ queue: undefined });
+    void s.start(APPROVE);
+    void s.start({ ...APPROVE, label: "Locking" });
+    await flush();
+    assert.equal(spawn.calls.length, 1);
+    assert.equal(s.state("run")!.waiting, true);
+    spawn.last.child.close(0);
+    await flush();
+    assert.equal(spawn.calls.length, 2);
+  });
+
+  it("queues the regional rules runs as change jobs: the automatic one by itself, a clicked one as a click", async () => {
+    const { s, line, spawn } = service();
+    /** The request of services/rulesAuto.ts: no click and no go-ahead. */
+    const auto = s.start({ tab: "translate", label: "Writing regional versions", script: "translate",
+      args: ["variants", "demo", "--auto", "--json"], log: "always", anchor: "regional", click: false, auto: true,
+      quietWhen: () => true, writesProject: true, writesLocales: ["en_GB"] });
+    /** Create Regional Varieties, as the Translate tab asks for it. */
+    void s.start({ tab: "translate", label: "Creating regional varieties", script: "translate", args: ["variants", "demo", "--json"],
+      click: true, writesProject: true, writesLocales: ["en_GB"], log: "always" });
+    await flush();
+    assert.equal(spawn.calls.length, 0);
+    assert.deepEqual(line.submitted.map((j) => [j.kind, j.byItself]), [["change", true], ["change", undefined]]);
+    line.move("j1", { state: "done", result: { code: 0, json: { schema: "variants-run.v1", written: 0 } } });
+    assert.equal((await auto).ok, true);
   });
 });

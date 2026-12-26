@@ -988,6 +988,11 @@
    * on the line opens the row's full card (`content`, which may be a function so a card is only built when
    * it is opened).
    *
+   * Two levels (Review): a group with `sections` (the same shape as a group) holds no rows of its own; its sections
+   * open and close inside it. `lazy` builds a group's rows only while it and its parent are open. `slot` is a node
+   * kept under the group's line (its run bar). `more` {label, onClick} is the button under the rows that asks for
+   * the rows not sent yet.
+   *
    * spec: {label, selectable, closed (every group starts closed, plan 5.3), paged, pageSize, groups: [{id,
    *   title, detail, tone, count, countLabel (the count with its unit, "120 texts", as tooltip), collapsed
    *   (starts closed), fix: {label, onClick, kind (default "action": the safe fix that clears a warning is
@@ -1036,8 +1041,17 @@
       return g.rowIds.length > size;
     }
 
-    /** Set a group's checkboxes from its rows (every page): on, off or mixed. */
+    /** True when the group and every group around it are open, so its rows are on screen. */
+    function onScreen(g) {
+      for (let at = g; at; at = at.parent) {
+        if (at.toggle.getAttribute("aria-expanded") !== "true") { return false; }
+      }
+      return true;
+    }
+
+    /** Set a group's checkboxes from its rows (every page): on, off or mixed; the group around it follows. */
     function syncGroupBox(g) {
+      if (g.parent) { syncGroupBox(g.parent); }
       if (!g.box) {
         return;
       }
@@ -1062,8 +1076,20 @@
           r.node.classList.toggle("is-selected", on);
         }
       });
+      // The sections' own boxes follow a tick on the group around them.
+      g.children.forEach(syncSection);
       syncGroupBox(g);
       notify();
+    }
+
+    /** Set one section's boxes from its rows without walking back up (its parent is synced by the caller). */
+    function syncSection(child) {
+      if (!child.box) { return; }
+      const on = child.rowIds.filter(function (id) { return picked.has(id); }).length;
+      [child.box, child.allBox].forEach(function (box) {
+        box.checked = on > 0 && on === child.rowIds.length;
+        box.indeterminate = on > 0 && on < child.rowIds.length;
+      });
     }
 
     /**
@@ -1071,7 +1097,11 @@
      * the Select All line of a paged group, the rows, and the pager.
      */
     function makeGroup(group) {
-      const g = { id: group.id, rowIds: [], start: 0, shown: size, fix: null, fixNode: null, fixKey: null };
+      const g = { id: group.id, rowIds: [], start: 0, shown: size, fix: null, fixNode: null, fixKey: null,
+        parent: null, children: [], lazy: false, moreKey: null };
+      g.sections = el("div", { class: "kit-sections" });
+      g.slot = el("div", { class: "kit-group-slot" });
+      g.foot = el("div", { class: "kit-group-more" });
       g.title = el("span", { class: "kit-group-title" });
       g.toggle = el("button", { type: "button", class: "list-btn kit-group-toggle", "aria-expanded": "true" },
         [icon("chevron-down", { class: "kit-chevron" }), g.title]);
@@ -1086,6 +1116,8 @@
       /** The user's own open or close of this group. */
       function choose(open) {
         setOpen(g, open);
+        // A lazy group's rows are built on its first opening, and so are those of its open sections.
+        drawOpened(g);
         // The user's choice outlives a rebuild of the list and the panel (same store as fold()).
         if (s.foldId) { rememberFold(s.foldId + ":" + g.id, open); }
       }
@@ -1105,9 +1137,12 @@
       g.pager = makePager(g);
       g.node = el("section", { class: "kit-group", dataset: { id: group.id } }, [
         el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
+        g.slot,
         g.allLine || null,
         g.body,
         g.note,
+        g.sections,
+        g.foot,
         g.pager.node
       ]);
       // A group is a section too: the header's Expand All button opens it like a fold().
@@ -1145,6 +1180,12 @@
       const nodeOf = el("div", { class: "kit-pager", role: "group", hidden: true }, [range, more,
         el("span", { class: "kit-pager-steps" }, [prev, page, next])]);
       return { node: nodeOf, range: range, more: more, prev: prev, page: page, next: next };
+    }
+
+    /** Draw the lazy rows that an opening just put on screen: this group's, and those of its sections. */
+    function drawOpened(g) {
+      if (g.lazy && !g.children.length && onScreen(g)) { drawPage(g); }
+      g.children.forEach(drawOpened);
     }
 
     /** Show the Select All line, the header box and the pager as the group's size and open state ask. */
@@ -1190,6 +1231,11 @@
         // Only this group's own rows; a row that moved to another group is placed by that group.
         if (r.group === g.id && !want.has(id) && r.node.parentNode === g.body) { r.node.remove(); }
       });
+      // A lazy group that is closed builds nothing; a group with sections holds its rows in them.
+      if (g.children.length || (g.lazy && !onScreen(g))) {
+        drawChrome(g);
+        return;
+      }
       visible.forEach(function (id) {
         const row = data[id];
         let r = rows[id];
@@ -1229,6 +1275,8 @@
       g.toggle.setAttribute("aria-expanded", String(open));
       g.node.classList.toggle("is-collapsed", !open);
       g.body.hidden = !open;
+      g.sections.hidden = !open;
+      g.foot.hidden = !open;
       if (open) { collapsed.delete(g.id); } else { collapsed.add(g.id); }
       drawChrome(g);
     }
@@ -1333,7 +1381,14 @@
       const seenGroups = {};
       const seenRows = {};
       const nextOrder = [];
+      // Groups and their sections in one list, each parent before its sections; a section remembers its parent.
+      const flat = [];
       list.forEach(function (group) {
+        flat.push({ group: group, parent: null });
+        (group.sections || []).forEach(function (section) { flat.push({ group: section, parent: group.id }); });
+      });
+      flat.forEach(function (entry) {
+        const group = entry.group;
         seenGroups[group.id] = true;
         const fresh = !groups[group.id];
         const g = groups[group.id] || (groups[group.id] = makeGroup(group));
@@ -1345,6 +1400,13 @@
           if (chosen === true) { collapsed.delete(group.id); }
           if (chosen === false) { collapsed.add(group.id); }
         }
+        g.parent = entry.parent === null ? null : groups[entry.parent];
+        g.children = [];
+        if (g.parent) { g.parent.children.push(g); }
+        g.lazy = Boolean(group.lazy);
+        // The run slot is made by the tab and kept, so a run bar inside it survives redraws.
+        if (group.slot && group.slot.parentNode !== g.slot) { g.slot.replaceChildren(group.slot); }
+        drawMore(g, group);
         g.title.textContent = group.title;
         g.counter.set(group.count === undefined ? (group.rows || []).length : group.count);
         // The count's unit ("120 texts") as its tooltip: a bare number does not say what it counts.
@@ -1387,12 +1449,16 @@
           data[row.id] = row;
           groupOf[row.id] = group.id;
         });
+        // The group around a section holds all of its rows: its checkbox ticks them all.
+        if (g.parent) { g.parent.rowIds = g.parent.rowIds.concat(g.rowIds); }
         // Fix: a refused write inside a closed group was invisible. The group opens (not remembered
         // as the user's choice), and its class drops the closed look set above. On a paged group the
         // page moves to the refused row too, or the refusal would sit on a page nobody sees.
         if (failedAt >= 0) {
-          g.node.classList.remove("is-collapsed");
-          collapsed.delete(group.id);
+          for (let at = g; at; at = at.parent) {
+            at.node.classList.remove("is-collapsed");
+            collapsed.delete(at.id);
+          }
           pageTo(g, failedAt);
         }
         g.entering = entering;
@@ -1418,12 +1484,13 @@
       });
       order = nextOrder;
       // Every row's group is known now, so a row that moved between groups is placed by its new group.
-      list.forEach(function (group) {
-        const g = groups[group.id];
-        setOpen(g, !collapsed.has(group.id));
+      // Every group's open state is set before any rows are drawn, since a lazy section asks its parent's.
+      flat.forEach(function (entry) { setOpen(groups[entry.group.id], !collapsed.has(entry.group.id)); });
+      flat.forEach(function (entry) {
+        const g = groups[entry.group.id];
         drawPage(g, g.entering);
         g.entering = null;
-        node.appendChild(g.node);
+        (g.parent ? g.parent.sections : node).appendChild(g.node);
         syncGroupBox(g);
       });
       Object.keys(groups).forEach(function (id) {
@@ -1433,7 +1500,7 @@
           leave(gone.node);
         }
       });
-      const anyRow = list.some(function (g) { return (g.rows || []).length > 0; });
+      const anyRow = flat.some(function (entry) { return (entry.group.rows || []).length > 0; });
       if (!anyRow && s.empty) {
         emptyNode = emptyNode || s.empty;
         node.appendChild(emptyNode);
@@ -1441,6 +1508,20 @@
         emptyNode.remove();
       }
       if (dropped) { notify(); }
+    }
+
+    /** The Show More button under a group's rows; made again only when its words change, so it keeps its focus. */
+    function drawMore(g, group) {
+      const more = group.more || null;
+      // The click always runs the newest spec's action.
+      g.more = more;
+      const key = more ? more.label : "";
+      if (key === g.moreKey) { return; }
+      g.moreKey = key;
+      g.foot.replaceChildren();
+      if (more) {
+        g.foot.appendChild(button({ label: more.label, kind: "secondary", busyOnClick: false, onClick: function () { g.more.onClick(); } }));
+      }
     }
 
     /**

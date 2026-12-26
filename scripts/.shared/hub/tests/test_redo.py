@@ -474,6 +474,8 @@ class AttentionTests(_Case):
         items = self.attention()
         self.assertEqual(sorted(items), ["b", "c"])
         self.assertEqual(items["b"]["reasons"], ["nllb"])
+        # A clean value names no check (the Review list groups held texts by these ids).
+        self.assertEqual(items["b"]["findings"], [])
         self.assertEqual(items["c"]["reasons"], ["qwen"])
 
     def test_dismiss_until_the_value_changes(self):

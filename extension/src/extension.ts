@@ -102,6 +102,7 @@ import { TRANSLATE_KEY } from "./screens/tabs/translate";
 // Where the hand-chosen text list place is kept and how it is read, for the Translate check.
 import { KEPT_KEY as MANIFEST_PLACE_KEY, keptPlace } from "./screens/tabs/manifestPlace";
 import { AfterRunAuto } from "./services/afterRunAuto";
+import { RulesAuto } from "./services/rulesAuto";
 import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
 import { gitRunner, setGitPath } from "./git/gitCli";
@@ -270,6 +271,8 @@ class Extension {
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
   private readonly afterRun: AfterRunAuto;
+  /** Writes the rule-made regional versions by themselves when the English texts change. */
+  private readonly rulesAuto: RulesAuto;
   /** The setting "Always remove broken translations" carried out after each project check (C12 points 1-2). */
   private readonly alwaysRemove: AlwaysRemoveBroken;
   /** The quick fix on a flagged text's line: a rule repair, else the text marked for the next run (services/findingFix.ts). */
@@ -557,6 +560,10 @@ class Extension {
       // The before-commit steps ended: the automatic commit goes on, or stops with the failed step's reason.
       prepared: (folder, failure) => this.autoCommit.prepared(folder, failure),
     });
+    this.rulesAuto = new RulesAuto({
+      t, kept: screenKept, start: (request) => this.runs.start(request),
+      requestCheck: (kind, reason) => this.scheduler.request(kind, reason), log: (line) => this.log.appendLine(line),
+    });
     this.alwaysRemove = new AlwaysRemoveBroken({
       t, start: (request) => this.runs.start(request), log: (line) => this.log.appendLine(line),
       acting: () => this.screens.writingAction(),
@@ -580,6 +587,7 @@ class Extension {
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       logFolders: () => this.logFoldersNow(),
       otherLogs: () => this.otherLogsNow(),
+      logPlaces: () => this.logPlacesNow(),
       // Integrator fix: both services were made without their deps. RenderService then answered
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
@@ -935,11 +943,16 @@ class Extension {
    * exists, because logs written before the move stay there.
    */
   private otherLogsNow(): string[] {
+    const { data, legacy } = this.logPlacesNow();
+    return findOtherLogs({ data, legacy, reports: [...this.logFoldersNow(), ...legacy.map((root) => path.join(root, LOG_FOLDER))] });
+  }
+
+  /** The data folder, and the old %LOCALAPPDATA% one when it is a different folder (logs written before the move). */
+  private logPlacesNow(): { data: string; legacy: string[] } {
     const data = this.data();
     const local = (process.env.LOCALAPPDATA || "").trim();
     const old = local ? path.join(local, "saropa-translate") : "";
-    return findOtherLogs({ data, legacy: old && path.resolve(old) !== path.resolve(data) ? [old] : [],
-      reports: [...this.logFoldersNow(), ...(old ? [path.join(old, LOG_FOLDER)] : [])] });
+    return { data, legacy: old && path.resolve(old) !== path.resolve(data) ? [old] : [] };
   }
 
   /** Open the file Saropa Log Capture writes the check lines to; says so when there is none yet. */
@@ -2432,6 +2445,8 @@ class Extension {
       this.autoCommit.checkDone(result);
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
       this.afterRun.checkDone(result);
+      // A check that shows changed English texts writes the rule-made regional versions.
+      void safe("regional rules after check", () => this.rulesAuto.checkDone(result), { quiet: true, severity: "warning", what: t("The regional versions could not be written.") });
       this.queueView();
     }));
     // The git program VS Code's own Git uses, found once its extension is up; until then "git" on the PATH.
@@ -2635,6 +2650,14 @@ class Extension {
       const text = decisionText(result || {}, t);
       if (result?.state === "refused") {
         void safe("extension reviewProposals", () => vscode.window.showErrorMessage(text));
+      } else if (result?.state === "queued") {
+        // The change has not happened yet: the message links to Activity, where its job is.
+        const show = t("Show Activity");
+        void safe("extension reviewProposals", async () => {
+          if (await vscode.window.showInformationMessage(text, show) === show) {
+            await vscode.commands.executeCommand("saropaTranslate.openScreen", "activity");
+          }
+        });
       } else {
         void safe("extension reviewProposals", () => vscode.window.showInformationMessage(text));
       }

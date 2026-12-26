@@ -31,6 +31,7 @@
   "variants.opt.adopt_unknown": "with --locale: also replace that tag's texts of unknown origin (no record of who made them) by texts made from the base",
   "variants.opt.remake_adapted": "with --locale or --language: let the rules replace model-adapted texts in that scope (no model)",
   "variants.opt.adapt": "after the rules, run the model adapt pass for languages whose settings turn it on (needs the owner's go-ahead)",
+  "variants.opt.auto": "do nothing, without an error, in a project that may not be changed (used by the tool's own runs)",
   "variants.adopt_unknown_needs_locale": "--adopt-unknown needs --locale: texts of unknown origin are replaced one regional tag at a time.",
   "variants.remake_needs_scope": "--remake-adapted needs --locale or --language, so only the chosen texts lose their model edits.",
   "variants.adapt_and_remake": "--adapt and --remake-adapted cannot be used together: one asks the model, the other replaces its texts by the rules.",

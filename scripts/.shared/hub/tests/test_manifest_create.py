@@ -299,6 +299,8 @@ class CommitCreateTests(_RunCase):
             commit.commit_value(self.project, wp.ref("fr"), "b", "fr", "Enregistrer", wp.engine(), run_id="r-off")
         self.assertEqual(caught.exception.reasons, [commit.MISSING_FILE])
         self.assertFalse(self.fr.exists())
+        # The refusal still opened the run; left open it shows up in later tests of the same process.
+        commit.end_run("r-off")
 
     def test_first_checked_value_creates_the_file(self):
         """The file is born holding the value; the backup records it as absent; run end verifies it."""

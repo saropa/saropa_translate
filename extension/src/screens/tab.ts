@@ -214,8 +214,6 @@ export interface TabContext {
   oneClickStatus?(key: string): { busy: boolean; stale: boolean };
   /** Why the last click on an in-place fix (Start Ollama) started nothing; undefined when there is nothing to say. */
   fixNote?(key: string): string | undefined;
-  /** Say under the button of `key` that its start was refused because this screen has a run under way. */
-  refuseFix?(key: string): void;
   /**
    * The Run Again button of a card's blocked run (screens/runAgain.ts), once Ollama answers again; no
    * anchor: the tab's newest. Undefined while it is not offered (or its question is already open).
@@ -304,6 +302,11 @@ export interface TabContext {
    * old one). The Logs tab lists them. Optional so test contexts and older hosts may leave it out: the tab then lists none.
    */
   logFolders?(): string[];
+  /**
+   * Additive (Activity's "Logs and settings files"): the tool's data folder, which holds the all-projects files and the
+   * helper's logs, and older data folders that may still hold logs. Optional: without it the section is not drawn.
+   */
+  logPlaces?(): { data: string; legacy: readonly string[] };
   /**
    * Additive: the tool's other log files (the helper's .jsonl records, errors.log, model server logs, benchmark run
    * results; logFile.findOtherLogs), for the Logs tab. Optional: test contexts and older hosts list run logs only.

@@ -2526,12 +2526,6 @@
       return machine.listDate ? ctx.t("engines.folders.about_fact", { date: machine.listDate, models: kit.tp("engines.count.models", listed) }) : "";
     }
 
-    /** True while a run of this screen is under way. */
-    function running(ctx) {
-      const frame = ctx.frame && ctx.frame();
-      return Boolean(frame && frame.run && frame.run.phase === "running");
-    }
-
     /**
      * The Speed test section (benchParts.js). Its choices are locked while a question is open or a run works,
      * so the counted requests are the ones sent.
@@ -2541,7 +2535,7 @@
       if (!MODELS) { return; }
       // Owner ruling: only this section's own open question (Replace Judging Sheets, anchored "speed") locks its
       // choices; a question open elsewhere (a key, a model) never greys these sibling controls.
-      const locked = confirming(view, "speed") || running(ctx);
+      const locked = confirming(view, "speed");
       sections.speed.node.hidden = !view.speed;
       redraw("speed", view.speed ? { speed: view.speed, locked: locked } : null, function (d) {
         return root.SaropaBench.speed(d.speed, ctx, d.locked);

@@ -59,6 +59,11 @@
 /* "Also on this PC": a native fold; its rows are information only. */
 .activity-others > summary { cursor: pointer; }
 .activity-other { display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+/* "Logs and settings files": the plain label, then the path as its own button, which wraps however long the path is. */
+.activity-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-1) var(--space-2); }
+.activity-file .kit-copy-pair { flex: 1 0 100%; min-width: 0; }
+.activity-file .kit-copy-pair > :first-child { min-width: 0; height: auto; overflow-wrap: anywhere; white-space: normal; text-align: start; }
+.activity-section[hidden] { display: none; }
 .activity-note-line { margin: 0 var(--space-2); font-size: var(--text-small); overflow-wrap: anywhere; }
 .activity-note-line[hidden] { display: none; }
 /* A row whose log is gone: plain neutral text and the folded list of the logs that remain, no box of its own. */

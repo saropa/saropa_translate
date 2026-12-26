@@ -140,7 +140,7 @@
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     const body = el("main", { class: "screen-body" });
-    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, clickBox, body, live]);
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
     // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
     // "toggle" does not bubble, so it is caught on the way down.
     // Both listeners are guarded: a throw while moving the run bar's twin button is reported and drawn on the screen.
@@ -495,6 +495,9 @@
      * Translate screen, which has the home tab. Any other run keeps its own card's slot.
      */
     function panelRun(run) {
+      // A run still waiting in the queue, clicked on another tab (a Redo on Review), says so in the card that was
+      // clicked; it moves to the home's panel once it runs.
+      if (run && run.waiting && run.anchor && run.tab !== "translate") { return false; }
       return Boolean(run) && Boolean(run.pausable) && o.section === "run" && Boolean(tabs.translate);
     }
 
@@ -581,7 +584,10 @@
       }
       // The failed click's line goes in its card too, after the run's line.
       const clickSlot = slotOf(current && current.clickLine);
-      if (clickSlot) {
+      // In the page only while there is a line: it shares the run bar's classes, and an empty one would be taken for it.
+      if (!current || !current.clickLine) {
+        if (clickBox.parentNode) { clickBox.parentNode.removeChild(clickBox); }
+      } else if (clickSlot) {
         if (clickBox.parentNode !== clickSlot) { clickSlot.appendChild(clickBox); }
       } else if (clickBox.parentNode !== screen) {
         screen.insertBefore(clickBox, body);

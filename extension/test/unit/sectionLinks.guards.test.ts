@@ -39,6 +39,12 @@ function hasSection(tab: string, name: string): boolean {
   }
   const code = fs.readFileSync(file, "utf8");
   const n = name.replace(/\./g, "\\.");
+  // Settings draws one section per catalog group and names it from a variable (dataset.section = id): its groups are
+  // the keys of the screen's group table.
+  if (tab === "settings" && /dataset\.section = id;/.test(code) && new RegExp(`\\b${n}: "[a-z]+"`).test(
+    /const BUCKET_OF = \{([^}]*)\}/.exec(code)?.[1] ?? "")) {
+    return true;
+  }
   return new RegExp(`(?:kit\\.fold|sectionFold)\\(\\{\\s*id:\\s*"${tab}\\.${n}"|(?:\\balso:|dataset\\.section\\s*=)\\s*"${n}"`).test(code);
 }
 

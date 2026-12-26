@@ -709,18 +709,18 @@ describe("translate tab view model", () => {
     await flush(30);
   });
 
-  // Review fix: a click refused because the screen was busy changed nothing and said nothing.
-  it("Start Ollama while the screen has a run under way says why, and the line goes when the run ends", async () => {
+  // Owner ruling: no screen has a run lane of its own, so a click is never refused because another run goes.
+  it("Start Ollama while the screen has a read under way starts, with no busy line", async () => {
     const r = await rig({ engines: engines({ running: false }) });
     const other = r.runs.start({ tab: "review", label: "Other", script: "translate", args: ["export"], log: "onFailure" });
-    const child = r.spawn.last.child;
+    const read = r.spawn.last.child;
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().engine.start!.token });
-    assert.equal(r.spawn.calls.length, 1, "nothing else started");
-    assert.match(r.state().engine.start!.note!, /another run is under way/);
-    child.close(0);
+    assert.equal(r.spawn.calls.length, 2);
+    assert.equal(r.state().engine.start?.note, undefined);
+    r.spawn.last.child.close(1);
+    read.close(0);
     await other;
     await flush(30);
-    assert.equal(r.state().engine.start!.note, undefined);
   });
 
   // Review fix: two screens could each send the start command at once.
@@ -1926,14 +1926,14 @@ describe("translate blocked steps", () => {
     await flush(30);
   });
 
-  it("a refused start says why in the step's own row", async () => {
+  it("a step's fix starts beside a read under way", async () => {
     const r = await rig({ engines: engines({}, false) });
     const other = r.runs.start({ tab: "review", label: "Other", script: "translate", args: ["export"], log: "onFailure" });
-    const child = r.spawn.last.child;
+    const read = r.spawn.last.child;
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().steps.find((s) => s.id === "model_downloaded")!.fix!.token });
-    assert.equal(r.spawn.calls.length, 1, "nothing else started");
-    assert.ok(r.state().steps.find((s) => s.id === "model_downloaded")!.error);
-    child.close(0);
+    assert.equal(r.spawn.calls.length, 2);
+    r.spawn.last.child.close(0);
+    read.close(0);
     await other;
     await flush(30);
   });

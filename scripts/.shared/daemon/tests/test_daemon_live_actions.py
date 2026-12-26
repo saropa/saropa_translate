@@ -19,11 +19,16 @@ from pathlib import Path
 
 _SHARED = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(_SHARED / "i18n" / "tests"), str(_SHARED / "hub" / "tests")]
+# translate.py sits beside the shared folder; its hub_argv builds the command a job child runs.
+sys.path.append(str(_SHARED.parent))
 import _isolation  # noqa: E402,F401
 import _hub_env  # noqa: E402,F401  (after _isolation)
 import _daemon_env as env  # noqa: E402
 
+import contextlib  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
+import os  # noqa: E402
 import shutil  # noqa: E402
 import unittest  # noqa: E402
 from unittest import mock  # noqa: E402
@@ -31,7 +36,10 @@ from unittest import mock  # noqa: E402
 from daemon import api, server  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
 from daemon import queue as q  # noqa: E402
+from daemon import runner  # noqa: E402
 from daemon import status as st  # noqa: E402
+# Imported before any test patches hub.keyscan: a first import under a patch would keep the fake writer for good.
+from hub.cli import keyscan as _keyscan_cli  # noqa: E402,F401
 
 PORT = 47124
 HOST = f"127.0.0.1:{PORT}"
@@ -73,6 +81,25 @@ class LiveActions(unittest.TestCase):
             json.dumps(body).encode("utf-8")))
         return resp.status, json.loads(resp.body)
 
+    def run_job(self, job_id: str) -> int:
+        """Carry out a queued change job as the helper's child would: its command, with its click, in this process."""
+        from hub import cli  # noqa: PLC0415
+        import translate  # noqa: PLC0415
+        job = self.queue.get(job_id).job
+        self.assertEqual((job["kind"], job["consent"]["by"]), ("change", "click"))
+        args = job["command"]["args"]
+        # The click reaches the command as its typed "yes"; no model go-ahead is ever part of it.
+        from hub.engines.gate import agent_variables  # noqa: PLC0415
+        agent = {name.upper() for name in agent_variables(os.environ)}
+        env_in = runner.job_env(job, {k: v for k, v in os.environ.items() if k.upper() not in agent}, job_id)
+        self.assertNotIn("SAROPA_TRANSLATE_OWNER_GO", env_in)
+        with mock.patch.dict(os.environ, env_in, clear=True), contextlib.redirect_stdout(out := io.StringIO()), \
+                contextlib.redirect_stderr(err := io.StringIO()):
+            code = cli.main(translate.hub_argv(args[0], args[1:]))
+        if code:
+            print(args, err.getvalue())
+        return code
+
     def view(self, name: str) -> object:
         """GET one view as the pages do."""
         resp = self.app.handle(server.Request("GET", f"/api/view/{name}", {"host": HOST, "x-saropa-session": TOKEN}))
@@ -96,12 +123,15 @@ class LevelTests(LiveActions):
         status, done = self.act({"kind": "levels.apply", "action": "queue", "filters": filters, "reason": ""})
         self.assertEqual(status, 200)
         # The page's count and the write agree: what the preview promised is what changed.
-        self.assertEqual((done["affected"], done["refused"]), (preview["affected"], []))
-        self.assertEqual(len(done["jobs"]), 1)
-        job = self.queue.get(done["jobs"][0]).job
+        self.assertEqual((done["affected"], done["refused"], done["queued"]), (preview["affected"], [], True))
+        # The change and then its translation, both in the line; nothing is written before the change job runs.
+        self.assertEqual(len(done["jobs"]), 2)
+        from hub.memory import LevelStore
+        self.assertEqual(len(LevelStore.for_project(self.seeded).records()), 0)
+        self.assertEqual(self.run_job(done["jobs"][0]), 0)
+        job = self.queue.get(done["jobs"][1]).job
         self.assertEqual((job["scope"]["project"], job["scope"]["locales"], job["owner"]["surface"]),
                          ("seeded_app", ["fr"], "dashboard"))
-        from hub.memory import LevelStore
         self.assertEqual(len(LevelStore.for_project(self.seeded).records()), done["affected"])
 
     def test_selection_scope(self):
@@ -181,9 +211,11 @@ class KeyScanTests(LiveActions):
         self.assertEqual(status, 200)
         self.assertTrue(any(line.startswith("-") and "unusedKey" in line for line in preview["lines"]))
         status, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
-        self.assertEqual(status, 200)
-        self.assertEqual((res["removed"], res["refused"]), (1, []))
+        self.assertEqual((status, res["queued"]), (200, True))
         self.assertEqual(res["source_edits"], ["lib/l10n/app_en.arb"])
+        # Queued, not done: the language file still holds the key until the job runs.
+        self.assertIn("unusedKey", json.loads((self.arb / "lib/l10n/app_de.arb").read_text(encoding="utf-8")))
+        self.assertEqual(self.run_job(res["jobs"][0]), 0)
         self.assertNotIn("unusedKey", json.loads((self.arb / "lib/l10n/app_de.arb").read_text(encoding="utf-8")))
         # Owner rule: the US English source catalog is never edited.
         self.assertEqual((self.arb / "lib/l10n/app_en.arb").read_text(encoding="utf-8"), english)
@@ -207,7 +239,10 @@ class KeyScanTests(LiveActions):
         self.assertEqual(status, 200)
         self.assertEqual(sum(1 for line in preview["lines"] if line.startswith("+++ b/lib/l10n/app_en.arb")), 1)
         status, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
-        self.assertEqual((status, res["removed"], res["source_edits"]), (200, 2, ["lib/l10n/app_en.arb"]))
+        self.assertEqual((status, res["source_edits"]), (200, ["lib/l10n/app_en.arb"]))
+        self.assertEqual(self.run_job(res["jobs"][0]), 0)
+        for name in ("app_de.arb", "web_de.arb"):
+            self.assertNotIn("unusedKey", json.loads((self.arb / "lib/l10n" / name).read_text(encoding="utf-8")))
 
     def test_shared_text_another_resource_reads_is_refused(self):
         """The helper's removal follows the same shared-file rule as the command."""
@@ -251,18 +286,21 @@ class KeyScanTests(LiveActions):
         self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
         self.assertIn("not approved", body["error"]["problems"][0])
 
-    def test_dashboard_removal_names_its_undo_run(self):
-        """Gap d: the answer carries the run Undo restores and says how to take the removal back."""
+    def test_queued_removal_keeps_its_undo_run(self):
+        """Gap d: the job's command records the backup run that Undo restores."""
         _, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
-        self.assertTrue(res["backup_run"])
-        self.assertIn(res["backup_run"], res["text"])
-        self.assertEqual(res["verify"], [])
+        self.assertEqual(self.run_job(res["jobs"][0]), 0)
+        self.assertTrue(any((self.hub / "backups").rglob("*")))
+
+    def direct_removal(self, keys: list) -> dict:
+        """The removal as the agent (MCP) path runs it; the dashboard click queues a job instead."""
+        return self.backend._keyscan({"project": "demo_arb", "keys": keys}, True)
 
     def test_dashboard_removal_without_undo_record_says_so(self):
         """Gap d (and b): values removed but Undo not recorded: the text says so and names the backup folder."""
         from hub.write.backup import BackupError
         with mock.patch("hub.cli.keyscan.file_undo.finish", side_effect=BackupError("record failed")):
-            _, res = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey"]})
+            res = self.direct_removal(["unusedKey"])
         self.assertIsNone(res["backup_run"])
         self.assertIn("Undo could not be recorded", res["text"])
         self.assertIn("backups", res["text"])
@@ -293,10 +331,11 @@ class KeyScanTests(LiveActions):
             data["spareKey"] = "x"
             f.write_text(json.dumps(data), encoding="utf-8")
         with mock.patch("hub.keyscan.c6_writer", make):
-            status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey", "spareKey"]})
-        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
-        self.assertIn("stopped after 1 values were removed", body["error"]["problems"][0])
-        self.assertIn("restore demo_arb --run", body["error"]["problems"][0])
+            with self.assertRaises(server.ActionError) as refused:
+                self.direct_removal(["unusedKey", "spareKey"])
+        self.assertEqual(refused.exception.code, api.ERR_REFUSED)
+        self.assertIn("stopped after 1 values were removed", refused.exception.problems[0])
+        self.assertIn("restore demo_arb --run", refused.exception.problems[0])
 
     def test_failing_run_close_keeps_the_original_error_and_undo(self):
         """Close failure on the error path: the original error and the partial-removal Undo answer still come back.
@@ -334,11 +373,16 @@ class KeyScanTests(LiveActions):
             closes.append(run_id)
             raise OSError("close failed")
         with mock.patch("hub.keyscan.c6_writer", make), mock.patch("hub.write.end_run", failing_close):
-            status, body = self.act({"kind": "keyscan.remove", "project": "demo_arb", "keys": ["unusedKey", "spareKey"]})
+            with self.assertRaises(server.ActionError) as refused:
+                self.direct_removal(["unusedKey", "spareKey"])
         # The close was attempted exactly once and its failure did not leak into the answer.
         self.assertEqual(len(closes), 1)
-        self.assertEqual((status, body["error"]["code"]), (409, api.ERR_REFUSED))
-        problem = body["error"]["problems"][0]
+        # The stand-in closed nothing: end the run for real, or a later test of this process trips over its
+        # deleted temp files (test_variants_adapt failed that way in a batch).
+        from hub.write import end_run  # noqa: PLC0415
+        end_run(closes[0])
+        self.assertEqual(refused.exception.code, api.ERR_REFUSED)
+        problem = refused.exception.problems[0]
         self.assertIn("disk gone", problem)
         self.assertNotIn("close failed", problem)
         self.assertIn("stopped after 1 values were removed", problem)

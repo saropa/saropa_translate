@@ -70,6 +70,8 @@
   "engine.run.cleanup_fixed": "Fixed by rule after the run: {count} texts. Undo: the backup is in {backup}",
   "engine.run.cleanup_left": "Still failing: {count} texts. Hand-over file for an AI: {file}",
   "engine.run.cleanup_none": "Nothing is left failing in this project.",
+  "engine.run.rules_written": "Regional versions: {count} texts written by rules. Undo: restore {project} --run {run} --apply",
+  "engine.run.rules_error": "The regional versions were not written: {error}. Run variants {project} to try again.",
   "engine.run.cleanup_error": "The clean-up after the run did not finish: {error}",
   "engine.run.restored": "Restored by the run-end check: {line}",
   "engine.run.step_down": "Model {model} did not load; using {smaller} from your step-down list",

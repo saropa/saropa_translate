@@ -131,7 +131,9 @@ def job_env(job: Mapping, base: Mapping[str, str], job_id: str | None = None) ->
         out[JOB_ID_ENV] = job_id
     # UTF-8 output, so a language name or an arrow never crashes a Windows console code page.
     out["PYTHONIOENCODING"] = "utf-8"
-    if by in GO_CONSENTS:
+    # A "change" job runs no model, so its click never becomes a model go-ahead: the gate stays as closed as when the
+    # screen ran the command itself.
+    if by in GO_CONSENTS and schema.job_kind(job) != schema.KIND_CHANGE:
         out[OWNER_GO_ENV] = OWNER_GO_VALUE
     # Step 9: the child runs its command itself; without this a job-kind command would put itself in the line again.
     out[NO_QUEUE_ENV] = "1"

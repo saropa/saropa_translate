@@ -22,7 +22,7 @@ from hub.project_config import ProjectConfig, Resource
 from hub.validate import ValidateContext
 from hub.validate import memo as validate_memo
 from hub.validate.passthrough import fragment_done
-from hub.variants import varieties
+from hub.variants import coverage, varieties
 
 from . import kinds as K
 from . import oldchecks, outdated, store
@@ -123,7 +123,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     text without a value), ``english_only`` (absent on purpose),
     ``fallback`` (keys recorded as English left in place), ``base_covered``
     (WS27: texts an "only differences" region file leaves to its base, not
-    missing), ``identical``
+    missing), ``rules_pending`` (texts the rules have still to write into a
+    rule-made file: never missing, since no model translates them), ``identical``
     (equal to English and allowed), ``findings`` (validator results) and
     ``file_missing``, plus ``old_findings`` (what ``verify_locales`` and the
     garbage scan add to the validators, judged by *old*) and ``extra`` (keys
@@ -141,9 +142,13 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     out: dict = {"texts": len(entries), "missing": [], "english_only": 0, "fallback": [], "identical": 0,
                  "findings": [], "file_missing": file_missing,
                  "old_findings": [], "extra": [], "base_covered": 0, "hist": {},
-                 "english_only_translated": []}
+                 "english_only_translated": [], "rules_pending": 0}
     # WS27 (Design 11): read once per file, since the answer is the same for every text in it.
     covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
+    # Fix (owner report): a rule-made file holds only what the rules change (or a copy of its base), yet every
+    # other text counted as missing, so en-GB read "3% complete" and offered 26,000 texts to a model.
+    by_rules = coverage.made_by_rules(config, resource, ref.locale)
+    english_rules = by_rules and coverage.english_made(config, ref.locale)
     for entry in entries:
         value = None if file_missing else entry.value
         if value is None:
@@ -154,6 +159,15 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
                 # "Only differences": the app shows the base text, and a missing base is counted on
                 # the bare tag, so the region file has no gap here.
                 out["base_covered"] += 1
+            elif english_rules:
+                # Measured against what the rules would write: the same spelling needs no value at all.
+                if coverage.english_pending(config, resource, ref.locale, entry, memo):
+                    out["rules_pending"] += 1
+                else:
+                    out["base_covered"] += 1
+            elif by_rules:
+                # A full region file the rules have not copied into yet.
+                out["rules_pending"] += 1
             else:
                 out["missing"].append([entry.key, entry.english])
             continue

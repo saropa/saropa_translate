@@ -22,6 +22,7 @@ import _daemon_env as env  # noqa: E402
 sys.path.insert(0, str(_hub_env.fixture_dir("ws25")))
 import ws25_hub as wh  # noqa: E402
 
+from _run_change import run_change  # noqa: E402
 import json  # noqa: E402
 import unittest  # noqa: E402
 
@@ -208,7 +209,12 @@ class ProposalTests(_Hub):
         self.assertEqual(rejected["state"], "rejected")
         self.assertEqual(json.loads(de.read_text(encoding="utf-8"))["b"], "Speichern")
         approved = self.backend.act({"kind": "proposals.approve", "request_id": first})
-        self.assertEqual(approved["state"], "done", approved)
+        # Approve only queues: the write is a job in the line, carrying the click as its confirmation.
+        self.assertEqual(approved["state"], "queued", approved)
+        self.assertNotEqual(json.loads(de.read_text(encoding="utf-8")).get("a"), "{0} öffnen")
+        job = self.queue.get(approved["job_id"]).job
+        self.assertEqual((job["kind"], job["consent"]["by"]), ("change", "click"))
+        self.assertEqual(run_change(job), 0)
         self.assertEqual(json.loads(de.read_text(encoding="utf-8"))["a"], "{0} öffnen")
 
     def test_unknown_proposal(self):
