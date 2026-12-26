@@ -252,6 +252,11 @@ interface Memory {
   deferred?: { all?: boolean; language?: unknown };
   busy: string[];
   errors: Record<string, string>;
+  /**
+   * Set while Fix All's step 1 runs: every row written or removed is also noted here. `gone` starts over when a newer
+   * check lands between two writes, so it cannot say all that one action wrote.
+   */
+  wrote?: Set<string>;
   /** Rows written successfully, hidden until a newer project check replaces the one they came from. */
   gone: string[];
   goneAt: string | null;
@@ -812,23 +817,29 @@ const OPS_DURING_A_FLOW: readonly string[] = ["fixEverythingStop", "fixEverythin
 function fixAllDeps(ctx: TabContext): FixAllDeps {
   return {
     rows: () => problemsState(ctx).rows,
-    loadEverything: async () => {
+    loadEverything: async (run) => {
       // A read the screen already started is waited for: starting a second one would be refused.
-      await memoryOf(ctx).reading;
-      await loadAll(ctx, true);
-      await memoryOf(ctx).reading;
-      return !problemsState(ctx).truncated;
+      await memoryOf(run).reading;
+      // On the flow's context, so the read's Stop ends the flow.
+      await loadAll(run, true);
+      await memoryOf(run).reading;
+      return !problemsState(run).truncated;
     },
     // The gates are asked on the tab's own context, so their line and button stand in this card.
     blocked: (run) => outdatedRefused(run) || writeBlocked(run),
     fixProblems: async (run) => {
       // Nothing for the button to do: it is not run, so no "nothing changed" line appears.
       if (!fixAllOf(run, problemsState(run))?.count) {
-        return 0;
+        return { changed: 0, rows: new Set<string>() };
       }
-      const before = memoryOf(run).gone.length;
-      await doFixProblems(run);
-      return Math.max(0, memoryOf(run).gone.length - before);
+      const rows = new Set<string>();
+      memoryOf(run).wrote = rows;
+      try {
+        // Its own total: project file fixes and bad-translation removals hide no row, so rows alone undercounted.
+        return { changed: await doFixProblems(run), rows };
+      } finally {
+        delete memoryOf(run).wrote;
+      }
     },
     missing: () => problemsState(ctx).totals.missing,
   };
@@ -1235,6 +1246,8 @@ function endRows(ctx: TabContext, mem: Memory, written: string[], refused: Recor
     // Rows hidden after an earlier write of the same check stay hidden with these.
     mem.gone = mem.goneAt === at ? [...new Set([...mem.gone, ...written])] : written.slice();
     mem.goneAt = at;
+    // Also noted for Fix All, which reads them after its step 1.
+    written.forEach((id) => mem.wrote?.add(id));
   }
   Object.assign(mem.errors, refused);
 }
@@ -2946,7 +2959,7 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
  * that stops (refused, failed, Stop) leaves its own line on its rows and the steps after it still run, except after Stop.
  * The project check and the issue record read themselves again at the end, so what is gone closes in the History filter.
  */
-async function doFixProblems(ctx: TabContext): Promise<void> {
+async function doFixProblems(ctx: TabContext): Promise<number> {
   // One action: Stop ends the steps that follow (steps.ts).
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
@@ -3015,11 +3028,12 @@ async function doFixProblems(ctx: TabContext): Promise<void> {
   if (!parts.length && !total) {
     setNotice(ctx, said.length ? "warn" : "neutral", said.length ? said.join(" ")
       : ctx.t("Nothing was changed. These texts no longer need a rule fix."));
-    return;
+    return 0;
   }
   const line = ctx.t("Fixed {total} problems: {rules} texts by rule, {reverts} repeated or runaway texts back to English and marked for the next run, {unused} unused texts removed, {bad} bad saved translations removed, {files} project file fixes. A backup is kept, and Undo takes all of it back.",
     { total, rules: done.rules, reverts: done.reverts, unused: done.unused, bad: done.bad, files: done.files });
   setResult(ctx, said.length ? "warn" : "ok", said.length ? `${line} ${said.join(" ")}` : line, parts.length ? { kind: "all", parts } : null);
+  return total;
 }
 
 /**
