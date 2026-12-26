@@ -23,13 +23,13 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Models is `benchmark`. Translate's first tab is the home: the Translate button or the steps that block it, the
    run's one line (4), and the language table (Overview is no tab; its repair cards are on Problems, its project notes
    on Setup > Languages, its export and Check Every Project on Reports). In its healthy default state the home shows the
-   Translate button and closed section headers only (This run: languages, model, background runs, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
+   Translate button and closed section headers only (This run: languages, model, Background, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Setup holds the open project's own setup: Languages (the project's languages and a model row per language), After
    Translating (the steps the project runs after a run, publishing and code generation: three visible lines per step,
    one Details toggle, at most six controls before any toggle opens) and Project Settings (the open project's
    assistant choices and background runs). This PC holds what belongs to the machine, not the project: Engine (how
    models run), Models (the one-line runtime status with Open Engine, and the model choice for the open project's
-   languages), Projects (the tool-wide list of projects: background runs on or off, priority, Open), Background Helper
+   languages), Projects (the tool-wide list of projects: Background on or off, priority, Open Project), Background Helper
    and PC Settings (tool-wide). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
 2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are

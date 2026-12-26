@@ -375,12 +375,12 @@ describe("translate screen states", () => {
     assert.match(l.panel.textContent, /This run/);
     assert.match(l.panel.textContent, /Languages:French, German and 2 moreChange LanguagesModel:/);
     assert.match(l.panel.textContent, /Model:Qwen 3\.5 9B \(French: Gemma 3 12B\)Change Model/);
-    assert.match(l.panel.textContent, /Background runs:This project is not included\.Change Background Runs/);
+    assert.match(l.panel.textContent, /Background:This project is not included\.Change Background/);
     button(l.panel, "Change Languages").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["languages", { section: "languages" }] });
     button(l.panel, "Change Model").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "benchmark" });
-    button(l.panel, "Change Background Runs").click();
+    button(l.panel, "Change Background").click();
     assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: "projects" });
     // None of them is the tab's primary: Translate stays the one primary.
     assert.deepEqual(primaries(l.panel).map((b) => b.textContent), ["Translate 114 Texts"]);

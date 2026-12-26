@@ -1811,7 +1811,7 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   it("no project can run: each project's reason names where its fix is, with Open Projects and Check Again", () => {
     const l = draw({ phase: "blocked", why: "no_projects", skipped: [{ project: "app_one", why: "not_included" }] }, "running");
     // The fix of a project that is off is on Setup > Projects (UI plan 4.3b), the one place it is turned on.
-    assert.ok(l.root.textContent.includes("app_one: off in background runs. Turn it on in This PC > Projects."));
+    assert.ok(l.root.textContent.includes("app_one: Background is off. Turn it on in This PC > Projects."));
     assert.deepEqual([buttons(l, "Open Projects"), buttons(l, "Check Again")], [1, 1]);
   });
 });

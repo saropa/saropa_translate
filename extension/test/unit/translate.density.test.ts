@@ -133,12 +133,12 @@ describe("translate density: the healthy default state", () => {
 describe("translate density: nothing was removed, only moved behind a labeled section", () => {
   it("This run holds the languages, model and background lines with their buttons, Preview Texts and the model details", () => {
     const l = show("better_model");
-    for (const label of ["Change Languages", "Change Model", "Change Background Runs", "Preview Texts"]) {
+    for (const label of ["Change Languages", "Change Model", "Change Background", "Preview Texts"]) {
       assert.equal(sectionOf(anywhere(l.panel, label)), "This run", label);
     }
     assert.equal(sectionOf(anywhere(l.panel, "See Better Model")), "This run");
     const text = l.panel.textContent;
-    for (const part of ["Languages:", "Model:", "Background runs:", "Model details", "A better model is available"]) {
+    for (const part of ["Languages:", "Model:", "Background:", "Model details", "A better model is available"]) {
       assert.ok(text.includes(part), part);
     }
     // The closed header says the run in one sentence, so it reads without opening.

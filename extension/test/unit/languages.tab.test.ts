@@ -350,7 +350,7 @@ describe("languages screen", () => {
 
   it("background runs are a read-only line: no switch, and no link until the Projects page exists", () => {
     const s = screen(stateFor({ background: { included: true, projectsPage: false }, runSettings: null }));
-    assert.ok(s.root.textContent.includes("Background runs: this project is included."));
+    assert.ok(s.root.textContent.includes("Background: on for this project."));
     assert.ok(s.root.textContent.includes("Set on the tool-wide Projects page."));
     assert.equal(s.buttons("Open Projects").length, 0);
     const linked = screen(stateFor({ background: { included: false, projectsPage: true }, runSettings: null }));

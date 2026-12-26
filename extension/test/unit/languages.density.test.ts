@@ -267,7 +267,7 @@ describe("languages density: nothing is removed, it moved", () => {
     const fold = foldNamed(s.root, wording);
     const text = fold.textContent;
     for (const word of ["How this project is translated", "Tone", "What this app is", "Reuse translations from other projects", "Reuse per language",
-      "Online services may receive this project's texts", "Background runs: this project is included.", "Regional English and varieties",
+      "Online services may receive this project's texts", "Background: on for this project.", "Regional English and varieties",
       "Names kept in English", "Saropa", "Flutter"]) {
       assert.ok(text.includes(word), `"${word}" is inside the wording fold`);
     }
