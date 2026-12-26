@@ -998,6 +998,8 @@ export class RunService {
   private readonly live = new Map<string, Live>();
   /** The newest run of each screen, kept after it ends so the summary stays on the run bar. */
   private readonly latest = new Map<SectionId, string>();
+  /** Per screen, the failure of a click made while another run held the bar. */
+  private readonly clicks = new Map<SectionId, RunState>();
   /** The paused translation runs waiting for Resume, by pausedKey (screen and project; also kept in deps.kept). */
   private readonly paused = new Map<string, Live>();
   /** True once this window told the person that a run fell back from the helper to this window. */
@@ -1442,6 +1444,16 @@ export class RunService {
     return true;
   }
 
+  /** The line of a click that failed while a run held the bar, or null. */
+  clickLine(section: SectionId): RunState | null {
+    return this.clicks.get(section) ?? null;
+  }
+
+  /** A newer click takes the old click's line away. True when there was one. */
+  clearClickLine(section: SectionId): boolean {
+    return this.clicks.delete(section);
+  }
+
   /** The log file of a run, or null (the screen sends the run id; it never sends a path). */
   logOf(runId: string): string | null {
     return this.live.get(runId)?.log || null;
@@ -1453,10 +1465,6 @@ export class RunService {
    */
   report(tab: TabId, label: string, summary: string, anchor?: string | null, fix?: RunFix): RunState {
     const section = sectionOf(tab);
-    // A running run keeps the bar; the failure of a second click must not hide it.
-    if (this.busy(section)) {
-      return this.state(section)!;
-    }
     const now = this.deps.now().toISOString();
     const id = this.deps.newId();
     // notice: a line about a click, not a job. Fix: it was listed in Activity as a Failed row named after the click
@@ -1470,6 +1478,15 @@ export class RunService {
     if (fix) {
       state.fix = fix;
     }
+    // A running run keeps the bar. Bug: the second click's failure was then dropped, so it is now kept beside the run
+    // and drawn in the clicked card (clickLine).
+    if (this.busy(section)) {
+      this.clicks.set(section, state);
+      const running = this.state(section)!;
+      this.deps.onChange(section, { ...running });
+      return running;
+    }
+    this.clicks.delete(section);
     this.live.set(id, { state, section, log: null, cancel: () => undefined });
     this.latest.set(section, id);
     this.forgetOld(section, id);

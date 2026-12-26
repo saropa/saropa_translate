@@ -192,6 +192,13 @@ class ViewTests(_Project):
         self.assertEqual(code, 0)
         self.assertIn("History starts with the next audit", out)
 
+    def test_audits_the_history_already_covers_are_not_opened(self):
+        """An audit named no later than the newest stored point is skipped unread: reading them all never ended."""
+        self.assertEqual(self.cli("audit", NAME)[0], 0)
+        # Damaged on purpose: opening it would count one unreadable audit.
+        (self.hub / "audits" / "audit-20200101T000000Z.json").write_text("{", encoding="utf-8")
+        self.assertEqual(progress.build(self.hub, NAME)["unreadable_audits"], 0)
+
     def test_audit_files_show_without_writing(self):
         """Reading merges stored audits and creates no history file."""
         self.old_audit()

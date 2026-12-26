@@ -22,8 +22,10 @@ import io  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 
 from hub import cli  # noqa: E402
+from hub import problems_export as pe  # noqa: E402
 from hub.handover import groups  # noqa: E402
 from hub.write import file_undo  # noqa: E402
 
@@ -230,6 +232,12 @@ class MakeTests(_Base):
         doc = self.make("--group", "placeholders")
         saved = json.loads(Path(doc["briefs"][0]["json"]).read_text(encoding="utf-8"))
         self.assertIn("{name}", saved["items"][0]["placeholders"])
+
+    def test_list_does_not_read_the_project(self):
+        """list needs only the name: judging the whole project first timed out on a large one."""
+        self.make()
+        with mock.patch.object(pe, "snapshot", side_effect=AssertionError("the project was read")):
+            self.assertEqual(len(self.run_json("list")["briefs"]), 3)
 
     def test_list_shows_saved_briefs(self):
         """list returns what make saved, with no check yet."""

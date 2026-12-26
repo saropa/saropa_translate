@@ -79,6 +79,8 @@ interface Flow {
   stopAsked: boolean;
   keys: string[];
   combined: string;
+  /** True when a step threw: the flow is over, not done. */
+  broke: boolean;
   /** Lines of the flow's own (what failed, why, what to do), in step order. */
   notes: CardNote[];
 }
@@ -170,7 +172,7 @@ export function fixEverythingView(ctx: TabContext, rows: readonly RowView[], cut
   }
   const running = !!f.segmentSince;
   const halted = !running && [f.rules, f.model, f.translate, f.brief].includes("stopped");
-  const stage = running ? "running" : halted || f.brief === "failed" || f.rules === "failed" ? "halted"
+  const stage = running ? "running" : halted || f.broke || f.brief === "failed" || f.rules === "failed" ? "halted"
     : f.check === "waiting" && f.keys.length ? "waiting" : "done";
   // Each result is one whole sentence, so none is built from fragments (style guide 3.4).
   const results: string[] = [];
@@ -291,13 +293,19 @@ function keepUndo(ctx: TabContext, f: Flow, project: string, card: string, local
 /** Fix All, after its click: steps 1 to 4; step 5 waits for the person's Check Result. */
 export async function fixEverything(ctx: TabContext, project: string, deps: FixAllDeps): Promise<void> {
   // Already running: only a stale click gets here, and the card already shows the progress.
-  if (flowOf(ctx)?.segmentSince) {
+  const going = flowOf(ctx);
+  if (going?.segmentSince) {
+    // The click gets a sentence in the card, once however often it is pressed.
+    const line = ctx.t("Fix All is already running. Its progress is in this card.");
+    if (!going.notes.some((n) => n.text === line)) {
+      going.notes.push(note("neutral", line));
+    }
     ctx.refresh();
     return;
   }
   const f: Flow = { rules: "waiting", model: "waiting", translate: "waiting", brief: "waiting", check: "waiting",
     startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0, uncounted: false,
-    parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [], combined: "", notes: [] };
+    parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [], combined: "", broke: false, notes: [] };
   (ctx.memory as Memory).fixEverything = f;
   // The last flow's Undo lines stay: they are its only way back, and a new write joins them (keepUndo).
   ctx.refresh();
@@ -343,8 +351,11 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
       return;
     }
     await briefStep(run, f, project);
+  } catch (err) {
+    // Bug: a throw left its step "running" and the card read "done". The step is marked failed, with why and the log.
+    stepThrew(ctx, f, err);
   } finally {
-    // A throw is logged and drawn by the host; the flow must never stay "running" after it.
+    // The flow must never stay "running" after it, however it ended.
     if (f.segmentSince) {
       f.workMs += Math.max(0, Date.now() - Date.parse(f.segmentSince));
     }
@@ -355,6 +366,22 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
     ctx.requestCheck("review", "fix all");
     ctx.refresh();
   }
+}
+
+/**
+ * A step threw. The running step (or, when the throw fell between steps, the next waiting one) is marked failed, and
+ * the card says what failed, why, what to do and where the log is. The error report also raises the one notification.
+ */
+function stepThrew(ctx: TabContext, f: Flow, err: unknown): void {
+  const steps = ["rules", "model", "translate", "brief", "check"] as const;
+  const step = steps.find((s) => f[s] === "running") ?? steps.find((s) => f[s] === "waiting");
+  if (step) {
+    f[step] = "failed";
+  }
+  f.broke = true;
+  const reported = reportError("problems fix all step", err, { what: plainT("A Fix All step did not finish.") });
+  f.notes.push(note("bad", ctx.t("This step did not finish. {why} Clear the cause, then press Fix All.", { why: reported.why }),
+    reported.logFile ? ctx.ref(reported.logFile) : null));
 }
 
 /** Step 1: the tab's Fix N Problems; the ids of the rows it wrote or removed. Null when Stop ended the flow here. */
@@ -672,6 +699,9 @@ export async function checkEverything(ctx: TabContext, project: string): Promise
     if (unchecked) {
       f.notes.push(note("bad", ctx.t("Briefs not checked: {count}. Each says why under Brief for AI Tool. Press Check Result again.", { count: unchecked })));
     }
+  } catch (err) {
+    // The same bug as in the flow's own steps: a throw must not leave Check Result "running".
+    stepThrew(ctx, f, err);
   } finally {
     f.workMs += Math.max(0, Date.now() - Date.parse(f.segmentSince!));
     f.segmentSince = null;

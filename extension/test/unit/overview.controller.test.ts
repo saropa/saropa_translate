@@ -517,9 +517,13 @@ describe("overview actions", () => {
     await c.handle("translateLanguage", { locale: "de" }, ctx);
     assert.equal(rec.runs.length + rec.confirms.length, 0);
     assert.deepEqual(rec.opened, [{ tab: "translate", focus: { locale: "de" } }, { tab: "translate", focus: { locale: "de" } }]);
-    // A stale click (no such language, or nothing missing) only redraws.
+    // A stale click (no such language, or nothing missing) opens nothing and says so in the row's card.
+    const memory = ctx.memory as { results?: Record<string, { line: string }> };
     await c.handle("translateLanguage", { locale: "xx" }, ctx);
     assert.equal(rec.opened.length, 2);
+    assert.equal(memory.results!["lang:xx"].line, "Already translated. The list is updated.");
+    await c.handle("repairLanguage", { locale: "xx" }, ctx);
+    assert.equal(memory.results!["lang:xx"].line, "Already repaired. The list is updated.");
     // The Few texts left card hands over too: one language with it, several open Translate as it is.
     await c.handle("card", { id: "finish" }, ctx);
     assert.equal(rec.opened.at(-1)!.tab, "translate");

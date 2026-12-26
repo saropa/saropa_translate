@@ -158,13 +158,27 @@ def add_live_state(point: dict, project_root: Path, name: str, config=None, hub:
             counts["engines"] = None
 
 
-def audit_points(root: Path) -> tuple[dict[str, list[dict]], int]:
-    """``({project: points}, unreadable audit count)`` from the stored C5 audit files."""
+# The time in an audit file's name (audit-20261224T055741Z), which is its generated_at.
+_STAMP = re.compile(r"audit-(\d{8}T\d{6}Z)$")
+
+
+def audit_points(root: Path, after: str | None = None) -> tuple[dict[str, list[dict]], int]:
+    """``({project: points}, unreadable audit count)`` from the stored C5 audit files.
+
+    *after* (a point's time) leaves unopened the files named no later than it:
+    a project's history already holds them, and reading every one of hundreds
+    of large audit files made ``status progress`` give no answer for minutes.
+    """
     out: dict[str, list[dict]] = {}
     skipped = 0
     base = paths.audits_folder(root)
     files = sorted(base.glob("audit-*.json")) if base.is_dir() else []
+    cut = after.replace("-", "").replace(":", "") if after else ""
     for path in files:
+        # A file with no time in its name cannot be judged by it, so it is read.
+        stamp = _STAMP.match(path.stem)
+        if cut and stamp and stamp.group(1) <= cut:
+            continue
         try:
             doc = read_object(path, label=path.name)
             # A file that breaks the contract would give invented numbers.

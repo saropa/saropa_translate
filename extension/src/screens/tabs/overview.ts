@@ -1704,12 +1704,24 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     ctx.open("translate", locales.length === 1 ? { locale: locales[0] } : undefined);
   }
 
+  /**
+   * The line of a click that found its work already done. Written without setResult, which drops the card's Undo:
+   * a click that did nothing must not take away the way back from an earlier write.
+   */
+  function sayStale(ctx: TabContext, locale: unknown, line: string): void {
+    if (typeof locale === "string") {
+      const m = mem(ctx);
+      m.results = { ...(m.results || {}), ["lang:" + locale]: { level: "neutral", line } };
+    }
+    ctx.refresh();
+  }
+
   /** A language row's Translate {n} Texts: opens Translate with only that language (UI plan 4.6). */
   function translateLanguage(ctx: TabContext, args: unknown): void {
     const row = rowOf(ctx, (args as { locale?: unknown } | null)?.locale);
-    // A stale click (the texts were translated since, or the row is gone) only redraws.
+    // A stale click (the texts were translated since, or the row is gone) says so in the row's card.
     if (!row || !row.missing || !row.menu.includes("translate_missing")) {
-      ctx.refresh();
+      sayStale(ctx, (args as { locale?: unknown } | null)?.locale, ctx.t("Already translated. The list is updated."));
       return;
     }
     if (row.off.translate_missing) {
@@ -1727,8 +1739,17 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
     if (row && (refused(ctx, "lang:" + row.locale) || outdatedRefused(ctx, "lang:" + row.locale))) {
       return;
     }
-    // A stale click (nothing left to repair, or a run already under way) only redraws.
-    if (!row || !row.broken || mem(ctx).busy) {
+    // A stale click (nothing left to repair, or a run already under way) says which in the row's card.
+    if (!row || !row.broken) {
+      sayStale(ctx, (args as { locale?: unknown } | null)?.locale, ctx.t("Already repaired. The list is updated."));
+      return;
+    }
+    const busy = mem(ctx).busy;
+    if (busy) {
+      // The row's own action shows its spinner; a line would replace that action's result.
+      if (busy !== "lang:" + row.locale) {
+        sayStale(ctx, row.locale, ctx.t("Nothing was started: another action is running on this screen."));
+      }
       ctx.refresh();
       return;
     }

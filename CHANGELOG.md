@@ -74,6 +74,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
 - Regional versions of texts written by a person in an older variety are now made without waiting for a review.
 - On a read-only project the Commit tab offers no ticks, commit, push or commit and publish checks, and old-data import shows its refusal as information with no Import Corrections button.
+- Failures and dead clicks now say what happened in the card clicked: a Fix All step that fails is no longer shown as done, an error during another run is shown, rows stop spinning when a selection cannot be saved, out-of-date buttons say nothing ran, and `status progress` and `handover list` answer in seconds on a large project.
 
 ### Updated
 

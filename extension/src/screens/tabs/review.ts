@@ -2178,7 +2178,8 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   ctx = stepped(ctx);
   const data = ctx.confirmData() as Action | UndoData | null;
   if (!data || typeof data !== "object") {
-    ctx.refresh();
+    // A redraw alone read as a dead button; the line says nothing ran.
+    notify(ctx, { tone: "neutral", text: ctx.t("Nothing was changed: that button was out of date. The screen is updated.") });
     return;
   }
   // The Undo button of the newest write (screens/undo.ts): restore of exactly that run.

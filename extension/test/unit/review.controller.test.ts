@@ -1413,3 +1413,11 @@ describe("review tab: Run Again of a blocked redo", () => {
     assert.ok(JSON.stringify(r.view()).includes("Nothing left to redo"));
   });
 });
+
+describe("Review: an out-of-date button", () => {
+  it("a confirm with no question behind it says nothing changed", async () => {
+    const r = rig();
+    await controller.confirm!("gone", r.ctx);
+    assert.match(r.view().notice!.text, /^Nothing was changed: that button was out of date/);
+  });
+});
