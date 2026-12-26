@@ -152,6 +152,13 @@ def _english_texts(folder: Path, found: list[detect.Detected]) -> list[dict]:
     return out
 
 
+def name_at(hub: Path, folder: Path) -> str:
+    """The name the tool keeps *folder*'s data under, read from the registry alone (no project file is read)."""
+    folder = Path(folder).resolve()
+    entry, _usable = _registered(hub, folder)
+    return entry.name if entry else safe_name(folder)
+
+
 def find(hub: Path, folder: Path, *, register: bool = True) -> Found:
     """Name, registration, settings and kind of the project at *folder* (a folder that exists).
 
