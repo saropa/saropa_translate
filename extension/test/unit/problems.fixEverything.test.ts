@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import { controller, problemsFiles } from "../../src/screens/tabs/problems";
 import { fixAllFiles } from "../../src/screens/tabs/problemsFixAll";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { stepped, unstepped } from "../../src/screens/steps";
 import { FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 import { fixture, rig } from "./problemsFixtures";
@@ -143,6 +144,51 @@ describe("Fix All", () => {
       const flow = r.state().everything!.flow!;
       assert.deepEqual([flow.stage, flow.model, flow.brief], ["halted", "stopped", "waiting"]);
     });
+  });
+
+  it("ends as stopped when Stop is pressed on the run bar, also in step 1", async () => {
+    await withFiles(async () => {
+      const r = allRig({ repair: () => ({ ok: false, reason: "cancel" }) });
+      r.state();
+      await r.clickOneClick("everything");
+      assert.ok(!r.runs.some((x) => x.ownerGo || verb(x.args) === "handover make"));
+      const flow = r.state().everything!.flow!;
+      assert.deepEqual([flow.stage, flow.rules, flow.translate], ["halted", "stopped", "waiting"]);
+    });
+  });
+
+  it("claims no count of translated texts when the count after the run fails", async () => {
+    await withFiles(async () => {
+      let asked = 0;
+      // The two counts before the runs answer; the one after the translation run does not.
+      const r = allRig({ count: () => ++asked < 3 ? plan(3) : { ok: false, code: 1, summary: "Busy." } });
+      r.state();
+      await r.clickOneClick("everything");
+      const flow = r.state().everything!.flow!;
+      assert.ok(flow.results.includes("The local model ran. How many texts it translated could not be counted."));
+      assert.ok(!flow.notes.some((n) => /not translated by the run/.test(n.text)));
+    });
+  });
+
+  it("keeps the earlier run's Undo when Fix All is pressed again", async () => {
+    await withFiles(async () => {
+      let n = 0;
+      const r = allRig({ "redo run": (req) => writes(`run-r${++n}`)(req), count: () => plan(0) });
+      r.state();
+      await r.clickOneClick("everything");
+      r.state();
+      await r.clickOneClick("everything");
+      r.state();
+      const before = r.runs.length;
+      await r.clickOneClick("undo:fixAllRedo");
+      assert.deepEqual(r.runs.slice(before).map((x) => x.args[4]), ["run-r2", "run-r1"]);
+    });
+  });
+
+  it("reaches the plain context through a context derived from a stepped one", () => {
+    const plain = allRig().ctx;
+    const derived = Object.create(stepped(plain));
+    assert.equal(unstepped(derived), plain);
   });
 
   it("still makes the brief after a failed model run and says what to do", async () => {

@@ -47,6 +47,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
 - Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
+- Check > Problems: in **Fix All**, Stop on the run bar now stops the whole fix, a stop during the removal keeps its Undo, pressing it again keeps the earlier Undo, no failed text is skipped on a large project, and counts are never claimed when they could not be read
+- Setup > Languages: **Use This File** replaces only the other English files and keeps the extension's `package.nls.json` and other entries in the project's settings
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.
 - Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
