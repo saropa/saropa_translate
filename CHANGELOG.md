@@ -42,9 +42,11 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Added
 
 - Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
+- The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
 
 ### Fixed
 
+- Background helper: regional English (en-GB, en-AU and the like) is now made by spelling rules with no model instead of being given to the job and set aside, and texts a finished job set aside no longer queue the same job again
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
 - Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
 - Check > Problems: in **Fix All**, Stop on the run bar now stops the whole fix, a stop during the removal keeps its Undo, pressing it again keeps the earlier Undo, no failed text is skipped on a large project, and counts are never claimed when they could not be read
@@ -71,6 +73,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
 - Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
 - Regional versions of texts written by a person in an older variety are now made without waiting for a review.
+- On a read-only project the Commit tab offers no ticks, commit, push or commit and publish checks, and old-data import shows its refusal as information with no Import Corrections button.
 
 ### Updated
 
