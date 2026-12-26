@@ -1461,6 +1461,8 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
         # Owner decision: the tool fixes what it can by itself. Every run that finished well ends with the safe
         # rule fixes and writes what is still failing to the hand-over file, whose path the screens show.
         clean_up_after(plan)
+        # Region files follow the texts just written, by rules, without a click.
+        rules_after(plan)
     _report_nothing_written(totals, refused_why)
     # The skipped languages are the run's last word on a run that finished: the other languages were translated (or
     # said why not), these were not touched and each needs its fix. A failed run keeps its own cause instead; its log
@@ -1496,6 +1498,30 @@ def clean_up_after(plan: runner.RunPlan, hub: Path | None = None) -> after_run.C
     causes.report("run_cleanup", fixed=result.fixed, left=result.left, file=result.file, backup=result.backup,
                   detail=causes.one_line(result.error) if result.error else None)
     return result
+
+
+def rules_after(plan: runner.RunPlan, hub: Path | None = None) -> None:
+    """Write the rule-made variant files after a run; said as a cause line with the backup run Undo restores.
+
+    A failure here never fails the translation run, which has already written
+    its texts: it is logged and said, with the command that does it again.
+    """
+    from hub.cli import variants  # noqa: PLC0415 - the rules command, loaded only after a finished run
+
+    name = plan.project.name
+    try:
+        done = variants.make_by_rules(name, hub_settings.paths.hub_root(hub))
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+
+        crash.note(f"run.rules_after for project {name}", exc)
+        _say(t("engine.run.rules_error", project=name, error=causes.one_line(str(exc))))
+        return
+    # Nothing owed (or a project that may not be written) says nothing.
+    if not done.get("written") or not done.get("backup_run"):
+        return
+    _say(t("engine.run.rules_written", count=done["written"], run=done["backup_run"], project=name))
+    causes.report("rules_written", written=done["written"], run=done["backup_run"])
 
 
 def _room(plan: runner.RunPlan, released: int) -> int | None:

@@ -45,6 +45,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
+- Regional versions made by rules (English spelling variants, and es, fr, pt varieties with a base chosen) are no longer counted as texts to translate or offered to a model; they are written by themselves after translation runs and when the English texts change, with Undo, and their rows say so
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
 - Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.

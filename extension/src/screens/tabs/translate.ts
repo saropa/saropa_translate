@@ -69,6 +69,7 @@ import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 import { pinLog } from "../../pathLinks";
+import { readRulesAuto, rulesAutoKey } from "../../services/rulesAuto";
 import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 
 /** Preview rows shown in all. */
@@ -1151,6 +1152,8 @@ export function stricterCount(ctx: TabContext): number {
 
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
+  // Before the state is built, so the regional card's Undo line is in this draw.
+  offerRulesUndo(ctx);
   const check = ctx.check<TranslateFacts>("flutter");
   const facts = dataOf(check);
   const rows = languageRows(ctx);
@@ -1264,6 +1267,15 @@ function offerRunUndo(ctx: TabContext): void {
     done: ctx.t("Undone: the translations are back as they were before this run."),
     // The counts and the Review list change with the restored texts.
     recheck: ["flutter", "review"] });
+}
+
+/** Offer Undo of the newest rules run the tool started by itself (services/rulesAuto.ts), once per run. */
+function offerRulesUndo(ctx: TabContext): void {
+  const undo = ctx.project ? readRulesAuto(ctx.kept?.get(rulesAutoKey(ctx.project.folder)))?.undo : undefined;
+  if (undo && ctx.memory.rulesUndoFor !== undo.run) {
+    ctx.memory.rulesUndoFor = undo.run;
+    offerRegionalUndo(ctx, undo.project, undo.run, undo.locales);
+  }
 }
 
 /** W7: the panel's per-language progress, ended line, Undo This Run and the helper's jobs. */
@@ -2503,6 +2515,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // tool's one JSON layout; said on the first formatted language's row with the pass's one Undo. Nothing formatted, no line.
   placeFormatted(ctx, formattedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
     || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
+  // The tool wrote the rule-made variants after the run (cause rules_written): the regional card offers its Undo.
+  const rules = (outcome.causes || []).find((c) => c.code === "rules_written");
+  if (rules && typeof rules.facts.run === "string") {
+    offerRegionalUndo(ctx, dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+      || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), rules.facts.run, "all");
+  }
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.

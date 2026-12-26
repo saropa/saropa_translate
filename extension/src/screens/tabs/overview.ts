@@ -153,6 +153,10 @@ export interface LanguageRow {
   broken: number;
   missing: number;
   fallback: number;
+  /** A variant: made by rules or translated by a model; null for a plain language. */
+  madeBy: "rules" | "model" | null;
+  /** Texts the rules have still to write; no model translates them. */
+  rulesPending: number;
   /** The clean and complete share from Python ("95.6"), or null when there is nothing to count. */
   cleanPct: string | null;
   /** "neutral": only missing texts, and this build cannot translate them (nothing to fix, so no warning). */
@@ -479,7 +483,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     const target = "lang:" + l.locale;
     const row: LanguageRow = {
       locale: l.locale, name: l.name, total: l.total, clean: l.clean, warnings: l.warnings, broken: l.broken,
-      missing: l.missing, fallback: l.english_fallback, cleanPct: l.clean_pct, reasons: l.reasons || [],
+      missing: l.missing, fallback: l.english_fallback, madeBy: l.made_by ?? null, rulesPending: l.rules_pending || 0, cleanPct: l.clean_pct, reasons: l.reasons || [],
       level: languageLevel(l),
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
@@ -493,7 +497,8 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     // can never write there. "needed" keeps it, since Translate asks for the approval itself. The row
     // says to edit the file by hand instead.
     const readOnly = approvalState(ctx) === "read_only";
-    row.menu = menuFor(row, listed.has(l.locale)).filter((item) =>
+    // A rule-made language is never offered to a model, broken texts included.
+    row.menu = menuFor(row, listed.has(l.locale)).filter((item) => !(row.madeBy === "rules" && MODEL_ITEMS.includes(item))).filter((item) =>
       (!blocked || !WRITE_ITEMS.includes(item)) && !(readOnly && item === "translate_missing"));
     for (const item of row.menu) {
       // Shown but off, with the reason: never a hidden capability without a word (style guide 4).
@@ -511,13 +516,17 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     if (approvalState(ctx) === "read_only" && row.broken + row.warnings + row.missing > 0) {
       row.level = "neutral";
     }
+    // Texts the rules still owe are a plain fact on the row: the regional card holds what clears them.
+    if (row.rulesPending > 0 && !row.broken && !row.warnings) {
+      row.level = "neutral";
+    }
     return row;
   });
   // A language found on disk but not in the check (it is not in the settings yet) still gets a row.
   for (const locale of diskOnly) {
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
-        fallback: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
+        fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
         menu: ["add_to_list"], off: {}, busy: m.busy === "lang:" + locale, running: writing(locale),
         result: shownResult(ctx, "lang:" + locale) });
     }

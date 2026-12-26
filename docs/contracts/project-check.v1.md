@@ -74,11 +74,14 @@ result as a clean result.
 | `total` | integer (English texts this language should have) |
 | `clean`, `warnings`, `broken`, `missing`, `english_fallback` | integer |
 | `clean_pct` | share or null: `clean / total` |
+| `rules_pending` | integer: texts the spelling or word rules have still to write into this language's rule-made file. Never counted as `missing`; counts against `clean` |
+| `made_by` | `rules`, `model` or null: how a regional or script variant is filled; null for a plain language |
 | `reasons` | list of `{kind, severity, count}`: why this language has broken texts and warnings (`severity` `broken` or `warning`), `count` in rows, exact, in `groups` order. One text with two reasons counts in both. Absent from a document of an older tool |
 
-Always `clean + warnings + broken + missing + english_fallback == total`. A text with both a broken
+Always `clean + warnings + broken + missing + english_fallback + rules_pending == total`. A text with both a broken
 and a warning problem counts as `broken`. `english_fallback` is English the project records as left
-in place on purpose. `totals.broken`, `.warnings`, `.missing` are the sums over `languages`.
+in place on purpose. The document's `rules_blocked` (`read_only`, `not_allowed` or null) says why the
+rules may not write this project's variant files. `totals.broken`, `.warnings`, `.missing` are the sums over `languages`.
 
 ### `groups[]`
 

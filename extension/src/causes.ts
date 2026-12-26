@@ -190,7 +190,7 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
 export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
-  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "run_tally", "run_cleanup", "files_checked"]);
+  "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "rules_written", "run_tally", "run_cleanup", "files_checked"]);
 
 /**
  * The cause line of one language's counts in a translation run or redo that finished or paused (hub cli.run
@@ -512,6 +512,10 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Added {languages} to the project's own language lists before translating.", { languages }),
         t("The files before the change are kept as one backup."));
     }
+    case "rules_written":
+      // Nothing to fix: the Translate screen offers the Undo of this run in its regional card.
+      return made(t("Regional versions were written by rules ({count} texts).", { count: word("written") }),
+        t("The files before the change are kept as one backup."));
     case "file_missing":
       return made(file ? t("{file} is missing.", { file })
         : withDetail(t("A needed file is missing."), t("A needed file is missing: {detail}", { detail })),

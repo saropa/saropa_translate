@@ -698,14 +698,16 @@ class VarietyTests(unittest.TestCase):
             source = next(r for r in refs if r.is_source)
             region = next(r for r in refs if r.locale == "pt-PT")
             judged = evaluate(project.config, res, region, adapter.read(project.root, region, source))
-            return rows["pt-PT"]["missing"], rows["pt"]["missing"], judged["base_covered"], len(judged["missing"])
+            return (rows["pt-PT"]["missing"], rows["pt"]["missing"], judged["base_covered"], len(judged["missing"]),
+                    judged["rules_pending"])
 
-        # Full file (default): every text the region file lacks is missing.
-        self.assertEqual(counts(self.project), (4, 2, 0, 4))
+        # Full file (default): the audit reports the file's gaps; the project check counts them as the rules'
+        # work, never as texts to translate.
+        self.assertEqual(counts(self.project), (4, 2, 0, 0, 4))
         # Only differences: none missing on pt-PT; the bare tag keeps its own two gaps.
-        self.assertEqual(counts(_configure(self.project, fallback="base")), (0, 2, 4, 0))
+        self.assertEqual(counts(_configure(self.project, fallback="base")), (0, 2, 4, 0, 0))
         # Inactive (no explicit base): today's counts, whatever the fallback says.
-        self.assertEqual(counts(_configure(self.project, base=None, fallback="base")), (4, 2, 0, 4))
+        self.assertEqual(counts(_configure(self.project, base=None, fallback="base")), (4, 2, 0, 4, 0))
 
     def test_cli_writes_varieties(self):
         """``variants`` on an approved project derives pt-PT and reports the variety counts."""

@@ -210,5 +210,17 @@ def respell(text: str, locale: str, *, profile: str = "generic", dnt_terms: Sequ
     # Same programming-error check as respell_text, before any parsing.
     if tag is None:
         raise ValueError(f"{locale!r} is not a rule-made English variant")
-    return _engine.apply_rules(text, tag, rules.rule_set(tag), profile=profile, dnt_terms=dnt_terms,
-                               protected_phrases=protected_phrases, project=project)
+    out = _engine.apply_rules(text, tag, rules.rule_set(tag), profile=profile, dnt_terms=dnt_terms,
+                              protected_phrases=protected_phrases, project=project)
+    # Fix (owner report): a search list that names both spellings of one word was respelled into the same word
+    # twice, which the checks then flagged. Such a text is already right in every variant.
+    return text if _merges_items(text, out) else out
+
+
+def _merges_items(before: str, after: str) -> bool:
+    """True when respelling made two different comma-separated items of *before* into the same item."""
+    def distinct(text: str) -> int:
+        """How many different comma-separated items *text* lists, ignoring case and outer spaces."""
+        return len({part.strip().casefold() for part in text.split(",")})
+
+    return distinct(after) < distinct(before)
