@@ -983,8 +983,8 @@ describe("overview screen", () => {
     // A note from a tool without fix sentences still gets a fix line.
     assert.equal(byClass(notes, "ov-note-fix").length, 2);
     assert.ok(byClass(notes, "ov-note-fix").every((n) => n.textContent.length > 0));
-    // The part says what to do after a change; its header (with the count and the fix) is the Fixes Needed section's.
-    assert.ok(notes.textContent.includes("click the refresh icon in the header to check again"));
+    // Style guide 7.20: no sentence sends the person to the refresh icon.
+    assert.ok(!notes.textContent.includes("refresh icon"));
   });
 
   it("draws the chart of progress over time with language names", () => {

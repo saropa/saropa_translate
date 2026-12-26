@@ -237,7 +237,6 @@
   "overview.notes.none": "No notes on the project's settings.",
   "overview.notes.hub_repo": "The settings check does not apply to the tool's own folder.",
   "overview.notes.choose_project": "Choose Project",
-  "overview.notes.next": "Each card says what to change and where. After changing it, click the refresh icon in the header to check again.",
   "overview.dev.title": "Developer",
   "overview.files.title": "Translation file settings",
   "overview.dev.check_all": "Check Every Project",

@@ -14,6 +14,9 @@
 /* Fix: a card after a closed part had no line above it, so it read as that part's content. Every section
    after the headline starts with the same hairline and space (a fold brings its own hairline). */
 .lang-body > .lang-card:not(.lang-headline) { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
+/* Fix: the save bar had no line above it and an inset, so with the sections closed it read as the content of Add New
+   Languages. It is their sibling: same hairline, same left edge. */
+.lang-body > .ov-save { padding: var(--space-4) 0 0; border-top: 1px solid var(--screen-border); border-radius: 0; }
 /* A subsection title is smaller and muted, so it never reads as another section. */
 .lang-sub { margin: var(--space-2) 0 0; font-size: var(--text-small); font-weight: 600; color: var(--screen-muted); }
 

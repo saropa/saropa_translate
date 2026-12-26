@@ -1065,7 +1065,7 @@
     return el("div", { class: "ov-notes" }, [
       groups.length ? el("ul", { class: "ov-notes-list" }, groups.map(function (g) { return noteGroupCard(g, ctx, state); }))
         : el("p", { class: "kit-muted", text: t("overview.notes.none") }),
-      notes.length ? el("p", { class: "kit-muted", text: t("overview.notes.next") }) : null,
+      // No "click refresh" line: each card carries its own fix button, and checks run by themselves (style guide 7.20).
       // The record of these notes (Open, Fixed, Ignored) lives on Problems, History: one place for fixes and history.
       notes.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "issues"); } })) : null,
