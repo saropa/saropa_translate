@@ -260,7 +260,8 @@
     /** Build every part of the tab, empty; update() fills them. */
     function build(node) {
       p.holder = el("div", { class: "kit-tab review-tab" });
-      p.top = el("div", { class: "review-top" });
+      // Anchored: Remove protection draws its outcome back here, and the headline inside is rebuilt.
+      p.top = el("div", { class: "review-top", dataset: { anchor: "review-top" } });
       // Whose texts: a picker with this project selected (never a typed field).
       p.scope = el("select", { class: "review-pick-select review-scope-select" }, [
         el("option", { value: "this", text: t("review.scope.this") }),
