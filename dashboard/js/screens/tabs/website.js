@@ -59,7 +59,8 @@
    */
   function runFact(state, name, r) {
     if (asking(state, name)) { return t("website.fact.asking"); }
-    if (!r) { return t("website.fact.not_run"); }
+    // A read-only refusal (`neutral`) ran nothing and nothing failed, so the pill does not say "not done".
+    if (!r || r.neutral) { return t("website.fact.not_run"); }
     return t(r.refused ? "website.fact.failed" : r.preview ? "website.fact.preview" : "website.fact.written");
   }
 
@@ -124,6 +125,8 @@
 
   /** The words above a result: whether it is a preview, and when. A preview always says nothing was written. */
   function resultHead(r) {
+    // Fix: the read-only sentence stood under a red mark and "Not done", though nothing can clear it. It stands alone.
+    if (r.neutral) { return null; }
     return el("p", { class: "lang-note", role: "status" }, [
       kit.status({ level: r.refused ? "problem" : "ok", compact: true }).node,
       el("span", { text: r.refused ? t("website.result.failed") : t(r.preview ? "website.result.preview" : "website.result.written") }),
