@@ -72,12 +72,19 @@ export function cancelJob(jobId: string): Action {
 }
 
 /** Per-project reasons the helper gives (daemon/idle_jobs.py SKIP_REASONS). */
-export type IdleSkipWhy = "not_included" | "changes_not_allowed" | "already_queued" | "unreadable" | "nothing_missing";
+export type IdleSkipWhy = "not_included" | "changes_not_allowed" | "already_queued" | "unreadable" | "nothing_missing"
+  | "read_only";
 
 /** One project that got no new job, and why. */
 export interface IdleSkip {
   project: string;
   why: string;
+  /** For "unreadable": what stopped the read; "no_settings" has its own fix, "error" carries the reason. */
+  cause?: string;
+  /** For "unreadable": the first line of the helper's error. */
+  reason?: string;
+  /** For "unreadable": the file at fault, when the helper could name one. */
+  file?: string;
 }
 
 /**
@@ -167,9 +174,20 @@ export function parseAnswer(raw: unknown): QueueAnswer {
   const queued = Array.isArray(obj.queued) ? obj.queued.length : 0;
   const skipped = Array.isArray(obj.skipped)
     ? (obj.skipped as unknown[]).flatMap((s) => {
-      const row = s && typeof s === "object" ? s as { project?: unknown; why?: unknown } : {};
+      const row: Record<string, unknown> = s && typeof s === "object" ? s as Record<string, unknown> : {};
       // A row without a name or a reason cannot be shown with a fix, so it is left out.
-      return typeof row.project === "string" && typeof row.why === "string" ? [{ project: row.project, why: row.why }] : [];
+      if (typeof row.project !== "string" || typeof row.why !== "string") {
+        return [];
+      }
+      const skip: IdleSkip = { project: row.project, why: row.why };
+      // The details of a failed read, only as text: the card shows the reason and links the file.
+      for (const key of ["cause", "reason", "file"] as const) {
+        const value = row[key];
+        if (typeof value === "string" && value) {
+          skip[key] = value;
+        }
+      }
+      return [skip];
     })
     : [];
   return { queued, skipped };
