@@ -16,7 +16,7 @@ Severity: Critical
 
 One consumer run (v0.15.0): 682 strings sent, 0 written, all parked (440 `format`, 195 `english_copy`, 44 `findings`, 3 `runaway`). The same log lists 162 earlier holds (108 repeated-word, 54 identical-plural).
 
-1. **Critical.** 13 of the 106 repeated-word holds that carry an answer have lost whole sentences or paragraphs. Each is offered with an Accept as Is command, which would write the truncated text.
+1. **Critical.** 14 of the 106 repeated-word holds that carry an answer have lost whole sentences or paragraphs. Each is offered with an Accept as Is command, which would write the truncated text.
 2. A brand on the shipped do-not-translate list still parks as an English copy.
 3. The held line says "The text with the word said once is X" where X is the unchanged answer.
 4. The repeated-word check holds correct grammar.
@@ -45,7 +45,7 @@ grep -n "echo_span" scripts/.shared/hub/repair/fixes.py              # 809
 1. `_looped_answer` (`ladder.py:166-179`) keeps any one-unit answer whose only hard findings are loop checks. No check compares sentence or paragraph counts with the English, so an omission is invisible and `set --accept-held` stays available.
 2. `_echo_exempt` (`ladder.py:717-737`) tests whole-string brands against `ctx.dnt_terms` (project config) only. The shipped list in `spans/brand_list.py` (used for masking) is not consulted.
 3. `collapse_repeat` (`repair/fixes.py:795-809`) finds the loop with `run_span` / `echo_span` only. A hold raised by `loop.adjacent` (`validate/garble.py:535`, no half-the-text weight) often gets `suggestion = None`. `_held_draft` then falls back to the answer (`translate/runner.py:473-475`), and the line `engine.run.held_line_repeat` (`l10n/locales/en/engine.json:45`) words it as a collapsed text.
-4. `_REAL_DOUBLES` (used by `_real_double`, `validate/garble.py`) lacks common doubles seen here: tr "kapı kapı", "adım adım", "birer birer"; ur "دروازے دروازے"; sw "hiyo hiyo"; fr "reste reste", "premier Premier"; bg "Те те". Of 108 holds: 72 correct, 17 bad translations, 12 truncated (the 13th is also a bad translation), 5 unverified, 2 no answer.
+4. `_REAL_DOUBLES` (used by `_real_double`, `validate/garble.py`) lacks common doubles seen here: tr "kapı kapı", "adım adım", "birer birer"; ur "دروازے دروازے"; sw "hiyo hiyo"; fr "reste reste", "premier Premier"; bg "Те те". Of 108 holds: 72 correct, 17 bad translations, 12 truncated (2 more truncated ones are counted under bad and unverified), 5 unverified, 2 no answer.
 
 Also seen: of 54 identical-plural holds, 48 are rightly held (wrong agreement in ru, uk, pt, or wrong meaning) and 6 are correct abbreviations. The `format` parks are 216 `english_copy`, 206 `reference_echo`, 18 both; many of the first are proper nouns and product names. Not judged one by one.
 
