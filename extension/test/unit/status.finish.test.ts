@@ -201,6 +201,12 @@ describe("Status > Finish does the removed buttons' work", () => {
     assert.ok(verbs.includes("run") && f.runs.some((x) => x.ownerGo));
   });
 
+  it("Queue for Next Run and the Repairs card's Retranslate: step 5 sends the broken texts to the model again", async () => {
+    const { f, verbs } = await clicked();
+    assert.ok(verbs.includes("redo run"), verbs.join(", "));
+    assert.ok(f.runs.find((x) => verb(x.args) === "redo run")!.ownerGo);
+  });
+
   it("Fix This Language and the language row's fix: every step is narrowed to that language", async () => {
     const { f, args } = await clicked("de");
     const one = (verbName: string): string[] => args.find((a) => verb(a) === verbName)!;
