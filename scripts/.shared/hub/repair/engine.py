@@ -280,6 +280,8 @@ _PLURAL_CHECKS = frozenset({"icu.categories", "icu.categories_extra", _SHARED})
 _PLURAL_FIXED = frozenset({"icu.categories", _SHARED})
 # The markup check line_break_fix acts on: a typed backslash-n where English has a real break.
 _LINE_BREAK_CHECKS = frozenset({"newline.escaped"})
+# The checks edge_space_fix acts on: a lost or added space (or line break) at either end of the text.
+_EDGE_CHECKS = frozenset({"parity.whitespace_edge", "parity.newline_count"})
 # The one hard check control_token_fix acts on: an echoed model token (/no_think, <|im_end|>) in the value.
 _CONTROL_TOKEN_CHECKS = frozenset({"leak.think_token"})
 # Every hard check id as a set, to tell a row's hard checks from the soft notes beside them.
@@ -342,6 +344,11 @@ def candidate(row: Row) -> fixes.Fix:
     # Only the typed line break wrong in this row's markup: anything else there needs a person.
     elif row.kind == kinds.MARKUP and row.checks <= _LINE_BREAK_CHECKS:
         fix = fixes.line_break_fix(english, value)
+    # Only the space at the ends is wrong (soft notes aside): it is copied from the English. Before markup_fix,
+    # whose checks include this one but which only handles [[x]] tokens.
+    elif (row.kind == kinds.MARKUP and "parity.whitespace_edge" in row.checks
+          and row.checks & _HARD_CHECKS <= _EDGE_CHECKS):
+        fix = fixes.edge_space_fix(english, value)
     # Only the echoed control token wrong among the hard checks (a soft note beside it does not matter): cut it out.
     elif row.checks & _HARD_CHECKS and row.checks & _HARD_CHECKS <= _CONTROL_TOKEN_CHECKS:
         fix = fixes.control_token_fix(english, value)

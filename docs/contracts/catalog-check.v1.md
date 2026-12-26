@@ -15,7 +15,7 @@ null), so terminals, editors and logs link it; `<text>` is the line older versio
 | `schema` | `"catalog-check.v1"` | |
 | `project` | string | |
 | `ok` | boolean | True exactly when the exit code is 0 |
-| `staged` | boolean | `--staged` was given |
+| `staged` | boolean | `--staged` was given; then `failing` holds only texts whose value or English differs from the last commit (every text with `--fail-on any`) |
 | `checked` | integer | Language files checked (0 with `--staged` when nothing relevant is staged) |
 | `baseline` | object | `exists` (boolean), `entries` (integer, known problems on file) |
 | `action` | object or null | `{type: "init"\|"shrink", count}` with `--init-baseline` or `--shrink-baseline`. `init` adds `backup_run`: the whole-file run Undo restores (`restore <project> --run ID --apply` removes the new list, refused once it changed); null when the record could not be kept. `--backup-root DIR` sets where that backup goes |

@@ -54,7 +54,7 @@ def compare_level(en_items: Sequence[Run | Span], tr_items: Sequence[Run | Span]
     en, tr = spans_of(en_items), spans_of(tr_items)
     out: list[Finding] = []
     out += _counts(en, tr, ctx, path, exempt_argument)
-    out += _edges(en, tr, path)
+    out += _edges(en, tr, path, tr_items, ctx.locale)
     out += _newlines(en, tr, path)
     out += _pairs(en, tr, path)
     out += brands.compare(en, tr, path)
@@ -223,12 +223,35 @@ def _edge(spans: list[Span], kind: str) -> str:
     return next((s.text for s in spans if s.kind == kind), "")
 
 
-def _edges(en: list[Span], tr: list[Span], path: tuple[str, ...]) -> list[Finding]:
+def _unspaced_edge(items: Sequence[Run | Span], kind: str, want: str, locale: str) -> bool:
+    """True when a language written without spaces rightly drops the English edge space on the *kind* side.
+
+    Fix (false positive): a Japanese or Chinese joiner ("、" for ", ", "そして"
+    for " and ") was failed for lacking a space the language does not write;
+    ``markup.spacing`` already exempts these languages. Only a plain space, and
+    only beside a character of the language's own script or punctuation: an
+    ASCII "," or an untranslated word there still needs the space.
+    """
+    # A line break or tab is layout, not word spacing, and stays owed.
+    if not is_unspaced(locale) or want.strip(" "):
+        return False
+    # The whole level, words included: the edge spans themselves are left out.
+    body = "".join(i.text for i in items if not (isinstance(i, Span) and i.kind in ("lead_ws", "trail_ws")))
+    # Nothing but the space in English (a sentence joiner): these languages join with nothing.
+    if not body:
+        return True
+    ch = body[0] if kind == "lead_ws" else body[-1]
+    return not ch.isascii()
+
+
+def _edges(en: list[Span], tr: list[Span], path: tuple[str, ...], items: Sequence[Run | Span],
+           locale: str) -> list[Finding]:
     """parity.whitespace_edge: leading and trailing whitespace byte for byte."""
     out = []
     for kind in ("lead_ws", "trail_ws"):
         want, got = _edge(en, kind), _edge(tr, kind)
-        if want != got:
+        # A dropped space that the language does not write is not damage.
+        if want != got and not (not got and _unspaced_edge(items, kind, want, locale)):
             out.append(finding("parity.whitespace_edge", f"{kind}: English {want!r}, value {got!r}",
                                span_kind=kind, branch=path))
     return out

@@ -25,6 +25,25 @@ def ids(english, value, locale="de", profile="generic", **ctx):
     return [f.check_id for f in validate(english, value, ValidateContext(locale, profile, **ctx))]
 
 
+class FalsePositiveTests(unittest.TestCase):
+    """Two correct texts the commit check used to stop."""
+
+    def test_scheme_joined_to_a_word_is_not_a_url(self):
+        """German "https://-Link" is the bare scheme in a compound, like English "https:// link"."""
+        self.assertNotIn("parity.count", ids("Use an https:// link", "Nutze einen https://-Link"))
+
+    def test_unspaced_language_drops_the_joiner_space(self):
+        """Japanese and Chinese write no space beside their own words and punctuation."""
+        for english, value, locale in ((", ", "、", "ja"), (" and ", "和", "zh"), (" ", "", "ja")):
+            with self.subTest(value=value, locale=locale):
+                self.assertNotIn("parity.whitespace_edge", ids(english, value, locale))
+
+    def test_space_is_still_owed_elsewhere(self):
+        """A spaced language, or an ASCII mark in an unspaced one, still needs it."""
+        self.assertIn("parity.whitespace_edge", ids(", ", ",", "pt"))
+        self.assertIn("parity.whitespace_edge", ids(", ", ",", "ja"))
+
+
 class CountTests(unittest.TestCase):
     """parity.count: kind and exact bytes, with counts."""
 

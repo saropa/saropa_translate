@@ -61,6 +61,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Problems with only English: the Setup > Languages link opens the language sections, like the button beside it.
 - This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
 - The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
+- Commit check: only texts your commit changes can stop it (older problems stay listed in Problems), an "https://" joined to a German word is no longer read as a link, Japanese and Chinese joiners may drop the English space, and runs and Fix All now repair lost edge spaces and "=1" plural texts that were shown for 0, with Undo.
 
 ### Updated
 
