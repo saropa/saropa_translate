@@ -72,6 +72,37 @@ export function approvalState(ctx: TabContext): ApprovalState {
   return approvedNow(ctx) !== false || !data ? "ok_or_unknown" : "needed";
 }
 
+/**
+ * The approval as a screen's view carries it: false on a read-only project, null while unknown. Screens use this,
+ * never the recorded `approval.approved`, which says nothing about read-only or a click just made (guard test).
+ */
+export function approvedShown(ctx: TabContext): boolean | null {
+  return approvalState(ctx) === "read_only" ? false : approvedNow(ctx) ?? null;
+}
+
+/** Why a project is read-only: the tooltip's sentence, and link markup to the setting when one holds it. */
+export interface ReadOnlyWhy {
+  why: string;
+  link?: string;
+}
+
+/** The reason behind the read-only sentence, from the tool's `protected_by`; null when writable or not told. */
+export function readOnlyWhy(ctx: TabContext): ReadOnlyWhy | null {
+  const by = reviewData(ctx)?.approval?.protectedBy;
+  if (!by || approvalState(ctx) !== "read_only") {
+    return null;
+  }
+  if (by.rule === "name") {
+    return { why: ctx.t("The folder is named {name}, and Saropa Translate never changes folders with that name.", { name: by.value }) };
+  }
+  if (by.rule === "variable") {
+    return { why: ctx.t("The SAROPA_TRANSLATE_PROTECTED variable of this PC lists {folder}.", { folder: by.value }) };
+  }
+  // Only a folder added in the settings has a screen that can remove it again, so only it gets the link.
+  return { why: ctx.t("{folder} was added to the folders that are never changed.", { folder: by.value }),
+    link: atSection(ctx.t("[Folder Settings](tab:settings)"), "settings", "folders") };
+}
+
 /** The registered name an approval is recorded under, or null when the folder is not known to the tool. */
 export function approvalName(ctx: TabContext): string | null {
   const listed = reviewData(ctx)?.approval?.name;

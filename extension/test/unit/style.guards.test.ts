@@ -1068,3 +1068,13 @@ describe("Copy Path pair layout", () => {
     assert.deepEqual(offenders, [], "a screen file builds its own Copy Path control: use kit.button({ copyPath: true }) or kit.fixButton({ isPath: true })");
   });
 });
+
+// The recorded approval says nothing about read-only or a click just made, so only approval.ts reads it.
+describe("style guard: one place reads the recorded approval", () => {
+  it("no screen reads approval.approved outside approval.ts", () => {
+    const files = [...filesUnder(path.join(EXTENSION, "src", "screens"), [".ts"]), ...filesUnder(path.join(DASHBOARD, "js", "screens"), [".js"])];
+    assert.ok(files.length > 20, "the folders were found");
+    const offenders = files.filter((f) => path.basename(f) !== "approval.ts" && /approval\??\.approved\b/.test(code(f))).map(rel);
+    assert.deepEqual(offenders, [], "use approvalState or approvedShown from screens/approval.ts");
+  });
+});

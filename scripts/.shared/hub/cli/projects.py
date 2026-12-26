@@ -164,10 +164,13 @@ def _list(root, as_json: bool = False) -> int:
         # "protected": the tool never writes this project (target_paths), so Setup > Settings shows a plain
         # read-only sentence instead of an Allow Changes button that the approve command would always refuse.
         protected = _target_paths().is_protected
+        # "protected_by": the rule or folder behind it (null when writable), for the screens' "why" tooltip.
+        reason = _target_paths().protected_reason
         _common.print_json({"schema": "projects-list.v1", "projects": [
             # "rank": 1 is the owner's first priority; the list is already in that order (registry.load).
             {"name": p.name, "path": str(p.path), "active": p.active, "migration_approved": p.migration_approved,
-             "protected": protected(p.path), "locales": list(p.locales), "rank": i}
+             "protected": protected(p.path),
+             "protected_by": reason(p.path), "locales": list(p.locales), "rank": i}
             for i, p in enumerate(projects, start=1)]})
         return _common.OK
     if not projects:

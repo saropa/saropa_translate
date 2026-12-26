@@ -671,6 +671,18 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     }
   });
 
+  it("on a read-only project the language group's Keep New button keeps that language's redone texts", () => {
+    const s = load();
+    s.tab(viewOf(READ_ONLY));
+    pickGroup(s.screen, "redone");
+    s.win.advance(1000);
+    const fix = s.screen.findAll((el) => el.tagName === "button" && /^Keep 1 New .+ Text$/.test(el.textContent) && shown(el));
+    assert.equal(fix.length, 1);
+    fix[0].click();
+    const sent = s.ops().pop()!;
+    assert.deepEqual([sent.op, (sent.args as { from: string }).from], ["keepNew", "group"]);
+  });
+
   it("over every project a read-only open folder does not quiet the other projects' held-back texts", () => {
     const s = load();
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
