@@ -88,6 +88,15 @@ const runRule: RuleRunner = (file, args) =>
 const answers = new Map<string, boolean>();
 
 /**
+ * True when the rule itself answered for this folder. isProtectedFolder also answers true when it could not ask
+ * (safe for writing), which is no ground for telling the person the project is never changed.
+ */
+export function isProtectionKnown(folder: string, tool: string | null): boolean {
+  // Only definite answers are remembered, so a remembered one is exactly a known one.
+  return answers.has(`${tool}\n${folder}`);
+}
+
+/**
  * Whether a folder is a protected project, as Python's target_paths.is_protected decides it (the one
  * copy of the rule). No tool folder, no Python or any other failure answers true: when unsure,
  * nothing is written into the project.

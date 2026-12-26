@@ -130,6 +130,8 @@ export interface ReviewCheck {
   approval: Approval;
   /** The folder whose reports\ takes exports: the project, or the tool's own for a protected project. */
   exportFolder: string | null;
+  /** Present (true) when the protection rule could not be asked, so exportFolder is no proof of a read-only project. */
+  protectionUnknown?: boolean;
   /** Texts a newer check fails; null or absent when that list could not be read. */
   stricter?: PreviewItem[] | null;
   /**

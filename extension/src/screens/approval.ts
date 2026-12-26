@@ -78,7 +78,8 @@ export function approvalState(ctx: TabContext): ApprovalState {
   // A read-only project can never be allowed, so Allow Changes would be a dead end. The Review check
   // sends such a project's exports to the tool's folder, outside the project: that is the sign.
   const folder = ctx.project?.folder;
-  if (folder && data.exportFolder && !isInside(data.exportFolder, folder)) {
+  // Unless the protection check failed: then the tool is the judge, and Allow Changes stays on offer.
+  if (folder && !data.protectionUnknown && data.exportFolder && !isInside(data.exportFolder, folder)) {
     return "read_only";
   }
   return "needed";

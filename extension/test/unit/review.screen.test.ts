@@ -613,6 +613,22 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     assert.ok(byClass(s.screen, "kit-approval")[0].textContent.includes("Saropa Translate never changes this project."));
     assert.ok(!s.screen.textContent.includes("Redo them, or edit them yourself."));
     assert.ok(!s.screen.textContent.includes("not allowed yet"));
+    // The closed "More tools" header carries no warning mark for a refusal nothing can clear.
+    assert.equal(levelsIn(byClass(s.screen, "review-tab")[0], "attention").length, 0);
+    // No action that writes the project is offered; Keep writes only the tool's journal and stays.
+    openGroups(s.screen);
+    for (const label of ["Redo", "Lock", "Approve", "Restore Old", "Import Corrections..."]) {
+      assert.equal(s.screen.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el)).length, 0, label);
+    }
+    assert.ok(buttons(s.screen, "Keep").length > 0);
+  });
+
+  it("over every project a read-only open folder does not quiet the other projects' held-back texts", () => {
+    const s = load();
+    const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
+      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+    s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), scope: "every" });
+    assert.ok(s.screen.textContent.includes("Redo them, or edit them yourself."));
   });
 
   it("a failed earlier-redos read offers Read Redos Again, and an undecided redo is gray", () => {
