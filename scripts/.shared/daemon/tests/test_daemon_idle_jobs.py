@@ -246,6 +246,37 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(self.backend._idle_lock.locked())
 
 
+class SkipDetailTests(unittest.TestCase):
+    """A skip the person has to act on says why, and a protected project never asks for Allow Changes."""
+
+    def setUp(self):
+        self.owner = env.owner(surface="dashboard", session_verified=True)
+        self.root = env.temp_dir(self)
+
+    def test_protected_project_is_read_only_not_unallowed(self):
+        entry = Entry("saropa_lints", migration_approved=False, path=self.root / "saropa_lints")
+        decided = idle_jobs.plan([entry], lambda e: [], set(), self.owner, env.START)
+        self.assertEqual(decided.skipped, [{"project": "saropa_lints", "why": idle_jobs.READ_ONLY}])
+
+    def test_no_settings_anywhere_is_its_own_cause(self):
+        entry = Entry("demo", path=self.root)
+        decided = idle_jobs.plan([entry], idle_jobs.project_rows, set(), self.owner, env.START)
+        self.assertEqual(decided.skipped, [{"project": "demo", "why": idle_jobs.UNREADABLE, "cause": "no_settings",
+                                            "reason": "", "file": None}])
+
+    def test_settings_kept_in_the_tool_folder_are_read_and_a_fault_names_the_file(self):
+        hub = self.root / "hub"
+        held = hub / "project_configs" / "demo.json"
+        held.parent.mkdir(parents=True)
+        held.write_text('{"schema": "wrong"}', encoding="utf-8")
+        entry = Entry("demo", path=self.root)
+        decided = idle_jobs.plan([entry], lambda e: idle_jobs.project_rows(e, hub), set(), self.owner, env.START,
+                                 hub_root=hub)
+        skip = decided.skipped[0]
+        self.assertEqual((skip["cause"], skip["file"]), ("error", str(held)))
+        self.assertIn("schema", skip["reason"])
+
+
 class SwitchJobTests(unittest.TestCase):
     """A job the idle switch queued lives only while the owner's choices still cover it."""
 
