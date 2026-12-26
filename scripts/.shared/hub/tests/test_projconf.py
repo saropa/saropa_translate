@@ -362,6 +362,14 @@ class ChangeTests(_Case):
                 self.assertEqual(sorted(r["source"] for r in held["resources"]), sorted([picked, "package.nls.json"]))
                 self.assertEqual(len({r["name"] for r in held["resources"]}), 2)
 
+    def test_set_source_names_what_it_removed_and_can_be_undone(self):
+        """A second English set never leaves the list silently: it is named, and the change has a backup run."""
+        _write(self.project / "assets" / "en.json", {"a": "A"})
+        _write(self.project / "assets" / "de.json", {"a": "A"})
+        code, doc = self.change("set-source", "assets/en.json")
+        self.assertEqual((code, doc["removed"]), (0, ["lib/l10n/app_en.arb"]))
+        self.assertTrue(doc["backup_run"])
+
     def test_english_only_project_gets_its_first_language(self):
         """No translation files yet: adding a language builds the settings."""
         (self.l10n / "app_de.arb").unlink()

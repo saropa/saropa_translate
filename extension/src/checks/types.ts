@@ -716,6 +716,8 @@ export interface ProjectConfigChange {
   /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
   counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;
+  /** Only an applied set-source that took English files off the settings list: those files. */
+  removed?: string[];
   /** Plan 9.8, only for an applied remove-locale: the backup run `restore --run ID --apply` undoes. */
   backup_run?: string;
 }

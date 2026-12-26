@@ -234,7 +234,27 @@ export async function runUndo(ctx: TabContext, data: UndoData): Promise<void> {
     ctx.refresh();
     return;
   }
-  const offer = h.offer;
+  await applyOffer(ctx, data.card, h.offer);
+}
+
+/**
+ * A card's standing Undo, run as one part of a larger Undo the person clicked (Fix All: the model's later writes go
+ * back before step 1's). True when nothing of it is left to take back; false leaves the card's own line saying why.
+ * Restores only: no model runs.
+ */
+export async function applyStandingUndo(ctx: TabContext, card: string): Promise<boolean> {
+  const offer = held(ctx)[card]?.offer;
+  if (!offer) {
+    return true;
+  }
+  await applyOffer(ctx, card, offer);
+  const after = held(ctx)[card];
+  return !after?.offer && after?.result?.tone !== "bad";
+}
+
+/** The runs of one offer, and what becomes of the card's line. */
+async function applyOffer(ctx: TabContext, card: string, offer: UndoOffer): Promise<void> {
+  const data = { card, run: offer.run };
   // Undo writes, so the project's approval applies as to every write. Asked here first, so the line says
   // what to do (the tool's own refusal would not); the offer stays for after the approval. An Undo command of
   // the tool's own records (offer.command) writes no project file, as the write it takes back did not.

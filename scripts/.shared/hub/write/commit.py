@@ -36,7 +36,10 @@ The hub never commits to git (D6); it writes files only.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import contextlib
+import functools
+
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -87,6 +90,11 @@ ENGINE_VARIETY_RULES = "variety_rules"
 ENGINE_BASE_COPY = "variety_base_copy"
 VARIETY_ENGINES: tuple[str, ...] = (ENGINE_VARIETY_RULES, ENGINE_BASE_COPY)
 TIER_ADAPTED = "adapted"
+# Another writer held this project's write lock for the whole wait (one_writer); nothing was written.
+WRITE_BUSY = "write_busy"
+# How long a write waits for another process's write to the same project: one write takes well under a second, so
+# this only runs out when that process hangs.
+WRITE_WAIT = 60.0
 # Removal kinds (Design 6c): the owner's or an agent's clear, or a variety writer's prune.
 REMOVAL_CLEAR = "clear"
 REMOVAL_PRUNE = "variety_prune"
@@ -311,6 +319,41 @@ def _actor_kind(provenance: prov.Provenance) -> str:
     return provenance.actor
 
 
+@contextlib.contextmanager
+def one_writer(root) -> Iterator[None]:
+    """Hold the write lock of the project at *root* for one read-change-write of its files.
+
+    Why: a value is written by reading the whole language file, changing one entry and writing the file back. A
+    translation run and an edit made on the Review tab are two processes: without the lock both read the same old
+    file, and the second write silently dropped the first one's text.
+    """
+    # Imported here: hub.settings imports this module (its JSON formatting), so a top-level import is a cycle.
+    from hub.settings import lock as hub_lock  # noqa: PLC0415
+
+    held = hub_lock.writing(Path(root), timeout=WRITE_WAIT)
+    try:
+        held.__enter__()
+    except hub_lock.HubBusy as exc:
+        raise RefusedWrite("another change to this project's translation files is still being saved, so nothing "
+                           "was written; try again when it ends", reasons=[WRITE_BUSY]) from exc
+    try:
+        yield
+    finally:
+        held.__exit__(None, None, None)
+
+
+def _locked_write(function):
+    """Run a writer whose first argument is the project under that project's write lock."""
+    @functools.wraps(function)
+    def run(project, *args, **kwargs):
+        """The wrapped writer, one at a time."""
+        with one_writer(project.root):
+            return function(project, *args, **kwargs)
+
+    return run
+
+
+@_locked_write
 def commit_value(project: ProjectRef, resource: adapter_base.ResourceRef, key: str, locale: str,
                  value: str | None, provenance: prov.Provenance, *, run_id: str,
                  accept_finding: tuple[str, str] | None = None,
@@ -1145,7 +1188,12 @@ def end_run(run_id: str) -> RunReport:
         # The whole file already came back from the backup.
         if where in whole_restored:
             continue
-        line = _verify_one(run, change, whole_restored)
+        try:
+            # The run-end check reads and may rewrite the file, so it takes its turn too.
+            with one_writer(change.project.root):
+                line = _verify_one(run, change, whole_restored)
+        except RefusedWrite as exc:
+            line = f"not checked {change.project.name}: {change.resource.path} {change.key}: {exc}"
         if line:
             lines.append(line)
     return RunReport(run_id, len(latest), tuple(lines))

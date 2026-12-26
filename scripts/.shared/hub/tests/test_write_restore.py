@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -26,7 +27,7 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.repair import engine as repair_engine  # noqa: E402
-from hub.write import commit, restore  # noqa: E402
+from hub.write import commit, file_undo, restore  # noqa: E402
 from hub.write.commit import commit_value, end_run  # noqa: E402
 
 
@@ -71,6 +72,77 @@ class _Base(unittest.TestCase):
     def sid(self, key):
         """String id of *key* in German."""
         return StringId(wp.ref("de").path, key, "de")
+
+
+class OneWriterTests(_Base):
+    """Two writers of one language file, and Undo of a removal after later writes."""
+
+    def test_two_writers_of_one_file_lose_nothing(self):
+        """A run's write and a Review edit at the same moment: both texts are in the file afterwards."""
+        real = commit.safe_read.read_bytes
+        held, release = threading.Event(), threading.Event()
+
+        def slow(path, why):
+            """The first writer stops between reading the file and writing it."""
+            data = real(path, why)
+            if why == "commit.commit_value" and threading.current_thread().name == "first":
+                held.set()
+                release.wait(5)
+            return data
+
+        with mock.patch.object(commit.safe_read, "read_bytes", slow):
+            first = threading.Thread(target=self.write, args=("a", "{0} öffnen"), name="first")
+            second = threading.Thread(target=self.write, args=("b", "Sichern", None, "r2"), name="second")
+            first.start()
+            self.assertTrue(held.wait(5))
+            second.start()
+            # The second writer must still be waiting for its turn.
+            second.join(0.3)
+            self.assertTrue(second.is_alive())
+            release.set()
+            first.join(10)
+            second.join(10)
+        self.assertEqual(self.values(), {"a": "{0} öffnen", "b": "Sichern"})
+
+    def test_a_writer_that_cannot_get_a_turn_is_refused_in_words(self):
+        """Another process holds the project: nothing is written and the refusal says so."""
+        holding, done = threading.Event(), threading.Event()
+
+        def hold():
+            """Another writer that does not let go."""
+            with commit.one_writer(self.project.root):
+                holding.set()
+                done.wait(5)
+
+        other = threading.Thread(target=hold)
+        other.start()
+        self.assertTrue(holding.wait(5))
+        try:
+            with mock.patch.object(commit, "WRITE_WAIT", 0.1), self.assertRaises(commit.RefusedWrite) as refused:
+                self.write("b", "Sichern")
+        finally:
+            done.set()
+            other.join(10)
+        self.assertEqual(refused.exception.reasons, [commit.WRITE_BUSY])
+        self.assertEqual(self.values(), {"b": "Speichern"})
+
+    def test_removal_undoes_after_the_later_writes_are_undone(self):
+        """Fix All's chain: the removal's whole-file Undo works once the run that wrote after it is restored."""
+        path = self.project.root / wp.ref("de").path
+        start = path.read_bytes()
+        commit_value(self.project, wp.ref("de"), "b", "de", None, wp.owner(), run_id="rm", reason="unused")
+        end_run("rm")
+        removed = restore.load_run(self.project.backup_root, self.project.name, "rm")
+        file_undo.finish(file_undo.FileRun(removed, Path(self.project.root), tuple(sorted(removed.saved))))
+        self.write("a", "{0} öffnen")
+        end_run("r1")
+        refused = file_undo.undo(self.project.backup_root, self.project.name, self.project.root, "rm", apply=True)
+        self.assertEqual(refused.refused, file_undo.CHANGED)
+        self.apply(self.plan())
+        end_run("undo1")
+        outcome = file_undo.undo(self.project.backup_root, self.project.name, self.project.root, "rm", apply=True)
+        self.assertIsNone(outcome.refused)
+        self.assertEqual(path.read_bytes(), start)
 
 
 class RestoreTests(_Base):

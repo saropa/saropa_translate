@@ -6,16 +6,18 @@
  */
 import * as assert from "node:assert/strict";
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { describe, it } from "node:test";
 
 import { controller, problemsFiles } from "../../src/screens/tabs/problems";
 import { fixAllFiles } from "../../src/screens/tabs/problemsFixAll";
 import { RunOutcome, RunRequest } from "../../src/screens/runService";
+import { ProjectCheck } from "../../src/checks/types";
 import { stepped, unstepped } from "../../src/screens/steps";
-import { FakeWindow, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
-import { fixture, rig } from "./problemsFixtures";
+import { fixture, passed, rig } from "./problemsFixtures";
 
 /** One brief of the combined make. */
 const BRIEF = { id: "b1", group: "brand_names", title: "Brand names", locale: "de", language: "German", part: 1, parts: 1,
@@ -67,6 +69,38 @@ function allRig(on: Record<string, (req: RunRequest) => Partial<RunOutcome>> = {
     "handover make": () => ({ json: { schema: "handover-make.v1", briefs: [BRIEF], combined: "/hub/combined.md" } }),
     ...on };
   return rig({ outcome: (req) => answers[verb(req.args)]?.(req) ?? {} });
+}
+
+/** The Problems tab drawn in the fake DOM from a state, with its groups opened unless told not to. */
+function draw(state: unknown, open = true): FakeElement {
+  const strings = Object.assign({}, ...fs.readdirSync(path.join(DASHBOARD, "strings")).filter((f) => f.endsWith(".en.json"))
+    .map((f) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", f), "utf8")))) as Record<string, string>;
+  const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
+  const scripts = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
+  const win = new FakeWindow();
+  win.useFakeTimers();
+  const root = win.document.createElement("div");
+  root.setAttribute("id", "screen");
+  win.document.body.appendChild(root);
+  Object.assign(win, { acquireVsCodeApi: () => ({ postMessage() {}, getState: () => undefined, setState() {} }) });
+  runScripts(win, scripts);
+  win.advance(0);
+  const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
+  send({ type: "init", section: "audit", active: "problems", dev: false, features: { translation: true, options: {} }, strings,
+    tabs: [{ id: "problems", label: "Problems", count: 9 }],
+    frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+  send({ type: "tab", tab: "problems", version: 1, state });
+  win.advance(10);
+  if (open) {
+    openGroups(root);
+  }
+  return root;
+}
+
+/** A group's title opens to its rows. */
+function openGroups(root: FakeElement): void {
+  root.findAll((el) => el.classList.contains("kit-group-toggle") && el.getAttribute("aria-expanded") === "false")
+    .forEach((el) => el.click());
 }
 
 describe("Fix All", () => {
@@ -203,32 +237,166 @@ describe("Fix All", () => {
     });
   });
 
+  /** A removal log that names its run, as the tool prints it before its first write. */
+  const removalLog = (): string => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "st-fixall-")), "remove.log");
+    fs.writeFileSync(file, "removing: keyscan-20261226T120000Z-0123abcd\n");
+    return file;
+  };
+
+  it("records the removal's Undo when Stop falls while unused texts are removed", async () => {
+    await withFiles(async () => {
+      const log = removalLog();
+      const r = allRig({ keyscan: (req) => req.args.includes("--record-run")
+        ? { json: { recorded: true, backup_run: "keyscan-20261226T120000Z-0123abcd" } }
+        : req.writesProject ? { ok: false, reason: "cancel", log } : {} });
+      r.state();
+      await r.clickOneClick("everything");
+      assert.ok(r.runs.some((x) => x.args.includes("--record-run")), "the cut-off removal's Undo is recorded");
+      const view = r.state();
+      assert.equal(view.everything!.flow!.rules, "stopped");
+      assert.ok(view.undos.length > 0, "its Undo is offered");
+      assert.ok(!r.runs.some((x) => x.ownerGo), "no model runs after Stop");
+    });
+  });
+
+  it("sends every failed text to the model also when a newer check cuts its list", async () => {
+    await withFiles(async () => {
+      let sent = "";
+      fixAllFiles.writeTemp = (body) => { sent = body; return "ALL.json"; };
+      const counted = async (cut: boolean): Promise<number> => {
+        const r = allRig({ repair: () => {
+          if (cut) {
+            // The project is checked again while step 1 runs, and that check lists none of the problems.
+            const data = (r.checks.project as { data: ProjectCheck }).data;
+            r.checks.project = passed("project", { ...data, problems: [], problems_truncated: true });
+          }
+          return { json: fixture("repair-apply.ok.json") };
+        } });
+        r.state();
+        await r.clickOneClick("everything");
+        return (JSON.parse(sent) as unknown[]).length;
+      };
+      const whole = await counted(false);
+      sent = "";
+      assert.ok(whole > 0);
+      assert.equal(await counted(true), whole);
+    });
+  });
+
+  it("ends at once when Stop falls while the full list is read", async () => {
+    await withFiles(async () => {
+      const r = allRig({ problems_export: () => ({ ok: false, reason: "cancel" }),
+        export: () => ({ ok: false, reason: "cancel" }) });
+      const data = (r.checks.project as { data: ProjectCheck }).data;
+      r.checks.project = passed("project", { ...data, problems_truncated: true });
+      r.state();
+      await r.clickOneClick("everything");
+      assert.equal(r.runs.length, 1, "only the read of the list ran");
+      assert.equal(r.state().everything!.flow!.rules, "stopped");
+    });
+  });
+
+  it("says a timed-out model run failed, not that it was stopped", async () => {
+    await withFiles(async () => {
+      const r = allRig({ "redo run": () => ({ ok: false, reason: "timeout", summary: "Timed out." }) });
+      r.state();
+      await r.clickOneClick("everything");
+      const flow = r.state().everything!.flow!;
+      assert.deepEqual([flow.model, flow.brief], ["failed", "done"]);
+      assert.ok(!flow.notes.some((n) => n.text.startsWith("Stopped")));
+    });
+  });
+
+  it("adds a resumed run's backup runs to the step's Undo, and hides the Undo while it writes", async () => {
+    await withFiles(async () => {
+      let heard: NonNullable<RunRequest["onState"]> | undefined;
+      const r = allRig({ "redo run": (req) => {
+        heard = req.onState;
+        writes("part-1")(req);
+        return { ok: false, reason: "paused", runId: "part-1" };
+      } });
+      r.state();
+      await r.clickOneClick("everything");
+      assert.equal(r.state().everything!.undos.length, 1);
+      heard!({ id: "part-1", phase: "running", parts: ["part-1"] } as never);
+      assert.equal(r.state().everything!.undos.length, 0, "no Undo while the resumed part writes");
+      heard!({ id: "part-1", phase: "done", parts: ["part-1", "part-2"] } as never);
+      r.state();
+      const before = r.runs.length;
+      await r.clickOneClick("undo:fixAllRedo");
+      assert.deepEqual(r.runs.slice(before).map((x) => x.args[4]), ["part-2", "part-1"]);
+    });
+  });
+
+  it("step 1's Undo takes the model's changes back first, newest first", async () => {
+    await withFiles(async () => {
+      const r = allRig();
+      r.state();
+      await r.clickOneClick("everything");
+      const line = r.state().undos.find((u) => u.text.includes("Undo also takes back what the model translated"));
+      assert.ok(line, "the line says how far its Undo reaches");
+      const before = r.runs.length;
+      await controller.handle("undo", { id: line!.id }, r.ctx);
+      const ran = r.runs.slice(before).map((x) => `${x.args[0]} ${x.args.includes("run-t") ? "run-t" : x.args.includes("run-r") ? "run-r" : ""}`.trim());
+      assert.deepEqual(ran.slice(0, 2), ["restore run-t", "redo run-r"]);
+      assert.ok(ran.length > 2, "then step 1's own parts");
+      assert.equal(r.state().everything!.undos.filter((u) => u.token).length, 0);
+    });
+  });
+
+  it("keeps step 1's Undo when a model change cannot be taken back, and says where to look", async () => {
+    await withFiles(async () => {
+      let refuse = false;
+      const r = allRig({ restore: () => refuse ? { ok: false, code: 1, summary: "A file is held open." } : {} });
+      r.state();
+      await r.clickOneClick("everything");
+      const line = r.state().undos.find((u) => u.text.includes("Undo also takes back"))!;
+      refuse = true;
+      const before = r.runs.length;
+      await controller.handle("undo", { id: line.id }, r.ctx);
+      assert.equal(r.runs.length, before + 1, "nothing older is touched");
+      assert.ok(r.state().undos.some((u) => u.text.startsWith("The model's changes could not be taken back.")));
+    });
+  });
+
+  it("holds a repeated run's question to the same gate as a button", async () => {
+    await withFiles(async () => {
+      let asked: Promise<void> | null = null;
+      let added = -1;
+      const r = allRig({ repair: () => {
+        // Run Again of an older run ends in the tab's confirm(), with the click.
+        r.ctx.askConfirm({ text: "Again?", action: "Run", data: { kind: "plurals" } });
+        const before = r.runs.length;
+        asked = r.click();
+        added = r.runs.length - before;
+        return { json: fixture("repair-apply.ok.json") };
+      } });
+      r.state();
+      await r.clickOneClick("everything");
+      await asked;
+      assert.equal(added, 0);
+    });
+  });
+
+  it("notes texts still being listed only while the list is cut", () => {
+    const state = allRig().state();
+    const group = state.groups.find((g) => g.count && g.severity !== "missing" && g.kind !== "short_label" && state.rows.some((row) => row.group === g.id))!;
+    // No known texts: the group then shows the check's own count.
+    const hidden = { ...state, known: 0, rows: state.rows.filter((row) => row.group !== group.id), snapshot: null };
+    const listing = (truncated: boolean): boolean => draw({ ...hidden, truncated }).textContent.includes("listed");
+    assert.equal(listing(false), false);
+    assert.equal(listing(true), true);
+  });
+
   it("draws the card, the grouped briefs and each row's own texts", () => {
-    const strings = Object.assign({}, ...fs.readdirSync(path.join(DASHBOARD, "strings")).filter((f) => f.endsWith(".en.json"))
-      .map((f) => JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", f), "utf8")))) as Record<string, string>;
-    const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
-    const scripts = Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1]));
-    const win = new FakeWindow();
-    win.useFakeTimers();
-    const root = win.document.createElement("div");
-    root.setAttribute("id", "screen");
-    win.document.body.appendChild(root);
-    Object.assign(win, { acquireVsCodeApi: () => ({ postMessage() {}, getState: () => undefined, setState() {} }) });
-    runScripts(win, scripts);
-    win.advance(0);
-    const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-    send({ type: "init", section: "audit", active: "problems", dev: false, features: { translation: true, options: {} }, strings,
-      tabs: [{ id: "problems", label: "Problems", count: 9 }],
-      frame: { project: { name: "my_app", folder: "D:\\my_app" }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
-    send({ type: "tab", tab: "problems", version: 1, state: allRig().state() });
-    win.advance(10);
+    const root = draw(allRig().state(), false);
     const card = root.findAll((el) => el.classList.contains("pr-everything"))[0];
     assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent === "Fix All With Model").length, 1);
     assert.match(card.textContent, /runs the local model/);
     assert.match(card.textContent, /Not translated: 48\. Unused: 1\./);
     // A cause group's title opens to rows that show English, the translation and what is wrong.
-    root.findAll((el) => el.classList.contains("kit-group-toggle") && el.getAttribute("aria-expanded") === "false")
-      .forEach((el) => el.click());
+    openGroups(root);
     const row = root.findAll((el) => el.classList.contains("pr-compact-texts"))[0];
     for (const word of ["English", "Translation", "Problem:"]) {
       assert.ok(row.textContent.includes(word), word);

@@ -324,6 +324,21 @@ describe("translation run pause and resume", () => {
     assert.ok(again.checks.includes("review"), "the Review list is read again after a resumed redo");
   });
 
+  it("Resume in the same window tells the card that follows the run (onState), with every part's backup run", async () => {
+    const { s, spawn } = service();
+    const heard: RunState[] = [];
+    const outcome = s.start({ tab: "translate", label: "Translating Urdu", script: "translate", args: RUN_ARGS, log: "always",
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", onState: (state) => heard.push({ ...state }) });
+    assert.ok(s.pause(s.state("run")!.id));
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    assert.equal((await outcome).reason, "paused");
+    const before = heard.length;
+    const resumed = s.resume(s.pausedState("run")!.id);
+    spawn.last.child.close(0);
+    await resumed;
+    assert.deepEqual(heard.slice(before).map((x) => x.phase).filter((x, i, all) => all.indexOf(x) === i), ["running", "done"]);
+  });
+
   it("Stop on a paused redo removes the file it kept for Resume", async () => {
     const { s, spawn, dir } = service();
     const select = path.join(dir, "select.json");

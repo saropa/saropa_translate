@@ -163,6 +163,17 @@ describe("translation runs join the helper's line (Activity plan Step 5)", () =>
     assert.equal(s.state("run")!.phase, "stopped");
   });
 
+  it("does not call a job the helper ended at its limit stopped by the person", async () => {
+    const { s, line } = service();
+    const pending = s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "stopped", reason: "limit_strings", result: { code: null } });
+    const outcome = await pending;
+    assert.equal(outcome.reason, "exit");
+    assert.equal(outcome.ok, false);
+    assert.match(outcome.summary, /^The background helper stopped this run at its limit\./);
+  });
+
   it("says the helper's refusal on the card, and runs nothing", async () => {
     const { s, line, spawn } = service();
     line.refuse = "The background helper did not start.";

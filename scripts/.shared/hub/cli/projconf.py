@@ -215,7 +215,9 @@ CHANGE_RUN_PREFIX = "projconf-change"
 # add-resource and add-resources joined them (plan 9.8): Add to Settings and Add All asked first although the
 # change is the same kind of tool-copy edit.
 UNDO_CHANGE_OPS = ("remove-locale", "add-resource", "add-resources", "point-resource", "add-locales",
-                   "add-folder-set", "set-locale-lists")
+                   "add-folder-set", "set-locale-lists",
+                   # Use This File takes the other English sets off the list, so it can be taken back too.
+                   "set-source")
 # The project's level history (project-relative), which a save that marks texts outdated appends to.
 SAVE_LEVELS = f"{STATE_FOLDER}/{LEVELS_FILE}"
 # The parts of a settings file these commands change. A save replaces only
@@ -1868,6 +1870,7 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
     carries ``preview`` (what the change would add) instead of ``applied``.
     """
     applied, refused, counts, outdated, preview = False, [], None, None, None
+    removed: list[str] = []
     run = None
     backup_run = None
     if state.unreadable:
@@ -1885,6 +1888,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
         _seeded(state, found, data)
         try:
             counts = _apply_op(data, op, value, state.folder, found)
+            # The English files Use This File took off the list, so the screen names them: none leaves silently.
+            if op == "set-source":
+                removed = [s for s in _sources(before) if s not in set(_sources(data))]
             # A part the op removed is kept as its empty value, so Save to Project removes it from the file
             # while a part the copy never held (an older copy) is not mistaken for a removal.
             _mark_removals(data, state.saved)
@@ -1942,6 +1948,9 @@ def _change(state: _State, op: str, value: str, shown: str | None = None,
     # Only a list op reports counts (added, already there, skipped); other documents are unchanged.
     if counts is not None:
         doc["counts"] = counts
+    # Only Use This File takes entries off the list; named only for a change that was made.
+    if applied and removed:
+        doc["removed"] = removed
     # Only a variety switch that took effect now reports how many bare texts it marked outdated.
     if outdated is not None:
         doc["outdated"] = outdated

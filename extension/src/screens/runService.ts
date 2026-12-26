@@ -72,7 +72,8 @@ interface RunRequestBase {
   queueFirst?: boolean;
   /**
    * Told the run's state as it starts and while it moves (at the run bar's own throttle): a card that draws its own
-   * progress and Stop (Fix All) reads the run id and the text counts from here. Not kept with a paused run.
+   * progress and Stop (Fix All) reads the run id and the text counts from here. Kept for a Resume in this window, not
+   * in the stored paused record.
    */
   onState?: (state: Readonly<RunState>) => void;
   /**
@@ -311,6 +312,8 @@ export interface QueuedJob {
   log?: string | null;
   /** A failure's cause in words, as the helper recorded it. */
   cause?: string | null;
+  /** Why the job is in this state ("canceled" for a person's Stop; a limit's code when the helper ended it). */
+  reason?: string | null;
   updated_at?: string;
   /** Set by the host from the helper's status: who is ahead of a job that waits (see tellFollowers). */
   behind?: { project: string | null; ahead: number };
@@ -1248,7 +1251,10 @@ export class RunService {
     const writes: ReadsOnly | WritesProject = rec.writesProject ? { writesProject: true, writesLocales: rec.locales ?? "args" } : {};
     const request: RunRequest = { tab: rec.tab, label: rec.label, script: "translate", args,
       ownerGo: rec.ownerGo, click: true, ...writes, log: rec.log,
-      ...(rec.anchor ? { anchor: rec.anchor } : {}), ...(rec.files?.length ? { files: rec.files } : {}) };
+      ...(rec.anchor ? { anchor: rec.anchor } : {}), ...(rec.files?.length ? { files: rec.files } : {}),
+      // A card that follows the run (Fix All) hears the resumed part too, so its Undo takes in what it writes.
+      // Only the run paused in this window still holds it; one kept across a restart has no card left to tell.
+      ...(run.request?.onState ? { onState: run.request.onState } : {}) };
     // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
     return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
   }
@@ -2314,17 +2320,21 @@ export class RunService {
     const causes = list(result.causes).map((c) => parseCauseLine(`${CAUSE_PREFIX}${JSON.stringify(c)}`))
       .filter((c): c is Cause => c !== null);
     const code = typeof result.code === "number" ? result.code : null;
-    const reason: RunReason = problem ? "no_tool" : job?.state === "stopped" ? "cancel"
+    // The helper also ends a job as "stopped" when it reaches a limit: that is not the person's Stop, and reading it
+    // as one told them they had stopped it.
+    const limited = !problem && job?.state === "stopped" && !!job.reason && job.reason !== "canceled";
+    const reason: RunReason = problem ? "no_tool" : limited ? "exit" : job?.state === "stopped" ? "cancel"
       : job?.state === "failed" && code === null ? "spawn" : "exit";
     const ok = !problem && job?.state === "done" && (code === 0 || code === null);
     const refusals = ok ? [] : list(result.refusals).map((r) => parseRefusalLine(`${REFUSAL_PREFIX}${JSON.stringify(r)}`))
       .filter((r): r is Refusal => r !== null);
     const tail = Array.isArray(result.tail) ? result.tail.filter((l): l is string => typeof l === "string") : [];
-    const line = ok ? "" : problem || cleanDetail(reasonLine(tail)) || (job?.cause ?? "");
+    const line = ok ? "" : limited ? this.deps.t("The background helper stopped this run at its limit. Press the button again to do the rest.")
+      : problem || cleanDetail(reasonLine(tail)) || (job?.cause ?? "");
     // The child's --json document, as the runner kept it (Step 6: a preview's rows, a trial's counts, a summary).
     const json = result.json ?? null;
     const own = ownSummary(json);
-    const cause = problem ? undefined : this.cause(request.tab, reason, ok ? 0 : code, causes, refusals, line, own);
+    const cause = problem || limited ? undefined : this.cause(request.tab, reason, ok ? 0 : code, causes, refusals, line, own);
     const tallyLines = causes.filter((c) => c.code === TALLY_CODE);
     if (tallyLines.length) {
       state.tally = addTally(undefined, tallyLines);
@@ -2333,7 +2343,7 @@ export class RunService {
     if (parts.length) {
       state.parts = parts;
     }
-    const summary = problem || this.summary(reason, code, own, cause);
+    const summary = problem || (limited ? line : this.summary(reason, code, own, cause));
     if (cause?.action && reason !== "cancel") {
       state.fix = cause.action;
     }

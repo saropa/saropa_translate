@@ -1413,7 +1413,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
             ? ctx.t("Added {count}: {languages}. Save to the project to keep it.", { count: 1, languages })
             : ctx.t("Added {count}: {languages}. Save to the project to keep them.", { count: resourceCount(value), languages });
         })(),
-        "set-source": ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
+        // The files that left the list are named: a second English set never goes without a word.
+        "set-source": doc?.removed?.length
+          ? ctx.t("The English file is now {file}. Taken off the settings list: {removed}. Save to the project to keep it.", { file: value, removed: doc.removed.join(", ") })
+          : ctx.t("The English file is now {file}. Save to the project to keep it.", { file: value }),
         "add-resource": ctx.t("{file} was added to the settings. Save to the project to keep it, then translate to create its missing language files.", { file: value }),
         // Add All's one change (one file per line). Two direct t() calls, so npm run l10n finds both sentences.
         "add-resources": resourceCount(value) === 1
@@ -1430,11 +1433,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
         // toolCopyOnly: the change wrote only the tool's settings copy (no approval asked), so its Undo asks none.
         offerUndo(ctx, target, { run: doc.backup_run, project: projectArg(checkOf(ctx), ctx), recheck: ["projconf", "project"],
           toolCopyOnly: true,
-          text: resources ? ctx.t("The settings before this change are kept as a backup.")
+          text: resources || op === "set-source" ? ctx.t("The settings before this change are kept as a backup.")
             : ctx.t("The language list before this change is kept as a backup."),
           // Fix: add-locales fell into the Remove Language wording ("is back in the project's languages"), which is the
           // opposite of what Undo does for an add: it takes the added languages out again.
-          done: resources ? ctx.t("Undone: the files are left out of the settings again.")
+          done: op === "set-source" ? ctx.t("Undone: the English file list is as it was.")
+            : resources ? ctx.t("Undone: the files are left out of the settings again.")
             : op === "add-locales" ? (resourceCount(value) === 1 ? ctx.t("Undone: the added language is removed again.")
               : ctx.t("Undone: the added languages are removed again."))
             : ctx.t("Undone: {language} is back in the project's languages.", { language: nameOf(ctx, value) }) });
