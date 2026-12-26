@@ -420,6 +420,11 @@ function readPart(file: string, start: number, bytes: number): string {
   }
 }
 
+/** The process id in a log's header, or 0: Activity matches it to a listed process to offer that process's log. */
+export function logPid(file: string): number {
+  return Number(field(readPart(file, 0, HEAD_BYTES), "pid")) || 0;
+}
+
 /** Describe one log for a list (log_layout.describe's twin). */
 export function describeLog(file: string, alive: (pid: number) => boolean = pidAlive): LogInfo {
   const base: LogInfo = { path: file, name: path.basename(file), what: path.basename(file, LOG_SUFFIX), project: null,

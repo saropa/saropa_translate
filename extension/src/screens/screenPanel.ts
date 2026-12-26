@@ -184,6 +184,8 @@ export interface ScreenHostDeps {
   logFolders?(): string[];
   /** The tool's other log files (logFile.findOtherLogs), for TabContext.otherLogs and the Logs tab. */
   otherLogs?(): string[];
+  /** The data folder and older data folders, for TabContext.logPlaces (Activity's "Logs and settings files"). */
+  logPlaces?(): { data: string; legacy: readonly string[] };
 }
 
 /** Script errors a screen may report per panel load before the rest are dropped (a loop must not flood the log). */
@@ -1551,6 +1553,8 @@ export class ScreenHost {
       // The reports folders the Logs tab lists; none when the host cannot say (tests, older hosts).
       logFolders: () => this.deps.logFolders?.() ?? [],
       otherLogs: () => this.deps.otherLogs?.() ?? [],
+      // Where the all-projects files and logs live (Activity); left out when the host cannot say.
+      logPlaces: this.deps.logPlaces ? () => this.deps.logPlaces!() : undefined,
       // A click that started nothing says why in its own card (the click's anchor), with its fix when one exists.
       notice: (line, fix) => {
         this.deps.runs.report(tab, this.deps.t("Action"), line, anchor, fix);

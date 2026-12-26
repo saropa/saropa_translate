@@ -305,6 +305,11 @@ export interface TabContext {
    */
   logFolders?(): string[];
   /**
+   * Additive (Activity's "Logs and settings files"): the tool's data folder, which holds the all-projects files and the
+   * helper's logs, and older data folders that may still hold logs. Optional: without it the section is not drawn.
+   */
+  logPlaces?(): { data: string; legacy: readonly string[] };
+  /**
    * Additive: the tool's other log files (the helper's .jsonl records, errors.log, model server logs, benchmark run
    * results; logFile.findOtherLogs), for the Logs tab. Optional: test contexts and older hosts list run logs only.
    */

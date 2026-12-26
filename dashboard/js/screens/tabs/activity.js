@@ -394,7 +394,54 @@
               el("span", { class: "activity-label", text: r.label }),
               r.project ? el("span", { class: "kit-muted", text: r.project }) : null
             ]),
-            r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null
+            r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null,
+            // A process that writes a log offers it with the same button and Copy Path as a job row.
+            r.logRef ? el("div", { class: "kit-actions activity-actions" }, [kit.button({ label: controlLabel("openLog"),
+              kind: "secondary", icon: CONTROL_ICONS.openLog, busyOnClick: false, copyPath: true,
+              onClick: function () { ctx.openRef(r.logRef); } })]) : null
+          ]);
+        }));
+      }
+    };
+  }
+
+  /**
+   * "Logs and settings files": where the logs and the all-projects settings files are, shown whether or not anything
+   * runs. Each path is the button that opens it (a folder, or a file not made yet, shows the folder in the file
+   * manager), with Copy Path beside it. A missing one says "Not made yet." as plain information.
+   */
+  function filesSection(ctx) {
+    const list = el("ul", { class: "kit-rows activity-rows" });
+    const note = el("p", { class: "kit-muted activity-empty", role: "status" });
+    const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title.files") },
+      [el("h3", { class: "activity-title", text: t("activity.tab.title.files") }), list, note]);
+    let shown = null;
+    /** The opener of one row: an existing file opens by its token; anything else goes through the tab's ops. */
+    function opener(row) {
+      const file = !!row.ref;
+      return kit.button({ label: row.path, kind: "secondary", icon: file ? "go-to-file" : "folder-opened", busyOnClick: false,
+        title: file ? t("activity.tab.files.open_file") : t("activity.tab.files.open_folder"),
+        ariaLabel: t("activity.tab.files." + row.what),
+        copyPath: file ? true : function () { ctx.op("fileCopy", { id: row.id }); },
+        onClick: function () { if (file) { ctx.openRef(row.ref); } else { ctx.op("fileReveal", { id: row.id }); } } });
+    }
+    return {
+      node: node,
+      update: function (files) {
+        // A host that cannot say where the files are sends no rows: no empty heading.
+        node.hidden = !files || !files.rows.length;
+        note.textContent = files && files.note ? t("activity.tab.files.note." + files.note) : "";
+        note.hidden = !note.textContent;
+        // Rows are rebuilt only when a path or its presence changes, so a button under the pointer stays.
+        const key = JSON.stringify(files && files.rows);
+        if (key === shown) { return; }
+        shown = key;
+        list.replaceChildren();
+        kit.append(list, (files ? files.rows : []).map(function (row) {
+          return el("li", { class: "kit-row activity-file" }, [
+            el("span", { class: "activity-label", text: t("activity.tab.files." + row.what) }),
+            row.exists ? null : el("span", { class: "kit-muted", text: t("activity.tab.files.not_made") }),
+            row.path ? opener(row) : null
           ]);
         }));
       }
@@ -443,10 +490,11 @@
         [parts.logTitle, parts.logActions, parts.logCut, text]);
       parts.log.hidden = true;
       parts.others = othersSection(ctx);
+      parts.files = filesSection(ctx);
       // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
       // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.others.node]);
+        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
@@ -464,6 +512,7 @@
       parts.moreFold.node.hidden = !more;
       if (more) { parts.moreFold.update({ count: more, countLabel: kit.tp("activity.tab.finished_more.count", more) }); }
       parts.others.update(state.others || null);
+      parts.files.update(state.files || null);
       drawLog(state.log, ctx);
       schedule(!!(state.log && state.log.live), ctx);
       // Any button that showed busy for a click is answered by this state (7.9).
