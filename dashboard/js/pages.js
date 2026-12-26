@@ -508,9 +508,11 @@
               .then(function (done) {
                 const refused = (done && done.refused) || [];
                 const jobs = (done && done.jobs) || [];
-                result.replaceChildren.apply(result, [ui.outcome(refused.length ? "warn" : "ok",
-                  t("levels.applied", { count: done.affected }))]
-                  .concat(jobs.length ? [ui.outcome("info", t("levels.jobs_queued", { count: jobs.length }))] : [])
+                // The change is a job in the line now: say so and link there instead of claiming it is done.
+                result.replaceChildren.apply(result, (done.affected ? [ui.outcome("ok",
+                  t("levels.queued_change", { count: done.affected })), ui.link(["jobs"], t("jobs.open_activity"))]
+                  : [ui.outcome("info", t("levels.nothing"))])
+                  .concat(action === "queue" && jobs.length ? [ui.outcome("info", t("levels.queued_translation"))] : [])
                   .concat(refused.length ? [ui.outcome("bad", t("levels.refused", { count: refused.length }))] : [])
                   .concat(refusedLines(refused)));
               }, function (err) { result.replaceChildren(failed(err, "levels: apply the action")); })
@@ -1228,12 +1230,11 @@
           el("ul", { class: "list" }, lines.map(function (l) { return el("li", { text: l }); })),
           ui.button(t("keyscan.remove"), function () {
             layer.act({ kind: "keyscan.remove", project: projectName, keys: chosen }).then(function (res) {
-              const refused = (res && res.refused) || [];
               const sources = (res && res.source_edits) || [];
-              holder.replaceChildren.apply(holder, [ui.outcome(refused.length ? "warn" : "ok",
-                res && res.text ? res.text : t("keyscan.removed", { count: chosen.length }))]
-                .concat(refusedLines(refused))
-                // The English source is never edited by the hub (owner rule); name the files to edit by hand.
+              // The removal is a job in the line now: say so, link there, and keep what was not checked.
+              holder.replaceChildren.apply(holder, [ui.outcome("ok", t("keyscan.queued", { count: chosen.length })),
+                ui.link(["jobs"], t("jobs.open_activity"))]
+                .concat(res && res.text ? [el("p", { class: "muted", text: res.text })] : [])
                 .concat(sources.length ? [el("p", { class: "muted", text: t("keyscan.source_edits") }),
                   el("ul", { class: "list" }, sources.map(function (f) { return el("li", { text: f }); }))] : []));
             }, function (err) { holder.replaceChildren(failed(err, "keyscan: remove unused keys")); })

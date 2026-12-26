@@ -200,6 +200,7 @@
   "cli.levels.plan": "{action}: {change} string(s) would change, {skip} skipped.",
   "cli.levels.skipped": "  {name} [{locale}]: {reason}",
   "cli.levels.dry_run": "Dry run: nothing was written. Add --apply to apply.",
+  "cli.levels.queued_label": "Change {count} strings in {project}",
   "cli.levels.applied": "Applied to {done} string(s), {refused} refused. Action id: {action_id}",
   "cli.levels.detect.found": "{changed} string(s) have a changed English source; {unknown} have no recorded source to compare.",
   "cli.levels.detect.line": "  {name} [{locale}]: {level} -> outdated",
