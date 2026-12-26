@@ -196,7 +196,8 @@ class AcceptTests(_Case):
             with self.assertRaises(preview.AcceptInterrupted) as caught:
                 preview.accept(self.project, self.doc(kept), "run-accept-6")
         self.assertEqual([r["key"] for r in caught.exception.result.written], ["a"])
-        self.assertEqual(commit.open_runs(), ())
+        # Only this run: other test files of the same process may have left runs of their own open.
+        self.assertNotIn("run-accept-6", commit.open_runs())
 
 
 class CliTests(_Case):

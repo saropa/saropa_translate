@@ -439,4 +439,20 @@ describe("every write goes through the queue, and nothing is refused for a busy 
     await flush();
     assert.equal(spawn.calls.length, 2);
   });
+
+  it("queues the regional rules runs as change jobs: the automatic one by itself, a clicked one as a click", async () => {
+    const { s, line, spawn } = service();
+    /** The request of services/rulesAuto.ts: no click and no go-ahead. */
+    const auto = s.start({ tab: "translate", label: "Writing regional versions", script: "translate",
+      args: ["variants", "demo", "--auto", "--json"], log: "always", anchor: "regional", click: false, auto: true,
+      quietWhen: () => true, writesProject: true, writesLocales: ["en_GB"] });
+    /** Create Regional Varieties, as the Translate tab asks for it. */
+    void s.start({ tab: "translate", label: "Creating regional varieties", script: "translate", args: ["variants", "demo", "--json"],
+      click: true, writesProject: true, writesLocales: ["en_GB"], log: "always" });
+    await flush();
+    assert.equal(spawn.calls.length, 0);
+    assert.deepEqual(line.submitted.map((j) => [j.kind, j.byItself]), [["change", true], ["change", undefined]]);
+    line.move("j1", { state: "done", result: { code: 0, json: { schema: "variants-run.v1", written: 0 } } });
+    assert.equal((await auto).ok, true);
+  });
 });

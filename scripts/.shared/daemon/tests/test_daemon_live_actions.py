@@ -377,6 +377,10 @@ class KeyScanTests(LiveActions):
                 self.direct_removal(["unusedKey", "spareKey"])
         # The close was attempted exactly once and its failure did not leak into the answer.
         self.assertEqual(len(closes), 1)
+        # The stand-in closed nothing: end the run for real, or a later test of this process trips over its
+        # deleted temp files (test_variants_adapt failed that way in a batch).
+        from hub.write import end_run  # noqa: PLC0415
+        end_run(closes[0])
         self.assertEqual(refused.exception.code, api.ERR_REFUSED)
         problem = refused.exception.problems[0]
         self.assertIn("disk gone", problem)
