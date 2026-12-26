@@ -1641,11 +1641,11 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   });
 
   it("each warning carries its own fix; texts waiting for their base are shown per cause", async () => {
-    const r = await rig({ facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4, variety_unknown: 1, base_protected_old: 2 },
+    const r = await rig({ facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4, variety_unknown: 1 },
       outdated_adapted: 5, outdated_human: 6, stale: 7, engine_values: 8, unknown_origin: 9, same_as_base: 10 }) });
     const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
     const fixesOf = (notes: { id: string; fixes: { fix: string }[] }[]) => Object.fromEntries(notes.map((n) => [n.id, n.fixes.map((f) => f.fix)]));
-    assert.deepEqual(fixesOf(pt.notes), { base_not_translated: ["translateLanguage"], base_redo: ["translateAgain"], base_protected_old: ["review"] });
+    assert.deepEqual(fixesOf(pt.notes), { base_not_translated: ["translateLanguage"], base_redo: ["translateAgain"] });
     const tag = pt.tags.find((t) => t.tag === "pt-PT")!;
     assert.deepEqual(fixesOf(tag.notes), { outdated_adapted: ["remake"], outdated_human: ["review"], stale: [], engine_values: ["keepEngine"],
       unknown_origin: ["replaceRules"], same_as_base: [] });

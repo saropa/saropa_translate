@@ -594,8 +594,8 @@ class VarietyTests(unittest.TestCase):
         self.assertEqual(plan.waiting.get(generate.WAIT_BASE_OLD_VARIETY), 2)
         self.assertEqual((Path(project.root) / wp.ref("pt-PT").path).read_bytes(), before)
 
-    def test_person_base_outdated_by_switch_goes_to_review(self):
-        """Base switched: a person's outdated bare text waits for Review (named), not Translate, and is kept."""
+    def test_person_base_outdated_by_switch_is_a_source(self):
+        """Base switched: a person's outdated bare text is derived from without any review, and is kept."""
         commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir já", wp.owner(), run_id="own")
         commit_value(self.project, wp.ref("pt"), "a", "pt", PT["text"] + ".", wp.engine(), run_id="own")
         end_run("own")
@@ -607,10 +607,36 @@ class VarietyTests(unittest.TestCase):
                              value_before=text, value_after=text, initial="translated",
                              variety_before="pt-BR", variety_after="pt-PT")
         plan, _ = self.run_once(project)
-        # The machine text still goes to Translate; only the person's text goes to Review.
-        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_PROTECTED_OLD), 1)
+        # The machine text still goes to Translate; the person's text waits for nothing.
         self.assertEqual(plan.waiting.get(generate.WAIT_BASE_NOT_TRANSLATED), 3)
-        self.assertEqual(plan.fix_keys.get(generate.WAIT_BASE_PROTECTED_OLD), [(wp.ref("pt").path, "b", "pt")])
+        self.assertEqual(set(plan.waiting), {generate.WAIT_BASE_NOT_TRANSLATED})
+        # Its regional versions are planned from it (every planned item is key b).
+        self.assertEqual({item.key for item in plan.items}, {"b"})
+        self.assertEqual(wp.locale_values(project, "pt")["b"], "Abrir já")
+
+    def test_person_base_outdated_by_english_still_waits(self):
+        """A person's text out of date against the English is no source: only a variety switch is let through."""
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir já", wp.owner(), run_id="own")
+        end_run("own")
+        store = LevelStore.for_project(self.project.root)
+        # The row a scan writes when the English text changed.
+        store.transition(self.sid("b", "pt"), "outdate", "scan", "scan", value_before="Abrir já",
+                         value_after="Abrir já", source_hash_before=value_hash("old"),
+                         source_hash_after=value_hash(PT_ENGLISH["b"]), initial="translated")
+        plan, _ = self.run_once()
+        self.assertNotIn("b", {item.key for item in plan.items})
+        # b and the two texts that have no value at all.
+        self.assertEqual(plan.waiting.get(generate.WAIT_BASE_NOT_TRANSLATED), 3)
+
+    def test_person_base_in_old_variety_does_not_wait(self):
+        """A person's current bare text in the old variety is derived from: no review, no Translate."""
+        self.run_once()
+        commit_value(self.project, wp.ref("pt"), "b", "pt", "Abrir já", wp.owner(), run_id="own")
+        end_run("own")
+        project = _configure(self.project, base="pt-PT")
+        plan, _ = self.run_once(project)
+        self.assertNotIn(generate.WAIT_BASE_OLD_VARIETY, plan.waiting)
+        self.assertIn("b", {item.key for item in plan.items})
         self.assertEqual(wp.locale_values(project, "pt")["b"], "Abrir já")
 
     def test_written_in_other_waits(self):

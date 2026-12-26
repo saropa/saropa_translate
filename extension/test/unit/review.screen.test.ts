@@ -115,7 +115,7 @@ describe("review screen", () => {
     const primary = primaries(s.screen);
     assert.equal(primary.length, 1);
     assert.equal(primary[0].textContent, "Redo 2 Texts");
-    assert.ok(s.screen.textContent.includes("4 texts need a look"));
+    assert.ok(s.screen.textContent.includes("4 texts listed"));
     assert.ok(s.screen.textContent.includes("Made by Qwen, version unknown"));
     assert.deepEqual(s.win.warnings.filter((w) => w.includes("missing-string") || w.includes("failed")), []);
   });
@@ -443,7 +443,7 @@ describe("review screen", () => {
     const s = load();
     const empty = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck), attention: m.parseAttention(fixture("redo-attention.empty.json"))! }) };
     s.tab(viewOf(empty));
-    assert.ok(s.screen.textContent.includes("Nothing waiting"));
+    assert.ok(s.screen.textContent.includes("No texts listed"));
     // The Approved chip is shown so earlier decisions can be looked at and undone, but nothing is a to-do.
     assert.equal(primaries(s.screen).length, 0);
     assert.equal(buttons(s.screen, "Lock 2 Texts").length, 1);

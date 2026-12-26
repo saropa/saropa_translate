@@ -195,10 +195,9 @@ class JobRunner:
         # Before the count: answers a stopped job or run left stored are written first, so none is asked for twice.
         if self._allowed(job):
             self._recover(job, project)
-        from hub.variants import varieties  # noqa: PLC0415 - WS27, loaded on use
-        covered = set(varieties.engine_skip_pairs(project.config))
-        # WS27 (task 9): base-covered region texts are made by variants and never planned (``_state``
-        # skips them), so their rows are left out here instead of stalling one by one as "not planned".
+        from hub.variants.generate import engine_rows  # noqa: PLC0415 - WS24 and WS27, loaded on use
+        # Rule-made English and base-covered region texts are never planned (``_state`` skips them), so their
+        # rows are left out here instead of stalling one by one as "not planned".
         # The job's own hub folder, so a text accepted there is not queued as failed.
         # Owner rule: a language without issues is never blocked. An unreadable language file is left out (its
         # language gets no rows) and kept for the status with its cause, instead of failing the whole job.
@@ -222,11 +221,12 @@ class JobRunner:
             rows = audit_levels.collect(project.root, project.config, hub=self.hub_root, unreadable=again)
             settled = {u.path: u for u in mine}
             unreadable = [settled.get(u.path, u) for u in again if not wanted or u.locale in wanted]
-        rows = [r for r in rows if (r.resource_name, r.locale) not in covered]
+        rows = engine_rows(rows, project.config)
         # Only the job's own languages are its news (a job for German says nothing about Arabic).
         self._skipped[job["job_id"]] = causes.skipped_rows(unreadable) + refused
         # A language the lists refused is not translated: its file would be rejected by the project's own checks.
         left_out = {r["locale"] for r in refused}
+        self._make_rule_english(job, project, wanted, left_out)
         found = [i for i in levels_jobs.items_for(job, rows) if i.locale not in left_out]
         # Kept so a batch can look ahead in the order the worker will ask.
         self._order[job["job_id"]] = [(i.locale, i.key) for i in found]
@@ -254,6 +254,27 @@ class JobRunner:
         # Each refusal says which file to edit; the extension's job line sends the person to the job's log for it.
         return [{"locale": r.locale, "resource": "", "file": r.file, "code": "locale_not_registered",
                  "detail": t("write.locale_register.why." + r.code, detail=r.detail)} for r in result.refused]
+
+    def _make_rule_english(self, job: Mapping, project: ProjectRef, wanted: set, left_out: set) -> None:
+        """Write the job's rule-made English by spelling rules (no model), since no model step ever will.
+
+        Only where the project's changes are allowed, and only the job's own languages (none named means all).
+        A failure is logged and the job goes on with its model work.
+        """
+        from hub.variants.generate import rule_made_locales  # noqa: PLC0415 - WS24, loaded on use
+
+        from daemon import rule_english  # noqa: PLC0415 - the daemon's rule step
+        tags = [t for t in rule_made_locales(project.config) if (not wanted or t in wanted) and t not in left_out]
+        if not tags or not self._allowed(job):
+            return
+        run_id = f"{job['job_id']}-v"
+        try:
+            written = rule_english.make(project, self.hub_root, tags, run_id)
+        except Exception:  # noqa: BLE001 - rule English must not stop the other languages
+            _log.exception("job %s: rule-made English failed", job["job_id"])
+            return
+        if written:
+            _log.info("job %s: wrote %d rule-made English texts (run %s)", job["job_id"], written, run_id)
 
     def _recover(self, job: Mapping, project: ProjectRef) -> None:
         """Write the stored answers of stopped work (``holding.recover``; no model), under their own backup run."""

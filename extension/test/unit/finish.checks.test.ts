@@ -277,6 +277,20 @@ describe("finish screen: Check Before Every Merge", () => {
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "mergeRemove", args: null });
   });
 
+  // Pins the fix for a healthy card that advised removal: each Remove button sits only in the closed Details section.
+  it("a working check offers removal only inside the closed Details section, with what it would allow", () => {
+    const d = show(view({}, { state: "installed", preview: { action: "remove", file: ".git/hooks/pre-merge-commit", lines: ["x"], chains_existing: false } }));
+    const folds = d.screen.findAll((e) => e.tagName === "details" && e.getAttribute("data-fold") === "finish.guard.removal");
+    assert.equal(folds.length, 1);
+    assert.equal(folds[0].hasAttribute("open"), false);
+    assert.match(folds[0].textContent, /Without the commit check, Git accepts/);
+    assert.match(folds[0].textContent, /Without the merge check/);
+    for (const label of ["Remove Commit Check", "Remove Merge Check"]) {
+      assert.equal(folds[0].findAll((e) => e.tagName === "button" && e.textContent === label).length, 1);
+      assert.equal(d.buttons(label).length, 1);
+    }
+  });
+
   it("no_commit_check: the refusal and its Add Commit Check fix are in the same card, and no merge button is drawn", () => {
     const reason = "The commit check is not on yet. The merge check runs the same check, so add the commit check first.";
     const d = show(view({}, { refused: [{ reason_key: "guard.refused.no_commit_check", reason }], preview: null },
@@ -292,12 +306,14 @@ describe("finish screen: Check Before Every Merge", () => {
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "guardInstall", args: null });
   });
 
-  it("merge_uses_it: the commit check's refusal carries Remove Merge Check on its line (one such button in the card)", () => {
+  it("merge_uses_it: said in Details beside the one Remove Merge Check, never as a warning on the card", () => {
     const reason = "The merge check still calls the commit check, so the commit check cannot be removed yet. Remove the merge check first.";
     const d = show(view({}, { state: "installed", preview: { action: "remove", file: ".git/hooks/pre-merge-commit", lines: ["x"], chains_existing: false } },
       { refused: [{ reason_key: "guard.refused.merge_uses_it", reason }], preview: null }));
-    const line = d.screen.findAll((e) => (e.getAttribute("class") || "").includes("finish-note") && e.textContent.includes(reason))[0];
-    const fix = line.findAll((e) => e.tagName === "button" && e.textContent === "Remove Merge Check");
+    assert.equal(d.screen.findAll((e) => (e.getAttribute("class") || "").includes("finish-note") && e.textContent.includes(reason)).length, 0);
+    const fold = d.screen.findAll((e) => e.tagName === "details" && e.getAttribute("data-fold") === "finish.guard.removal")[0];
+    assert.ok(fold.textContent.includes(reason));
+    const fix = fold.findAll((e) => e.tagName === "button" && e.textContent === "Remove Merge Check");
     assert.equal(fix.length, 1);
     // Not drawn twice: the merge control's own button would repeat it.
     assert.equal(d.buttons("Remove Merge Check").length, 1);

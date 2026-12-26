@@ -108,7 +108,7 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   // language file of the project (about 20 s each on contacts, minutes beside other checks). They are
   // independent and read only, so they now run at the same time; the check takes as long as the slowest.
   // Launched in the order they used to run, so logs and tests list them the same way.
-  const merged = new MergedProgress(ctx.progress, "Reading the texts to review");
+  const merged = new MergedProgress(ctx.progress, "Reading the Review list");
   merged.start();
   const pending = {
     a: merged.follow((sink) => ctx.cli(attentionArgs(folder), sink)),
@@ -132,7 +132,7 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
     // The parts that were not asked for are null, not promises, so they are left out.
     // allSettled never rejects: every part's own failure is already reported by runCheckChild, so none is lost here.
     void Promise.allSettled(Object.values(pending).filter((part) => part !== null));
-    throw new CheckFailed(failLine("list of texts to review", a), output(a));
+    throw new CheckFailed(failLine("Review list", a), output(a));
   }
   const l = await pending.l;
   const levels = l.code === 0 ? parseLevels(l.json ?? l.stdout) : null;

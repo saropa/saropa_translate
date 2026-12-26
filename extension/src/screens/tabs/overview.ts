@@ -23,7 +23,7 @@
  * What it shows, all filled by itself from the checks (no "Check" or "Show" button):
  *   - a not-available card when Python, the tool files or a folder are missing (plan 4.2);
  *   - the headline: languages, texts, broken, warnings and missing, the change since the last check,
- *     and ONE primary button chosen in order: fix broken, translate missing, review waiting, else the
+ *     and ONE primary button chosen in order: fix broken, translate missing, else the
  *     commit check offer;
  *   - suggestion cards that execute: "Few texts left", "Repairs needed", "Cleanup needed", each naming
  *     its languages and counts before the click, with the inline confirm for writes and model runs;
@@ -232,7 +232,7 @@ export interface OverviewState {
   level: StatusLevel | "neutral" | null;
   /** The change note since the last check, per language. */
   change: { at: string; items: { locale: string; name: string; problems: number; missing: number }[] } | null;
-  primary: { kind: "fix_broken" | "translate_missing" | "review_waiting" | "show_warnings" | "commit_check"; count: number } | null;
+  primary: { kind: "fix_broken" | "translate_missing" | "show_warnings" | "commit_check"; count: number } | null;
   sort: SortOrder;
   /** The status filter of the language list. */
   filter: StatusFilter;
@@ -595,17 +595,14 @@ export function suggestionCards(rows: LanguageRow[], bad: BadTranslations | null
   return cards;
 }
 
-/** The primary action, in the plan's order: fix broken, translate missing, review waiting, else the commit check. */
-export function primaryOf(check: ProjectCheck, reviewTotal: number, translation = true): OverviewState["primary"] {
+/** The primary action, in order: fix broken, translate missing, else the commit check. Never review (optional). */
+export function primaryOf(check: ProjectCheck, translation = true): OverviewState["primary"] {
   if (check.totals.broken > 0) {
     return { kind: "fix_broken", count: check.totals.broken };
   }
   // Fix: with translation runs off, the headline still offered a run that cannot start.
   if (check.totals.missing > 0 && translation) {
     return { kind: "translate_missing", count: check.totals.missing };
-  }
-  if (reviewTotal > 0) {
-    return { kind: "review_waiting", count: reviewTotal };
   }
   // Fix (UI guide 7.11): with only warnings left the headline is yellow, and the commit check clears
   // nothing, so the yellow headline had no fix. The button now opens the warnings themselves.
@@ -772,14 +769,13 @@ export function overviewState(ctx: TabContext): OverviewState {
   const history = dataOf(historyResult);
   const bad = history?.bad || null;
   const rows = languageRows(check, config, review, badCounts(bad), ctx);
-  const reviewTotal = review ? Object.values(review).reduce((a, b) => a + b, 0) : 0;
   return {
     ...common,
     view: failed ? "failed" : "result",
     level: headlineLevel(check, ctx),
     change: changeNote(check),
     // On a read-only project translating can never run, so the headline skips it like a build without runs.
-    primary: primaryOf(check, reviewTotal, ctx.translation && approvalState(ctx) !== "read_only"),
+    primary: primaryOf(check, ctx.translation && approvalState(ctx) !== "read_only"),
     languages: sortRows(rows, base.sort),
     cards: suggestionCards(rows, bad, ctx),
     history: history?.progress ? { name: history.name, progress: history.progress } : null,

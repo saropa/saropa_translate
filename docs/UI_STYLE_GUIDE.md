@@ -34,7 +34,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
 2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are
    collapsed by default. Entries are icon plus name. The only extra text is:
-   - a count that asks for attention (Translate, Review, Commit, Problems), with its unit in the
+   - a count that asks for attention (Translate, Commit, Problems; never Review), with its unit in the
      tooltip (Commit counts the translation files changed since the last commit; Problems has the error icon);
    - plain information, never a warning: the Projects entry's count of registered projects (tool-wide, shown with no folder open);
    - on a blocked Translate row, the first step in two to four words ("Start Ollama first"), the whole
@@ -125,6 +125,13 @@ helpful?" is the one allowed use of "finding".
 Every visible string comes from a string bundle. No text is built from fragments; placeholders are named
 (`{count} texts`) and plurals use the bundle's plural support.
 
+### 3.5 Review is optional
+
+Review is optional everywhere. No warning, attention color, badge, pill, note, prompt or blocker says texts need or
+wait for review. Nothing (commit, push, publish, completion state) waits on it. A count inside Review is neutral.
+
+---
+
 ## 4. States
 
 | State | Look | Must show |
@@ -134,7 +141,7 @@ Every visible string comes from a string bundle. No text is built from fragments
 | Running | On the card that started it: one line, "{label}: running." with **Show in Activity**. On Activity: the job's row with spinner, step, done of total, bar, percent, words a minute, expected end, **Pause**, **Stop** | "Measuring speed..." until measured (Activity) |
 | Paused | On the card: "{label}: paused. Resume it on Activity." with **Show in Activity**. On Activity: the row with a pause icon, done of total, **Resume**, **Stop** | That written texts are kept |
 | Success | Green check icon and a one-line headline; the time is the header's "Checked {time}" only | The next action as the primary button, or "Nothing to do" |
-| Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Review 24 Texts** when checks held texts back, else **Commit 23 Files**), **Undo This Run** beside it, the log folded |
+| Run finished | Check icon, what was translated, when it ended and how long it took | The verdict and next step as the primary (**Commit 23 Files**; **Show 24 Held-Back Texts** beside it when checks held texts back), **Undo This Run** beside it, the log folded |
 | Needs attention | Warning icon on the headline; the primary button names the fix | Counts and where they are |
 | Failed | Error icon, one plain line, the log path as a link, **Open Log**; the last good result below it | The fix if known, else **Try Again** |
 | Not available | Title, one line why, one button to fix it | Never a disabled screen without a reason |
@@ -326,7 +333,7 @@ except a spinner. Under reduce motion nothing moves.
    while its screen is hidden; one at a time, with **Open**. "Do not show again" only on harmless notices.
    The store rating request is the one exception, with its own buttons. A translation run or Redo of this window
    that finished and wrote is the other: since only Activity draws the run, it always says "Translation finished: 340
-   texts translated." with **Open Review**, **Show Details** and **Do not show again** (neutral info, once per run,
+   texts translated." with **Show Details** and **Do not show again** (neutral info, once per run,
    never for a pause, a stop, a failure or a helper job; off with the run-end option, whose label names it). A run
    that ended with a notice of its own (languages skipped, plural texts held) has that notice after the count, with
    its button first (or Open Translate when its button cannot go in a notification). The count is the texts written
@@ -374,7 +381,7 @@ except a spinner. Under reduce motion nothing moves.
     **Show in Activity** ("added to the line" while it waits its turn); its progress and controls are on Activity
     (4). The steps after translation that the owner set to run by themselves join the line after the run that wrote,
     with no line of their own on the clicked card; their result is on Setup > After Translating and on Activity. The
-    automatic commit after review stays in the editor: it waits for Review's check, which the editor runs. A link or **Open Log** that finds nothing to open says
+    automatic commit after a run stays in the editor. A link or **Open Log** that finds nothing to open says
     so in its own card too. An action with no card (a Command Palette or status menu pick) answers in a notification.
 15. **Every error and offer explains itself**, on screens, in notifications, in tooltips and in the tool's own output:
     - An error says in plain words what failed, why, and what to do. No command IDs, exit codes or raw paths as

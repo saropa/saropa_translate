@@ -63,7 +63,7 @@
   "redo.preview.generator_warning": "Warning: {count} old generator scripts rebuild the language files from saved translations. Run again, they would put back {at_risk} of these strings and translate the others again. See: translate.py redo check",
   "redo.preview.cannot_write": "This cannot be applied yet: {reason}",
   "redo.preview.done": "Preview only: no model was run and nothing was written.",
-  "redo.run.journal": "{count} changed strings recorded for review (run {run}). See: translate.py redo review",
+  "redo.run.journal": "{count} changed strings recorded (run {run}). To list them: translate.py redo review",
   "redo.review.empty": "{project}: no redone strings to review.",
   "redo.review.title": "{project}: {count} redone strings.",
   "redo.review.entry": "{number}. {resource} {string} [{locale}] ({decision})",

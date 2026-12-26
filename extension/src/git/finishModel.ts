@@ -13,14 +13,17 @@
  * (levels.jsonl, parked.jsonl, provenance/*.jsonl) are a separate list, unticked by default: they are
  * committed only when the person ticks them.
  *
- * The per-project choices "After review, commit the translation files" and "Push after committing" (both
+ * The per-project choices "Commit the translation files after each run" and "Push after committing" (both
  * Off by default) and the last commit the tab made are kept in the extension's own store, keyed by the
  * project folder, so nothing is written into the project to remember them.
  *
  * No vscode import: tested against temporary repositories.
  */
+import * as fs from "fs";
+import * as path from "path";
+
 import { FilePattern, ProjectConfig } from "../checks/types";
-import { GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
+import { COMMIT_TIMEOUT_MS, GitResult, GitRun, PUSH_TIMEOUT_MS } from "./gitCli";
 import { isLanguageTag } from "./languageTags";
 import { OLD_PROJECT_FOLDER, PROJECT_FOLDER } from "../projectFolder";
 
@@ -302,7 +305,8 @@ export function splitUpstream(upstream: string, remotes: readonly string[]): { r
 
 /** Thrown when git answered with an error; `line` is git's own last words, for the screen. */
 export class GitFailed extends Error {
-  constructor(readonly line: string, readonly result?: GitResult) {
+  /** `lock`: the Git lock file that blocks the commit, when that is the cause. */
+  constructor(readonly line: string, readonly result?: GitResult, readonly lock?: string) {
     super(line);
     this.name = "GitFailed";
   }
@@ -315,6 +319,9 @@ export function gitMessage(r: GitResult): string {
   }
   if (r.reason === "timeout") {
     return "Git did not answer in time.";
+  }
+  if (r.reason === "stopped") {
+    return "Git was stopped.";
   }
   const lines = (r.stderr || r.stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   // "hint:" lines are git's advice for terminal users; the error itself is what the person needs.
@@ -376,13 +383,83 @@ async function must(run: GitRun, args: string[], folder: string, timeoutMs?: num
   return r;
 }
 
+/** Commits under way, by project folder, with their start time: the screen shows it and no second commit starts. */
+const committing = new Map<string, string>();
+
+/** When the commit now under way in this folder started (ISO), or null when none is. */
+export function committingSince(folder: string): string | null {
+  return committing.get(folder) ?? null;
+}
+
+/** The repository's own Git folder (a linked work tree has its own), or null when Git cannot say. */
+async function gitDirOf(run: GitRun, folder: string): Promise<string | null> {
+  const r = await run(["rev-parse", "--git-dir"], folder);
+  const out = r.stdout.trim();
+  return r.code === 0 && out ? path.resolve(folder, out) : null;
+}
+
+/** The index lock file of this repository when one exists, else null. */
+export async function indexLock(run: GitRun, folder: string): Promise<string | null> {
+  const dir = await gitDirOf(run, folder);
+  const file = dir ? path.join(dir, "index.lock") : null;
+  return file && fs.existsSync(file) ? file : null;
+}
+
+/**
+ * Remove the lock files a commit this tool ended left behind: a killed git cannot remove its own, and every later
+ * commit would fail on them. Only files written since that commit began are touched. Returns the path of a lock
+ * that could not be removed, else null.
+ */
+function removeOwnLocks(dir: string, since: number): string | null {
+  let left: string | null = null;
+  let names: string[];
+  try {
+    // `commit --only` holds index.lock and a second index of its own (next-index-<pid>.lock).
+    names = fs.readdirSync(dir).filter((n) => n === "index.lock" || /^next-index-\d+\.lock$/.test(n));
+  } catch {
+    return null;
+  }
+  for (const name of names) {
+    const file = path.join(dir, name);
+    try {
+      // Two seconds of slack: some file systems store coarser times than the clock.
+      if (fs.statSync(file).mtimeMs >= since - 2000) {
+        fs.rmSync(file, { force: true });
+      }
+    } catch {
+      // Still held (a program of the hook is alive) or not readable: the person is told which file.
+      left = file;
+    }
+  }
+  return left;
+}
+
 /**
  * Commit exactly these files with this message on the current branch. New files are added first (git can
  * only commit a file it tracks); `--only` then commits these paths as they are on disk and leaves whatever
  * else is staged as it was. `--literal-pathspecs`: a file name holding `*` or `[` is that file, not a pattern.
  * Hooks run as for any commit (the project's own commit check included); a refusal comes back as its message.
+ * They may take minutes, so the commit has its own long limit and `signal` stops it. A commit ended either way
+ * leaves no lock of its own and no file it added still staged.
  */
-export async function commitFiles(run: GitRun, folder: string, files: readonly FinishFile[], message: string): Promise<CommitDone> {
+export async function commitFiles(run: GitRun, folder: string, files: readonly FinishFile[], message: string,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<CommitDone> {
+  // Recorded before the first await, so a second commit (a click during the automatic one) is refused at once
+  // instead of failing on the first one's lock.
+  if (committing.has(folder)) {
+    throw new GitFailed("A commit is already running.");
+  }
+  committing.set(folder, new Date().toISOString());
+  try {
+    return await commitNow(run, folder, files, message, options);
+  } finally {
+    committing.delete(folder);
+  }
+}
+
+/** The work of commitFiles, inside its record of a commit under way. */
+async function commitNow(run: GitRun, folder: string, files: readonly FinishFile[], message: string,
+  options: { signal?: AbortSignal; timeoutMs?: number }): Promise<CommitDone> {
   const paths = files.map((f) => f.path);
   if (!paths.length || !paths.every(safePath)) {
     throw new GitFailed("No files to commit.");
@@ -395,14 +472,35 @@ export async function commitFiles(run: GitRun, folder: string, files: readonly F
   if (paths.join(" ").length > MAX_ARGS_CHARS) {
     throw new GitFailed("Too many files for one commit. Commit them from Source Control.");
   }
+  // A lock already there would fail the commit with git's long advice; named here so the screen can offer its removal.
+  const dir = await gitDirOf(run, folder);
+  const held = dir ? path.join(dir, "index.lock") : null;
+  if (held && fs.existsSync(held)) {
+    throw new GitFailed("Git's lock file exists.", undefined, held);
+  }
   // New files first: git commits only files it tracks.
   const added = files.filter((f) => f.change === "untracked").map((f) => f.path);
   for (const batch of batches(added)) {
     await must(run, ["--literal-pathspecs", "add", "--", ...batch], folder);
   }
   const before = await run(["rev-parse", "--verify", "-q", "HEAD"], folder);
+  const started = Date.now();
   try {
-    await must(run, ["--literal-pathspecs", "commit", "--only", "-m", message, "--", ...paths], folder);
+    const r = await run(["--literal-pathspecs", "commit", "--only", "-m", message, "--", ...paths], folder,
+      { timeoutMs: options.timeoutMs ?? COMMIT_TIMEOUT_MS, signal: options.signal, tree: true });
+    if (r.code !== 0) {
+      let left: string | null = null;
+      if (r.reason === "timeout" || r.reason === "stopped") {
+        left = dir ? removeOwnLocks(dir, started) : null;
+        // Git can be ended after the commit exists (a slow step after it): then it was made, and is reported so.
+        const now = await run(["log", "-1", "--format=%H%n%s"], folder);
+        const [sha, subject] = now.stdout.split("\n");
+        if (now.code === 0 && sha !== before.stdout.trim() && subject.trim() === message.split("\n")[0].trim()) {
+          return { sha: sha.trim(), files: paths };
+        }
+      }
+      throw new GitFailed(gitMessage(r), r, left ?? undefined);
+    }
   } catch (err) {
     // A refused commit (a hook said no) must leave the index as it was: the new files added above are
     // unstaged again, so the person's next commit does not carry them by surprise. `rm --cached` works in a
@@ -530,7 +628,7 @@ export interface LastCommit {
   message: string;
   /** ISO time of the commit. */
   at: string;
-  /** True when the project's "commit after review" choice made it, not a click. */
+  /** True when the project's automatic-commit choice made it, not a click. */
   auto: boolean;
   /**
    * Earlier checkpoint commits of the same automatic try (one per language that had nothing waiting), newest
