@@ -230,7 +230,8 @@
     const allow = none ? null : a.state === "needed" ? kit.approvalLine({ state: "needed", text: t("website.approval"), primary: false, switch: a.switch || null,
       onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } })
       : a.state === "read_only" ? kit.approvalLine({ state: "read_only" }) : null;
-    return el("div", { class: "kit-card lang-card web-intro" }, [
+    // Anchored: Remove protection draws its outcome back into this card.
+    return el("div", { class: "kit-card lang-card web-intro", dataset: { anchor: "web-intro" } }, [
       el("h2", { class: "kit-headline-title" }, el("span", { text: t("website.title", { project: name }) })),
       none ? null : sentence(t("website.about"), true), none, failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
       // On a read-only project the note is the plain read-only sentence, so it carries no failure mark.

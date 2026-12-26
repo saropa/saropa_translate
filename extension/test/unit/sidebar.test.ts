@@ -106,7 +106,7 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup", "This PC"]);
     // Languages is the project's own setup (UI plan 4.3a). Owner ruling (engine/model split): Models (the former
     // Compare Models) is the row right after Engine. W10 (D4): Finish is named Commit.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Activity", "Review", "Commit", "Website"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Status", "Translate", "Activity", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
       ["Problems", "Reports", "Logs", "For Translators"], ["Languages", "After Translating", "Project Settings"],
       // W11: "This PC", the same for every project; Models right after Engine (owner ruling).

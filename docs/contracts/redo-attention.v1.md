@@ -20,7 +20,7 @@ several.
 `native_approved`, `blocked`, `outdated`), `english`, `value` (string or null), `source` (`hub`,
 `old_cache`, `none`), `engine` (`qwen`, `nllb`, `google`, `english`, `manual`, `rule`, `hub`,
 `unknown`), `model` (`""` when not recorded), `notes` (`qwen_version_unknown`, `cache_differs`),
-`cache_folder` (absolute or null), `reasons`, `entry` (redo number, or null), `old_value` (string or
+`cache_folder` (absolute or null), `findings` (hard check ids on the value, sorted; may be empty), `reasons`, `entry` (redo number, or null), `old_value` (string or
 null; set with `redone`).
 
 ## Fixtures

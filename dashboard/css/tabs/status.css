@@ -1,0 +1,16 @@
+/*
+ * Translate > Status tab styles. Colors only through the tokens in css/tokens.css. A flat list: rows parted by
+ * one hairline, name, status and percent on one line, links below (style guide 5.3). Rows wrap at 380 px.
+ */
+.status-tab { display: grid; gap: var(--space-4); }
+.status-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.status-row { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-top: 1px solid var(--screen-border); }
+.status-row:first-child { border-top: 0; }
+.status-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.status-name { display: inline-flex; flex: 1 1 180px; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.status-state { display: inline-flex; flex: 2 1 220px; align-items: center; gap: var(--space-2); min-width: 0; overflow-wrap: anywhere; }
+.status-pct { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.status-note { margin: 0; overflow-wrap: anywhere; }
+/* Finish's line, its buttons and its Undo lines, stacked under the row's own buttons. */
+.status-finish { display: flex; flex-direction: column; gap: var(--space-1); }
+.status-finish:empty { display: none; }

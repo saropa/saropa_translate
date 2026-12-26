@@ -32,7 +32,7 @@
   // "logs": Check > Logs, the dated run logs read in place.
   // "translators": Check > For Translators, the manual tools for people who read the language.
   // "activity": Translate > Activity, the one list of what runs, waits and finished today.
-  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "translate", "activity", "review", "finish", "website",
+  const TAB_IDS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "logs", "status", "translate", "activity", "review", "finish", "website",
     "benchmark", "translators", "helper", "projectSettings"];
   const SECTION_IDS = ["setup", "audit", "run", "pc"];
   // "pause" and "resume" are the run bar's Pause and the paused bar's Resume (translation runs only). "clientError"
@@ -306,6 +306,53 @@
     }
   }
 
+  // Per tab, the identities of the section whose Remove protection was clicked, innermost first. Identities, not a
+  // position: the recheck can reorder, add or drop sections before the outcome is drawn.
+  const unprotectAt = {};
+
+  /** The fold ids and anchors around the clicked node; its sections are opened so the outcome is not hidden. */
+  function sectionKeys(node, panel) {
+    const keys = [];
+    for (let at = node; at && at !== panel; at = at.parentNode) {
+      ["data-fold", "data-anchor"].forEach(function (attr) {
+        const value = at.getAttribute && at.getAttribute(attr);
+        if (value) { keys.push({ attr: attr, value: value }); }
+      });
+      // Remembered as open, as a click would: a section that opens only while read-only would close over the line.
+      if (at.saropaSection) { at.saropaSection.open(); }
+    }
+    return keys;
+  }
+
+  /** The element under node that carries the identity, or null. */
+  function findSection(node, key) {
+    const kids = node.children || [];
+    for (let i = 0; i < kids.length; i += 1) {
+      if (kids[i].getAttribute && kids[i].getAttribute(key.attr) === key.value) { return kids[i]; }
+      const deeper = findSection(kids[i], key);
+      if (deeper) { return deeper; }
+    }
+    return null;
+  }
+
+  /** Draw each Remove protection outcome, with its own Undo, in the clicked section (UI errors rule). */
+  function drawUnprotect(tab, views, ctx, panel) {
+    Array.prototype.slice.call(panel.querySelectorAll(".kit-unprotect")).forEach(function (n) { n.remove(); });
+    if (!views) { return; }
+    const el = kit.el;
+    // The innermost section still drawn; with none left the tab itself takes the lines, never another section.
+    let card = null;
+    (unprotectAt[tab] || []).some(function (key) { card = findSection(panel, key); return Boolean(card); });
+    card = card || panel;
+    // One line per removal: a later removal must not take away an earlier one's Undo.
+    views.forEach(function (view) {
+      card.appendChild(el("div", { class: "kit-undo kit-unprotect", role: "status" }, [
+        el("p", { class: "kit-undo-text" }, [el("span", { text: view.text })]),
+        view.undo ? el("div", { class: "kit-actions" }, [kit.button({ label: view.undo, kind: "secondary",
+          onClick: function () { ctx.op("undoUnprotect", { id: view.id }); } })]) : null]));
+    });
+  }
+
   /** Hand a tab its latest state; the busy look of its buttons ends because the answer arrived. */
   function deliver(tab) {
     const impl = impls[tab];
@@ -316,8 +363,13 @@
     const held = Boolean(before && before !== panel && panel.contains && panel.contains(before));
     try {
       // The tool's reason behind the read-only sentence, set before the tab draws it.
-      kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy);
+      kit.setReadOnlyWhy(states[tab] && states[tab].readOnlyWhy, function (event) {
+        // Note which section of the tab was clicked: the sentence goes away, its outcome must appear there.
+        unprotectAt[tab] = sectionKeys(event.target, panel);
+        ctx.op("unprotectFolder");
+      });
       impl.update(states[tab], ctx);
+      drawUnprotect(tab, states[tab] && states[tab].unprotect, ctx, panel);
       // Fix (review): a failure line drawn straight into the panel by an earlier failed update (tabFailed) stayed on
       // screen for good, even after the tab drew correctly again. A good update takes it off; failures inside cards
       // are the cards' own and are replaced with their card.

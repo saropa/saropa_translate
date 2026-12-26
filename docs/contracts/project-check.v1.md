@@ -44,6 +44,7 @@ Exit code: `0` for `state` `ok`, `only_english`, `no_files` (broken text found i
 | `outdated_tracking` | string or null | `first_check` when the check had no record of earlier translations (no `outdated` rows can be told yet), `on` when it compared with one; null when `state` is not `ok` |
 | `removals` | object | Every translation removed from the project (contract C12 points 1-2): by a click, by the setting "Always remove broken translations" (shared settings `always_remove_broken`, default off) or as a rejected meaning. See [`removals`](#removals). Always present; empty in every state but `ok` |
 | `broken_files` | list | Language files left out of every count because they are not valid JSON: `{resource, path, locale, name, kind, line, column, blocks, detail, resolve}` (`name` is the language's name, since a language whose only file is broken has no row in `languages`). `kind` is `"conflict"` (git merge-conflict markers; `line` is the first marker, `blocks` the conflict count, `resolve` the [resolve-conflict.v1](resolve-conflict.v1.md) preview `{blocks, decided, needs_person_count, needs_person, truncated, refused}` with at most 200 texts, both versions each) or `"invalid_json"` (`line` and `column` where the reader gave up; `resolve` null, no automatic fix). The check still judges every other language; `release.ready` is false while any file is listed. Additive; empty when every file reads. Never a stop |
+| `coverage` | object | The one count every screen shows: `{all, done, broken, missing, left, warnings, pct, unreadable}`, defined in [projects-status.v1.md](projects-status.v1.md). Additive |
 | `issues_error` | object | Only when the check finished (`ok`) but the tool's issue list ([issues.v1](issues.v1.md)) was not updated: `reason_key` (`issues.error.sync_failed`), `line`. Never changes `state` or the exit code. Absent otherwise |
 
 For `no_files` and `failed`: `source.files`, `languages`, `groups`, `problems`, `unused` are `[]`,
@@ -74,11 +75,14 @@ result as a clean result.
 | `total` | integer (English texts this language should have) |
 | `clean`, `warnings`, `broken`, `missing`, `english_fallback` | integer |
 | `clean_pct` | share or null: `clean / total` |
+| `rules_pending` | integer: texts the spelling or word rules have still to write into this language's rule-made file. Never counted as `missing`; counts against `clean` |
+| `made_by` | `rules`, `model` or null: how a regional or script variant is filled; null for a plain language |
 | `reasons` | list of `{kind, severity, count}`: why this language has broken texts and warnings (`severity` `broken` or `warning`), `count` in rows, exact, in `groups` order. One text with two reasons counts in both. Absent from a document of an older tool |
 
-Always `clean + warnings + broken + missing + english_fallback == total`. A text with both a broken
+Always `clean + warnings + broken + missing + english_fallback + rules_pending == total`. A text with both a broken
 and a warning problem counts as `broken`. `english_fallback` is English the project records as left
-in place on purpose. `totals.broken`, `.warnings`, `.missing` are the sums over `languages`.
+in place on purpose. The document's `rules_blocked` (`read_only`, `not_allowed` or null) says why the
+rules may not write this project's variant files. `totals.broken`, `.warnings`, `.missing` are the sums over `languages`.
 
 ### `groups[]`
 

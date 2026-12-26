@@ -375,6 +375,18 @@ class JobV2QueueTests(unittest.TestCase):
                                    locales=["fr"], consent=schema.consent_record("click", "extension", self.clock.now()))
         return self.queue.add(job).job_id
 
+    def test_a_strings_row_reports_its_owner_record_as_the_go_ahead(self):
+        """Fix: a strings row reported no go-ahead, so Activity said it waited for one the helper never asks for."""
+        self.queue.add(env.job(self.clock.now()))
+        row = self.queue.status_rows()[0]
+        self.assertIsNotNone(row["consent"])
+        self.assertIn(row["consent"]["by"], (schema.CONSENT_CLICK, schema.CONSENT_TERMINAL))
+        idle = {"owner": env.owner(surface="extension"), "origin": schema.ORIGIN_IDLE_SWITCH}
+        self.assertEqual(q.row_consent(idle)["by"], schema.CONSENT_SCHEDULE)
+        # A child job with no go-ahead still reports none: the helper does hold that one.
+        self.assertIsNone(q.row_consent({"schema": schema.SCHEMA_V2, "kind": schema.KIND_TRANSLATE,
+                                         "owner": env.owner(surface="extension"), "consent": None}))
+
     def test_v1_and_v2_jobs_share_one_line_and_survive_a_reopen(self):
         a = self.queue.add(env.job(self.clock.now())).job_id
         b = self._child()

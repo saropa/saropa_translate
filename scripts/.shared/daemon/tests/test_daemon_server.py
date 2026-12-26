@@ -411,13 +411,14 @@ class BackendTests(unittest.TestCase):
     def test_levels_queue_makes_jobs_per_locale(self):
         rows = self._levels_world()
         done = [rows[0], rows[2]]
-        outcome = mock.Mock(done=done, refused=[])
-        with mock.patch("hub.audit.levels.apply", return_value=outcome), \
-                mock.patch("hub.audit.levels.plan", return_value=mock.Mock(changes=done)), \
-                mock.patch("hub.write.commit.ProjectRef"):
+        with mock.patch("hub.audit.levels.apply") as apply, \
+                mock.patch("hub.audit.levels.plan", return_value=mock.Mock(changes=done)):
             res = self.backend.act({"kind": "levels.apply", "action": "queue", "filters": {}, "reason": ""})
+        # The click writes nothing itself: the change is the first job in the line, its translations follow.
+        apply.assert_not_called()
         self.assertEqual(res["affected"], 2)
-        jobs = [self.queue.get(j).job for j in res["jobs"]]
+        change, *jobs = [self.queue.get(j).job for j in res["jobs"]]
+        self.assertEqual((change["kind"], change["command"]["args"][:3]), ("change", ["levels", "queue", "demo"]))
         self.assertEqual([(j["scope"]["locales"], j["scope"]["keys"], j["scope"]["levels"]) for j in jobs],
                          [(["de"], ["k1"], ["failed"]), (["fr"], ["k1"], ["missing"])])
 

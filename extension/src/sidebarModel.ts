@@ -15,6 +15,7 @@
  * Pure data and pure functions, no vscode import, so the unit tests check it and package.json
  * against each other.
  */
+import { coverageLine, coverageOf } from "./screens/coverage";
 import type { RepairsData } from "./checks/kinds/repairs";
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
 import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SECTION_TABS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
@@ -50,6 +51,8 @@ export function sections(t: Translate): Section[] {
   const built: Section[] = [
     // The view id is protocol's RUN_VIEW, so the focus command of Show It and Resume names the same view.
     { id: "run", view: RUN_VIEW, title: t("Translate"), entries: [
+      // Every project's status, percent and links, first (plans/overview_status_and_finish.md section 1).
+      { tab: "status", icon: "dashboard", label: t("Status") },
       { tab: "translate", icon: "globe", label: t("Translate") },
       // Activity plan section 3: the row after the home opens the one list of what runs, waits and finished today.
       { tab: "activity", icon: "history", label: t("Activity") },
@@ -151,6 +154,8 @@ export const ENTRY_CHECKS: Readonly<Partial<Record<TabId, CheckKind>>> = {
   reports: "reports",
   // Logs is absent: it has no check of its own (the list is read from disk when shown), so its row never spins and
   // shows no "Checked" time; a shared kind would spin two rows for one check.
+  // The saved rows of every project.
+  status: "status",
   translate: "flutter",
   review: "review",
   finish: "git",
@@ -165,7 +170,8 @@ export const ENTRY_CHECKS: Readonly<Partial<Record<TabId, CheckKind>>> = {
  * Null for a row with no check (Logs): it shows no "Checked" time.
  */
 function checkedKind(tab: TabId): CheckKind | null {
-  return tab === "problems" || tab === "translate" ? "project" : ENTRY_CHECKS[tab] ?? null;
+  // Status shows the project check's count in its tooltip too, so its time is that check's.
+  return tab === "problems" || tab === "translate" || tab === "status" ? "project" : ENTRY_CHECKS[tab] ?? null;
 }
 
 /** What the sidebar is worked out from. */
@@ -430,6 +436,8 @@ export function blockedWords(step: string | null | undefined, t: Translate): { s
 /** Every entry's icon, color, number and tooltip, plus the Check badge. */
 export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
   const totals = input.folder ? projectTotals(input.check("project")) : null;
+  // The one count (coverage.ts): the Translate row's number and the Status row's tooltip.
+  const counted = input.folder ? coverageOf(goodData(input.check("project"))?.data) : null;
   const warnings = input.option("audit.warningsAsProblems");
   const problems = totals ? totals.broken + (warnings ? totals.warnings : 0) : null;
   const blocked = prereqReason(input.check("prereq"), t);
@@ -440,7 +448,10 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // Problems comes from the project check; Translate, Review and Issues are their tabs' own numbers.
     // Fix (plan 2.3): Translate showed the project's missing slots summed over every language (190,740),
     // while its tab showed what the next run does (499); the row now shows the tab's number.
-    let count: number | null = !COUNTED_TABS.includes(tab) ? null : tab === "problems" ? problems : own?.count ?? null;
+    // One count everywhere: where the check gave it, Translate shows the texts left, as Status does. The tab's own
+    // plan count (without rule-made English) stands in only before the first check.
+    let count: number | null = !COUNTED_TABS.includes(tab) ? null : tab === "problems" ? problems
+      : tab === "translate" && counted ? counted.left : own?.count ?? null;
     // Without a folder there is no project, so no number may linger from the last one. Projects is tool-wide
     // (the registry, not the open folder), so its count stands with no folder open.
     if (!input.folder && tab !== "projects") {
@@ -484,7 +495,10 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
     // The unit line names the number; it says what the reason would, so the reason goes when it shows
     // (one fact once per tooltip). A blocked step's sentence and where its fix is come right after it.
     const lines = [level ? `${entry.label}: ${levelWord(level, t)}` : entry.label,
-      shown ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t) : judged?.reason || entry.hint || "",
+      shown && !(tab === "translate" && counted) ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t)
+        : judged?.reason || entry.hint || "",
+      // The same words as the Status screen, the tab header and the status bar.
+      (tab === "status" || tab === "translate") && counted ? coverageLine(t, input.number, counted) : "",
       // The count line hides the reason, so the doubled-plural sentence (with its fix) is its own line on Problems.
       tab === "problems" && shown && input.folder && doubledPluralTexts(input.check("repairs")) > 0
         ? pluralReason(doubledPluralTexts(input.check("repairs")), t) : "",

@@ -179,7 +179,7 @@ function listCount(value: unknown): number {
 export function decisionText(result: { state?: string; job_id?: string; problems?: string[] }, t: Translate): string {
   switch (result.state) {
     case "queued":
-      return t("Approved: job {job} queued.", { job: result.job_id || "" });
+      return t("Approved: added to the Activity queue.");
     case "done":
       return t("Approved and done.");
     case "rejected":

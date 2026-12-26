@@ -2,7 +2,10 @@
   "schema": "varieties.v1",
   "about": "WS27 regional varieties: per language, the default base variety the bare tag is written in, every variety the hub knows, and (offered_names) the variety names the old language-name picker offered, which projconf show still sends and Convert reads. Read by hub/variants/varieties.py; the one place these defaults live.",
   "languages": {
-    "en": {"default_base": "en-US", "varieties": ["en-US", "en-GB", "en-AU", "en-NZ", "en-IE", "en-CA"]},
+    "en": {"default_base": "en-US", "varieties": ["en-US", "en-GB", "en-AU", "en-NZ", "en-IE", "en-CA"],
+           "display_names": {"en-GB": "English (United Kingdom)", "en-AU": "English (Australia)",
+                             "en-NZ": "English (New Zealand)", "en-IE": "English (Ireland)",
+                             "en-CA": "English (Canada)"}},
     "es": {"default_base": "es-ES", "varieties": ["es-ES", "es-419", "es-MX"],
            "offered_names": ["European Spanish", "Latin American Spanish"]},
     "fr": {"default_base": "fr-FR", "varieties": ["fr-FR", "fr-CA"],

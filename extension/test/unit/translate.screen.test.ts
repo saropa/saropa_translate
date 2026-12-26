@@ -251,9 +251,7 @@ describe("translate screen states", () => {
     assert.equal(shown(), 1);
     // The card's copy folded away in a closed section is not on screen, so the bar keeps its button.
     const body = l.win.document.body;
-    // The run bar's own fix, not the one on the failed click's line (same class, hidden here).
-    const barFix = () => body.querySelectorAll("span.run-fix")
-      .filter((n: FakeElement) => !(n.parentNode!.parentNode as FakeElement).classList.contains("run-click"))[0];
+    const barFix = () => body.querySelectorAll("span.run-fix")[0];
     const inBar = (b: FakeElement) => barFix().contains(b);
     const copy = body.querySelectorAll("button").filter((b: FakeElement) => b.dataset.token === "start-engine" && !inBar(b))[0];
     const section = l.win.document.createElement("details");
@@ -272,7 +270,8 @@ describe("translate screen states", () => {
     l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s3", tab: "translate", anchor: undefined } } });
     l.panel.hidden = true;
     l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s4", anchor: undefined } } });
-    assert.equal(barFix().hidden, false);
+    const bar = l.win.document.body.querySelectorAll("span.run-fix")[0];
+    assert.equal(bar.hidden, false);
   });
 
   // Owner request: the paused bar of a translation run moved into the sidebar (its refused Resume's line and Show It go
@@ -323,17 +322,12 @@ describe("translate screen states", () => {
     assert.ok(live().includes("Started: Translating 114 texts"), live().join(" | "));
   });
 
-  // Review fix: after a Resume, or a redo started from Review, the tab's list of running languages is empty. The line
-  // said "Another run is under way on this screen." while the page drew no bar; it keys on the frame's run now.
+  // A resumed run or a Review redo has no running languages on the tab; the frame's run is what points to Activity.
   it("a resumed translation run (no running languages on the tab) still points to Activity", () => {
     const l = show("running", { running: null });
     assert.match(l.panel.textContent, /Its progress, Pause and Stop are on Activity/);
-    assert.doesNotMatch(l.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
-    // A run the page itself draws (not pausable: a preview) keeps the busy reason.
-    const other = show("running", { running: null });
-    const run = { ...json(path.join(STATES, "running", "frame.json")).run, pausable: false };
-    other.send({ type: "frame", frame: { ...json(path.join(STATES, "running", "frame.json")), tabs: [], run } });
-    assert.match(other.panel.textContent, /Another run is under way\. Translate returns when it ends\./);
+    // Owner ruling: a run under way never holds the Translate button, the next one joins the Activity queue.
+    assert.ok(!button(l.panel, "Translate 114 Texts").disabled);
   });
 
   // Review fix: the early return for a run drawn by the sidebar skipped the screen reader's "started" announcement.

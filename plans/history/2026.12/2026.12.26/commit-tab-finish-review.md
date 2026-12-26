@@ -12,13 +12,14 @@ Scope: library code and tests, VS Code extension (A and B). Review was done by h
 - A click that started a commit while the automatic commit was preparing one made the automatic commit record "already running" as a failure that was never retried. It now leaves the record waiting.
 - A commit ended after Git had made it was reported as not made when the message had two lines, because only the first line was compared with Git's subject.
 
-### Stale tests after the last merge
+### Tests failing after the last merge
 
-The failed-click line added to the screen frame shares the run bar's classes, so two screen tests picked the wrong node; it now also carries `run-click`. The section-link guard could not see Setup > Settings sections, which are built at run time from settings groups; it now reads the group names from the message catalog.
+Three screen tests failed on the merged result (failed-click line beside the run bar, section links to Setup > Settings). The same failures were fixed separately on the main branch before the push, and that fix is the one kept.
 
 ### Verification
 
-- 25 extension test files covering the touched code, listed by path: 1044 tests, 0 failed.
+- Before the final merge: 25 extension test files covering the touched code, 1044 tests, 0 failed.
+- After merging the main branch: 37 extension test files, 1424 tests, 1422 passed. The 2 failures are in `website.test.ts` and also occur on the main branch alone.
 - Python: variants_generate, parity_gaps, repair_fixes, validate_parity, write_baseline, edge_repair, catalog_check_lines, accept_protected, handover, progress, daemon_rule_english, daemon_idle_jobs, backend_builders, health, cli_json_flags: all passed.
 - Type check with the installed `tsc` and type roots read from the main checkout: no errors in `extension/src`. Modules `typescript` and `@vscode/test-electron` are not resolvable in the worktree, so `test/unit/steps.guard.test.ts`, `test/unit/style.guards.test.ts` and `test/integration/run.ts` were not type-checked or run.
 - Not run: the extension inside VS Code, so no screen was looked at. No test was added for the three fixes.

@@ -92,8 +92,14 @@ KIND_REMOVE_MODEL = "remove_model"
 KIND_INSTALL_ENGINE = "install_engine"
 KIND_AFTER_RUN = "after_run"
 KIND_COMMIT = "commit"
+# A screen's click that writes a project's files without a model (an edit, a level change, a restore): in the line so
+# it never writes beside a running job. Its child gets no go-ahead (runner.job_env).
+KIND_CHANGE = "change"
+# Regional texts adapted by the model: a model job that holds the graphics card, with no clean pause point.
+KIND_ADAPT = "adapt"
 KINDS = (KIND_STRINGS, KIND_TRANSLATE, KIND_REDO, KIND_COMPARE, KIND_SPEED_TEST, KIND_TRIAL, KIND_MEANING_CHECK,
-         KIND_DOWNLOAD_MODEL, KIND_REMOVE_MODEL, KIND_INSTALL_ENGINE, KIND_AFTER_RUN, KIND_COMMIT)
+         KIND_DOWNLOAD_MODEL, KIND_REMOVE_MODEL, KIND_INSTALL_ENGINE, KIND_AFTER_RUN, KIND_COMMIT, KIND_CHANGE,
+         KIND_ADAPT)
 # Kinds that run a CLI child and so carry a command.
 CHILD_KINDS = frozenset(KINDS) - {KIND_STRINGS}
 # The only script a queued child may run: the tool's own command line (scripts/translate.py). Build and publish

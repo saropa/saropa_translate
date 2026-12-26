@@ -32,7 +32,9 @@ export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf
   // Setup > Languages > Brand words: the list's layers and the suggested words, read only (checks/kinds/brands.ts).
   "brands",
   // Problems' Brief for AI Tool card: the texts that need an AI coding tool, and the briefs saved before (checks/kinds/handover.ts).
-  "handover"] as const;
+  "handover",
+  // Translate > Status: every project's saved count and newest files (checks/kinds/status.ts).
+  "status"] as const;
 export type CheckKind = typeof CHECK_KINDS[number];
 
 /** Something to undo later (the VS Code shape, declared here so this file needs no vscode import). */
@@ -290,8 +292,14 @@ export interface ProjectCheck {
   state: "ok" | "no_files" | "only_english" | "failed";
   source: { locale: string; files: { resource: string; texts: number }[] };
   totals: { languages: number; texts: number; broken: number; warnings: number; missing: number; unused: number; unused_pending: boolean };
+  /** Why the rules may not write this project's variant files; null when they may. Absent from an older tool. */
+  rules_blocked?: "read_only" | "not_allowed" | null;
   languages: { locale: string; name: string; total: number; clean: number; warnings: number; broken: number; missing: number;
     english_fallback: number; clean_pct: string;
+    /** Texts the rules have still to write (never counted as missing); absent from an older tool. */
+    rules_pending?: number;
+    /** A regional or script variant: made by rules, or translated by a model. Null or absent for a plain language. */
+    made_by?: "rules" | "model" | null;
     /** Why this language has broken texts and warnings (exact counts); absent from an older tool. */
     reasons?: { kind: ProblemKind; severity: ProblemSeverity; count: number }[] }[];
   groups: { kind: ProblemKind; severity: ProblemSeverity; count: number; checks: string[] }[];
@@ -716,6 +724,8 @@ export interface ProjectConfigChange {
   /** Only a list op (`english-variants add-keep-many|add-phrase-many`) sends counts. */
   counts?: { added: number; already: number; skipped: number };
   view: ProjectConfig;
+  /** Only an applied set-source that took English files off the settings list: those files. */
+  removed?: string[];
   /** Plan 9.8, only for an applied remove-locale: the backup run `restore --run ID --apply` undoes. */
   backup_run?: string;
 }

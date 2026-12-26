@@ -447,7 +447,7 @@ describe("run bar", () => {
   it("a run waiting in the helper's line says it was added to the line", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: true, jobId: "j1" } } });
-    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: added to the line.");
+    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: added to the Activity queue.");
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: false, jobId: "j1" } } });
     assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: running.");
   });
@@ -524,8 +524,7 @@ describe("run bar inside the owning card", () => {
     l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: { ...FRAME, run: RUN },
       dev: false, features: {}, strings: kitStrings() });
     l.send({ type: "tab", tab: "issues", state: { n: 1 }, version: 1 });
-    // The failed click's line has the run bar's look too, and comes first once the run bar is inside a card.
-    const bar = l.screen.findAll((n) => n.classList.contains("run-bar") && !n.classList.contains("run-click"))[0];
+    const bar = one(l.screen, "run-bar");
     const slot = one(l.screen, "run-slot");
     assert.equal(bar.parentNode, slot, "the bar is inside the card's slot");
     assert.ok(!bar.hidden);

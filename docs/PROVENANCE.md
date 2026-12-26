@@ -187,7 +187,7 @@ Source repository: `D:\src\contacts`, commit `7bed49cc7923d72162facb9884fff4cf4a
 | Package | Version | Source | License | Shipped files |
 |---|---|---|---|---|
 | `@vscode/codicons` | 0.0.46-24 | npm registry (integrity in `extension/package-lock.json`) | CC BY 4.0 (Microsoft) | `dist/codicon.css`, `dist/codicon.ttf`, `LICENSE`, unmodified |
-| `flag-icons` | 7.6.0 | npm registry tarball (`npm pack`), https://github.com/lipis/flag-icons | MIT (Panayiotis Lipiridis) | 49 files of `flags/4x3/*.svg` and `LICENSE`, unmodified, in `dashboard/flags/`; the list is in `dashboard/js/screens/flags.js` |
+| `flag-icons` | 7.6.0 | npm registry tarball (`npm pack`), https://github.com/lipis/flag-icons | MIT (Panayiotis Lipiridis) | 49 files of `flags/4x3/*.svg` and `LICENSE`, unmodified, in `dashboard/flags/`; the list is in `dashboard/js/screens/flags.js`. `au.svg`, `ie.svg` and `nz.svg` in the same folder are not from this package: they were drawn for this project (the Union Jack paths are those of its `gb.svg`) |
 | Unicode CLDR / ICU data (derived tables, no files) | CLDR 49, 47 (Node.js ICU 77.1), 38.1 (Windows ICU 68.2) | see each module's docstring | Unicode License v3 | category and ordinal tables in `hub/validate/cldr_plurals.py` (full notice) and `hub/validate/ordinal_forms.py` (points to it; added in the WS19 license review, `docs/RELEASE.md`) |
 
 ## Copied files

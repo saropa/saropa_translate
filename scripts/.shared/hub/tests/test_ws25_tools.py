@@ -22,6 +22,10 @@ import _hub_env  # noqa: E402,F401  (after _isolation)
 sys.path.insert(0, str(_hub_env.fixture_dir("ws25")))
 import ws25_hub as wh  # noqa: E402
 
+sys.path.insert(0, str(_SHARED / "daemon" / "tests"))
+from _run_change import child_env, run_change  # noqa: E402
+
+import datetime as dt  # noqa: E402
 import json  # noqa: E402
 import tempfile  # noqa: E402
 import unittest  # noqa: E402
@@ -144,11 +148,33 @@ class PreviewTests(_Hub):
 class ActTests(_Hub):
     """Act tools by level (D36)."""
 
+    def queued(self) -> dict:
+        """The one job the daemon makes of the request waiting in the inbox."""
+        jobs: list = []
+        requests.ingest(self.root, lambda job, level: jobs.append(job) or job["job_id"],
+                        dt.datetime.now(dt.timezone.utc))
+        self.assertEqual(len(jobs), 1)
+        return jobs[0]
+
+    def carried(self, got: dict) -> tuple[int, dict]:
+        """Queue and run an acting request; the exit code and the status the agent then reads."""
+        self.assertEqual(got["status"], "waiting", got)
+        job = self.queued()
+        env = child_env(job)
+        # An agent's consent gives the child neither the owner's click nor the model go-ahead.
+        self.assertEqual((job["kind"], job["consent"]["by"]), ("change", "agent"))
+        self.assertNotIn("SAROPA_TRANSLATE_CLICK", env)
+        self.assertNotIn("SAROPA_TRANSLATE_OWNER_GO", env)
+        return run_change(job), requests.status(self.root, got["request_id"])
+
     def test_set_value_user_directed(self):
         """Default level: the value is written through C6 as an agent (machine) value, not protected."""
         got = self.call("set_value", project="app", key="a", locale="de", value="{0} öffnen")
-        self.assertEqual(got["status"], "done", got)
-        self.assertTrue(got["result"]["changed"])
+        # Nothing is written until the queued job runs.
+        self.assertNotEqual(self.de().get("a"), "{0} öffnen")
+        code, done = self.carried(got)
+        self.assertEqual((code, done["state"]), (0, "done"), done)
+        self.assertTrue(done["result"]["changed"])
         self.assertEqual(self.de()["a"], "{0} öffnen")
         sid = StringId(DE, "a", "de")
         self.assertIsNone(ProtectedStore.for_project(self.project.root).protection(sid))
@@ -161,9 +187,9 @@ class ActTests(_Hub):
     def test_set_value_refuses_damage(self):
         """A damaged value is refused with its finding; the file is unchanged."""
         before = self.de()
-        with self.assertRaises(tools.ToolError) as caught:
-            self.call("set_value", project="app", key="a", locale="de", value="Öffnen")
-        self.assertIn("parity.count", caught.exception.problems)
+        code, done = self.carried(self.call("set_value", project="app", key="a", locale="de", value="Öffnen"))
+        self.assertEqual((code, done["state"]), (1, "refused"), done)
+        self.assertIn("parity.count", " ".join(done["problems"]))
         self.assertEqual(self.de(), before)
 
     def test_agent_cannot_overwrite_a_person(self):
@@ -173,9 +199,43 @@ class ActTests(_Hub):
         import write_project as wp  # noqa: PLC0415
         commit_value(self.project, wp.ref("de"), "b", "de", "Sichern", wp.owner(), run_id="owner-run")
         end_run("owner-run")
-        with self.assertRaises(tools.ToolError) as caught:
-            self.call("set_value", project="app", key="b", locale="de", value="Speichern")
-        self.assertIn("protected", caught.exception.problems)
+        code, done = self.carried(self.call("set_value", project="app", key="b", locale="de", value="Speichern"))
+        self.assertEqual((code, done["state"]), (1, "refused"), done)
+        self.assertIn("protected", " ".join(done["problems"]))
+        self.assertEqual(self.de()["b"], "Sichern")
+
+    def test_queued_change_checks_the_access_level_again(self):
+        """Lowered to ask after queuing (or a hand-made file): without a click the command writes nothing."""
+        before = self.de()
+        got = self.call("set_value", project="app", key="a", locale="de", value="{0} öffnen")
+        job = self.queued()
+        wh.set_access(self.root, "ask")
+        self.assertEqual(run_change(job), 1)
+        self.assertEqual(self.de(), before)
+        self.assertEqual(requests.status(self.root, got["request_id"])["state"], "refused")
+
+    def test_input_file_is_removed_once_its_job_ends(self):
+        """The helper keeps a queued job's file while the job is open and removes it when it has ended."""
+        from daemon import job_inputs, status as st  # noqa: PLC0415
+        self.call("set_value", project="app", key="a", locale="de", value="{0} öffnen")
+        job = self.queued()
+        entry = type("Entry", (), {"job": job, "state": st.TRANSLATING})()
+        self.assertEqual(job_inputs.sweep(self.root, [entry]), [])
+        entry.state = st.DONE
+        self.assertEqual(len(job_inputs.sweep(self.root, [entry])), 1)
+        self.assertFalse(list((self.root / job_inputs.FOLDER).glob("*.json")))
+
+    def test_variants_and_key_removal_run_as_queued_changes(self):
+        """The other two writing requests reach their own command through the job, and the agent reads the outcome."""
+        for name, args in (("make_variants", {}), ("remove_keys", {"keys": ["nope"]})):
+            code, done = self.carried(self.call(name, project="app", **args))
+            # A key that is not unused is refused by the removal itself; the variants run reports its exit code.
+            self.assertIn(done["state"], ("done", "refused"), done)
+            self.assertEqual(code, 0 if done["state"] == "done" else 1, done)
+            if name == "remove_keys":
+                self.assertEqual(done["state"], "refused", done)
+            else:
+                self.assertIn("exit_code", done["result"], done)
 
     def test_ask_makes_a_proposal(self):
         """ask: nothing is written; a pending proposal holds the value for the user to review."""

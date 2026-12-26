@@ -81,6 +81,8 @@ function partsTab(win: any) {
   let table: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cards: Record<string, any> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let chart: any = null;
   let cardBox: FakeElement, notesBox: FakeElement, saveBox: FakeElement;
   return {
     mount: (node: FakeElement) => {
@@ -102,6 +104,12 @@ function partsTab(win: any) {
         holder!.appendChild(notesBox);
       }
       table.update(s, s.confirm ? { ...s.confirm, anchor: s.confirmFor } : null);
+      // Progress over time, its own section now (Translate > Status draws it).
+      if (!chart) {
+        chart = P.progressSection("Progress over time");
+        holder!.appendChild(chart.node);
+      }
+      chart.update(s);
       saveBox.replaceChildren(P.saveBar(s, ctx));
       const seen: Record<string, boolean> = {};
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -450,7 +458,7 @@ describe("overview screen", () => {
   it("a disk-only language shows Change Languages alone, also while changes are not allowed", () => {
     const l = load();
     const base = state();
-    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, cleanPct: null,
+    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null,
       reasons: [], level: "attention" as const, listed: "disk_only" as const, review: null, bad: 0,
       menu: ["add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, busy: false, running: false, result: null };
     for (const approval of ["needed", "read_only", "ok_or_unknown"]) {

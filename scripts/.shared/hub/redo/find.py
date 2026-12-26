@@ -235,6 +235,8 @@ def attention(found: Iterable[Found], pending: Iterable, dismissed: set) -> list
         if not reasons:
             continue
         item = f.as_dict()
+        # The hard check ids, so the Review list can group held texts by what is wrong with them.
+        item.update({"findings": list(r.findings)})
         item.update({"reasons": reasons, "entry": entry.number if REASON_REDONE in reasons else None,
                      "old_value": entry.record.get("old_value") if REASON_REDONE in reasons else None})
         out.append(item)

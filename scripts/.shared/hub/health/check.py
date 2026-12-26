@@ -38,8 +38,11 @@ from hub.l10n import t
 from hub.memory import StoreReadError
 from hub.project_config import detect
 from hub.prompts import languages as _languages
-from hub.settings import paths
+from hub.settings import paths, registry
 from hub.validate import VALIDATOR_VERSION
+from hub.variants import coverage
+from hub.variants import generate as variant_rules
+from hub.variants import varieties
 from hub.write import baseline as _baseline
 
 from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, setupchecks, sourcelint, store
@@ -89,9 +92,21 @@ def _language_names(config) -> dict[str, str]:
         try:
             out[locale] = _languages.name(locale, override=config.language_name(locale))
         except _languages.UnknownLanguage:
-            # No name known: the tag itself is still an honest label.
-            out[locale] = locale
+            # The prompt table has no rows for the rule-made English tags (no model is asked for them), which
+            # showed raw codes; then the tag itself is still an honest label.
+            out[locale] = varieties.display_name(locale) or locale
     return out
+
+
+def _rules_blocked(found: project.Found, hub: Path) -> str | None:
+    """``read_only``, ``not_allowed`` or None: whether the rules may write this project's variant files."""
+    from hub.write import approval  # noqa: PLC0415 - the write layer, loaded on use
+
+    if approval.is_read_only(found.folder):
+        return "read_only"
+    entry = registry.find(registry.load(hub), found.name)
+    # The one write gate's own answer: an unregistered or unapproved project is not written.
+    return None if entry is not None and entry.migration_approved else "not_allowed"
 
 
 def _project_block(found: project.Found) -> dict:
@@ -386,7 +401,10 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             _add_english_unused(doc, found, progress)
         return Outcome(doc)
     config = found.config
-    cache_stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
+    # "rules-made" re-reads results kept from before rule-made files stopped counting as missing; the spelling
+    # rule file's hash does the same when the rules change.
+    cache_stamp = (f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
+                   f":rules-made-1:{variant_rules.rules_version()}")
     previous = store.load_files(hub, found.folder, cache_stamp) if incremental else {}
     names = _language_names(config)
     # The outdated record of the last check; None on the first one (no warnings can be told yet).
@@ -448,7 +466,10 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     rows, unused_count = document.fill(doc, judged, order=list(config.locales), names=names,
                                        baseline=known, where=scanned.where if scanned else {},
                                        unused=scanned.unused if scanned else None, incremental=incremental,
-                                       rows_locale=rows_locale)
+                                       rows_locale=rows_locale,
+                                       made_by={tag: coverage.made_by(config, tag) for tag in config.locales})
+    # Why the rules cannot write here (None when they can): the screens never start a run that would be refused.
+    doc["rules_blocked"] = _rules_blocked(found, hub)
     progress(STEP_SAVE, 0, 1, None, None)
     outcome = Outcome(doc)
     _add_removals(doc, hub, found, outcome.notes)
@@ -482,7 +503,8 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     # check and never cleared.
     try:
         store.save_last(hub, found.folder, at=stamp_time, counts=counts, fingerprint=mark,
-                        audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION)
+                        audit_file=doc["audit_file"], validator_version=VALIDATOR_VERSION,
+                        coverage=doc["coverage"])
         # The record the next check compares with: this check's translations and their anchors.
         outdated.save(hub, found.folder, outdated.collect(judged.pairs))
     except OSError as exc:

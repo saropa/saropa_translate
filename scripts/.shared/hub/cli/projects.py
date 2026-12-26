@@ -8,7 +8,8 @@ is never approved when it is registered, so nothing is written into it
 (``--hub-config`` is accepted and is now the only behavior; ``projconf save
 --apply`` writes the settings into an approved project). Registered projects start with
 ``migration_approved: false``, so nothing can write their catalogs until the
-owner approves (ruling D30). ``list`` prints the registry.
+owner approves (ruling D30). ``list`` prints the registry. ``status`` prints
+each project's saved count and newest files (``hub.health.status``).
 
 ``approve NAME [--yes]`` records the owner's approval; it replaces the hand
 edit of ``migration_approved`` in the registry. It refuses in an agent
@@ -54,6 +55,9 @@ def configure(parser) -> None:
     listing.add_argument("--json", action="store_true", help=t("projects.opt.json"))
     # D30: the owner's explicit approval of writes into one project. Never set
     # by anything else; a screen runs it only from a click on its confirm button.
+    # The Status screen: one row per project from the saved checks; reads only.
+    status = actions.add_parser("status", help=t("projects.status.help"))
+    status.add_argument("--json", action="store_true", help=t("projects.opt.json"))
     approve = actions.add_parser("approve", help=t("projects.approve.help"))
     approve.add_argument("name", metavar="NAME", help=t("projects.opt.registered"))
     approve.add_argument("--yes", action="store_true", help=t("projects.opt.yes"))
@@ -182,6 +186,27 @@ def _list(root, as_json: bool = False) -> int:
     return _common.OK
 
 
+def _status(root, as_json: bool) -> int:
+    """Each project's saved count and newest files (``projects-status.v1``); nothing is checked here."""
+    from hub.health import status  # noqa: PLC0415 - loaded only for this action
+
+    doc = status.document(root, registry.load(root))
+    if as_json:
+        _common.print_json(doc)
+        return _common.OK
+    if not doc["projects"]:
+        print(t("projects.list.empty"))
+    for row in doc["projects"]:
+        counted = row["coverage"]
+        # No saved count (or no text to translate) has no percent to print.
+        if counted is None or counted["pct"] is None:
+            print(t("projects.status.unchecked", name=row["name"]))
+        else:
+            print(t("projects.status.row", name=row["name"], pct=counted["pct"], left=counted["left"],
+                    warnings=counted["warnings"]))
+    return _common.OK
+
+
 def _report(result: register.AddResult) -> bool:
     """Print one folder's outcome; True when it is usable for an audit."""
     if result.status == register.REFUSED:
@@ -203,6 +228,8 @@ def run(args) -> int:
     try:
         if args.action == "list":
             return _list(root, args.json)
+        if args.action == "status":
+            return _status(root, args.json)
         # The owner's approval switch (D30); see _approval for its gates.
         if args.action in ("approve", "revoke"):
             return _approval(root, args, args.action == "approve")

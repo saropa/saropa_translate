@@ -13,7 +13,8 @@
  *   line; the inline confirmation bar; ONE group picker (every group with its count, empty ones too, and an
  *   (i) tip saying what the group on screen holds); the bulk buttons for ticked rows; the list grouped by
  *   language, every group a closed summary row with its own fix ("Redo 54 French Texts", "Approve 54 French
- *   Texts", plan 5.3); then two closed sections:
+ *   Texts", plan 5.3). In a group a check stopped, a language opens to one closed line per reason (what is
+ *   wrong, the count, Redo); texts show only inside an opened reason, a page at a time with Show More. Then two closed sections:
  *     "Filter the list" (the language picker and the list's filters), and
  *     "More tools" (steps by group, redo options, import and export, restore from backup, earlier redos;
  *     its header names what is inside and carries the worst mark of anything inside).
@@ -121,6 +122,8 @@
 
   // The chips whose texts a check stops: a group of them is fixed by a redo, never by approving it as is.
   const STOPPED_CHIPS = ["held_back", "stricter"];
+  // Rows one Show More adds; the extension sends the same page (reviewModel.GROUP_PAGE).
+  const GROUP_PAGE = 50;
 
   /** The tab, made once per mount. */
   function create() {
@@ -149,7 +152,8 @@
     // The earlier redos: the filters last sent, so a redraw does not ask again for the same read.
     let pastAsked = null;
     const contents = {};
-    const p = {};
+    // groupSlots: the run slot of each group line, kept by name for the mount.
+    const p = { groupSlots: {} };
     // The marks of the two read-only previews inside "More tools" ("problem", "attention" or null): the fold's
     // header shows the worst, so a failed read or a refused restore is never hidden by the closed fold.
     let restoreMark = null;
@@ -256,7 +260,8 @@
     /** Build every part of the tab, empty; update() fills them. */
     function build(node) {
       p.holder = el("div", { class: "kit-tab review-tab" });
-      p.top = el("div", { class: "review-top" });
+      // Anchored: Remove protection draws its outcome back here, and the headline inside is rebuilt.
+      p.top = el("div", { class: "review-top", dataset: { anchor: "review-top" } });
       // Whose texts: a picker with this project selected (never a typed field).
       p.scope = el("select", { class: "review-pick-select review-scope-select" }, [
         el("option", { value: "this", text: t("review.scope.this") }),
@@ -354,8 +359,6 @@
       p.bulk = el("div", { class: "review-bulk", role: "group", "aria-label": t("review.bulk.label") });
       // The primary sits here only for Approved and Locked, which are not a to-do (drawActions).
       p.actions = el("div", { class: "kit-actions review-actions" }, [p.primary, p.bulk]);
-      // One line saying what the group on screen holds, so "Locked" and the rest need no documentation.
-      p.hidden = el("p", { class: "kit-muted review-hidden", hidden: true });
       p.emptyText = el("p");
       p.emptyLink = kit.button({ label: "", kind: "secondary", busyOnClick: false, onClick: function () {
         const next = state && state.defaultChip;
@@ -396,7 +399,7 @@
           if (open) { restoreAsked = null; readPreview(true); pastAsked = null; askPast(false); }
         } });
       p.moreFold.node.hidden = true;
-      kit.append(p.body, [p.chipRow, p.narrow.node, p.stricterUnknown, p.actions, p.actionsSlot, p.hidden, p.list.node, p.moreFold.node]);
+      kit.append(p.body, [p.chipRow, p.narrow.node, p.stricterUnknown, p.actions, p.actionsSlot, p.list.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body]);
       node.appendChild(p.holder);
     }
@@ -1062,8 +1065,10 @@
      */
     function placeNotice() {
       const anchor = state.notice && state.notice.anchor ? state.notice.anchor : null;
-      const slot = anchor ? Array.prototype.slice.call(p.holder.querySelectorAll(".run-slot"))
-        .filter(function (node) { return node.dataset.anchor === anchor; })[0] : null;
+      const slots = Array.prototype.slice.call(p.holder.querySelectorAll(".run-slot"));
+      const find = function (name) { return slots.filter(function (node) { return node.dataset.anchor === name; })[0] || null; };
+      // A group that left the list (all its texts decided) hands its line to the slot above the list.
+      const slot = anchor ? find(anchor) || (anchor.indexOf("group:") === 0 ? find("actions") : null) : null;
       if (slot) {
         if (p.notice.parentNode !== slot) { slot.appendChild(p.notice); }
       } else if (p.notice.parentNode !== p.holder) {
@@ -1564,13 +1569,13 @@
     /** One row's content: flag, made by, English, the translation (old and new when redone), the ID. */
     function rowContent(row) {
       const holder = el("div", { class: "review-row" });
-      const head = el("div", { class: "review-row-head" }, [
-        // The group header already names the language; the flag keeps the name for screen readers.
-        kit.flag(row.locale, { label: languageName(row.locale) }),
-        // When every row of the group has the same maker, the group header says it once instead.
-        // No maker known: no line at all (plan 4.5, UI plan 9.9).
-        madeShared[row.id] || !madeByText(row.madeBy) ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })
-      ]);
+      // The key opens its translation file (with Copy Path beside it); without a file it is plain text.
+      const key = row.file ? kit.button({ copyPath: true, label: row.key, icon: "go-to-file", kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.openRef(row.file); } }) : el("span", { class: "review-id", text: row.key });
+      // When every row of the group has the same maker, the group header says it once instead.
+      // No maker known: nothing at all (plan 4.5, UI plan 9.9).
+      const meta = el("div", { class: "review-row-meta" }, [key,
+        madeShared[row.id] || !madeByText(row.madeBy) ? null : el("span", { class: "review-made", text: madeByText(row.madeBy) })]);
       const english = el("p", { class: "review-english" }, [el("span", { class: "review-tag", text: t("review.row.english") }),
         el("span", { class: "review-text", dir: "auto", text: row.english })]);
       let texts;
@@ -1592,7 +1597,7 @@
       const note = (state.notes || {})[row.id] || null;
       if (note && glossing && glossing.id === row.id && glossing.sent) { glossing = null; }
       const bar = glossing && glossing.id === row.id ? glossaryBar(row) : null;
-      kit.append(holder, [head, english, texts, el("p", { class: "review-id", text: row.key }),
+      kit.append(holder, [english, texts, meta,
         editing && editing.id === row.id ? null : rowActions(row, holder), bar,
         note ? kit.statusFrame(el("p", { class: "review-note", role: "status" }, [kit.icon("pass", { tone: "ok" }), el("span", { text: note }),
           // The change waits in the tool's copy until saved. This button only opens the screen that saves, so its
@@ -1621,87 +1626,116 @@
       return node;
     }
 
+    /** The run slot name of one group's line; review.ts groupAnchor builds the same string. */
+    function groupAnchor(locale, project, reason) {
+      return "group:" + JSON.stringify([locale, project, reason]);
+    }
+
+    /** The kept run slot of one group's line, made once, so a run bar in it survives redraws. */
+    function groupSlot(anchor) {
+      p.groupSlots[anchor] = p.groupSlots[anchor] || kit.runSlot(anchor);
+      return p.groupSlots[anchor];
+    }
+
     /**
-     * A language group's own fix on its summary row (plan 4.5, 5.3), or null when the group needs none:
-     * texts a check stopped are redone ("Redo 54 French Texts"; "Mark ... for Redo" where no model runs
-     * from this view); redone texts are kept; the other waiting groups are approved as they are, which is
-     * the clear Approve the tab lacked. Approved and Locked are looking back, not a to-do: no fix. While
+     * A language group's own fix on its summary row (plan 4.5, 5.3), or one reason's inside it, or null when the
+     * group needs none: texts a check stopped are redone ("Redo 54 French Texts"; "Mark ... for Redo" where no
+     * model runs from this view); redone texts are kept; the other waiting groups are approved as they are, which
+     * is the clear Approve the tab lacked. Approved and Locked are looking back, not a to-do: no fix. While
      * writes to the project are not allowed, the headline's Allow Changes is the fix, so groups offer none.
+     * The op names the group, not ids, so it covers the texts not sent to the screen yet. No Keep All: keeping a
+     * held text has no undo in the tool, so only the single-row Keep is offered.
      */
-    function groupFix(rows, locale) {
+    function groupFix(n, locale, project, reason) {
       // A read-only project keeps one group fix, Keep New: it writes only the tool's journal.
       const blocked = state.approved === false && !every() && !(readOnly() && chip === "redone");
       if (ACTION_CHIPS.indexOf(chip) < 0 || blocked) {
         return null;
       }
-      const ids = rows.map(function (r) { return r.id; });
-      const n = ids.length;
       const params = { language: languageName(locale) };
-      // "group": the run bar and question answer above the list (review.ts anchor), not in a closed row.
-      const from = { from: "group" };
+      // "group": the run bar, question and notice answer on the group's own line (review.ts anchor).
+      const send = function (op, extra) {
+        return function () {
+          act(op, [], Object.assign({ from: "group", locale: locale, project: project, reason: reason }, extra));
+        };
+      };
       if (STOPPED_CHIPS.indexOf(chip) >= 0) {
         // Over every project, or without the translation feature, a redo only marks the texts.
         const runs = state.translation && !every();
-        return { label: tp(runs ? "review.group.redo" : "review.group.queue", n, params),
-          onClick: function () { act("redo", ids, Object.assign({}, from, redoExtra())); } };
+        // Inside a language the line above already names it, so a reason's button is just "Redo 5 Texts".
+        const label = reason ? tp(runs ? "review.primary.redo" : "review.primary.queue", n)
+          : tp(runs ? "review.group.redo" : "review.group.queue", n, params);
+        // Fix: a blue button on every reason line would be a column of primaries; the reason's is the plain kind.
+        return { label: label, kind: reason ? "secondary" : null, onClick: send("redo", redoExtra()) };
       }
       if (chip === "redone") {
-        return { label: tp("review.group.keep_new", n, params), onClick: function () { act("keepNew", ids, from); } };
+        return { label: tp("review.group.keep_new", n, params), onClick: send("keepNew") };
       }
-      return { label: tp("review.group.approve", n, params), onClick: function () { act("approve", ids, from); } };
+      return { label: tp("review.group.approve", n, params), onClick: send("approve") };
     }
 
-    /** The list of the chip on screen, grouped by language (a group's box ticks the whole language). */
+    /** Show More for the rows of a group the extension has not sent, or null when all are on screen. */
+    function moreOf(total, shown, locale, project, reason) {
+      const left = total - shown;
+      if (left <= 0) { return null; }
+      return { label: tp("review.list.more", Math.min(left, GROUP_PAGE)),
+        onClick: function () { ctx.op("more", { chip: chip, locale: locale, project: project, reason: reason }); } };
+    }
+
+    /**
+     * The list of the chip on screen: one closed line per language (name, count, its fix). A language of a chip
+     * a check stops opens to one closed line per reason; its texts show only inside an opened reason.
+     */
     function drawList(chipChanged) {
       const rows = chipRows();
-      const byLang = {};
-      const order = [];
       const busy = state.busy || [];
       const errors = state.errors || {};
-      const locales = {};
-      const projects = {};
+      // Over every project a group is one project's language, so two projects never mix.
+      const groupKey = function (locale, project) { return project ? locale + "|" + project : locale; };
+      const byLang = {};
       // The maker of each group's rows: one shared text is shown once on the group, not on every row.
       const makers = {};
-      const groupKey = function (row) { return row.project ? row.locale + "|" + row.project : row.locale; };
       rows.forEach(function (row) {
-        const k = groupKey(row);
+        const k = groupKey(row.locale, row.project);
         const text = madeByText(row.madeBy);
         makers[k] = makers[k] === undefined || makers[k] === text ? text : null;
+        (byLang[k] = byLang[k] || []).push(row);
       });
-      // Fix (code review): the group sizes were counted by a scan of every row per row (rows squared) on each state;
-      // they are counted once here.
-      const sizes = {};
-      rows.forEach(function (row) { sizes[groupKey(row)] = (sizes[groupKey(row)] || 0) + 1; });
       madeShared = {};
       rows.forEach(function (row) {
+        const k = groupKey(row.locale, row.project);
         // A single row has nothing to share with, so it keeps its own line.
-        const same = sizes[groupKey(row)] > 1;
-        if (same && makers[groupKey(row)]) { madeShared[row.id] = true; }
+        if (byLang[k].length > 1 && makers[k]) { madeShared[row.id] = true; }
       });
-      rows.forEach(function (row) {
-        // Over every project a group is one project's language, so two projects never mix.
-        const key = row.project ? row.locale + "|" + row.project : row.locale;
-        locales[key] = row.locale;
-        projects[key] = row.project || null;
-        if (!byLang[key]) {
-          byLang[key] = [];
-          order.push(key);
-        }
-        // No level or word on the row (plan 5.4, 5.7): the chip on screen already names what the rows
-        // are, and the headline carries the level once.
-        byLang[key].push({ id: row.id, label: row.english, content: contentOf(row), level: null,
-          busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null });
-      });
-      order.sort(function (a, b) {
-        return languageName(locales[a]).localeCompare(languageName(locales[b]), lang()) || a.localeCompare(b);
+      /** One row for the kit list; its content is built only when its group is open. */
+      const item = function (row) {
+        // No level or word on the row (plan 5.4, 5.7): the group lines already say what the rows are.
+        return { id: row.id, label: row.english, content: function () { return contentOf(row); }, level: null,
+          busy: busy.indexOf(row.id) >= 0, error: errors[row.id] || null };
+      };
+      // Counted by the extension over every row, so a line says the true number even before Show More.
+      const counted = ((state.groups || {})[chip] || []).slice().sort(function (a, b) {
+        return languageName(a.locale).localeCompare(languageName(b.locale), lang()) || a.project.localeCompare(b.project);
       });
       // Every group is a closed summary row (plan 5.3): name, count with its unit, and its own fix. No
       // tone, so no red edge, name or pill (plan 4.5); the headline is the one marker.
-      p.list.update(order.map(function (code) {
-        const made = makers[code] && byLang[code].length > 1 ? makers[code] : null;
-        const n = byLang[code].length;
-        return { id: code, title: languageName(locales[code]), detail: (projects[code] || locales[code]) + (made ? " · " + made : ""), tone: null,
-          count: n, countLabel: tp("review.group.count", n), fix: groupFix(byLang[code], locales[code]), rows: byLang[code] };
+      p.list.update(counted.map(function (g) {
+        const k = groupKey(g.locale, g.project);
+        const mine = byLang[k] || [];
+        const made = mine.length > 1 ? makers[k] : null;
+        const sections = g.reasons.map(function (reason) {
+          const own = mine.filter(function (r) { return (r.why || {})[chip] === reason.code; });
+          return { id: chip + "/" + k + "/" + reason.code, title: t("review.reason." + reason.code), lazy: true, tone: null,
+            count: reason.count, countLabel: tp("review.group.count", reason.count),
+            fix: groupFix(reason.count, g.locale, g.project, reason.code),
+            slot: groupSlot(groupAnchor(g.locale, g.project, reason.code)),
+            more: moreOf(reason.count, own.length, g.locale, g.project, reason.code), rows: own.map(item) };
+        });
+        return { id: k, title: languageName(g.locale), detail: (g.project || g.locale) + (made ? " · " + made : ""), tone: null,
+          count: g.count, countLabel: tp("review.group.count", g.count), fix: groupFix(g.count, g.locale, g.project, ""),
+          slot: groupSlot(groupAnchor(g.locale, g.project, "")), lazy: true, sections: sections,
+          more: sections.length ? null : moreOf(g.count, mine.length, g.locale, g.project, ""),
+          rows: sections.length ? [] : mine.map(item) };
       }));
       // A new chip starts with nothing ticked: a selection of another chip's rows must not carry over.
       if (chipChanged) {
@@ -1713,9 +1747,6 @@
       if (next) {
         p.emptyLink.querySelectorAll(".btn-label")[0].textContent = t("review.empty.go", { chip: t("review.chip." + next) });
       }
-      const left = state.hidden && state.hidden[chip];
-      p.hidden.hidden = !left;
-      p.hidden.textContent = left ? tp("review.list.hidden", left) : "";
       drawChips();
     }
 
@@ -1781,6 +1812,8 @@
       p.stepsKey = null;
       // The new page's Language picker starts with no options, so its offer must be drawn again.
       p.languageKey = null;
+      // Group slots belong to the old page's list.
+      p.groupSlots = {};
       question = null;
       askedByPrimary = false;
       // Row nodes and "already asked" marks belong to the old page and its old reads.

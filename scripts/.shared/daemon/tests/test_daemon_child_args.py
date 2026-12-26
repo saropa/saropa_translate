@@ -36,6 +36,8 @@ SAMPLES: dict[str, list[str]] = {
     schema.KIND_REMOVE_MODEL: ["engines", "remove", "qwen3.5:9b"],
     schema.KIND_INSTALL_ENGINE: ["llamacpp", "install"],
     schema.KIND_AFTER_RUN: ["after_run", "demo", "run-auto"],
+    schema.KIND_CHANGE: ["levels", "approve", "demo", "--select", "rows.json"],
+    schema.KIND_ADAPT: ["variants", "demo", "--adapt"],
 }
 # Further commands that share a kind with a sample above, so each command of a kind is parsed too.
 MORE_SAMPLES: tuple[tuple[str, list[str]], ...] = (
@@ -119,6 +121,13 @@ class ChildArgsParse(unittest.TestCase):
                        "consent": {"by": schema.CONSENT_CLICK}}
                 has = runner.I_SAID_RUN_IT in runner.child_args(job, None)
                 self.assertEqual(has, kind in (schema.KIND_COMPARE, schema.KIND_SPEED_TEST))
+
+    def test_a_file_change_never_gets_the_model_go_ahead(self) -> None:
+        """A clicked file change runs no model, so its child has no owner go-ahead; an adapt (a model job) does."""
+        for kind, expected in ((schema.KIND_CHANGE, False), (schema.KIND_ADAPT, True)):
+            job = {"schema": schema.SCHEMA_V2, "kind": kind, "consent": {"by": schema.CONSENT_CLICK},
+                   "command": {"script": "translate", "args": SAMPLES[kind]}}
+            self.assertEqual(runner.OWNER_GO_ENV in runner.job_env(job, {}), expected, kind)
 
     def test_no_go_no_flag(self) -> None:
         """A bench job without a click or terminal go-ahead never gets the flag (the gate stays intact)."""

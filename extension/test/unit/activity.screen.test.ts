@@ -88,7 +88,37 @@ describe("activity: the lists", () => {
     assert.deepEqual(v.finished.map((i) => [i.id, i.verdict]), [["job:d", "Ollama is not running"]]);
     // A window translation offers Pause, Pause After This Language (two languages left), Stop and its log.
     assert.deepEqual(v.now[0].actions, ["pause", "pauseAfter", "stop", "openLog"]);
-    assert.deepEqual(v.waiting[0].actions, ["runNext", "up", "down", "pause", "cancel"]);
+    // The first queued job is already next: no Run Next, no Move Up, and no Pause on a job that is not running.
+    assert.deepEqual(v.waiting[0].actions, ["down", "remove"]);
+    assert.deepEqual(v.waiting[1].actions, ["runNext", "up", "down", "remove"]);
+    assert.deepEqual(v.waiting[2].actions, ["resume", "up", "remove"]);
+  });
+
+  // Owner report: a single idle job said "Waits for your go-ahead", offered Pause and had no go button.
+  it("offers a waiting idle job Run Now with no move buttons, and words the helper's own reason", () => {
+    const v = rig({ jobs: [job({ kind: "strings", window: "idle", consent: null, reason_text: "the PC is in use" })] }).view();
+    assert.deepEqual(v.waiting[0].actions, ["runNow", "remove"]);
+    assert.deepEqual([v.waiting[0].why, v.waiting[0].reason], ["reason", "The PC is in use."]);
+    assert.equal(v.waiting[0].startedBy, "unknown");
+    const ran = rig({ jobs: [job({ kind: "strings", window: "idle", run_now: true, consent: { by: "schedule", at: "x" } })] }).view();
+    assert.deepEqual(ran.waiting[0].actions, ["remove"]);
+    assert.equal(ran.waiting[0].startedBy, "background");
+  });
+
+  it("offers no way to start a job behind a held line or without a go-ahead", () => {
+    const v = rig({ jobs: [job({ job_id: "h", state: "paused", reason: "helper_closed", position: 0 }),
+      job({ job_id: "a", position: 1 }), job({ job_id: "n", position: 2, consent: null })] }).view();
+    assert.deepEqual(v.waiting.map((i) => i.why), ["held", "line_held", "consent"]);
+    for (const row of v.waiting.slice(1)) {
+      assert.ok(!row.actions.includes("runNext") && !row.actions.includes("runNow"), row.id);
+    }
+  });
+
+  it("answers a row's refused button in that row, and a row that left in the list", () => {
+    const r = rig({ jobs: [job({ job_id: "a" })] });
+    assert.equal(controller.anchor!("job", { id: "job:a", control: "remove" }, r.ctx), "row:job:a");
+    assert.equal(controller.anchor!("job", { id: "job:zz" }, r.ctx), "jobs");
+    assert.equal(controller.anchor!("resumeLine", null, r.ctx), "jobs");
   });
 
   // A queued row names the project that runs now and how many jobs are ahead (the run bar's count, jobBehind.ts).
@@ -135,10 +165,11 @@ describe("activity: the lists", () => {
   });
 
   it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
-    const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 }),
-      job({ job_id: "c", state: "paused", reason: "helper_closed", position: 2 })] }).view();
-    assert.deepEqual(v.waiting.map((i) => i.why), ["consent", "background", "held"]);
-    assert.equal(v.helper.held, true);
+    const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 })] }).view();
+    assert.deepEqual(v.waiting.map((i) => i.why), ["consent", "background"]);
+    const held = rig({ jobs: [job({ job_id: "c", state: "paused", reason: "helper_closed" })] }).view();
+    assert.equal(held.waiting[0].why, "held");
+    assert.equal(held.helper.held, true);
   });
 
   it("folds finished rows after the first five and counts the rest", () => {
@@ -195,10 +226,10 @@ describe("activity: controls", () => {
       job({ job_id: "c", state: "running", position: 0 })] });
     await r.op("job", { id: "job:b", control: "up" });
     await r.op("job", { id: "job:a", control: "down" });
-    await r.op("job", { id: "job:a", control: "runNext" });
+    await r.op("job", { id: "job:b", control: "runNext" });
     await r.op("job", { id: "job:c", control: "pauseAfter" });
     await r.op("job", { id: "job:c", control: "cancel" });
-    assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "a", undefined],
+    assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "b", undefined],
       ["jobs.pause", "c", { after_language: true }], ["jobs.cancel", "c", undefined]]);
     // A control the row does not offer, an unknown row and a path are refused.
     for (const args of [{ id: "job:a", control: "pauseAfter" }, { id: "job:zz", control: "cancel" }, { id: "../x", control: "cancel" }, null]) {
@@ -389,7 +420,8 @@ describe("activity: the screen", () => {
     const text = s.root.textContent;
     assert.ok(text.includes("Translating German"));
     assert.ok(text.includes("Started by you"));
-    assert.ok(text.includes("Waits for your go-ahead."));
+    assert.ok(text.includes("Not started: it has no go-ahead"));
+    assert.ok(text.includes("Added by you") === false && text.includes("Started in the background") === false);
     assert.ok(text.includes("Measuring speed..."));
     assert.ok(text.includes("Nothing has finished today."));
     s.button("Stop")!.click();
@@ -399,9 +431,13 @@ describe("activity: the screen", () => {
   });
 
   it("sends a helper row's control by row id, never a job command", () => {
-    const s = screen(viewOf({ jobs: [job({ job_id: "a" })] }));
-    s.button("Run Next")!.click();
-    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNext" } });
+    const s = screen(viewOf({ jobs: [job({ job_id: "a", window: "idle" })] }));
+    assert.ok(s.root.textContent.includes("Added by you"));
+    assert.equal(s.button("Pause"), undefined);
+    s.button("Run Now")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNow" } });
+    s.button("Remove")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "remove" } });
   });
 
   it("changes a row's numbers in place: the same node and the same buttons stay", () => {
@@ -422,7 +458,7 @@ describe("activity: the screen", () => {
     (fold as unknown as { open: boolean }).open = true;
     fold.dispatch("toggle");
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "processes", args: null });
-    s.update({ ...viewOf({}), others: { rows: [{ id: "pid:9", label: "Translating", project: "contacts", detail: "Process 9", model: true }], reading: false } });
+    s.update({ ...viewOf({}), others: { rows: [{ id: "pid:9", label: "Translating", project: "contacts", detail: "Process 9", model: true, logRef: null }], reading: false } });
     assert.ok(s.root.textContent.includes("contacts"));
   });
 
@@ -442,6 +478,66 @@ describe("activity: the screen", () => {
     const before = s.posted.length;
     s.win.advance(2000);
     assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "activity", op: "tail", args: null }]);
+  });
+});
+
+describe("activity: logs and settings files", () => {
+  /** A context that knows where its data folder is, recording what was shown and copied. */
+  function places() {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-activity-data-"));
+    made.push(data);
+    const r = rig({ logFolders: [path.join(data, "reports")] });
+    const shown: string[] = [];
+    const copied: string[] = [];
+    Object.assign(r.ctx, { logPlaces: () => ({ data, legacy: [] }),
+      revealFolder: async (folder: string) => { shown.push(folder); return true; },
+      copyText: async (text: string) => { copied.push(text); return true; } });
+    return { ...r, data, shown, copied };
+  }
+
+  it("lists every location with nothing running, and says which are not made yet", () => {
+    const p = places();
+    fs.writeFileSync(path.join(p.data, "registry.json"), "{}", "utf8");
+    const rows = p.view().files.rows;
+    assert.deepEqual(rows.map((r) => r.what), ["newest_log", "error_log", "logs_all", "helper_logs", "registry", "shared_settings"]);
+    const registry = rows.find((r) => r.what === "registry")!;
+    assert.equal(registry.path, path.join(p.data, "registry.json"));
+    assert.equal(registry.ref, "ref:registry.json");
+    assert.equal(rows.find((r) => r.what === "shared_settings")!.exists, false);
+    assert.equal(rows.find((r) => r.what === "newest_log")!.path, null);
+  });
+
+  it("shows the nearest existing folder for a file not made yet, and copies the file's own path", async () => {
+    const p = places();
+    await p.op("fileReveal", { id: "shared_settings" });
+    assert.deepEqual(p.shown, [p.data]);
+    await p.op("fileCopy", { id: "shared_settings" });
+    assert.deepEqual(p.copied, [path.join(p.data, "settings", "shared.json")]);
+    assert.equal(p.view().files.note, "copied");
+    await p.op("fileReveal", { id: "nope" });
+    assert.equal(p.view().files.note, "folder_failed");
+  });
+
+  it("draws each path as a button under a plain label, and sends no path from the screen", () => {
+    const p = places();
+    const s = screen(p.view());
+    assert.ok(s.root.textContent.includes("Project list (all projects)"));
+    assert.ok(s.root.textContent.includes("Not made yet."));
+    s.button(path.join(p.data, "registry.yaml"))!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "fileReveal", args: { id: "registry" } });
+  });
+
+  it("offers a listed process the log it is writing", async () => {
+    const p = places();
+    const day = path.join(p.data, "reports", "20261213");
+    fs.mkdirSync(day, { recursive: true });
+    // This test's own process id, so the log reads as still being written.
+    fs.writeFileSync(path.join(day, "20261213_090000_helper.log"),
+      `# saropa-translate log\nwhat: Background helper\npid: ${process.pid}\nstarted: 2026-12-13T09:00:00Z\n--- output ---\n`, "utf8");
+    Object.assign(p.ctx, { processes: async () => [{ pid: process.pid, ppid: 0, name: "python.exe", start: "2026-12-13T08:59:59Z",
+      cmd: "python translate.py daemon serve" }] });
+    await p.op("processes", null);
+    assert.equal(p.view().others!.rows[0].logRef, "ref:20261213_090000_helper.log");
   });
 });
 

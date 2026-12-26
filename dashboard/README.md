@@ -62,11 +62,11 @@ Actions the live pages send (answered by the daemon or the extension, never by a
 | `kind` | Fields | Answer |
 |---|---|---|
 | `levels.preview` | `action`, `filters` (C12 scopes, or `selection`) | `hub.report.levels.preview` result |
-| `levels.apply` | `action`, `filters`, `reason` | `{affected, refused, jobs}` (WS09 writes; `queue` also queues daemon jobs) |
+| `levels.apply` | `action`, `filters`, `reason` | `{queued, affected, refused, jobs}` (one `change` job per project writes through WS09; `queue` also queues translation jobs) |
 | `settings.change` | `request` (a C15 change request) | `hub.settings.apply_change` result as `{status, problems}` |
 | `keys.set`, `keys.delete` | `engine`, `value` (set only) | C13 `set_key` / `delete_key`; the value is never echoed |
 | `setup.apply` | `item_id`, `confirmed_by: "click"` | C16 `apply` result |
-| `keyscan.preview_remove`, `keyscan.remove` | `project`, `keys` | preview `{lines}`; removal `{removed, refused, source_edits, text}` through C6 (WS23) |
+| `keyscan.preview_remove`, `keyscan.remove` | `project`, `keys` | preview `{lines}`; removal `{queued, jobs, source_edits, text}`, a `change` job that writes through C6 (WS23) |
 | `proposals.list`, `proposals.approve`, `proposals.reject` | `request_id` (approve and reject) | agent proposals (WS25, access level `ask`): `{proposals}`; a decision answers the result record (`state` `queued` with `job_id`, `done`, `refused` or `rejected`) |
 
 Daemon routes (WS11 `scripts/.shared/daemon/api.py`, served by `server.py`): `GET /api/view/<name>?<params>`,

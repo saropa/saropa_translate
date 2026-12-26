@@ -37,6 +37,7 @@ export function checkName(kind: CheckKind, t: Translate): string {
     readiness: t("Translation readiness"),
     brands: t("Brand words"),
     handover: t("Texts for an AI tool"),
+    status: t("Status of every project"),
   };
   return names[kind];
 }
@@ -112,6 +113,7 @@ export const CHECK_TAB: Readonly<Record<CheckKind, TabId>> = {
   brands: "languages",
   // The texts that need an AI coding tool are Problems' Brief for AI Tool card.
   handover: "problems",
+  status: "status",
 };
 
 /** What the scheduler is asked about running checks. */

@@ -51,6 +51,7 @@
   "keyscan.remove.canceled": "Not confirmed. Nothing was changed.",
   "keyscan.remove.not_interactive": "Refused: removal needs a typed confirmation at an interactive terminal. Use --preview to see the change.",
   "keyscan.remove.changeset": "This project's migration is not approved, so nothing was written. Change set for its bug report:",
+  "keyscan.remove.queued_label": "Remove {count} unused texts from {project}",
   "keyscan.remove.done": "Removed {count} translated values through the write path.",
   "keyscan.remove.refused.not_unused": "Refused: these keys are not reported unused by the scan: {keys}",
   "keyscan.remove.refused.not_in_catalog": "Refused: these keys are not in the catalog: {keys}",

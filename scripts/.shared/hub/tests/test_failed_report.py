@@ -264,5 +264,30 @@ class SaveTests(_Base):
         self.assertEqual(code, 2)
 
 
+class LeftTests(_Base):
+    """``--left``: the two pages Finish hands over."""
+
+    def test_left_lists_missing_texts_and_writes_both_pages_outside_the_project(self):
+        """Every text left is listed, the plain missing one too; the pages are saved under the hub folder."""
+        before = tree(self.project)
+        res = self.result("--left")
+        self.assertEqual(tree(self.project), before)
+        self.assertEqual((res["schema"], res["items"], res["languages"]), ("finish-left.v1", 3, 2))
+        self.assertTrue(res["ai"].startswith(str(self.hub)))
+        person = Path(res["report"]).read_text(encoding="utf-8")
+        self.assertIn("(de): 2", person)
+        self.assertIn("Not translated yet.", person)
+        self.assertIn('"key": "banner"', Path(res["ai"]).read_text(encoding="utf-8"))
+
+    def test_nothing_left_removes_the_old_pages(self):
+        """Once nothing is left, an earlier page no longer hands over done texts."""
+        first = self.result("--left")
+        write_json(self.project / "lib" / "l10n" / "app_de.arb", {**GERMAN, "hello": "Hallo {name}", "banner": "Neues Banner"})
+        write_json(self.project / "lib" / "l10n" / "app_fr.arb", {**FRENCH, "items": "{count, plural, one{# élément} other{# éléments}}"})
+        res = self.result("--left")
+        self.assertEqual((res["items"], res["ai"], res["report"]), (0, None, None))
+        self.assertFalse(Path(first["ai"]).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

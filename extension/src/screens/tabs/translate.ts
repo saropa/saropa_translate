@@ -69,6 +69,7 @@ import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
 import { atSection, pinLog } from "../../pathLinks";
+import { readRulesAuto, rulesAutoKey } from "../../services/rulesAuto";
 import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 
 /** Preview rows shown in all. */
@@ -1151,6 +1152,8 @@ export function stricterCount(ctx: TabContext): number {
 
 /** The whole view model. */
 export function translateState(ctx: TabContext): TranslateState {
+  // Before the state is built, so the regional card's Undo line is in this draw.
+  offerRulesUndo(ctx);
   const check = ctx.check<TranslateFacts>("flutter");
   const facts = dataOf(check);
   const rows = languageRows(ctx);
@@ -1264,6 +1267,15 @@ function offerRunUndo(ctx: TabContext): void {
     done: ctx.t("Undone: the translations are back as they were before this run."),
     // The counts and the Review list change with the restored texts.
     recheck: ["flutter", "review"] });
+}
+
+/** Offer Undo of the newest rules run the tool started by itself (services/rulesAuto.ts), once per run. */
+function offerRulesUndo(ctx: TabContext): void {
+  const undo = ctx.project ? readRulesAuto(ctx.kept?.get(rulesAutoKey(ctx.project.folder)))?.undo : undefined;
+  if (undo && ctx.memory.rulesUndoFor !== undo.run) {
+    ctx.memory.rulesUndoFor = undo.run;
+    offerRegionalUndo(ctx, undo.project, undo.run, undo.locales);
+  }
 }
 
 /** W7: the panel's per-language progress, ended line, Undo This Run and the helper's jobs. */
@@ -2503,6 +2515,12 @@ async function startRun(ctx: TabContext, data: Exclude<ConfirmData, { kind: "app
   // tool's one JSON layout; said on the first formatted language's row with the pass's one Undo. Nothing formatted, no line.
   placeFormatted(ctx, formattedFromCauses(outcome.causes), dataOf(ctx.check<TranslateFacts>("flutter"))?.project
     || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx));
+  // The tool wrote the rule-made variants after the run (cause rules_written): the regional card offers its Undo.
+  const rules = (outcome.causes || []).find((c) => c.code === "rules_written");
+  if (rules && typeof rules.facts.run === "string") {
+    offerRegionalUndo(ctx, dataOf(ctx.check<TranslateFacts>("flutter"))?.project
+      || projectArg(dataOf(ctx.check<ProjectCheck>("project")), ctx), rules.facts.run, "all");
+  }
   if (data.kind === "translate") {
     // Fix: a refused start (another run is under way) left its languages marked "in this run";
     // the marks go back to what the run under way had.
@@ -2604,7 +2622,6 @@ export const controller: TabController = {
   // The review check says whether the project may be written at all. projconf names the found text list
   // place and the translation file patterns; settings carries the registry entry (background runs, read-only
   // here); git counts the changed translation files the last-run card offers to review on Finish (item 14).
-  // W9: history carries Progress over time for the language table (Overview's chart, moved here).
   // holding: texts a stopped run left unsaved, with the card that saves them.
   checks: ["prereq", "project", "engines", "flutter", "review", "projconf", "settings", "pc", "git", "history", "holding", "readiness"],
   // The waiting-text count in the headline comes from the flutter check, and the header is the only place its
@@ -2646,7 +2663,6 @@ export const controller: TabController = {
     { fn: "engines.pull", label: "Download Model", gate: "download" },
     // W9: Overview's language table and Progress over time, and a row's Export of that one language's report.
     { fn: "health", label: "Language table", gate: "auto" },
-    { fn: "status.progress", label: "Progress over time", gate: "auto" },
     { fn: "report", label: "Export", gate: "write" },
     // Moved off this tab (UI plan 4.4, items 6a, 6b and 35): the background helper (daemon.serve) to Setup >
     // Settings, the project choices (projconf.change, settings.set) to Setup > Languages, and the background-run

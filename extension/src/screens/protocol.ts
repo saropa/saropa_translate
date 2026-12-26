@@ -26,7 +26,7 @@ import { StatusLevel } from "./status";
 // "logs" (owner request: failed work must leave something to inspect) is the last Check tab: every dated run log.
 // "activity" (plans/history/2026.12/2026.12.13/activity_page_and_queue.md section 3): the one view of what runs, waits and finished today, a
 // Translate tab right after the home, also reached from the top of the sidebar and the status bar.
-export const TAB_IDS = ["engines", "languages", "after", "settings", "helper", "projectSettings", "projects", "benchmark", "translate", "activity", "review", "finish", "problems",
+export const TAB_IDS = ["engines", "languages", "after", "settings", "helper", "projectSettings", "projects", "benchmark", "status", "translate", "activity", "review", "finish", "problems",
   "issues", "reports", "logs", "website", "translators"] as const;
 // W11: "helper" (Background Helper) and "projectSettings" (Project Settings) are new tabs; "settings" is PC Settings now.
 // The old ids stay, so links and saved state keep working.
@@ -79,7 +79,8 @@ export const SECTION_TABS: Readonly<Record<SectionId, readonly TabId[]>> = {
   // run changed. The id stays "finish": links and saved state name it.
   // Activity follows the home: the run the home starts is followed there (Activity plan section 3).
   // Website (a website project's page texts, pages and publish gate) follows Commit: it works on the written translations.
-  run: ["translate", "activity", "review", "finish", "website"],
+  // Status is first: every project's status, percent and links (plans/overview_status_and_finish.md section 1).
+  run: ["status", "translate", "activity", "review", "finish", "website"],
   // W9: Overview left this screen; its language table is the Translate home's. Logs follows Reports: the run logs
   // read in place (owner: "those logs should be surfaced in the web views").
   // For Translators is last: the manual tools that need someone who reads the language, opened only by a click (no badge).
@@ -372,6 +373,8 @@ export interface Frame {
    * (Scheduler.deferred). First-check cards then say "Will check when this window is in front" as neutral info.
    */
   waitingForFocus?: boolean;
+  /** Additive: "85% done, 132,383 left" from the last project check, on Translate and Check screens. */
+  coverage?: string;
   /**
    * Additive: the person stopped a check this tab shows and it has not run again. The header says which one was
    * stopped and when, and offers Check Again (the same as Refresh). Neutral info, not an error. Absent otherwise.
