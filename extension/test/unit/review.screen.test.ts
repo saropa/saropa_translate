@@ -606,7 +606,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
   it("a read-only project says it is never changed and draws no Allow Changes anywhere", () => {
     const s = load();
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
-      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+      approval: { approved: false, name: "my_app", protected: true } }) };
     s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false,
       refused: "protected", error: null, items: [{ id: "i1", key: "k", locale: "de", status: "ready", current: "x", before: "y" }] } });
     assert.equal(s.screen.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes").length, 0);
@@ -623,10 +623,58 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     assert.ok(buttons(s.screen, "Keep").length > 0);
   });
 
+  /** The fixtures of a read-only project: not approved, and the tool says it never writes it. */
+  const READ_ONLY = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
+    approval: { approved: false, name: "my_app", protected: true },
+    // One text whose English changed and is not marked yet, so "mark changed" would be offered on a writable project.
+    levels: (() => { const levels = m.parseLevels(fixture("levels-list.ok.json"))!;
+      return { ...levels, strings: levels.strings.map((s, i) => i ? s : { ...s, sourceChanged: true, level: "translated" }) }; })() }) };
+
+  it("on a read-only project ticked rows offer only Keep, and no step list or mark-changed button shows", () => {
+    // The writable twin first: it shows that the list and the button being absent is the read-only rule at work.
+    const writable = load();
+    writable.tab({ ...(viewOf(READ_ONLY) as Record<string, unknown>), readOnly: false, approved: true });
+    /** The "mark changed" button, found by its words whether it is hidden or not. */
+    const mark = (root: FakeElement) => root.findAll((el) => el.tagName === "button" && /^Mark \d+ Changed/.test(el.textContent))[0];
+    assert.ok(!byClass(writable.screen, "review-steps-section")[0].hidden);
+    assert.ok(!mark(writable.screen).hidden);
+    const s = load();
+    s.tab(viewOf(READ_ONLY));
+    assert.ok(byClass(s.screen, "review-steps-section")[0].hidden, "steps");
+    assert.ok(mark(s.screen).hidden, "mark changed");
+    for (const group of ["held_back", "english_changed", "old_engine"]) {
+      pickGroup(s.screen, group);
+      s.win.advance(1000);
+      openGroups(s.screen);
+      const box = s.screen.findAll((el) => el.tagName === "input" && el.classList.contains("kit-row-box") && shown(el))[0];
+      box.checked = true;
+      box.dispatch("change");
+      const bulk = byClass(s.screen, "review-bulk")[0];
+      assert.deepEqual(bulk.findAll((el) => el.tagName === "button").map((b) => b.textContent), ["Keep 1 Text"], group);
+      box.checked = false;
+      box.dispatch("change");
+    }
+  });
+
+  it("on a read-only project Keep New stays offered, and the group tip names no hidden action", () => {
+    const s = load();
+    s.tab(viewOf(READ_ONLY));
+    pickGroup(s.screen, "redone");
+    s.win.advance(1000);
+    assert.equal(primaries(s.screen)[0].textContent, "Keep 1 New Text");
+    primaries(s.screen)[0].click();
+    assert.equal(s.ops().pop()!.op, "keepNew");
+    for (const group of ["held_back", "english_changed", "old_engine", "redone", "approved", "locked"]) {
+      pickGroup(s.screen, group);
+      const tip = byClass(s.screen, "review-chip-hint")[0].getAttribute("title")!;
+      assert.ok(tip.length > 0 && !/Redo them|edit them|put the old|Locking|Unlock/.test(tip), group + ": " + tip);
+    }
+  });
+
   it("over every project a read-only open folder does not quiet the other projects' held-back texts", () => {
     const s = load();
     const readOnly = { ...READY, review: ok("review", { ...(READY.review.data as m.ReviewCheck),
-      approval: { approved: false, name: "my_app" }, exportFolder: "D:\\tool_data" }) };
+      approval: { approved: false, name: "my_app", protected: true } }) };
     s.tab({ ...(viewOf(readOnly) as Record<string, unknown>), scope: "every" });
     assert.ok(s.screen.textContent.includes("Redo them, or edit them yourself."));
   });

@@ -116,6 +116,11 @@ export interface Approval {
   approved: boolean | null;
   name: string | null;
   /**
+   * Present (true) when the tool says it never writes this project (`protected` in projects-list.v1), so no approval
+   * can change that. Every screen reads read-only from here, never from where reports or exports go.
+   */
+  protected?: true;
+  /**
    * Every registered project's folder by name, from the same list. Every-project runs name projects by
    * name; their write declaration needs folders (RunRequest.writesIn). Absent when the list was unreadable.
    */
@@ -130,8 +135,6 @@ export interface ReviewCheck {
   approval: Approval;
   /** The folder whose reports\ takes exports: the project, or the tool's own for a protected project. */
   exportFolder: string | null;
-  /** Present (true) when the protection rule could not be asked, so exportFolder is no proof of a read-only project. */
-  protectionUnknown?: boolean;
   /** Texts a newer check fails; null or absent when that list could not be read. */
   stricter?: PreviewItem[] | null;
   /**
@@ -271,7 +274,9 @@ export function parseApproval(output: unknown, folder: string): Approval {
   if (!entry) {
     return { approved: null, name: null, folders };
   }
-  return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null, folders };
+  return { approved: entry.migration_approved === true, name: String(entry.name ?? "") || null, folders,
+    // The tool's own word on read-only; an older tool sends none, and its write command still refuses.
+    ...(entry.protected === true ? { protected: true as const } : {}) };
 }
 
 /** One stored translation a newer check fails (`levels preview --format json` rows[]). */

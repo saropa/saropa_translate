@@ -563,6 +563,10 @@ function noticeView(ctx: TabContext, notice: ProblemsState["notice"]): ProblemsS
   if (!notice?.approve) {
     return notice;
   }
+  // Fix: on a read-only project the sentence kept the yellow warning it was set with, though nothing can clear it.
+  if (approvalState(ctx) === "read_only") {
+    return { ...notice, tone: "neutral", approve: false, text: approvalRefusal(ctx, "read_only") };
+  }
   const sw = approvalSwitch(ctx, (allow, name): Pending => ({ kind: "approveProject", name, allow }));
   // Changes are allowed by now: the "not approved" warning is out of date and has nothing left to fix, so it goes.
   if (sw?.allowed) {

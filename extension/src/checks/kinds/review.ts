@@ -21,7 +21,7 @@
  * It also works out where an export goes (logFile.logRoot): the project's reports\ folder, or the
  * tool's own for a protected project, which is never written.
  */
-import { isProtectedFolder, isProtectionKnown, logRoot } from "../../logFile";
+import { isProtectedFolder, logRoot } from "../../logFile";
 import { filtersOf, rememberChecks } from "../../screens/tabs/reviewFilters";
 import { AttentionData, LevelsData, ReviewCheck, attentionArgs, levelsListArgs, oldGeneratorArgs, parseApproval,
   PreviewItem, parseAttention, parseBackups, parseLevels, parseOldGenerator, parsePreview, parsePreviewChecks, previewArgs,
@@ -144,13 +144,10 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const p = await pending.p;
   const approval = p.code === 0 ? parseApproval(p.json ?? p.stdout, folder) : { approved: null, name: null };
   let exportFolder: string | null = null;
-  // Fix: a failed protection check sends exports to the tool's folder too, which the screens read as "read-only".
-  let protectionUnknown = false;
   try {
     // The same rule as every log: a protected project is never written, its exports go to the tool.
     exportFolder = logRoot("review", { project: folder, tool: ctx.repo, data: ctx.data,
       isProtected: (f) => isProtectedFolder(f, ctx.repo, ctx.python) });
-    protectionUnknown = !isProtectionKnown(folder, ctx.repo);
   } catch {
     // Without an answer nothing is exported; the screen says so when Export is clicked.
     exportFolder = null;
@@ -171,7 +168,6 @@ async function run(ctx: CheckContext): Promise<ReviewCheck> {
   const g = await pending.g;
   const oldGenerator = g.code === 0 ? parseOldGenerator(g.json ?? g.stdout) : null;
   return { attention, levels, approval, exportFolder, stricter, backups, oldGenerator,
-    ...(protectionUnknown ? { protectionUnknown } : {}),
     ...(narrowed !== undefined ? { narrowed } : {}), ...(stricterWhole !== undefined ? { stricterWhole } : {}) };
 }
 

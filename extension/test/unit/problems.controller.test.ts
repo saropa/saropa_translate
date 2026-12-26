@@ -860,9 +860,9 @@ describe("Problems actions", () => {
   });
 
   it("writes into a project whose changes are not allowed stop at a notice with Allow Changes", async () => {
-    const review = (approved: boolean | null, exportFolder: string) =>
-      passed("review", { approval: { approved, name: "my_app" }, exportFolder } as unknown);
-    const r = rig({ checks: { review: review(false, path.join(FOLDER, "reports")) } });
+    const review = (approved: boolean | null, readOnly = false) => passed("review", { approval: { approved, name: "my_app",
+      ...(readOnly ? { protected: true } : {}) }, exportFolder: path.join(FOLDER, "reports") } as unknown);
+    const r = rig({ checks: { review: review(false) } });
     for (const [op, args] of [["edit", { id: "p-07a8a3536d3d47fe", value: "Hallo {name}" }], ["fine", { ids: ["p-395ab343889d3764"] }],
       ["remove", { ids: ["p-07a8a3536d3d47fe"] }], ["hideKnown", null], ["fix", { ids: [] }]] as const) {
       await controller.handle(op, args, r.ctx);
@@ -886,11 +886,15 @@ describe("Problems actions", () => {
     // "out of date" notice from the op above is gone, not replaced.
     assert.equal(r.state().notice, null);
     // A read-only project can never be allowed: its exports go to the tool's folder, and It's Fine runs (tool's store).
-    const lints = rig({ checks: { review: review(false, path.resolve("tool_reports")) } });
+    const lints = rig({ checks: { review: review(false, true) } });
     await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, lints.ctx);
     assert.equal(lints.runs[0].args[0], "set");
+    // The read-only sentence is neutral information with no button: nothing can clear it (style guide 7.11).
+    await controller.handle("approveProject", null, lints.ctx);
+    assert.deepEqual([lints.state().notice!.tone, lints.state().notice!.approve, lints.state().notice!.text],
+      ["neutral", false, "Saropa Translate never changes this project."]);
     // Unknown approval: the tool decides, as before.
-    const unknown = rig({ checks: { review: review(null, path.join(FOLDER, "reports")) } });
+    const unknown = rig({ checks: { review: review(null) } });
     await controller.handle("fine", { ids: ["p-395ab343889d3764"], reason: "name" }, unknown.ctx);
     assert.equal(unknown.runs.length, 1);
   });
