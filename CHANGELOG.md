@@ -35,9 +35,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.16.10] - Unreleased
+## [0.16.0] - Unreleased
 
- [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-10)
+ [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
 
 ### Added
 
