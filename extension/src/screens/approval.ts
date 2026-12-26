@@ -4,13 +4,12 @@
  *
  * Why one place: a tab that does not know offers a button the tool then refuses
  * (hub.write.approval). Instead the tab says so first and offers Allow Changes. The answer comes
- * from the Review check, which reads the tool's project list after every project check.
+ * from the Review check, which reads the tool's project list after every project check. That list
+ * also says which projects the tool never writes.
  *
  * No vscode import.
  */
 import { atSection } from "../pathLinks";
-import * as path from "path";
-
 import { CheckResult, ProjectCheck } from "../checks/types";
 import { RunOutcome } from "./runService";
 import { TabContext } from "./tab";
@@ -22,13 +21,6 @@ import { ReviewCheck, approveProjectArgs, revokeProjectArgs } from "./tabs/revie
  * the tool, the last judge, answers.
  */
 export type ApprovalState = "needed" | "read_only" | "ok_or_unknown";
-
-/** True when *file* is *folder* or inside it (case-insensitive, as Windows paths are). */
-export function isInside(file: string, folder: string): boolean {
-  const rel = path.relative(path.resolve(folder).toLowerCase(), path.resolve(file).toLowerCase());
-  // An empty relative path is the folder itself; one starting with ".." or on another drive is outside.
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
 
 /** The Review check's data, or its last good data when the newest run failed; null before any. */
 function reviewData(ctx: TabContext): ReviewCheck | null {
@@ -72,18 +64,12 @@ function approvedNow(ctx: TabContext): boolean | null | undefined {
 /** The write approval of the open project, as far as the last Review check (or a just-finished click) knows. */
 export function approvalState(ctx: TabContext): ApprovalState {
   const data = reviewData(ctx);
-  // Only a known "not allowed" blocks. The field is read with care: a result may not carry it.
-  if (approvedNow(ctx) !== false || !data) {
-    return "ok_or_unknown";
-  }
-  // A read-only project can never be allowed, so Allow Changes would be a dead end. The Review check
-  // sends such a project's exports to the tool's folder, outside the project: that is the sign.
-  const folder = ctx.project?.folder;
-  // Unless the protection check failed: then the tool is the judge, and Allow Changes stays on offer.
-  if (folder && !data.protectionUnknown && data.exportFolder && !isInside(data.exportFolder, folder)) {
+  // The tool states read-only itself. It comes first: an approval on record does not let a read-only project be written.
+  if (data?.approval?.protected) {
     return "read_only";
   }
-  return "needed";
+  // Only a known "not allowed" blocks. The field is read with care: a result may not carry it.
+  return approvedNow(ctx) !== false || !data ? "ok_or_unknown" : "needed";
 }
 
 /** The registered name an approval is recorded under, or null when the folder is not known to the tool. */
@@ -212,8 +198,8 @@ export function approvalSwitch(ctx: TabContext, data: (allow: boolean, name: str
   if (approved !== true && approved !== false) {
     return null;
   }
-  // Not allowed and read-only: nothing can be allowed; the read-only sentence shows instead.
-  if (approved === false && approvalState(ctx) !== "needed") {
+  // Read-only: there is nothing to allow or disallow, whatever is on record; the read-only sentence shows instead.
+  if (approvalState(ctx) === "read_only") {
     return null;
   }
   const name = approvalName(ctx);

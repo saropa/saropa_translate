@@ -2951,7 +2951,9 @@ export const controller: TabController = {
       const line = approvalRefusal(ctx, state);
       // Shown as a start that was refused, so the click ends in something visible.
       ctx.memory.ended = { kind: data.kind, previous: null, ok: false, stopped: false, line, log: null, locales: [], before: 0,
-        view: { kind: data.kind, level: "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null, fixInLine: true } } as Ended;
+        // Read-only is a plain fact with nothing to clear, so the card is neutral, not a warning.
+        view: { kind: data.kind, level: state === "read_only" ? "neutral" : "attention", phase: "failed", written: 0, left: 0, line, log: null, logRef: null,
+          fixInLine: true } } as Ended;
       ctx.refresh();
       return;
     }

@@ -208,6 +208,42 @@ class AcceptAndProtectedTests(unittest.TestCase):
             self.assertIn("protected_folder", caught.exception.reasons)
             self.assertEqual(self.snapshot(), before)
 
+    def test_project_list_states_read_only(self):
+        """The screens read `protected` from the project list; an approval on record does not clear it."""
+        self.check()
+        name = self.approve()
+        for folder_protected in (False, True):
+            with self.protected() if folder_protected else contextlib.nullcontext():
+                code, out = self.cli("projects", "list", "--json")
+            self.assertEqual(code, 0, out)
+            row = next(p for p in json.loads(out)["projects"] if p["name"] == name)
+            self.assertEqual((row["protected"], row["migration_approved"]), (folder_protected, True))
+
+    def test_levels_commands_refuse_a_protected_project(self):
+        """Every level action of the command line is refused for a read-only project, approved on record or not."""
+        self.check()
+        # The approval on record is the case that once slipped through: protection still wins.
+        name = self.approve()
+        with self.protected():
+            before = self.snapshot()
+            for action in ("approve", "block", "unblock", "queue", "reject", "clear"):
+                code, out = self.cli("levels", action, name, "--apply")
+                self.assertEqual(code, 1, f"{action}: {out}")
+                self.assertIn("protected", out, action)
+            code, out = self.cli("levels", "undo", name, "--action-id", "ab" * 16)
+            self.assertEqual(code, 1, out)
+            self.assertIn("protected", out)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_redo_keep_is_accepted_on_a_protected_project(self):
+        """Keep and Keep New write only the tool's journal, so a read-only project takes them and stays unchanged."""
+        with self.protected():
+            self.check()
+            before = self.snapshot()
+            code, out = self.cli("redo", "keep", "my_app")
+            self.assertEqual(code, 0, out)
+            self.assertEqual(self.snapshot(), before)
+
     def test_level_and_create_paths_refuse_a_protected_root(self):
         """Level records (approve, lock, ...) and new catalog files are refused in a read-only project."""
         from hub.audit import levels as lvl  # noqa: PLC0415

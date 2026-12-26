@@ -630,8 +630,10 @@
    */
   function approvalNotes(inStep) {
     // One line for the last click: the tool's reason when it refused, else what changed.
+    // Fix: on a read-only project the sentence drew the red failure mark, though nothing failed and nothing can clear it.
+    const readOnly = state.approval === "read_only";
     const error = state.approvalError
-      ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "problem", compact: true }).node,
+      ? el("p", { class: "translate-approval-error", role: "status" }, [readOnly ? null : kit.status({ level: "problem", compact: true }).node,
         el("span", { class: "translate-grow", text: state.approvalError }),
         // A failed approval change keeps its log reachable (the run bar is gone by now).
         state.approvalLogRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
@@ -1616,7 +1618,9 @@
     }
     if (h && h.line) {
       parts.push(el("p", { class: "kit-undo-text", role: "status" }, [
-        kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }), el("span", { text: h.line.text })]));
+        // The neutral line takes the untoned info icon: it is a fact, not a success or a failure.
+        h.line.tone === "neutral" ? kit.icon("info") : kit.icon(h.line.tone === "ok" ? "pass" : "error", { tone: h.line.tone }),
+        el("span", { text: h.line.text })]));
       const logRef = h.line.logRef;
       if (logRef) {
         parts.push(el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary",
