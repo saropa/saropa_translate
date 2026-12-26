@@ -1,6 +1,6 @@
 /*
  * Setup > Projects tab (UI plan 4.3b, owner ruling: one central page). The tool-wide list of projects in the
- * owner's priority order, each with only "Background runs: On / Off", Move Up / Move Down and Open (a new
+ * owner's priority order, each with only a "Background" switch, Move Up / Move Down and Open Project (a new
  * window, where the project's own settings are made). The view model is built by
  * extension/src/screens/tabs/projects.ts (ProjectsView).
  *
@@ -40,16 +40,21 @@
     ]);
   }
 
-  /** The row's "Background runs" switch: one click saves; it flips and says Saving at once. */
+  /**
+   * The row's "Background" switch: one click saves; it flips and says Saving at once. The switch itself shows
+   * on or off (thumb and color) and tells screen readers through aria-checked, so no "On"/"Off" word repeats it.
+   */
   function switchOf(row, state, ctx) {
     const busy = state.busy && state.busy.name === row.name && state.busy.what === "include";
     const on = busy ? !row.on : row.on;
     const sw = el("button", { type: "button", class: "set-switch", role: "switch", "aria-checked": String(Boolean(on)),
-      "aria-label": t("projects.row.switch_name", { name: row.name }) },
+      // The name carries the project, so a screen reader can tell the rows apart; the title says what it does.
+      "aria-label": t("projects.row.switch_name", { name: row.name }), title: t("projects.row.switch_tip") },
       el("span", { class: "set-switch-track", "aria-hidden": "true" }, el("span", { class: "set-switch-thumb" })));
     // Another row saving: wait, so two changes never race on the one list file.
     sw.disabled = Boolean(state.busy);
-    const words = el("span", { class: "kit-muted", role: "status", text: busy ? t("projects.row.saving") : t(on ? "projects.row.on" : "projects.row.off") });
+    // Empty unless saving; kept in the page so screen readers announce "Saving" when it is filled.
+    const words = el("span", { class: "kit-muted", role: "status", text: busy ? t("projects.row.saving") : "" });
     kit.listen(sw, "click", "projects switchOf: sw click", function () {
       const wasWords = words.textContent;
       sw.setAttribute("aria-checked", String(!row.on));
@@ -65,7 +70,8 @@
       });
       ctx.op("include", { name: row.name, on: !row.on });
     });
-    return el("span", { class: "projects-switch" }, [el("span", { text: t("projects.row.switch") }), sw, words]);
+    // The tooltip is on the visible word too, not only on the small switch.
+    return el("span", { class: "projects-switch" }, [el("span", { text: t("projects.row.switch"), title: t("projects.row.switch_tip") }), sw, words]);
   }
 
   /** True when the row's idle job cannot be made, so its idle line is a warning with a fix. */
@@ -73,7 +79,7 @@
     return row.idle === "blocked_changes" || row.idle === "blocked_unreadable";
   }
 
-  /** The Open button: the project's folder in a new window, where its own settings are made. */
+  /** The Open Project button: the project's folder in a new window, where its own settings are made. */
   function openButton(row, state, ctx, kind) {
     if (!state.canOpen) { return null; }
     const busy = state.busy && state.busy.name === row.name && state.busy.what === "open";
@@ -114,7 +120,8 @@
 
   /** The row's idle line; a warning names its fix beside it, a protected project's line is plain information. */
   function idleLine(row, state, ctx) {
-    if (!row.idle) { return null; }
+    // "waiting" is the normal state the tab's intro sentence already states, so no card repeats it.
+    if (!row.idle || row.idle === "waiting") { return null; }
     if (row.idle === "blocked_changes") {
       // Allowed right here in one click: the line it leaves offers Undo.
       return noteLine("attention", t("projects.idle.blocked_changes"), kit.allowButton({ state: "needed", switch: row.allow,

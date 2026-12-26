@@ -2,12 +2,12 @@
  * Setup > Projects (UI plan 4.3b, owner ruling: one central page). The one tool-wide list of projects, in the
  * owner's priority order, with exactly two choices per project:
  *
- *   - "Background runs: On / Off": whether background and idle runs translate the project (registry `active`,
+ *   - "Background" switch: whether background and idle runs translate the project (registry `active`,
  *     row E1; `projects set-active NAME on|off`). Projects start off. This is the only place it is edited;
  *     project screens show it read-only with a link here.
  *   - Move Up / Move Down: the priority order (`projects move NAME up|down`). Idle jobs are queued in it.
  *
- * Plus Open, which opens the project's folder in a new VS Code window, because every granular setting of a
+ * Plus Open Project, which opens the project's folder in a new VS Code window, because every granular setting of a
  * project is set inside that project (the ruling): a project screen never sets another project's options,
  * and this page sets nothing else.
  *
@@ -118,7 +118,7 @@ export interface ProjectsView {
 /** Memory keys of this tab. */
 const BUSY = "projects.busy";
 const NOTE = "projects.note";
-/** Saved "Background runs" values the settings check has not read back yet, by project name. */
+/** Saved "Background" values the settings check has not read back yet, by project name. */
 const SAVED = "projects.saved";
 /** The settings result in place at a Try Again click; while it is still the newest, the retry is under way. */
 const RETRY = "projects.retry";
@@ -144,7 +144,7 @@ function listOf(ctx: TabContext): { at: string | null; ok: boolean; projects: Li
   return { at, ok: result.ok && !listError, projects: data?.projects ?? null, error: error ?? listError };
 }
 
-/** A saved "Background runs" value, and the settings result that was the newest when it was saved. */
+/** A saved "Background" value, and the settings result that was the newest when it was saved. */
 interface SavedValue {
   on: boolean;
   basis: unknown;
@@ -489,7 +489,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
 
 /** The CLI functions behind this tab (owner rule R34: every CLI function has a control). */
 const controls: ControlSpec[] = [
-  { fn: "projects.set_active", label: "Background Runs", gate: "write" },
+  // The label is the switch's visible word.
+  { fn: "projects.set_active", label: "Background", gate: "write" },
   { fn: "projects.move", label: "Move Up / Move Down", gate: "write" },
   // W11: the read-only list of every project and whether changes are allowed, developer functions only (moved from Settings).
   { fn: "projects.list", label: "Checked Projects", gate: "dev" },

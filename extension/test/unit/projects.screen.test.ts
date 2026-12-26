@@ -69,17 +69,31 @@ describe("projects screen", () => {
 
   it("the switch, the arrows and Open send their ops by project name; the open project has no Open", () => {
     const d = show(view());
-    assert.match(d.screen.textContent, /2 projects · 1 in background runs/);
-    d.byLabel("Background runs for a")[0].click();
+    assert.match(d.screen.textContent, /2 projects · 1 with Background on/);
+    d.byLabel("Background for a")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
     d.byLabel("Move a up")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "move", args: { name: "a", direction: "up" } });
     // The first row cannot move up and the last cannot move down.
     assert.equal(d.byLabel("Move b up")[0].disabled, true);
     assert.equal(d.byLabel("Move a down")[0].disabled, true);
-    assert.equal(d.byLabel("Open a in a new window").length, 0);
-    d.byLabel("Open b in a new window")[0].click();
+    assert.equal(d.byLabel("Open Project a in a new window").length, 0);
+    d.byLabel("Open Project b in a new window")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "open", args: { name: "b" } });
+  });
+
+  it("says nothing per card while a job waits, shows no On/Off word, and names the switch for screen readers", () => {
+    const d = show(view({ idleOn: true, rows: [
+      { name: "b", folder: "D:\\src\\b", rank: 1, on: true, here: false, canUp: false, canDown: false, idle: "waiting" },
+    ] }));
+    // The intro sentence already says idle translation; the card does not repeat the waiting state.
+    assert.doesNotMatch(d.screen.textContent, /Waiting for the PC/);
+    assert.equal(d.screen.findAll((e) => e.tagName === "span" && (e.textContent === "On" || e.textContent === "Off")).length, 0);
+    const sw = d.byLabel("Background for b")[0];
+    assert.equal(sw.getAttribute("role"), "switch");
+    assert.equal(sw.getAttribute("aria-checked"), "true");
+    assert.match(sw.getAttribute("title") || "", /while the PC is idle/);
+    assert.equal(d.buttons("Open Project").length, 1);
   });
 
   it("idle runs off are said neutrally with Open Background Helper; a blocked project offers Open beside its reason", () => {
@@ -90,7 +104,7 @@ describe("projects screen", () => {
       rows: [{ name: "c", folder: "D:\\c", rank: 1, on: true, here: false, canUp: false, canDown: false, idle: "blocked_changes" }] }));
     assert.match(blocked.screen.textContent, /Changes to this project are not allowed/);
     // One Open only: the one beside the warning.
-    assert.equal(blocked.byLabel("Open c in a new window").length, 1);
+    assert.equal(blocked.byLabel("Open Project c in a new window").length, 1);
     assert.equal(blocked.buttons("Open Background Helper").length, 0);
   });
 
@@ -105,7 +119,7 @@ describe("projects screen", () => {
   it("this window's unreadable project offers Open Languages, not a new window of the same folder", () => {
     const d = show(view({ idleOn: true,
       rows: [{ name: "a", folder: "D:\\a", rank: 1, on: true, here: true, canUp: false, canDown: false, idle: "blocked_unreadable" }] }));
-    assert.equal(d.byLabel("Open a in a new window").length, 0);
+    assert.equal(d.byLabel("Open Project a in a new window").length, 0);
     d.buttons("Open Languages")[0].click();
     assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
   });
@@ -142,7 +156,7 @@ describe("projects screen", () => {
       { name: "a", folder: "D:\\src\\a", rank: 1, on: false, here: true, canUp: false, canDown: true, idle: null },
       { name: "b", folder: "D:\\src\\b", rank: 2, on: true, here: false, canUp: true, canDown: false, idle: null },
     ] }));
-    assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background runs for a");
+    assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background for a");
   });
 
   it("an empty list says how a project is added, with Open Folder", () => {
@@ -156,7 +170,7 @@ describe("projects screen", () => {
   // nothing, so it stayed flipped and disabled with "Saving" beside it.
   it("a switch the tool left unchanged flips back to its saved value, is enabled again and says nothing changed", () => {
     const d = show(view());
-    const sw = d.byLabel("Background runs for a")[0];
+    const sw = d.byLabel("Background for a")[0];
     sw.click();
     assert.equal(sw.getAttribute("aria-checked"), "true");
     assert.equal(sw.disabled, true);

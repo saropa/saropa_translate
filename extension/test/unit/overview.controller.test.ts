@@ -1011,7 +1011,7 @@ describe("overview actions", () => {
     await controllerWith(rec).handle("checkAll", null, ctx);
     const result = overviewState(ctx).devResult;
     assert.equal(result?.level, "attention");
-    assert.match(result!.line, /^Nothing was checked: every project has Background runs set to Off\./);
+    assert.match(result!.line, /^Nothing was checked: every project has Background set to Off\./);
     assert.deepEqual(result!.action, { label: "Open Projects", tab: "projects" });
     // Nothing is said at the top of the screen: the line sits in the card of the button.
     assert.equal(overviewState(ctx).result, null);
