@@ -600,6 +600,9 @@
         if (r.logRef) { p.restoreStatus.appendChild(logButton(r.logRef)); }
       } else if (r.items && !r.items.length) {
         say("neutral", t("review.restore.empty"));
+      } else if (r.refused && state.readOnly) {
+        // Fix: a read-only project can never be allowed, so this is a plain fact with no button.
+        say("neutral", t("kit.approval.read_only"));
       } else if (r.refused) {
         say("attention", t("review.restore.refused"));
         // Plan 6 (style guide 7.11): the refusal carries its fix in this card, Allow Changes, blue without
@@ -701,7 +704,8 @@
       // Fix (code review): while the project refuses writes the button is hidden, which left this card showing texts
       // it cannot put back with no fix of its own (rule 7.11: no warning state without its fix in the same card). The
       // card now carries the same Allow Changes button, or a sentence saying where the control is.
-      if (sing.items.length && r.refused && !r.loading) {
+      // Not on a read-only project: the line above already says it is never changed, and no button could help.
+      if (sing.items.length && r.refused && !r.loading && !state.readOnly) {
         const allow = kit.allowButton({ state: "needed", primary: false, switch: state.approvalSwitch || null,
           onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject", null); } });
         kit.append(p.singularStatus, [kit.status({ level: "attention" }).node,
@@ -787,12 +791,15 @@
       }
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
       // A failed recheck already says so in red; the last good list keeps a plain headline.
-      const tone = state.lastGood ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
+      // A read-only project's list is information only: nothing here can clear it, so it is no warning (7.11).
+      const tone = state.lastGood || (state.readOnly && state.total) ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
       // Plan 5.7: held-back texts are the critical fact, so the headline says how many a check stopped,
       // once, in plain words; the chips and groups below stay uncolored.
       const spec = state.total
         ? { tone: tone, title: tp("review.head.waiting", state.total),
-          detail: heldBack ? t("review.head.held_back", { count: kit.number(heldBack) }) : null }
+          // "Redo them, or edit them yourself" is not offered where the tool would refuse both.
+          detail: heldBack ? t(state.readOnly ? "review.head.held_back_read_only" : "review.head.held_back",
+            { count: kit.number(heldBack) }) : null }
         : { tone: tone, title: t("review.head.nothing"), detail: t("review.head.nothing_detail") };
       // The same headline is kept while it says the same, so the primary button inside it keeps its focus.
       const key = JSON.stringify(spec);
@@ -828,6 +835,13 @@
       const show = state.status === "ready" && state.approved === false && !allowed && !every();
       p.approval.hidden = !show;
       if (!show) {
+        return;
+      }
+      // Fix (owner report): a read-only project drew the "not allowed yet" line with Allow Changes. It has no
+      // token, so every click answered "the screen was out of date". It says the fact and offers no button.
+      if (state.readOnly) {
+        p.approval.replaceChildren(kit.approvalLine({ state: "read_only" }), p.approvalSlot);
+        ensureIn(p.headline, p.approval);
         return;
       }
       // Until writes are allowed every change is refused, so its button is the tab's one primary action.

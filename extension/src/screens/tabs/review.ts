@@ -38,7 +38,7 @@ import * as path from "path";
 import { SettingsData } from "../../checks/kinds/settings";
 import { CheckResult } from "../../checks/types";
 import { stamp } from "../../logFile";
-import { ApprovalSwitch, approvalOpLine, approvalRefusal, approvalStaleFor, approvalSwitch, changeApproval } from "../approval";
+import { ApprovalSwitch, approvalOpLine, approvalRefusal, approvalStaleFor, approvalState, approvalSwitch, changeApproval } from "../approval";
 import { StatusLevel } from "../status";
 import { ControlSpec, RepeatResult, TabContext, TabController, stubState } from "../tab";
 import { nextStep, plan, skipped, stepped } from "../steps";
@@ -174,6 +174,11 @@ export interface ReviewView {
   project: string;
   /** false: writes are not approved for this project yet (the approval line shows). */
   approved: boolean | null;
+  /**
+   * The tool never writes this project (protected), so it is not approved and never can be: the screen draws the
+   * neutral sentence and no Allow Changes.
+   */
+  readOnly: boolean;
   /** The one-click Allow Changes / Disallow Changes button, or null when there is none to show. */
   approvalSwitch: ApprovalSwitch | null;
   translation: boolean;
@@ -566,6 +571,8 @@ function state(ctx: TabContext): ReviewView {
     status, prereq: base.prereq, checkedAt: result ? (result.ok ? result.at : result.lastGood?.at || null) : null,
     failure: failed, lastGood, project: data?.attention.project || ctx.project?.name || "",
     approved: data ? data.approval.approved : null,
+    // Fix: "not approved" alone made the screen draw Allow Changes on a project that can never be allowed.
+    readOnly: approvalState(ctx) === "read_only",
     approvalSwitch: sw,
     translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
@@ -685,6 +692,22 @@ function notify(ctx: TabContext, notice: Notice | null): void {
   ctx.refresh();
 }
 
+/**
+ * Say why a write does not start when the project is not approved (`unapproved`), and return true. A read-only
+ * project gets the plain sentence, never "use Allow Changes": that button cannot exist for it (fix, owner report).
+ * The shared refusal line (approval.ts) says where Allow Changes is otherwise.
+ */
+function refusedByApproval(ctx: TabContext, unapproved: boolean): boolean {
+  // The tool's answer (or the Review check's) says it may write: nothing to say.
+  if (!unapproved) {
+    return false;
+  }
+  const readOnly = approvalState(ctx) === "read_only";
+  // Nothing can clear a read-only project, so its line is neutral information (style guide 7.11).
+  notify(ctx, { tone: readOnly ? "neutral" : "attention", text: approvalRefusal(ctx, readOnly ? "read_only" : "needed") });
+  return true;
+}
+
 /** The line for a folder not yet registered, with the button that opens the screen that registers it. */
 function unknownFolder(ctx: TabContext): Notice {
   return { tone: "attention", text: ctx.t("Saropa Translate has not read this folder yet. Open [Translate](tab:translate) once, then try again."),
@@ -736,10 +759,8 @@ function approvedNameOf(ctx: TabContext): string | null {
   if (!name) {
     return null;
   }
-  // Changes not allowed yet: the same line Redo shows, next to the Allow Changes control.
-  if (rowsNow(ctx).data?.approval.approved === false) {
-    // The shared refusal line (approval.ts) says where Allow Changes is: in this tab's headline card at the top.
-    notify(ctx, { tone: "attention", text: approvalRefusal(ctx, "needed") });
+  // Changes not allowed yet, or never (read-only): the same line Redo shows.
+  if (refusedByApproval(ctx, rowsNow(ctx).data?.approval.approved === false)) {
     return null;
   }
   return name;
@@ -1608,9 +1629,7 @@ async function askRedo(ctx: TabContext, name: string, chosen: Row[], options: ()
       t("The project's own generator would put back {count} of them.", { count: facts.atRisk }));
   }
   // A redo the CLI would refuse is not offered: the approval line says how to allow it.
-  if (facts && !facts.approved) {
-    // The shared refusal line (approval.ts) says where Allow Changes is: in this tab's headline card at the top.
-    notify(ctx, { tone: "attention", text: approvalRefusal(ctx, "needed") });
+  if (facts && refusedByApproval(ctx, !facts.approved)) {
     return true;
   }
   const before = Object.fromEntries(chosen.map((r) => [r.id, rowStamp(r)]));
@@ -2134,7 +2153,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       // An op is not a click (ctx.clicked is false), so it never changes the approval: only the
       // button's one-click token does. The screen sends the op only when it had no token (the folder
       // is not known yet), so the notice says why instead of the button looking dead.
-      notify(ctx, { tone: "attention", text: approvalOpLine(ctx) });
+      // A read-only project has nothing to fix, so its sentence is neutral. notify() sends the screen again, so a
+      // button drawn before its token existed comes back with one and the next click works.
+      notify(ctx, { tone: approvalState(ctx) === "read_only" ? "neutral" : "attention", text: approvalOpLine(ctx) });
       return;
     case "glossary":
       await addToGlossary(ctx, a);
@@ -2174,12 +2195,20 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
 
 /** The tab count: texts waiting for a person; null before the first check. */
 function count(ctx: TabContext): number | null {
+  // Nobody can clear a read-only project's texts from here, so they are no badge count (style guide 7.11).
+  if (approvalState(ctx) === "read_only") {
+    return null;
+  }
   const { data } = dataOf(ctx.check<ReviewCheck>("review"));
   return data ? waiting(allRows(data)) : null;
 }
 
 /** The count's status: red when a check held texts back, yellow when others wait, green when none. */
 function level(ctx: TabContext): StatusLevel | null {
+  // No warning color either: there is no fix to offer for a read-only project.
+  if (approvalState(ctx) === "read_only") {
+    return null;
+  }
   const { data } = dataOf(ctx.check<ReviewCheck>("review"));
   if (!data) {
     return null;

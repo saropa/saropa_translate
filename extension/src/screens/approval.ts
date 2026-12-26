@@ -173,6 +173,11 @@ export function approvalStaleFor(ctx: TabContext, allowed: boolean): string {
  * Fix (review): such a click only redrew the tab, so the button looked dead.
  */
 export function approvalOpLine(ctx: TabContext): string {
+  // Fix (owner report): for a read-only project no token is ever issued, so a button drawn anyway sent this op and
+  // was told the screen was out of date, on every click. Nothing is out of date: the project can never be allowed.
+  if (approvalState(ctx) === "read_only") {
+    return approvalRefusal(ctx, "read_only");
+  }
   if (approvalName(ctx)) {
     return approvalStaleLine(ctx);
   }
