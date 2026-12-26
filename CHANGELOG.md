@@ -61,12 +61,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Problems with only English: the Setup > Languages link opens the language sections, like the button beside it.
 - This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
 - The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
+- Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
 
 ### Updated
 
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
 - Check > Problems: the Brief for AI Tool blocks are folded under **Briefs by group**, with their count
+- Review is optional everywhere: the automatic commit (now shown at the top of the Commit tab) runs after each translation run without waiting for it, and no count, warning or notification asks for a review.
 
 ---
 

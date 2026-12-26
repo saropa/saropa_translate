@@ -13,7 +13,7 @@
  *   - "How this project is translated" is Translate's project choices (handleTranslateSetting);
  *   - the Flutter text list's place is the shared store of manifestPlace.ts, which Translate's Update
  *     Flutter Text List reads;
- *   - the Git card's two choices are the ones the automatic commit after review reads (finish.ts
+ *   - the Git card's two choices are the ones the automatic commit reads (finish.ts
  *     saveGitSetting, git/autoCommit.ts); Finish shows them read-only with the way back here;
  *   - the project's own steps after a run are not here any more: they are Setup > After Translating (tabs/after.ts),
  *     where nobody has to look for them in the last closed card of a long page. This page keeps one line with their
@@ -136,7 +136,7 @@ export interface LanguagesState {
   /** The result of a text list place change (Change…, Find Them Automatically). */
   placeNote: string;
   /**
-   * The Git card (UI plan 4.3a section 7, 9.1): commit the translation files after review, and push after
+   * The Git card (UI plan 4.3a section 7, 9.1): commit the translation files after each run, and push after
    * committing, both Off by default; `saveFailed` when the last switch click could not be saved in this window.
    */
   git: FinishView["settings"] & { saveFailed: boolean };

@@ -10,7 +10,7 @@
  *   - "Commit {n} Translation Files" commits exactly the ticked files by explicit path on the current branch
  *     (owner ruling D7), with a prefilled, editable message. Anything else staged stays as it was.
  *   - Undo Commit stays offered until the commit is pushed; "Push to {remote}/{branch}" is its own click.
- *   - The project's choices "After review, commit the translation files" and "Push after committing" (both Off)
+ *   - The project's choices "Commit the translation files after each run" and "Push after committing" (both Off)
  *     are set on Setup > Languages, in its Git card (saveGitSetting below); this tab shows them read-only
  *     with Change Git Choices. git/autoCommit.ts acts on them.
  *   - Check Before Every Commit (guard.v1), moved here from Check > Reports (UI plan 9.1): commitCheck.ts.
@@ -21,14 +21,16 @@
  *   - git not found / not a repository: neutral sentences saying what to do (install Git, or Initialize
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
+ *   - a commit ended at its time limit: what happened and the log, with Commit Again;
+ *   - a Git lock file in the way: its path, with Remove Git Lock and Commit Again;
  *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Open
  *     Settings File / Open Settings Copy for a damaged one, which opens at the failing line; saving the file checks
  *     it again, and settingsMarks.ts marks that line in the editor); no pattern at all: neutral, naming the settings
  *     file, with Choose Languages;
  *   - a translation writing now: neutral, with Open Translate; just ended: a neutral wait for the next Git read;
- *   - the automatic commit refused: its message with the Commit button of the same card;
+ *   - the automatic commit refused: its message with the Commit button of the same card (ended at the limit, or a
+ *     lock in the way: the same words and buttons as a click's);
  *   - a step before the commit failed: its result, with Open Languages (the step's card holds its log and Run Now);
- *   - texts still waiting in Review: Open Review;
  *   - the commit check off: Add Commit Check; refused for approval: Allow Changes inline; any other
  *     refusal or an unreadable check: Check Again.
  *
@@ -37,8 +39,10 @@
 import { stepped } from "../steps";
 import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
-import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, keptKey, pushBranch,
-  pushTarget, readLast, readSettings, translationPatterns, undoCommit, UndoRefusal } from "../../git/finishModel";
+import * as fs from "fs";
+
+import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, committingSince, indexLock,
+  keptKey, pushBranch, pushTarget, readLast, readSettings, translationPatterns, undoCommit, UndoRefusal } from "../../git/finishModel";
 import { failingPlace } from "../../settingsMarks";
 import { JobRow } from "../../types";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -63,7 +67,8 @@ export interface FinishRow {
 /** The result line of the last click (codes the screen turns into words; `text` is git's own message). */
 export interface FinishNote {
   code: "committed" | "commit_failed" | "undone" | "undo_refused" | "undo_failed" | "pushed" | "push_failed"
-    | "diff_failed" | "stale";
+    | "diff_failed" | "stale" | "commit_slow" | "commit_stopped" | "commit_locked" | "lock_removed";
+  /** git's words, or the lock file's path for commit_locked. */
   text?: string;
   /** The refusal's reason key for undo_refused. */
   why?: UndoRefusal;
@@ -118,10 +123,15 @@ export interface FinishView {
   push: null | { target: string | null; ahead: number | null };
   settings: FinishSettings & { canSave: boolean };
   /**
-   * The automatic commit's state: waiting for review, or refused (with git's words, or with the result of the step
-   * before the commit that failed, `failedStep`).
+   * Why the automatic commit was not made (git's words, or the result of the step before the commit that failed,
+   * `failedStep`); null when nothing failed.
    */
-  auto: null | { waiting: { count: number; languages: string[]; narrowed: boolean } | null; failed: string | null; failedStep?: true };
+  auto: null | { failed: string; failedStep?: true;
+    failedSlow?: true; failedLock?: string };
+  /** True while a finished run's files have not been committed yet (the automatic commit is on and will try). */
+  autoPending: boolean;
+  /** When the commit now under way started (a click's or the automatic one), for the elapsed time; else null. */
+  committingSince: string | null;
   /** Check Before Every Commit (moved from Reports). Drawn in every state but no_folder: it needs no Git read. */
   guard: CommitCheckView;
   /** Check Before Every Publish (findings surfacing item 6), under the commit check; drawn in the same states. */
@@ -137,6 +147,8 @@ const BUSY = "finish.busy";
 const WAS_WRITING = "finish.wasWriting";
 const WRITING_ENDED = "finish.writingEnded";
 const ASKED = "finish.askedGit";
+/** The Stop of the commit under way. */
+const STOP = "finish.stopCommit";
 /** The helper stamps whole seconds, so a job may have ended this much after its stamp says. */
 const STAMP_SLACK_MS = 999;
 
@@ -324,7 +336,7 @@ function state(ctx: TabContext): FinishView {
     patternsError: null, writing: false, rereading: false, settingsFile: { name: null, inHub: false, copyDamaged: false, ref: null },
     files: [], history: [],
     message: "", busy: (ctx.memory[BUSY] as FinishView["busy"]) ?? null, note: (ctx.memory[NOTE] as FinishNote | undefined) ?? null,
-    last: null, push: null, settings, auto: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx),
+    last: null, push: null, settings, auto: null, autoPending: false, committingSince: null, guard: commitCheckView(ctx), publish: publishCheckView(ctx),
     gates: gatesView(ctx) };
   if (!ctx.project) {
     return { ...base, status: "no_folder" };
@@ -368,25 +380,44 @@ function state(ctx: TabContext): FinishView {
     last: last ? { sha: last.sha.slice(0, 7), message: last.message, files: last.files.length, at: last.at, auto: last.auto, pushed,
       pushError: last.push?.state === "failed" ? last.push.message || "" : null, canUndo: !pushed } : null,
     push: waitsPush && data.branch ? { target: target ? `${target.remote}/${target.branch}` : null, ahead: data.ahead } : null,
-    auto: autoOf(ctx, pending, settings, names),
+    auto: autoOf(pending, settings),
+    autoPending: settings.commitAfterReview && !!pending,
+    committingSince: committingSince(ctx.project.folder),
   };
 }
 
-/** The automatic commit's line: shown only while the project has it on and a run's files wait or were refused. */
-function autoOf(ctx: TabContext, pending: Pending | null, settings: FinishSettings, names: Record<string, string>): FinishView["auto"] {
-  if (!settings.commitAfterReview || !pending || (!pending.waiting && !pending.failed)) {
+/** Why the automatic commit was not made: only while the project has it on and the last try failed. */
+function autoOf(pending: Pending | null, settings: FinishSettings): FinishView["auto"] {
+  const failed = pending?.failed;
+  if (!settings.commitAfterReview || !failed) {
     return null;
   }
-  // The tag "" stands for texts Review lists with no language (autoCommit.ts): named in words, never left blank.
-  const nameOf = (tag: string) => (tag ? languageName(tag, names) || tag : ctx.t("no language named"));
-  return { waiting: pending.waiting && !pending.failed
-    ? { count: pending.waiting.count, languages: pending.waiting.tags.map(nameOf), narrowed: !!pending.waiting.narrowed } : null,
-  failed: pending.failed?.message ?? null, ...(pending.failed?.step ? { failedStep: true as const } : {}) };
+  return { failed: failed.message, ...(failed.step ? { failedStep: true as const } : {}),
+    ...(failed.slow ? { failedSlow: true as const } : {}),
+    // A lock removed since (here or by hand) is no longer in the way, so its button goes with it.
+    ...(failed.lock && fs.existsSync(failed.lock) ? { failedLock: failed.lock } : {}) };
 }
 
 /** The words of a thrown error: git's own message when git said no. */
 function words(err: unknown): string {
   return err instanceof GitFailed ? err.line : String((err as Error)?.message || err);
+}
+
+/** The result line of a commit that was not made: ended at the limit, stopped, blocked by a lock, or refused. */
+function commitNote(err: unknown): FinishNote {
+  if (err instanceof GitFailed) {
+    // The lock comes first: whatever ended the commit, the file is what the person has to clear.
+    if (err.lock) {
+      return { code: "commit_locked", text: err.lock };
+    }
+    if (err.result?.reason === "timeout") {
+      return { code: "commit_slow" };
+    }
+    if (err.result?.reason === "stopped") {
+      return { code: "commit_stopped" };
+    }
+  }
+  return { code: "commit_failed", text: words(err) };
 }
 
 /** Run one write with its busy word on, then record the note and read Git again. */
@@ -523,8 +554,13 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       await busyDo(ctx, "commit", async () => {
+        const stop = new AbortController();
+        ctx.memory[STOP] = stop;
         try {
-          const done = await commitFiles(git.run, folder, files, message);
+          const commit = commitFiles(git.run, folder, files, message, { signal: stop.signal });
+          // Redraw with the commit's start time, so the card counts the time the checks take.
+          ctx.refresh();
+          const done = await commit;
           const last: LastCommit = { sha: done.sha, files: done.files, message, at: new Date().toISOString(), auto: false };
           ctx.kept?.set(keptKey("last", folder), last);
           // A manual commit settles a run the automatic commit was waiting on.
@@ -532,8 +568,39 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           ctx.memory[TICKS] = {};
           return { code: "committed" };
         } catch (err) {
-          return { code: "commit_failed", text: words(err) };
+          return commitNote(err);
+        } finally {
+          ctx.memory[STOP] = undefined;
         }
+      });
+      return;
+    }
+    case "commitStop": {
+      // No commit left to stop (it just ended): the redraw shows its result.
+      (ctx.memory[STOP] as AbortController | undefined)?.abort();
+      ctx.refresh();
+      return;
+    }
+    case "removeLock": {
+      await busyDo(ctx, "commit", async () => {
+        // The path comes from git, never from the screen; a commit of this window keeps its own lock.
+        const lock = committingSince(folder) ? null : await indexLock(git.run, folder);
+        if (!lock) {
+          return { code: "stale" };
+        }
+        try {
+          fs.rmSync(lock);
+        } catch {
+          // Still held by a running program: the same note, with the same button.
+          return { code: "commit_locked", text: lock };
+        }
+        // A refusal the lock caused is over; the run waits again for its commit.
+        const key = keptKey("pending", folder);
+        const pending = readPending(ctx.kept?.get(key));
+        if (pending?.failed?.lock) {
+          ctx.kept?.set(key, { ...pending, failed: undefined });
+        }
+        return { code: "lock_removed" };
       });
       return;
     }

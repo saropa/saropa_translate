@@ -217,11 +217,11 @@ describe("failure causes: a run that fails", () => {
 
   it("a run that ended well says why nothing was written", async () => {
     const { s, spawn } = service();
-    const run = s.start({ tab: "problems", label: "A", script: "translate", args: [], log: "onFailure" });
+    const run = s.start({ tab: "translate", label: "A", script: "translate", args: [], log: "onFailure" });
     spawn.last.child.err('saropa-cause: {"v":1,"code":"all_held","count":2}\n').close(0);
     const out = await run;
     assert.equal(out.ok, true);
-    assert.equal(out.cause?.action?.tab, "review");
+    assert.equal(out.cause?.action?.tab, "problems");
   });
 
   it("a run that ended well names the texts it held back for a fixed number, with what to do", async () => {

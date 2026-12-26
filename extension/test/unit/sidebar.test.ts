@@ -561,8 +561,8 @@ describe("what the sidebar shows (UX plan 6)", () => {
   it("other numbers and levels are the tab controllers' own; nothing lingers without a folder", () => {
     const tabs = [{ id: "review" as TabId, count: 12 }, { id: "reports" as TabId, count: null, level: "attention" as const }];
     const s = sidebarState(input({ project: totals(1, 0, 1) }, { tabs }), t);
-    assert.equal(s.entries.review.count, "12");
-    assert.equal(s.entries.review.level, "attention");
+    assert.equal(s.entries.review.count, "", "Review shows no number (optional)");
+    assert.equal(s.entries.review.level, null);
     assert.equal(s.entries.reports.level, "attention");
     const closed = sidebarState(input({ project: totals(1, 0, 1) }, { tabs, folder: false }), t);
     assert.deepEqual([closed.entries.review.count, closed.entries.problems.count, closed.badge], ["", "", null]);
@@ -577,19 +577,18 @@ describe("what the sidebar shows (UX plan 6)", () => {
     assert.deepEqual([open.level, open.count], ["attention", ""]);
   });
 
-  it("only Translate, Review, Commit, Problems and Projects show a number, each with its unit in the tooltip", () => {
-    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "problems", "projects", "review", "translate"]);
+  it("only Translate, Commit, Problems and Projects show a number; Review never, each with its unit in the tooltip", () => {
+    assert.deepEqual([...COUNTED_TABS].sort(), ["finish", "problems", "projects", "translate"]);
     // Every tab offers a number; only the five counted ones may show it.
     const tabs = TAB_IDS.map((id) => ({ id, count: 1 }));
     const s = sidebarState(input({ project: totals(1, 0, 0) }, { tabs }), t).entries;
-    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "problems", "projects", "review", "translate"]);
+    assert.deepEqual(TAB_IDS.filter((id) => s[id].count).sort(), ["finish", "problems", "projects", "translate"]);
     // Projects counts the registered projects, named in its tooltip (plain info: no status, no fix).
     assert.match(s.projects.tooltip, /\n1 registered project(\n|$)/);
     // UX redesign 7.1 ("Commit 3"): the Commit row's unit is the translation files waiting for a commit.
     assert.match(s.finish.tooltip, /\n1 translation file changed since the last commit(\n|$)/);
     // One of each has its own sentence ("1 texts" is wrong English), and no language count is shown unknown.
     assert.match(s.translate.tooltip, /\n1 text to translate(\n|$)/);
-    assert.match(s.review.tooltip, /\n1 text waiting for review(\n|$)/);
     assert.match(s.problems.tooltip, /\n1 text translated wrongly(\n|$)/);
     // With the gear option on, the Problems unit says it holds doubtful texts too.
     const both = sidebarState(input({ project: totals(2, 3, 0) }, { option: (k) => k === "audit.warningsAsProblems" || !!GEAR_OPTIONS[k] }), t);

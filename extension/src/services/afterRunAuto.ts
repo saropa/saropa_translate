@@ -4,7 +4,7 @@
  * When a run started from the extension writes translation files and ends well (Translate, Review, or a write from
  * the Problems or Overview screen: the same runs the automatic commit follows), the steps the owner set to "Run
  * automatically after a run" are run with `translate.py after_run <folder> run-auto --json`:
- *   - with the project's automatic commit after review Off, at once, the before-commit steps first
+ *   - with the project's automatic commit Off, at once, the before-commit steps first
  *     (`--when written`), so the files are ready for a commit made by hand;
  *   - with it On, the before-commit steps at once (`--when before_commit`), and the automatic commit is held until
  *     they end (preparing()); a failed one stops the commit and the later steps. Fix: a project's cleanup that its
@@ -157,7 +157,7 @@ export class AfterRunAuto {
     }
     if (readSettings(this.deps.kept.get(keptKey("settings", folder))).commitAfterReview) {
       const endedAt = run.endedAt || this.deps.now().toISOString();
-      // The Git step is on: the steps wait for its end (gitStepEnded), which may be after Review is done.
+      // The Git step is on: the steps wait for its end (gitStepEnded), which may be later (a write still under way).
       this.deps.kept.set(afterRunKey("waiting", folder), { endedAt } satisfies AfterRunWaiting);
       // The before-commit steps do not wait for it: they are owed now, and hold the commit until they end. Set before
       // anything is awaited, so a Review check arriving at once already finds the hold.
@@ -263,7 +263,7 @@ export class AfterRunAuto {
       // A failed step stops the steps after it (9.6); the Git step counts as one.
       this.deps.kept.set(afterRunKey("last", folder), { at: this.deps.now().toISOString(), outcome: "git_failed",
         lines: why ? [why] : [], runs: [], log: null } satisfies AfterRunLast);
-      this.deps.log("after_run: not started, the automatic commit after review failed");
+      this.deps.log("after_run: not started, the automatic commit failed");
       this.deps.changed();
       return;
     }

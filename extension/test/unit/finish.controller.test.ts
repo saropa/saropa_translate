@@ -441,29 +441,17 @@ describe("automatic commit after review", () => {
     assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
   });
 
-  it("waits while Review has texts in the files' languages, then commits only the translation files", async () => {
+  // Owner ruling: review is optional, so texts listed there never hold the commit.
+  it("commits though Review lists texts, and only the translation files", async () => {
     const dir = await tempRepo();
-    write(dir, "lib/l10n/app_fr.arb", "{\"hello\": \"Salut\"}\n");
-    write(dir, ".saropa/translate/levels.jsonl", "{}\n");
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    write(dir, "README.md", "changed\n");
     const x = await auto(dir, { commitAfterReview: true });
     x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
-    // A Review list read before the run ended cannot speak for it.
-    x.setReview(review({}), "2026-12-04T09:59:00.000Z");
+    x.setReview(review({ fr: 3, "": 1 }), "2026-12-04T10:01:00.000Z");
     await x.a.attempt();
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
-    x.setReview(review({ fr: 2, de: 5 }), "2026-12-04T10:01:00.000Z");
-    await x.a.attempt();
-    assert.deepEqual((x.kept.get(keptKey("pending", dir)) as { waiting: unknown }).waiting, { count: 2, tags: ["fr"] });
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
-    // Texts waiting in another language do not hold back the French file.
-    x.setReview(review({ de: 5 }), "2026-12-04T10:02:00.000Z");
-    await x.a.attempt();
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
     assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_fr.arb"]);
-    assert.equal((x.kept.get(keptKey("last", dir)) as { auto: boolean }).auto, true);
-    assert.ok(x.requested.includes("git"));
-    // The history file stays out of an automatic commit.
-    assert.match(await git(dir, "status", "--porcelain", "--untracked-files=all"), /levels\.jsonl/);
+    assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
   });
 
   it("pushes after committing when asked, and records a refused commit without retrying it", async () => {
@@ -511,22 +499,15 @@ describe("automatic commit after review", () => {
   });
 
   // Checkpoint commits: the ready language is committed alone while the held one waits, then it follows.
-  it("keeps the languages of earlier row writes; a ready language is committed alone while the other waits", async () => {
+  it("keeps the languages of earlier row writes and commits each", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
     write(dir, "lib/l10n/app_de.arb", "{}\n");
     const x = await auto(dir, { commitAfterReview: true });
     x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab: "problems", wrote: ["fr"] });
     x.a.runChanged({ ...ended("r2", "2026-12-04T10:00:01.000Z"), tab: "problems", wrote: ["de"] });
-    x.setReview(review({ de: 1 }), "2026-12-04T10:01:00.000Z");
     await x.a.attempt();
-    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_fr.arb"]);
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
-    const pending = x.kept.get(keptKey("pending", dir)) as { wrote: string[]; waiting: { tags: string[] } };
-    assert.deepEqual([pending.wrote, pending.waiting.tags], [["de"], ["de"]]);
-    x.setReview(review({}), "2026-12-04T10:02:00.000Z");
-    await x.a.attempt();
-    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"), ["lib/l10n/app_de.arb"]);
+    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "3", "start plus one commit per language");
     assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
   });
 
@@ -637,40 +618,16 @@ describe("automatic commit after review", () => {
     assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
   });
 
-  // Finish review: a Review text with no language cannot be tied to a file, so it holds every file.
-  it("a text Review lists with no language holds the commit", async () => {
+  // A commit made while the run writes would put half a language into history.
+  it("waits while a translation run is writing", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
-    const x = await auto(dir, { commitAfterReview: true });
-    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
-    x.setReview(review({ "": 1 }), "2026-12-04T10:01:00.000Z");
-    await x.a.attempt();
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
-    assert.deepEqual((x.kept.get(keptKey("pending", dir)) as { waiting: unknown }).waiting, { count: 1, tags: [""] });
-    // Finish names it in words rather than an empty language.
-    const h = await harness(dir);
-    h.kept.set(keptKey("settings", dir), { commitAfterReview: true });
-    h.kept.set(keptKey("pending", dir), x.kept.get(keptKey("pending", dir)));
-    assert.deepEqual(h.state().auto?.waiting, { count: 1, languages: ["no language named"], narrowed: false });
-  });
-
-  // Finish review: a narrowed Review list cannot speak for every held text; the commit waits and says so.
-  it("waits while Review's list is narrowed, and while a translation run is writing", async () => {
-    const dir = await tempRepo();
-    write(dir, "lib/l10n/app_fr.arb", "{}\n");
-    let narrowed = true;
     let writing = true;
-    const x = await auto(dir, { commitAfterReview: true }, { narrowed: () => narrowed, writing: () => writing });
+    const x = await auto(dir, { commitAfterReview: true }, { writing: () => writing });
     x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
-    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
-    assert.equal((x.kept.get(keptKey("pending", dir)) as { waiting?: unknown }).waiting, undefined, "a write under way: not even read");
     writing = false;
-    await x.a.attempt();
-    assert.deepEqual((x.kept.get(keptKey("pending", dir)) as { waiting: unknown }).waiting, { count: 0, tags: [], narrowed: true });
-    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
-    narrowed = false;
     await x.a.attempt();
     assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: French");
   });

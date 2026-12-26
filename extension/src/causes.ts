@@ -294,7 +294,6 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
   const settings = () => open("settings", t("Open Settings"));
   // Allow Changes is on Setup > Project Settings (the sentences name it), not on PC Settings.
   const projectSettings = () => open("projectSettings", t("Open Project Settings"));
-  const review = () => open("review", t("Open Review"));
   const problems = () => open("problems", t("Open Problems"));
   const openFile = (): Fix | undefined => (file ? { label: t("Open File"), file,
     ...(typeof f.line === "number" ? { line: f.line } : {}) } : undefined);
@@ -617,12 +616,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         t("Press the button again to finish. Texts already written are kept."));
     case "values_restored":
       return made(t("Some written texts failed the final check and were put back."),
-        t("Open [the log](log:last) to see which, then translate them again."), review());
+        t("Open [the log](log:last) to see which, then translate them again."), problems());
     case "writes_refused":
       return made(withDetail(t("Every new text was refused before writing."), t("Every new text was refused before writing: {detail}", { detail })),
-        then(t("Clear the reason given.")), review());
+        then(t("Clear the reason given.")), problems());
     case "all_held":
-      return made(t("Every new text was held back by checks."), t("Review them on the [Review tab](tab:review)."), review());
+      return made(t("Every new text was held back by checks."), t("Texts held back by checks are listed on the [Problems page](tab:problems) when still missing or held."), problems());
     case "languages_skipped": {
       // A run (or its count) left out languages whose file cannot be read and did the rest (hub cli.run
       // _report_skipped_languages). The first skipped file's error decides the fix: Remove Duplicate Texts for a

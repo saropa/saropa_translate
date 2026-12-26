@@ -98,7 +98,6 @@ import { OPEN_PATH_COMMAND, diskKind, linkNotification, linkTargets, plainTarget
 import { SaropaTranslateApi } from "./suiteApi";
 import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
-import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
 import { TRANSLATE_KEY } from "./screens/tabs/translate";
 // Where the hand-chosen text list place is kept and how it is read, for the Translate check.
 import { KEPT_KEY as MANIFEST_PLACE_KEY, keptPlace } from "./screens/tabs/manifestPlace";
@@ -267,7 +266,7 @@ class Extension {
   private readonly idleRuns: IdleRuns;
   /** Whether the helper runs, from the status poll: the one answer every screen shows. */
   private readonly helperMonitor: HelperMonitor;
-  /** Commits the translation files after review for a project that turned it on (UI plan 9.1). */
+  /** Commits a run's translation files for a project that turned it on (UI plan 9.1). */
   private readonly autoCommit: AutoCommit;
   /** The project's own steps after a translation run, after the Git step when one is on (UI plan 9.6). */
   private readonly afterRun: AfterRunAuto;
@@ -540,8 +539,6 @@ class Extension {
         || SECTION_IDS.some((s) => { const r = this.runs.state(s); return r?.phase === "running" && !!r.writesTranslations; }),
       // The project's before-commit steps (its own cleanup) run first. Read late: afterRun is made just below.
       preparing: (folder) => this.afterRun.preparing(folder),
-      // Review's newer-check list narrowed by version or check cannot speak for every held text.
-      narrowed: (folder) => previewFilterArgs(filtersOf(folder)).length > 0,
       // Finish redraws with the new commit or refusal, whichever screen is open.
       changed: () => this.screens.sendTab("finish"),
       // The Git step settled: the project's automatic steps after translation may run now (or are stopped).
@@ -1445,10 +1442,13 @@ class Extension {
     this.screens.runChanged(section);
     this.multiLanguageContext();
     this.suite.runChanged(run);
-    // A translation run that ended well may leave files to commit after review (only if the project asked).
+    // A translation run that ended well may leave files to commit (only if the project asked).
     this.autoCommit.runChanged(run);
     // After it (the Git step comes first): the project's own steps after translation, when the owner turned any on.
     this.afterRun.runChanged(run);
+    // The run's files are committed now, not at some later check. After the after-run service, which has just
+    // recorded its before-commit steps: the commit waits for those.
+    void safe("extension auto commit after run", () => this.autoCommit.attempt());
     this.queueView();
     // Before the return below: a successful run counts whether or not its screen is visible. Not
     // awaited, and it never rejects, so it cannot delay or change what follows.
@@ -1466,7 +1466,7 @@ class Extension {
       this.toastFailedRun(run);
       return;
     }
-    // Owner request: a translation run or redo that finished says how many texts it translated, with Open Review,
+    // Owner request: a translation run or redo that finished says how many texts it translated,
     // whether or not a screen is visible (no page draws the run since it moved to the sidebar). It owns that run's
     // end: the older notice below stays silent for it, so there are never two notifications for one run.
     // Fix (review): it returned for every finished translation, so one that wrote nothing got no notice at all; now
@@ -2427,7 +2427,7 @@ class Extension {
       this.noticeNewBroken(result);
       // With the setting on, broken text the check found is removed (its own run, with a backup).
       this.alwaysRemove.checkDone(result);
-      // Review's newest list may be the go-ahead for the automatic commit after review.
+      // A commit put off (settings not read yet, a write under way) is tried again.
       this.autoCommit.checkDone(result);
       // A Git step settled by hand (Finish's Commit, or the automatic commit turned off) releases the waiting steps.
       this.afterRun.checkDone(result);
@@ -2993,7 +2993,7 @@ class Extension {
    * The finish notification of a translation run or redo. Shown outside the NoticeGate, as the rate prompt is (review
    * fix): the gate keeps one notification at a time and only the newest waiting one, so an open finish notice made a
    * later failure's notice wait, and a second waiting notice dropped it. Buttons: the run's own notice fix when it
-   * ended with one, Open Review, Show Details, and Do not show again (turns run.notifyOnEnd off, as the older notice
+   * ended with one, Show Details, and Do not show again (turns run.notifyOnEnd off, as the older notice
    * does; the sidebar gear turns it back on).
    */
   private showFinishedNotice(run: RunState, notice: FinishedNotice): void {
@@ -3004,8 +3004,8 @@ class Extension {
       actions.push({ label: fix.label, run: () => (fix.copy ? this.copyPath(fix.copy)
         : fix.command ? vscode.commands.executeCommand(fix.command) : this.openScreen(fix.tab)) });
     }
-    actions.push({ label: t("Open Review"), run: () => this.openScreen("review") },
-      { label: t("Show Details"), run: () => this.showRunDetails(run) },
+    // No Open Review here: review is optional, never a thing left to do (owner ruling).
+    actions.push({ label: t("Show Details"), run: () => this.showRunDetails(run) },
       { label: t("Do not show again"), run: () => this.stopRunNotices() });
     // The click's action is wrapped: a failing action reports; a notice that failed to show is not worth a report.
     // linkTargets: the notice's words may name a screen or the log as link markup.

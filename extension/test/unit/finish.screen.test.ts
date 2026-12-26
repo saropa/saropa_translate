@@ -132,7 +132,7 @@ describe("finish screen", () => {
       view({ status: "no_git" }), view({ status: "no_repo" }), view({ status: "failed", error: { line: "Git could not read this project.", logRef: null } }),
       view({ last: { sha: "abc1234", message: "m", files: 1, at: "2026-12-04T10:00:00Z", auto: true, pushed: false, pushError: "rejected", canUndo: true },
         push: { target: "origin/main", ahead: 1 } }),
-      view({ auto: { waiting: { count: 3, languages: ["French"] }, failed: null } }), view({ auto: { waiting: null, failed: "hook said no" } })];
+      view({ autoPending: true }), view({ auto: { failed: "hook said no" } })];
     for (const s of states) {
       const d = show(s);
       assert.ok(d.primaries().length <= 1, JSON.stringify(s).slice(0, 80));
@@ -199,9 +199,40 @@ describe("finish screen", () => {
   it("shows the project's Git choices read-only with Change Git Choices", () => {
     const d = show(view());
     assert.equal(d.screen.findAll((e) => e.getAttribute("role") === "switch").length, 0);
-    assert.match(d.screen.textContent, /After review, commit the translation files/);
+    assert.match(d.screen.textContent, /Commit the translation files after each run/);
     d.buttons("Change Git Choices")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "finish", op: "openLanguages", args: null });
+  });
+
+  // The option sat below the file list and said nothing of its state: it is now at the top, beside Commit.
+  it("shows the automatic commit's state beside Commit, above the files", () => {
+    const off = show(view()).screen.textContent;
+    assert.ok(off.indexOf("translation files after each run: Off") > -1 && off.indexOf("translation files after each run: Off") < off.indexOf("app_fr.arb"));
+    const on = { commitAfterReview: true, pushAfterCommit: true, canSave: true };
+    assert.match(show(view({ settings: on })).screen.textContent, /On\. No run is waiting/);
+    assert.match(show(view({ settings: on, autoPending: true })).screen.textContent, /commits when the running work ends/);
+    // Review is optional: the tab never sends a person there.
+    assert.doesNotMatch(show(view({ settings: on, autoPending: true })).screen.textContent, /Review/);
+    const busy = show(view({ settings: on, committingSince: "2026-12-04T10:00:00Z" }));
+    assert.match(busy.screen.textContent, /committing now/);
+    assert.equal((busy.buttons("Commit 1 Translation File")[0] as { disabled?: boolean }).disabled, true);
+    // The automatic commit has no click to stop.
+    assert.equal(busy.buttons("Stop Commit").length, 0);
+  });
+
+  // Fix: a commit cut off at its time limit read "refused: Git did not answer in time. Fix what Git says".
+  it("says what happened to a commit that was not made, with its button", () => {
+    const run = show(view({ busy: "commit", committingSince: "2026-12-04T10:00:00Z" }));
+    run.buttons("Stop Commit")[0].click();
+    assert.deepEqual(run.last(), { type: "op", tab: "finish", op: "commitStop", args: null });
+    const slow = show(view({ note: { code: "commit_slow" } }));
+    assert.doesNotMatch(slow.screen.textContent, /refused|Fix what Git says/);
+    slow.buttons("Commit Again")[0].click();
+    assert.equal((slow.last() as { op: string }).op, "commit");
+    const locked = show(view({ note: { code: "commit_locked", text: "D:/p/.git/index.lock" } }));
+    assert.match(locked.screen.textContent, /index\.lock/);
+    locked.buttons("Remove Git Lock")[0].click();
+    assert.deepEqual(locked.last(), { type: "op", tab: "finish", op: "removeLock", args: null });
   });
 
   it("offers Check Before Every Commit, shows the lines in its question, and Check Again when unreadable", () => {
@@ -283,11 +314,4 @@ describe("finish screen", () => {
     assert.equal(none.screen.findAll((e) => e.tagName === "a" && e.textContent === "Get Git").length, 1);
   });
 
-  it("the automatic commit waiting for review offers Open Review", () => {
-    const d = show(view({ settings: { commitAfterReview: true, pushAfterCommit: false, canSave: true },
-      auto: { waiting: { count: 3, languages: ["French"] }, failed: null } }));
-    assert.match(d.screen.textContent, /waits for review: 3 texts in French/);
-    d.buttons("Open Review")[0].click();
-    assert.deepEqual(d.last(), { type: "switchTab", tab: "review" });
-  });
 });

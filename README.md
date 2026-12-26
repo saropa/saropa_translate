@@ -21,7 +21,7 @@ a damaged value is refused rather than saved.
   look. The checks change nothing in the project.
 - **Translate** fills the missing texts with the local model. A run starts only after a click on
   its confirm button, shows done of total and the time elapsed, and can be stopped.
-- **Review** lists the translated texts that wait for a decision: approve, edit, or redo.
+- **Review** (optional) lists translated texts to approve, edit, or redo. Nothing waits for it.
 - **Reports** keep a history per project, so a change in quality is visible over time.
 
 The source language is US English. Source files are read, never edited; other English
@@ -75,7 +75,7 @@ same steps. The extension's own guide is [extension/README.md](extension/README.
 - Every value is checked against its US English source before it is written; a value that loses
   a placeholder, breaks ICU structure or comes back as garbage is refused, and the file keeps its
   old text.
-- Translated files are written into your project and left for you to review and commit; the
+- Translated files are written into your project and left for you to commit; the
   extension never commits or pushes unless you turn on its automatic commit.
 - Folders you list under Settings > Folders, and any folder in `SAROPA_TRANSLATE_PROTECTED`, are
   never written to.

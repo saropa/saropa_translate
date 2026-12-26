@@ -289,13 +289,13 @@ describe("languages density: nothing is removed, it moved", () => {
     const fold = foldNamed(s.root, files);
     const text = fold.textContent;
     for (const word of ["Translation files", "Page texts: 42 pages, 19,535 texts", "i18n/catalogs", "Flutter app texts", "Translation files folder:",
-      "English file:", "Changes to this project's files", "Allowed", "Git", "After review, commit the translation files", "Push after committing",
+      "English file:", "Changes to this project's files", "Allowed", "Git", "Commit the translation files after each run", "Push after committing",
       "After translating", "2 steps after translating, 1 run by themselves.", "Notes about the project's scripts and files"]) {
       assert.ok(text.includes(word), `"${word}" is inside the files fold`);
     }
     const labels = fold.findAll((e) => isControl(e)).map((e) => e.textContent || e.getAttribute("aria-label") || "");
     for (const control of ["Choose English File…", "Change Folder…", "Change File…", "Open After Translating", "Changes to this project's files",
-      "After review, commit the translation files", "Push after committing", "Open Issues"]) {
+      "Commit the translation files after each run", "Push after committing", "Open Issues"]) {
       assert.ok(labels.includes(control), `the control "${control}" is inside the files fold`);
     }
   });
@@ -329,7 +329,7 @@ describe("languages density: nothing is removed, it moved", () => {
       "Where the tool reads and writes this project's translation files.",
       "Where Translate's Update Flutter Text List reads the app's texts from.",
       "These names stay in English in every language, such as product and brand names.",
-      "Commits only the changed translation files, once a translation run ends and nothing in them waits in [Review](tab:review).",
+      "Commits the translation files a run changed, when it ends. The commit check still applies.",
       "Pushes the commit the tool just made.",
       "Saropa Translate's record files are never committed by themselves. Translate > Commit lists them, unticked."]) {
       assert.ok(tooltips.includes(sentence), `tooltip: ${sentence}`);
@@ -366,7 +366,7 @@ describe("languages: a refused switch is put back", () => {
   it("a Git switch the tool left unchanged flips back, is enabled again and the card says nothing changed", () => {
     const st = rich();
     const s = screen(st);
-    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "After review, commit the translation files")[0];
+    const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Commit the translation files after each run")[0];
     assert.ok(sw, "the Git switch is drawn");
     const was = sw.getAttribute("aria-checked");
     sw.click();

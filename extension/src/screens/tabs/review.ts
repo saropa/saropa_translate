@@ -2193,36 +2193,19 @@ async function confirm(_id: string, ctx: TabContext): Promise<void> {
   await perform(ctx, data);
 }
 
-/** The tab count: texts waiting for a person; null before the first check. */
-function count(ctx: TabContext): number | null {
-  // Nobody can clear a read-only project's texts from here, so they are no badge count (style guide 7.11).
-  if (approvalState(ctx) === "read_only") {
-    return null;
-  }
-  const { data } = dataOf(ctx.check<ReviewCheck>("review"));
-  return data ? waiting(allRows(data)) : null;
+/** No tab count: reviewing is optional, so no number asks for attention (owner ruling). */
+function count(): number | null {
+  return null;
 }
 
-/** The count's status: red when a check held texts back, yellow when others wait, green when none. */
-function level(ctx: TabContext): StatusLevel | null {
-  // No warning color either: there is no fix to offer for a read-only project.
-  if (approvalState(ctx) === "read_only") {
-    return null;
-  }
-  const { data } = dataOf(ctx.check<ReviewCheck>("review"));
-  if (!data) {
-    return null;
-  }
-  const counts = chipCounts(allRows(data));
-  if (counts.held_back > 0) {
-    return "problem";
-  }
-  return ACTION_CHIPS.some((c) => counts[c] > 0) ? "attention" : "ok";
+/** No status icon on the tab, for the same reason: a listed text is not a warning. */
+function level(): StatusLevel | null {
+  return null;
 }
 
 /** Every control the tab offers (inventory ids; the inventory union test reads these). */
 const controls: ControlSpec[] = [
-  { fn: "redo.attention", label: "List of texts to review", gate: "auto" },
+  { fn: "redo.attention", label: "Review list", gate: "auto" },
   { fn: "levels.list", label: "Approved and locked texts", gate: "auto" },
   { fn: "levels.detect", label: "Texts whose English changed", gate: "auto" },
   { fn: "redo.preview", label: "Redo (preview)", gate: "read" },
