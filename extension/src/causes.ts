@@ -691,9 +691,9 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       return made(t("Nothing was translated: the file that holds translated texts until they are saved cannot be read."),
         t("Press Set Aside and Start Fresh on [Translate](tab:translate), then translate again."), open("translate", t("Open Translate")));
     case "none_included":
-      // The one place a project is included in "every project" is its Background runs switch.
-      return made(t("Nothing was checked: every project has Background runs set to Off."),
-        then(t("Set Background runs to On for a project on [This PC > Projects](tab:projects).")), open("projects", t("Open Projects")));
+      // The one place a project is included in "every project" is its Background switch.
+      return made(t("Nothing was checked: every project has Background set to Off."),
+        then(t("Set Background to On for a project on [This PC > Projects](tab:projects).")), open("projects", t("Open Projects")));
     case "none_registered":
       // An empty list has no switch to turn on: allowing changes in an open project is what registers it.
       // Fix: the line said "registered", a word banned on screens (UI guide 3.3): the user never sees that list.
