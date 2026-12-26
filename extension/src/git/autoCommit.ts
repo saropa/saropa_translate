@@ -332,6 +332,11 @@ export class AutoCommit {
         // LF endings first, so the commit holds exactly the text the tool wrote (never fatal).
         await normalizeLineEndings(run, folder, batch, (line) => this.deps.log(line));
         const message = defaultMessage(this.deps.t, group, config.names);
+        // A click can start its own commit during the awaits above. Fix: commitFiles then refused with "already
+        // running", which was kept as a failure and never retried. Leave the record waiting; a later check tries.
+        if (committingSince(folder)) {
+          return;
+        }
         const commit = commitFiles(run, folder, batch, message);
         // Redraw now that the commit is recorded as under way, so the tab says "committing now" while the checks run.
         this.deps.changed();

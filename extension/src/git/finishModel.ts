@@ -495,7 +495,10 @@ async function commitNow(run: GitRun, folder: string, files: readonly FinishFile
         // Git can be ended after the commit exists (a slow step after it): then it was made, and is reported so.
         const now = await run(["log", "-1", "--format=%H%n%s"], folder);
         const [sha, subject] = now.stdout.split("\n");
-        if (now.code === 0 && sha !== before.stdout.trim() && subject.trim() === message.split("\n")[0].trim()) {
+        // Git's %s is the whole first paragraph joined by spaces. Fix: comparing the first line only called a
+        // commit with a two-line message "not made" although it was.
+        const wanted = message.trim().split(/\r?\n[ \t]*\r?\n/)[0].split(/\r?\n/).map((l) => l.trim()).join(" ");
+        if (now.code === 0 && sha !== before.stdout.trim() && subject.trim() === wanted) {
           return { sha: sha.trim(), files: paths };
         }
       }

@@ -524,7 +524,8 @@ describe("run bar inside the owning card", () => {
     l.send({ type: "init", section: "audit", tabs: TABS, active: "issues", frame: { ...FRAME, run: RUN },
       dev: false, features: {}, strings: kitStrings() });
     l.send({ type: "tab", tab: "issues", state: { n: 1 }, version: 1 });
-    const bar = one(l.screen, "run-bar");
+    // The failed click's line has the run bar's look too, and comes first once the run bar is inside a card.
+    const bar = l.screen.findAll((n) => n.classList.contains("run-bar") && !n.classList.contains("run-click"))[0];
     const slot = one(l.screen, "run-slot");
     assert.equal(bar.parentNode, slot, "the bar is inside the card's slot");
     assert.ok(!bar.hidden);

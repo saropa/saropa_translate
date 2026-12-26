@@ -129,7 +129,8 @@
     const clickLabel = el("span", { class: "run-label" });
     const clickFix = el("span", { class: "run-fix" });
     let clickDismissed = null;
-    const clickBox = el("div", { class: "run-bar phase-failed", role: "alert", hidden: true }, [
+    // It takes the run bar's look; run-click tells the two apart.
+    const clickBox = el("div", { class: "run-bar run-click phase-failed", role: "alert", hidden: true }, [
       el("div", { class: "run-main" }, [el("div", { class: "run-words" }, [clickLabel])]),
       el("div", { class: "run-actions" }, [clickFix, kit.iconButton("close", t("kit.run.dismiss"), function () {
         clickDismissed = current && current.clickLine ? current.clickLine.id : null;

@@ -251,7 +251,9 @@ describe("translate screen states", () => {
     assert.equal(shown(), 1);
     // The card's copy folded away in a closed section is not on screen, so the bar keeps its button.
     const body = l.win.document.body;
-    const barFix = () => body.querySelectorAll("span.run-fix")[0];
+    // The run bar's own fix, not the one on the failed click's line (same class, hidden here).
+    const barFix = () => body.querySelectorAll("span.run-fix")
+      .filter((n: FakeElement) => !(n.parentNode!.parentNode as FakeElement).classList.contains("run-click"))[0];
     const inBar = (b: FakeElement) => barFix().contains(b);
     const copy = body.querySelectorAll("button").filter((b: FakeElement) => b.dataset.token === "start-engine" && !inBar(b))[0];
     const section = l.win.document.createElement("details");
@@ -270,8 +272,7 @@ describe("translate screen states", () => {
     l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s3", tab: "translate", anchor: undefined } } });
     l.panel.hidden = true;
     l.send({ type: "frame", frame: { ...frame, run: { ...run, id: "s4", anchor: undefined } } });
-    const bar = l.win.document.body.querySelectorAll("span.run-fix")[0];
-    assert.equal(bar.hidden, false);
+    assert.equal(barFix().hidden, false);
   });
 
   // Owner request: the paused bar of a translation run moved into the sidebar (its refused Resume's line and Show It go

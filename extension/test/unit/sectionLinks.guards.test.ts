@@ -38,6 +38,14 @@ function hasSection(tab: string, name: string): boolean {
     return false;
   }
   const code = fs.readFileSync(file, "utf8");
+  // Setup > Settings builds one section per settings group at run time ("settings." + group), so its sections
+  // are the groups the tool's message catalog names.
+  if (tab === "settings") {
+    const catalog = path.join(EXTENSION, "..", "scripts", ".shared", "hub", "l10n", "locales", "en", "settings.json");
+    if (`settings.group.${name}.label` in JSON.parse(fs.readFileSync(catalog, "utf8"))) {
+      return true;
+    }
+  }
   const n = name.replace(/\./g, "\\.");
   return new RegExp(`(?:kit\\.fold|sectionFold)\\(\\{\\s*id:\\s*"${tab}\\.${n}"|(?:\\balso:|dataset\\.section\\s*=)\\s*"${n}"`).test(code);
 }
