@@ -2008,6 +2008,8 @@ export class RunService {
           this.live.delete(id);
         }
         this.deps.onChange(section, { ...state });
+        // The card's last word, past the throttle: it needs every backup run of the part to offer Undo (Fix All).
+        request.onState?.({ ...state });
         // A known cause is the message a tab shows; else the tool's own last line.
         const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
         resolve({ ok, code, reason, json, log, summary: state.summary, endedAt: state.endedAt, runId: id, ...(message ? { message } : {}),
@@ -2377,6 +2379,8 @@ export class RunService {
     }
     this.deps.onChange(section, { ...state });
     const message = cause && cause.code !== "unknown" && !ok ? `${cause.line} ${cause.fix}` : line;
+    // As for a run of this window: the card hears the job's backup runs before the outcome.
+    request.onState?.({ ...state });
     return { ok, code, reason, json, log, summary, endedAt: state.endedAt, runId: state.id, ...(message ? { message } : {}),
       ...(state.wroteNothing ? { wroteNothing: true } : {}), ...(refusals.length ? { refusals } : {}), ...(cause ? { cause } : {}),
       ...(causes.length ? { causes } : {}) };

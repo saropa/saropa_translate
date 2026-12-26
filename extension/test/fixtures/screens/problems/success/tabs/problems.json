@@ -225,6 +225,7 @@
   "flowRunning": null,
   "everything": {
     "offer": null,
+    "undos": [],
     "flow": null
   }
 }

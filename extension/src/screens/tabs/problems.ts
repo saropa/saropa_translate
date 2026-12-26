@@ -68,7 +68,7 @@
  */
 import { safe, t } from "../../errorReport";
 import { traced } from "./tabTrap";
-import { UndoData, backupRunOf, isUndoData, offerUndo } from "../undo";
+import { UndoData, backupRunOf, isUndoData, offerUndo, runUndo } from "../undo";
 import { brokenCard, brokenFilesView, isResolveConflict, RESOLVE_CONFLICT_KEY_PREFIX, resolveConflictFile, ResolveConflictData, resolveConflict, resolveUndoText } from "../conflicts";
 import { duplicatesUndoText, fixedFromRows, fixedLine, formattedLine, formattedUndoText, removeDuplicates } from "../duplicates";
 // W9: Overview's Repairs needed card is drawn here; its controller runs it with a context of its own (cardCtx).
@@ -112,7 +112,7 @@ import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } fr
 import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, makeBrief, meaningLocales,
   queueBrief, undoBrief } from "./problemsHandover";
 // Fix All: every language in one click (rule fixes, the model, one brief, Check Result) (problemsFixAll.ts).
-import { FIX_EVERYTHING_ANCHOR, FIX_EVERYTHING_KEY, FIX_EVERYTHING_OPS, FixAllDeps, checkEverything, closeEverything, copyEverything,
+import { FIX_EVERYTHING_ANCHOR, FIX_EVERYTHING_KEY, FIX_EVERYTHING_UNDO, FIX_EVERYTHING_OPS, FixAllDeps, checkEverything, closeEverything, copyEverything,
   fixEverything, fixEverythingView, fixingEverything, stopFixEverything } from "./problemsFixAll";
 // Fix This Language: one guided flow per language that composes the rule repairs and the briefs above (problemsGuided.ts).
 import { FixSummary, GUIDED_OPS, GuidedDeps, GuidedScope, guidedAnchor, guidedCheck, guidedDismiss, guidedOwns, guidedStart, guidedUndoAi, guidedView,
@@ -785,7 +785,8 @@ export function problemsState(ctx: TabContext): ProblemsState {
   const guided = guidedView(ctx, state.rows, state.languages, guidedScope(ctx, state));
   const running = flowRunning(ctx, guided.busyLocales);
   return { ...state, guided, flowRunning: running ? flowSentence(ctx) : null,
-    everything: fixEverythingView(ctx, state.rows, state.truncated, running) };
+    everything: fixEverythingView(ctx, state.rows, state.truncated, running,
+      { missing: state.totals.missing, checkedAt: state.checkedAt ?? null }) };
 }
 
 /** True while Fix All or a Fix This Language runs its steps: a second run beside it would be refused by the run service. */
@@ -816,7 +817,16 @@ function fixAllDeps(ctx: TabContext): FixAllDeps {
     },
     // The gates are asked on the tab's own context, so their line and button stand in this card.
     blocked: (run) => outdatedRefused(run) || writeBlocked(run),
-    fix: (run, rows) => doFix(run, rows),
+    fixProblems: async (run) => {
+      // Nothing for the button to do: it is not run, so no "nothing changed" line appears.
+      if (!fixAllOf(run, problemsState(run))?.count) {
+        return 0;
+      }
+      const before = memoryOf(run).gone.length;
+      await doFixProblems(run);
+      return Math.max(0, memoryOf(run).gone.length - before);
+    },
+    missing: () => problemsState(ctx).totals.missing,
   };
 }
 
@@ -3643,9 +3653,8 @@ async function checkThenRead(ctx: TabContext): Promise<void> {
   }
 }
 
-/** One op from the screen. */
-async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
-  const t = ctx.t;
+/** A click from the screen: refused while a flow runs, where it would start a second run. */
+async function clickedOp(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const mem = memoryOf(ctx);
   // A click that would start a run beside a running flow is refused here in plain words, never by the run service.
   if (flowRunning(ctx) && !OPS_DURING_A_FLOW.includes(op)) {
@@ -3659,6 +3668,13 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     ctx.refresh();
     return;
   }
+  await handle(op, args, ctx);
+}
+
+/** One op, from the screen or from a step of this tab (a flow's own steps are not held back by the flow). */
+async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
+  const t = ctx.t;
+  const mem = memoryOf(ctx);
   // The History filter's buttons: the Issues record's own ops, run with its own memory (historyCtx).
   if (op.startsWith(HISTORY_PREFIX)) {
     await issuesTab.handle(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));
@@ -4367,7 +4383,8 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
       return "row:" + a.row;
     }
     // Fix All's buttons keep every line in its card.
-    if (FIX_EVERYTHING_OPS.includes(op) || (op === "oneClick" && args === FIX_EVERYTHING_KEY)) {
+    if (FIX_EVERYTHING_OPS.includes(op) || (op === "oneClick" && (args === FIX_EVERYTHING_KEY
+      || (typeof args === "string" && args.startsWith(`undo:${FIX_EVERYTHING_UNDO}`))))) {
       return FIX_EVERYTHING_ANCHOR;
     }
     switch (op) {
@@ -4473,7 +4490,7 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
         return null;
     }
   },
-  handle,
+  handle: clickedOp,
   // No repeat hook (W9 too): the host asks Run Again's question as it was, and the screen places it by its anchor, so
   // the Repairs needed card's question opens in that card without Overview's repeat.
   async confirm(id, ctx) {
@@ -4481,6 +4498,12 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
       ctx.refresh();
+      return;
+    }
+    // Undo of a Fix All model step (the shared undo.ts): it needs the click, and waits while a flow runs.
+    const undoClick: unknown = data;
+    if (isUndoData(undoClick) && undoClick.card.startsWith(FIX_EVERYTHING_UNDO) && !flowRunning(ctx)) {
+      await runUndo(ctx, undoClick);
       return;
     }
     // A one-click button or question answered while a flow runs would collide with it: refused in plain words.

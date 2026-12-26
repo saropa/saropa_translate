@@ -13,7 +13,7 @@
   "projects.dev.where": "Each project allows or stops changes on its own Languages page. Use [the link in its row](here:prev).",
   "projects.idle.off": "\"Translate when the PC is idle\" is turned off, so no background runs start.",
   "projects.idle.open_settings": "Open Background Helper",
-  "projects.idle.cannot_start": "Background runs cannot start while the PC is idle. Background Helper shows why and how to fix it.",
+  "projects.idle.cannot_start": "Projects with Background on cannot be translated while the PC is idle. Background Helper shows why and how to fix it.",
   "projects.empty": "No projects yet. Open a project folder in VS Code to add it to this list.",
   "projects.empty.open_folder": "Open Folder",
   "projects.row.rank": "{rank}.",

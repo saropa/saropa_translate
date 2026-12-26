@@ -41,7 +41,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Added
 
-- Check > Problems: **Fix All** covers every language in one click: rule fixes (backup and Undo), then the local model translates the failed texts again, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time and has Stop
+- Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
 
 ### Fixed
 
@@ -62,6 +62,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Links and buttons that name a part of Setup > Languages open that exact section (also from a terminal or a report), and ones about after-translating steps now open After Translating.
 - A header fix button opens its section everywhere, so its progress is seen; opening a section from a link no longer redraws the page or closes an open list.
 - An old project data row marked as a warning always says what to do.
+- This PC > Projects: the warning about idle runs that cannot start, and the settings list, now use the switch's name, "Background".
+- The project checks (hardcoded text, public hosts) and the progress history now read a project's settings kept in the tool's own folder, as every command does.
 
 ### Updated
 

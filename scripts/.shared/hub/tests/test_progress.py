@@ -151,6 +151,22 @@ class RecordTests(_Project):
         self.assertEqual(code, 0)
         self.assertIn("disk full", err)
 
+    def test_settings_kept_in_the_tool_folder_are_read(self):
+        """A project with settings only in the tool's folder records a run point with its review states."""
+        own = next((self.project / ".saropa" / "translate").glob("config.*"))
+        ref = ProjectRef.load(self.project, NAME, None)
+        (self.hub / "project_configs").mkdir()
+        # Moved, not copied: the project's own folder then holds no settings at all.
+        shutil.move(own, self.hub / "project_configs" / f"{NAME}.json")
+        self.assertIsNone(history.record_audit(self.hub, ref.root, NAME, progress.RUN))
+        (point,) = history.read_history(self.hub, NAME)
+        for counts in point["locales"].values():
+            self.assertIsNotNone(counts["review"])
+        # The same for a caller that passes no settings to the live measurement.
+        again = {"locales": {loc: {} for loc in point["locales"]}}
+        history.add_live_state(again, ref.root, NAME, hub=self.hub)
+        self.assertTrue(all(c.get("review") is not None for c in again["locales"].values()))
+
     def test_engine_mix_counts_only_values_still_on_disk(self):
         """A provenance record whose value changed afterwards counts as not recorded."""
         entry = ProjectRef.load(self.project, NAME, None)

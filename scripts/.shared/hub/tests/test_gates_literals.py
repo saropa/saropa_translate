@@ -61,6 +61,26 @@ class _Tree(unittest.TestCase):
         self.put(".saropa/translate/config.json", json.dumps({**BASE, "gates": gates}))
 
 
+class HeldSettingsTests(_Tree):
+    """A project whose settings are kept in the tool's folder is checked with them, not with the defaults."""
+
+    def test_the_tool_folder_copy_is_read(self):
+        with tempfile.TemporaryDirectory(prefix="saropa gates hub ", ignore_cleanup_errors=True) as tmp:
+            hub = Path(tmp)
+            # Registered under a name of its own: the copy is found by folder and keyed by that name.
+            (hub / "registry.json").write_text(json.dumps(
+                {"schema": "registry.v1", "projects": {"demo": {"path": str(self.root)}}}), encoding="utf-8")
+            (hub / "project_configs").mkdir()
+            (hub / "project_configs" / "demo.json").write_text(
+                json.dumps({**BASE, "gates": {"literals": {"include": ["ui/*.dart"]}}}), encoding="utf-8")
+            self.put("ui/a.dart", SCREEN)
+            self.put("lib/b.dart", SCREEN)
+            self.assertEqual(literals.scan(self.root, hub), {"ui/a.dart": SCREEN_COUNT})
+            # The project's own file still wins over the copy.
+            self.settings({})
+            self.assertEqual(literals.scan(self.root, hub), {"lib/b.dart": SCREEN_COUNT})
+
+
 class DetectorTests(_Tree):
     """What counts as a literal, and what never does."""
 

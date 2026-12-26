@@ -61,10 +61,11 @@ def count_text(text: str) -> int:
     return sum(len(pattern.findall(text)) for pattern in UI_PATTERNS)
 
 
-def scan(root: Path) -> dict[str, int]:
+def scan(root: Path, hub: Path | None = None) -> dict[str, int]:
     """``{project-relative posix path: count}`` for every scanned file with at least one literal."""
     root = Path(root)
-    own = _settings.block(root, "literals")
+    # *hub* goes with the read so a settings copy in a chosen data folder is found.
+    own = _settings.block(root, "literals", hub)
     include = own.get("include") or DEFAULT_INCLUDE
     # The project's exclusions ADD to the defaults: dropping the dev-only and generated rules because one folder
     # was added would count text that never reaches a user.
@@ -103,12 +104,13 @@ def load_baseline(root: Path) -> dict[str, int] | None:
         raise BaselineError(str(exc)) from exc
 
 
-def accept(root: Path, counts: dict[str, int] | None = None) -> dict[str, int]:
+def accept(root: Path, counts: dict[str, int] | None = None, hub: Path | None = None) -> dict[str, int]:
     """Save the current counts as the accepted ones, atomically; returns what was saved.
 
     Sorted keys and a stable layout keep the file's diff reviewable, as in the contacts original.
     """
-    counts = scan(root) if counts is None else counts
+    # The same settings as the check, or the accepted counts would cover other files than the checked ones.
+    counts = scan(root, hub) if counts is None else counts
     payload = {
         "schema": BASELINE_SCHEMA,
         "snapshot_date": date.today().isoformat(),
@@ -135,9 +137,10 @@ def fix_action() -> dict:
             "text": t("gates.literals.fix_text")}
 
 
-def run(root: Path) -> dict:
+def run(root: Path, hub: Path | None = None) -> dict:
     """The gate result for the project at *root* (see ``hub.gates.runner`` for the shape)."""
-    counts = scan(root)
+    # *hub* picks the data folder the project's settings copy is read from.
+    counts = scan(root, hub)
     total, files = sum(counts.values()), len(counts)
     data = {"total": total, "files": files, "baseline_total": None}
     try:

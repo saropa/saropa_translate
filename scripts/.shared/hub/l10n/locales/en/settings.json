@@ -284,7 +284,7 @@
   "settings.row.d14.label": "Who uses it",
   "settings.row.d14.about": "The people who use the app, such as nurses or children. Every translation request includes it, so the wording suits them. Left empty, nothing is said about them.",
 
-  "settings.row.e1.label": "Include this project in background runs",
+  "settings.row.e1.label": "Background",
   "settings.row.e1.about": "When on, this project takes part in checks and background runs. When off, it is skipped until turned on again.",
   "settings.row.e2.label": "Changes allowed in this project",
   "settings.row.e2.about": "Whether the tool may write into this project's folder. Until allowed, changes are only prepared for review.",
