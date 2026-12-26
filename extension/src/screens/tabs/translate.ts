@@ -354,7 +354,8 @@ export interface TranslateState {
    */
   varietyRefusal: { name: string; item: ChecklistItem | null; fix?: ScreenFix } | null;
   manifest: { stale: boolean; differences: { id: "list" | "texts" | "format" | "language"; name: string }[] } | null;
-  manifestError: LogView | null;
+  /** `missing`: the English file the list needs and the project lacks, for the card's own words and button. */
+  manifestError: (LogView & { missing?: string }) | null;
   /**
    * Where the text list is written when the user chose a folder or a file by hand (manifest --arb-dir and
    * --template). Null means the tool finds both itself; the picker buttons are offered only with a picker.
@@ -1217,7 +1218,8 @@ export function translateState(ctx: TabContext): TranslateState {
     varietyRefusal: varietyRefusal(ctx),
     regionalError: facts?.regionalError ? logView(ctx, facts.regionalLog, facts.regionalCause, "cause:regional") : null,
     manifest: facts?.manifest ? { stale: facts.manifest.stale, differences: differences(ctx, facts.manifest.differences) } : null,
-    manifestError: facts?.manifestError ? logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest") : null,
+    manifestError: facts?.manifestError ? { ...logView(ctx, facts.manifestLog, facts.manifestCause, "cause:manifest"),
+      ...(facts.manifestMissing ? { missing: facts.manifestMissing } : {}) } : null,
     manifestPlace: { folder: manifestPlace(ctx).folder, template: manifestPlace(ctx).template, canPick: !!ctx.pickFile,
       found: foundManifestPlace(dataOf(ctx.check<ProjectConfig>("projconf"))) },
     manifestUpdate: manifestUpdate(ctx),
@@ -2809,11 +2811,15 @@ export const controller: TabController = {
       await setUpFoundFolder(args, ctx);
     } else if (op === "manifestFolder" || op === "manifestTemplate") {
       // The shared store (manifestPlace.ts): the same choice Setup > Languages shows and changes.
-      await pickManifestPlace(ctx, op === "manifestFolder");
+      // A new choice is checked at once, so the card that asked for it clears without another click.
+      if (await pickManifestPlace(ctx, op === "manifestFolder")) {
+        ctx.requestCheck("flutter", "text list place chosen");
+      }
       ctx.refresh();
     } else if (op === "manifestReset") {
       // Back to letting the tool find the folder and the file (the store both tabs read).
       resetManifestPlace(ctx);
+      ctx.requestCheck("flutter", "text list place reset");
       ctx.refresh();
     } else if (op === "preview") {
       ctx.memory.preview = !ctx.memory.preview;

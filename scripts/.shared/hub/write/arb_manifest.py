@@ -133,6 +133,25 @@ def layout(root: Path, arb_dir: str | None = None, template: str | None = None) 
     return folder, english
 
 
+def has_text_list(root: Path, arb_dir: str | None = None, template: str | None = None) -> bool:
+    """True when the project has Flutter text to list: the one place that decides it.
+
+    Fix: every folder with a pubspec.yaml was taken for a Flutter app, so a pure Dart package
+    (saropa_lints) was checked for ``lib/l10n/app_en.arb`` and warned that it was missing. A
+    project has a text list when gen-l10n is set up (l10n.yaml), when ARB files or the English
+    file are on disk, or when the folder or file was named by hand.
+    """
+    # A place named by hand says the project expects one, so a wrong name is an error, not silence.
+    if arb_dir is not None or template is not None:
+        return True
+    from hub.configcheck import rules_catalogs  # noqa: PLC0415 - the one l10n.yaml reader
+    if (Path(root) / rules_catalogs.L10N_YAML).is_file():
+        return True
+    folder, english = layout(root)
+    # The template's own folder counts too: a lost English file beside its translations is still a text list.
+    return english.is_file() or _has_arbs(folder) or _has_arbs(english.parent)
+
+
 def build(folder: Path, template: Path) -> dict:
     """The manifest of the ARB files in *folder*, measured against *template*."""
     template_keys = _read(template)[1]

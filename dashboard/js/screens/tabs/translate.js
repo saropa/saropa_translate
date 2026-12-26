@@ -1475,6 +1475,24 @@
       total ? t("translate.diff.word_preview") : undefined, body, false, total, kit.tp("translate.count.differences", total)));
   }
 
+  /**
+   * The text list's English file is expected and missing: what failed, which file, both ways to fix it, and the
+   * button for the one the screen can do (choosing another English file; restoring is done in version control).
+   */
+  function missingEnglish(error) {
+    const canPick = Boolean(state.manifestPlace && state.manifestPlace.canPick);
+    return [el("p", { text: t("translate.list.failed") }),
+      el("p", {}, [el("span", { text: t("translate.list.missing") + " " }), el("code", { class: "kit-path", text: error.missing })]),
+      el("p", { class: "kit-muted", text: t(canPick ? "translate.list.missing_fix" : "translate.list.missing_restore") }),
+      logPath(error.log),
+      el("div", { class: "kit-actions" }, [
+        canPick ? kit.button({ label: t("translate.list.choose_english"), kind: "secondary", disabled: busy(),
+          onClick: function () { ctx.op("manifestTemplate"); } }) : null,
+        countAgain(),
+        error.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
+          busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
+  }
+
   /** The Flutter text list: up to date, or what differs and Update. */
   function drawList() {
     view.textList.replaceChildren();
@@ -1485,7 +1503,8 @@
       // A project that is not Flutter has neither a list nor an error: nothing shows.
       if (state.manifestError) {
         view.textList.appendChild(card("list", t("translate.list.title"), "problem", undefined,
-          partFailure(t("translate.list.failed"), state.manifestError), false, t("translate.fact.failed")));
+          state.manifestError.missing ? missingEnglish(state.manifestError)
+            : partFailure(t("translate.list.failed"), state.manifestError), false, t("translate.fact.failed")));
       }
       return;
     }

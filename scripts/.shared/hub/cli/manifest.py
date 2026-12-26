@@ -82,7 +82,13 @@ def run(args) -> int:
     try:
         target = _target(args)
         root = Path(target.root)
+        # A project with no Flutter text has no list: that is an answer, not a missing file.
+        if not arb_manifest.has_text_list(root, args.arb_dir, args.template):
+            return _no_list(args)
         folder, template = arb_manifest.layout(root, args.arb_dir, args.template)
+        # The screen words a lost English file itself (with its Choose button), so it gets the path as data.
+        if args.json and args.check and not template.is_file():
+            return _missing_template(root, template)
         out = folder / arb_manifest.MANIFEST_NAME
         fresh = arb_manifest.build(folder, template)
         stale = arb_manifest.differences(arb_manifest.current(out), fresh)
@@ -126,6 +132,33 @@ def run(args) -> int:
     if backup_run:
         sys.stdout.write(t("write.manifest.backup", run=backup_run) + "\n")
     return EXIT_OK
+
+
+def _no_list(args) -> int:
+    """Report that the project has no Flutter text list; nothing is read or written."""
+    if args.json:
+        document = {"schema": "manifest-check.v1", "applies": False, "stale": False, "locales": 0, "differences": []}
+        # A write's document keeps its two extra fields, so its reader never finds them absent.
+        if not args.check:
+            document.update(written=False, backup_run=None)
+        _common.print_json(document)
+    else:
+        sys.stdout.write(t("write.manifest.no_list") + "\n")
+    return EXIT_OK
+
+
+def _missing_template(root: Path, template: Path) -> int:
+    """The ``--check --json`` answer for an expected English file that is not there (exit 2)."""
+    # Project-relative when it can be, so the screen's sentence stays short and its link still resolves.
+    try:
+        shown = template.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        shown = str(template)
+    _common.print_json({"schema": "manifest-check.v1", "applies": True, "stale": False, "locales": 0,
+                        "differences": [], "missing_template": shown})
+    # The same file error on stderr, for the check's log.
+    _common.err(t("write.manifest.error", error=t("write.manifest.template_missing", file=shown)))
+    return EXIT_USAGE
 
 
 def _write_with_backup(args, target: _common.Target, root: Path, out: Path, fresh: dict) -> str | None:

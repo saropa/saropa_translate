@@ -26,6 +26,7 @@ from hub import project_config as _pc
 from hub.adapters import base
 from hub.project_config import ProjectConfig, detect
 from hub.settings import paths, register, registry
+from hub.write import arb_manifest
 
 from .catalogs import ReadError
 
@@ -34,7 +35,7 @@ FLUTTER = "flutter"
 VSCODE = "vscode_extension"
 WEB = "web_json"
 UNKNOWN = "unknown"
-# The file that makes a folder a Flutter (or Dart) project.
+# The file every Flutter (and plain Dart) project has.
 PUBSPEC = "pubspec.yaml"
 # Reason keys of a failed check (catalog hub/l10n/locales/en/health.json).
 ERROR_CONFIG = "health.error.config"
@@ -112,8 +113,9 @@ def _register(hub: Path, folder: Path, name: str) -> str | None:
 
 def project_kind(folder: Path, adapter_names: list[str]) -> str:
     """``flutter``, ``vscode_extension``, ``web_json`` or ``unknown``, from files the project has."""
-    # pubspec.yaml is what makes a folder a Flutter project, whatever its catalogs.
-    if (folder / PUBSPEC).is_file():
+    # Flutter needs both a pubspec.yaml and Flutter text. Fix: the pubspec alone made a pure Dart package
+    # (saropa_lints) "flutter", so Setup offered it the Flutter text list's folder and English file.
+    if (folder / PUBSPEC).is_file() and ("arb" in adapter_names or arb_manifest.has_text_list(folder)):
         return FLUTTER
     if detect._is_vscode_extension(folder):  # noqa: SLF001 - the one shared definition of "extension"
         return VSCODE

@@ -721,12 +721,17 @@ export const controller: TabController = {
         // A cancelled picker still ends in a visible line, so the click is never silent.
         ctx.memory.placeNote = chosen ? ctx.t("Saved. Translate's Update Flutter Text List uses it.")
           : ctx.t("Nothing chosen, so nothing changed.");
+        // Translate's card was checked with the old place; check the new one now.
+        if (chosen) {
+          ctx.requestCheck("flutter", "text list place chosen");
+        }
         ctx.refresh();
         return;
       }
       case "manifestReset":
         resetManifestPlace(ctx);
         ctx.memory.placeNote = ctx.t("The tool finds the folder and the English file itself again.");
+        ctx.requestCheck("flutter", "text list place reset");
         ctx.refresh();
         return;
       case "formatFiles":

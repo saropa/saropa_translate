@@ -96,6 +96,8 @@
   "write.manifest.opt.template": "English ARB file, relative to the project",
   "write.manifest.error": "Cannot build the manifest: {error}",
   "write.manifest.current": "The manifest is current ({count} languages); nothing written.",
+  "write.manifest.no_list": "This project has no Flutter text, so it has no text list; nothing written.",
+  "write.manifest.template_missing": "the English file {file} is missing",
   "write.manifest.stale": "The manifest is out of date: {items}. Nothing written.",
   "write.manifest.written": "Wrote the manifest for {count} languages; changed: {items}.",
   "write.set.help": "Write one value by hand through the write path; a damaged value is refused with the reason",

@@ -390,6 +390,22 @@ describe("translate check kind", () => {
     assert.equal(data.manifest, null);
   });
 
+  it("draws no text list for a project without one, and names a missing English file", async () => {
+    const none = await runTranslateFacts(context({
+      manifest: { json: { schema: "manifest-check.v1", applies: false, stale: false, differences: [] } },
+    }, true, []), () => null);
+    assert.deepEqual([none.manifest, none.manifestError, none.manifestMissing], [null, null, undefined]);
+    // The hand-chosen place goes with the check, so choosing another file can clear the warning.
+    const calls: string[][] = [];
+    const ctx = context({ manifest: { code: 2, stderr: "missing", json: { schema: "manifest-check.v1", applies: true,
+      missing_template: "lib/l10n/app_en.arb" } } }, true, calls);
+    ctx.manifestPlace = { folder: null, template: "a.arb" };
+    const lost = await runTranslateFacts(ctx, () => null);
+    assert.equal(lost.manifestMissing, "lib/l10n/app_en.arb");
+    assert.equal(lost.manifest, null);
+    assert.deepEqual(calls.filter((c) => c[0] === "manifest")[0].slice(2), ["--check", "--json", "--template", "a.arb"]);
+  });
+
   it("keeps the regional files found on disk, dropping malformed rows, and nothing when none", async () => {
     const found = [{ locale: "en-GB", folder: "x", covered: true }, { locale: "en-AU", covered: false }, { nope: 1 }, null];
     const withFound = await runTranslateFacts(context({

@@ -100,6 +100,8 @@ import { SuiteHost } from "./suiteHost";
 import { AutoCommit } from "./git/autoCommit";
 import { filtersOf, previewFilterArgs } from "./screens/tabs/reviewFilters";
 import { TRANSLATE_KEY } from "./screens/tabs/translate";
+// Where the hand-chosen text list place is kept and how it is read, for the Translate check.
+import { KEPT_KEY as MANIFEST_PLACE_KEY, keptPlace } from "./screens/tabs/manifestPlace";
 import { AfterRunAuto } from "./services/afterRunAuto";
 import { AlwaysRemoveBroken } from "./services/alwaysRemoveBroken";
 import { Change } from "./git/finishModel";
@@ -897,6 +899,8 @@ class Extension {
       // The readiness check reads the very environment a click spawns with, and the one the window inherited.
       env,
       parentEnv: parent,
+      // The text list's hand-chosen folder and file, from the screens' kept store (same "screenKept." prefix).
+      manifestPlace: keptPlace(this.context.globalState.get<unknown>(`screenKept.${MANIFEST_PLACE_KEY}`), this.projectFolder() || ""),
       // The readiness check compares it with the tool files' own version.
       extensionVersion: String(this.context.extension?.packageJSON?.version || "") || undefined,
       // A part of a check that fails alone still has a log to open (the screen never shows its output).

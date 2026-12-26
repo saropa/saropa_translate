@@ -308,10 +308,12 @@ export interface TranslateFacts {
   varietyPreviewError?: string | null;
   varietyPreviewCause?: Cause;
   varietyPreviewLog?: string;
-  /** True when the project is a Flutter project (it has a pubspec.yaml). */
+  /** True when the project has a pubspec.yaml (Flutter or plain Dart); the tool says whether it has a text list. */
   flutter: boolean;
   manifest: { stale: boolean; differences: string[] } | null;
   manifestError: string | null;
+  /** The English file the text list needs and the project lacks (manifest-check.v1 `missing_template`). */
+  manifestMissing?: string;
   /** Why each part that gave no answer failed (causes.ts words it). */
   planCause?: Cause;
   regionalCause?: Cause;
@@ -702,13 +704,25 @@ export async function runTranslateFacts(ctx: CheckContext, read: (file: string) 
     }
   }
 
-  // Only a Flutter project has a text list; other projects are not asked.
+  // Only a project with a pubspec can have a text list; the tool then says whether this one does.
   if (facts.flutter) {
     ctx.step?.({ id: "flutter_manifest", index: 4, total: 4 });
-    const manifest = await ctx.cli(["manifest", project, "--check", "--json"]);
+    // The folder and English file chosen by hand go with the check, as with the update. Fix: the check ignored
+    // them, so choosing another English file could not clear "the file is missing".
+    const place = ctx.manifestPlace;
+    const manifest = await ctx.cli(["manifest", project, "--check", "--json",
+      ...(place?.folder ? ["--arb-dir", place.folder] : []), ...(place?.template ? ["--template", place.template] : [])]);
     // Exit 1 means "out of date" and still prints the document, so the document decides.
-    const doc = documentOf<{ stale: boolean; differences?: string[] }>(manifest, "manifest-check.v1");
-    if (doc) {
+    const doc = documentOf<{ stale: boolean; differences?: string[]; applies?: boolean; missing_template?: unknown }>(
+      manifest, "manifest-check.v1");
+    if (doc?.applies === false) {
+      // No Flutter text (a Dart package): neither a list nor an error, so no card is drawn.
+    } else if (doc && typeof doc.missing_template === "string") {
+      // Expected and missing: an error with its own words and fix, naming the file.
+      facts.manifestError = failureLine(manifest);
+      facts.manifestMissing = doc.missing_template;
+      facts.manifestLog = partLog(ctx, "the Flutter text list", manifest);
+    } else if (doc) {
       facts.manifest = { stale: !!doc.stale, differences: doc.differences || [] };
     } else {
       facts.manifestError = failureLine(manifest);

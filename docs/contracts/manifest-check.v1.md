@@ -1,6 +1,6 @@
 # `manifest-check.v1`
 
-`translate.py manifest <project> --check --json` (Flutter projects). Writes nothing.
+`translate.py manifest <project> --check --json` (any project; `applies` says whether it has a text list). Writes nothing.
 
 Exit `0` current; `1` stale (document printed); `2` usage or file error, for example no `.arb`
 files (nothing on stdout).
@@ -8,6 +8,8 @@ files (nothing on stdout).
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | `"manifest-check.v1"` | |
+| `applies` | boolean | Only when `false`: the project has no Flutter text (no `l10n.yaml`, no `app_*.arb`, no English file, none named), so there is no list. Exit 0; a write writes nothing |
+| `missing_template` | string | Only with `--check`, exit 2: the English file the list needs and the project lacks (project-relative) |
 | `stale` | boolean | |
 | `locales` | integer | Languages the manifest would list |
 | `differences` | list of strings | What differs: `manifest` (none on disk), `schemaVersion`, `templateKeys`, or a language tag. `[]` when current |

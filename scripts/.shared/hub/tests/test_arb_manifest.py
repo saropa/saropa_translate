@@ -271,5 +271,49 @@ class FlutterLayoutTests(unittest.TestCase):
         self.assertEqual(am.layout(self.root), (self.root / am.DEFAULT_DIR, self.root / am.DEFAULT_TEMPLATE))
 
 
+class NoTextListTests(unittest.TestCase):
+    """A pure Dart package (saropa_lints) has no text list; a set-up app that lost its English file does."""
+
+    def setUp(self):
+        """A folder with only a pubspec.yaml, and a tool data folder."""
+        configure(locale="en")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name) / "package"
+        self.root.mkdir()
+        (self.root / "pubspec.yaml").write_text("name: pkg\n", encoding="utf-8")
+        self.hub = Path(self._tmp.name) / "hub"
+        self.hub.mkdir()
+
+    def tearDown(self):
+        """Remove the temp folder."""
+        self._tmp.cleanup()
+
+    def check(self, *args):
+        """``manifest <folder> --check --json``: (exit code, document, stderr)."""
+        code, out, err = wp.run_cli(cli, ["--settings-dir", str(self.hub), str(self.root), "--check", "--json", *args])
+        return code, json.loads(out), err
+
+    def test_a_dart_package_has_no_list(self):
+        """Fix: it was warned that lib/l10n/app_en.arb was missing."""
+        self.assertFalse(am.has_text_list(self.root))
+        code, doc, err = self.check()
+        self.assertEqual((code, doc["applies"], doc["differences"]), (cli.EXIT_OK, False, []), err)
+
+    def test_a_set_up_app_without_its_english_file_names_it(self):
+        """l10n.yaml says the file is expected, so its absence is reported with its path."""
+        (self.root / "l10n.yaml").write_text("arb-dir: lib/l10n\n", encoding="utf-8")
+        code, doc, _err = self.check()
+        self.assertEqual((code, doc["missing_template"]), (cli.EXIT_USAGE, "lib/l10n/app_en.arb"))
+
+    def test_translations_without_english_or_a_chosen_file_still_count(self):
+        """Other languages on disk, or a file named by hand, mean the list is expected."""
+        (self.root / "lib" / "l10n").mkdir(parents=True)
+        (self.root / "lib" / "l10n" / "app_de.arb").write_text("{}", encoding="utf-8")
+        self.assertTrue(am.has_text_list(self.root))
+        (self.root / "lib" / "l10n" / "app_de.arb").unlink()
+        code, doc, _err = self.check("--template", "x/app_en.arb")
+        self.assertEqual((code, doc["missing_template"]), (cli.EXIT_USAGE, "x/app_en.arb"))
+
+
 if __name__ == "__main__":
     unittest.main()

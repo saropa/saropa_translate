@@ -35,6 +35,12 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
+## [0.15.1] - Unreleased
+
+### Fixed
+
+- A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
+
 ## [0.15.0] - 2026-12-23
 
 Shows the active translation model and picker at the top of a folded Models tab, and fixes the commit check after updates, slow project checks that lost progress at the time limit, background job notifications and paused-run counts, and edge cases in Try, Compare Models and Add Results to Models. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-15-0)

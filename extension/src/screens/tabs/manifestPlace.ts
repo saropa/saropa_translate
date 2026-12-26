@@ -9,7 +9,7 @@ import { ProjectConfig } from "../../checks/types";
 import { TabContext } from "../tab";
 
 /** The kept-store key: one record per project folder, so another project never inherits a choice. */
-const KEPT_KEY = "manifestPlace";
+export const KEPT_KEY = "manifestPlace";
 
 /** The folder and the English file chosen by hand; null for each one the tool finds itself. */
 export interface ManifestPlace {
@@ -20,6 +20,16 @@ export interface ManifestPlace {
 /** The key of the open project; "" when no folder is open (the choice then lives for the session only). */
 function projectKey(ctx: TabContext): string {
   return ctx.project?.folder || "";
+}
+
+/**
+ * The place chosen for *folder*, read straight from the kept store: the Translate check runs outside any tab
+ * and must check the same folder and file the update writes with.
+ */
+export function keptPlace(raw: unknown, folder: string): ManifestPlace {
+  const all = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, ManifestPlace> : {};
+  const held = all[folder];
+  return { folder: text(held?.folder), template: text(held?.template) };
 }
 
 /** Every kept record, or an empty one when the store holds nothing usable (a value from an older build). */

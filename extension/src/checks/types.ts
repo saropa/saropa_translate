@@ -149,6 +149,8 @@ export interface CheckContext {
    * and hosts that cannot read it (the comparison is then skipped).
    */
   extensionVersion?: string;
+  /** The Flutter text list's folder and English file the user chose by hand for this project; absent when none. */
+  manifestPlace?: { folder: string | null; template: string | null };
   /**
    * The environment this check's children are spawned with. For the readiness check it is the one a Translate click
    * spawns with, minus the go-ahead; every other check keeps the inherited environment (no owner signal). The readiness check inspects it directly, so its guard proof does not rest on the child's word alone.
