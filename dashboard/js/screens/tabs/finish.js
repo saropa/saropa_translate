@@ -253,7 +253,7 @@
     }
     if (a.failed && a.failedStep) {
       // The step before the commit failed: its log and Run Now are on its card in Setup > Languages.
-      return [noteLine("attention", t("finish.auto.step_failed", { message: a.failed }), languagesButton(ctx, "finish.auto.open_steps")),
+      return [noteLine("attention", t("finish.auto.step_failed", { message: a.failed }), languagesButton(ctx, "finish.auto.open_steps", "after")),
         el("p", { class: "kit-muted", text: t("finish.auto.step_failed_fix") })];
     }
     if (a.failed) {
@@ -271,9 +271,14 @@
   }
 
   /** Opens Setup > Languages; the label says what is done there, since two cards send people for different things. */
-  function languagesButton(ctx, labelKey) {
+  function languagesButton(ctx, labelKey, section) {
     return kit.button({ label: t(labelKey), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.op("openLanguages"); } });
+      // The section of Setup > Languages the line beside it is about.
+      onClick: function () {
+        // Steps are run and allowed on Setup > After Translating, another screen; the rest is on Languages.
+        if (section === "after") { ctx.command("saropaTranslate.openScreen", "after"); return; }
+        ctx.op("openLanguages", section ? { section: section } : null);
+      } });
   }
 
   /** Open Settings File, or Open Settings Copy when that copy is the damaged one: opens the file the line names. */
@@ -335,7 +340,7 @@
     if (p === "none") {
       // Fix: the line named the settings file as plain text. When that file is the one in force it opens from here.
       return [kit.headline({ tone: "info", title: t("finish.patterns.none"), detail: noneLine(s) }),
-        el("div", { class: "kit-actions" }, [languagesButton(ctx, "finish.patterns.open_languages"),
+        el("div", { class: "kit-actions" }, [languagesButton(ctx, "finish.patterns.open_languages", "languages"),
           s.ref && !s.inHub ? settingsFileButton(s, ctx) : null])];
     }
     if (n) {
@@ -435,7 +440,8 @@
       commitFixes.push(Object.assign({ text: t("finish.auto.slow") }, again));
     } else if (autoFailed && a.failedStep) {
       commitFixes.push({ text: t("finish.auto.step_failed", { message: a.failed }), label: t("finish.auto.open_steps"),
-        onClick: function () { ctx.op("openLanguages"); } });
+        // Steps are run and allowed on Setup > After Translating.
+        onClick: function () { ctx.command("saropaTranslate.openScreen", "after"); } });
     } else if (autoFailed) {
       commitFixes.push({ text: t("finish.auto.failed", { message: a.failed }) + " " + t("finish.auto.failed_fix") });
     }

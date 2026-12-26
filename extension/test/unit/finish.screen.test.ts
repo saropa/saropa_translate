@@ -103,7 +103,7 @@ describe("finish screen", () => {
     const none = show(view({ ...empty, patterns: "none", settingsFile: { name: null, inHub: true, ref: null } }));
     assert.match(none.screen.textContent, /No language files are named or found\. Choose languages/);
     none.buttons("Choose Languages")[0].click();
-    assert.deepEqual(none.last(), { type: "op", tab: "finish", op: "openLanguages", args: null });
+    assert.deepEqual(none.last(), { type: "op", tab: "finish", op: "openLanguages", args: { section: "languages" } });
     const wait = show(view({ ...empty, patterns: "ok", rereading: true }));
     assert.ok(!/matches the last commit/.test(wait.screen.textContent));
     assert.match(wait.screen.textContent, /Reading what changed in Git/);

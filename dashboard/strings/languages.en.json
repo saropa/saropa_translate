@@ -149,6 +149,7 @@
   "languages.legacy.applied.one": "Brought in 1 entry.",
   "languages.legacy.applied.other": "Brought in {count} entries.",
   "languages.legacy.needs_save": "The settings changed only in Saropa Translate's copy. Press Save to Project, under Add New Languages, to write them into the project.",
+  "languages.legacy.row_fix": "Repair this data's files in the old project, then choose its folder again.",
   "languages.legacy.corrections": "The manual corrections were converted into {file}. They are not imported until Import Corrections runs.",
   "languages.legacy.import_corrections": "Import Corrections",
   "languages.legacy.approve": "Bringing in data writes into this project, so changes must be allowed first.",

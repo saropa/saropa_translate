@@ -1091,7 +1091,8 @@ class Extension {
     // Fix: a message about another project could only say "open its page"; now the link goes to that project's page.
     const inProject = focus && typeof focus === "object" ? (focus as { inProject?: unknown }).inProject : undefined;
     if (typeof inProject === "string" && inProject && isTabId(id)) {
-      void safe("extension openScreen project", () => this.suite.openPage({ page: id, project: inProject }));
+      void safe("extension openScreen project", () => this.suite.openPage({ page: id, project: inProject,
+        section: (focus as { section?: unknown }).section }));
       return;
     }
     // The screens are loaded from the tool folder: without it, offer to locate it instead of showing a
@@ -2329,7 +2330,7 @@ class Extension {
         // uriHandler.parseUriTarget serves /openScreen/<id>, /openLastLog (what linkmark.py writes) and the /open?tab= form.
         const target = parseUriTarget(uri.path, uri.query);
         if (target.kind === "screen") {
-          this.openScreen(target.id);
+          this.openScreen(target.id, target.section ? { section: target.section } : undefined);
         } else if (target.kind === "log") {
           void safe("extension uri log", () => this.openLastLog());
         } else {

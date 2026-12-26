@@ -1390,16 +1390,16 @@ describe("problems screen: the Repairs needed card's counts and the app's files"
     assert.equal(buttons(card, "Run Update").length, 1);
   });
 
-  it("points a step that is not allowed, or missing, to Setup > Languages", () => {
+  it("points a step that is not allowed, or missing, to Setup > After Translating", () => {
     const blocked = drawn(null, { update: { state: "needed", step: "Update app", allowed: false, token: null, texts: TEXTS }, result: null });
     assert.equal(buttons(blocked.card(), "Run Update").length, 0);
-    assert.equal(buttons(blocked.card(), "Open Languages").length, 1);
+    assert.equal(buttons(blocked.card(), "Open After Translating").length, 1);
     assert.match(blocked.card().textContent, /Update app is not allowed on this PC yet/);
     // Texts differ and no step updates the app: a warning whose fix is adding the step.
     const missing = drawn(null, { update: { state: "no_step", texts: TEXTS }, result: null });
     assert.match(missing.card().textContent, /App files not updated/);
     assert.match(missing.card().textContent, /No step updates them/);
-    assert.equal(buttons(missing.card(), "Open Languages").length, 1);
+    assert.equal(buttons(missing.card(), "Open After Translating").length, 1);
     // No copy known: neutral information that closes, never the warning.
     const none = drawn(null, { update: { state: "no_copy" }, result: null });
     assert.match(none.card().textContent, /No copy of the translation files was found/);
