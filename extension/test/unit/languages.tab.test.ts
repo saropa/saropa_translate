@@ -188,7 +188,7 @@ describe("languages controller", () => {
     const memory: Record<string, unknown> = {};
     const { ctx, rec } = fakeCtx(fromDefaults(), { memory });
     assert.equal(languagesState(ctx).fromDefaults, true);
-    assert.equal(controller.anchor!("keepDefaults", null, ctx), "list");
+    assert.equal(controller.anchor!("keepDefaults", null, ctx), "selected");
     await controller.handle("keepDefaults", null, ctx);
     assert.deepEqual(rec.runs[0].args, ["projconf", FOLDER, "change", "--op", "use-default-languages", "--value", "keep", "--json"]);
     assert.ok(!rec.runs[0].ownerGo);

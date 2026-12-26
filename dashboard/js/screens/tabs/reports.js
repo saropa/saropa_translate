@@ -217,7 +217,7 @@
     }
     // Languages are chosen only on Setup > Languages; this sent the reader to Overview.
     if (r.state === "only_english") {
-      return link(t("reports.release.choose_languages"), function () { ctx.command("saropaTranslate.openScreen", "languages"); });
+      return link(t("reports.release.choose_languages"), function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); });
     }
     // Blocked with no rows to open: the only honest fix is a new check, never a headline with no action.
     if (r.state === "blocked" && !r.blockers.length) {
