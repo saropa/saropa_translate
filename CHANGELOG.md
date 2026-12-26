@@ -80,6 +80,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - On a read-only project the Commit tab offers no ticks, commit, push or commit and publish checks, and old-data import shows its refusal as information with no Import Corrections button.
 - Failures and dead clicks now say what happened in the card clicked: a Fix All step that fails is no longer shown as done, an error during another run is shown, rows stop spinning when a selection cannot be saved, out-of-date buttons say nothing ran, and `status progress` and `handover list` answer in seconds on a large project.
 - The empty line for a failed click no longer sits in every screen, where it could be taken for the run bar.
+- Translate > Activity: a waiting job no longer says it waits for a go-ahead the helper never asks for; it says why it has not started and who added it, offers Run Now where that skips a wait for an idle PC, offers Remove instead of Pause and Cancel, and shows move buttons only where they move something.
 
 ### Updated
 
