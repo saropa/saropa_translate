@@ -1,5 +1,5 @@
 # Review
 
-The Review tab lists the texts that wait for a decision.
+Reviewing is optional. Nothing waits for it.
 
 Approve a good one. Mark a bad one for redo, or edit it.

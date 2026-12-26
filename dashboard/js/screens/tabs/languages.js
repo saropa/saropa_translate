@@ -20,7 +20,7 @@
  *        the text list's folder and English file with Change. For saropa.com, "Page texts: N pages, N texts".
  *      - Notes this page cannot fix, as a neutral line with Open Issues.
  *      - Changes to this project's files: a native switch, Allowed / Not allowed.
- *      - Git: "After review, commit the translation files" and "Push after committing", both Off by default
+ *      - Git: "Commit the translation files after each run" and "Push after committing", both Off by default
  *        (UI plan 9.1; moved from Translate > Finish, which shows them read-only).
  *      - After translating: the count of the project's steps and a link to Setup > After Translating.
  *   4. Fold "Tone and wording" (closed). Sections: How this project is translated (tone, app description, examples,
@@ -806,7 +806,7 @@
     ]);
   }
 
-  /** The Git section: the two choices the automatic commit after review reads. Off is the default, not a warning. */
+  /** The Git section: the two choices the automatic commit reads. Off is the default, not a warning. */
   function gitSection(state, ctx) {
     const g = state.git;
     if (!g) { return null; }

@@ -84,6 +84,7 @@
 
   /** The words of a result line from its code (git's own message goes in {message}). */
   function noteWords(n) {
+    if (n.code === "commit_locked") { return t("finish.note.commit_locked", { file: n.text || "" }); }
     if (n.code === "undo_refused") { return t("finish.note.undo_refused." + (n.why || "moved")); }
     if (n.code === "pushed") { return t("finish.note.pushed", { target: n.text || "" }); }
     return t("finish.note." + n.code, { message: n.text || "" });
@@ -91,7 +92,9 @@
 
   /** The level of a result line: a success is green, a refusal yellow (each with its fix beside it). */
   function noteLevel(code) {
-    return ["committed", "undone", "pushed"].indexOf(code) >= 0 ? "ok" : "attention";
+    // Stopped is what the person asked for: neutral.
+    if (code === "commit_stopped") { return null; }
+    return ["committed", "undone", "pushed", "lock_removed"].indexOf(code) >= 0 ? "ok" : "attention";
   }
 
   /**
@@ -109,10 +112,77 @@
     return el("label", { class: "finish-message-label" }, [el("span", { text: t("finish.message.label") }), area]);
   }
 
-  /** The automatic commit's line, in the files card it is about: waiting for review, or refused. */
+  /** A commit button for a line under a failed commit: the same commit as the card's own button. */
+  function againButton(state, ctx) {
+    const ticked = tickedPaths(state);
+    if (!ticked.length || !state.branch) { return null; }
+    return kit.button({ label: t("finish.commit.again"), kind: "secondary", icon: "git-commit", disabled: Boolean(state.busy),
+      busyOnClick: true, onClick: function () { ctx.op("commit", { message: message ? message.value : state.message, paths: ticked }); } });
+  }
+
+  /** Removes the Git lock file that blocks every commit. */
+  function lockButton(state, ctx) {
+    return kit.button({ label: t("finish.lock.remove"), kind: "secondary", icon: "trash", disabled: Boolean(state.busy),
+      busyOnClick: true, onClick: function () { ctx.op("removeLock"); } });
+  }
+
+  /**
+   * The elapsed time of the commit under way. The project's commit checks take minutes, and Git prints nothing to
+   * measure, so the time since the start is the progress; Stop is offered for a click's commit only (the automatic
+   * one has no click to take back).
+   */
+  let clock = null;
+  function stopClock() {
+    if (clock !== null) { root.clearInterval(clock); }
+    clock = null;
+  }
+  function runningLine(state, ctx) {
+    stopClock();
+    if (!state.committingSince && state.busy !== "commit") { return null; }
+    const words = function () { return t("finish.commit.running", { time: kit.elapsed(state.committingSince) || "0:00" }); };
+    const text = el("span", { text: words() });
+    if (typeof root.setInterval === "function") {
+      clock = root.setInterval(kit.guardTick("finish: commit clock", function () { text.textContent = words(); },
+        function () { return holder; }), 1000);
+    }
+    return el("p", { class: "finish-note", role: "status" }, [kit.status({ level: "checking", compact: true }).node, text,
+      state.busy === "commit" ? kit.button({ label: t("finish.commit.stop"), kind: "secondary", icon: "debug-stop",
+        busyOnClick: true, onClick: function () { ctx.op("commitStop"); } }) : null]);
+  }
+
+  /** The way to the two Git choices, which are set on Setup > Languages. */
+  function choicesButton(ctx) {
+    return languagesButton(ctx, "finish.settings.change");
+  }
+
+  /**
+   * The automatic commit, at the top beside Commit: whether it is on and what it is doing. Always drawn, so a
+   * person can find the option without scrolling past the file list.
+   */
+  function autoStatus(state, ctx) {
+    const s = state.settings;
+    const push = el("p", { class: "kit-muted", text: t(s.pushAfterCommit ? "finish.auto.push_on" : "finish.auto.push_off") });
+    return [autoLine(state, ctx), push, el("div", { class: "kit-actions" }, choicesButton(ctx))];
+  }
+
+  /** The automatic commit's line: off, on and idle, committing, queued, or failed. */
   function autoLine(state, ctx) {
     const a = state.auto;
-    if (!a) { return null; }
+    if (!state.settings.commitAfterReview) { return noteLine(null, t("finish.auto.off")); }
+    // Under way: the running line beside the button counts the time.
+    if (state.committingSince) { return noteLine(null, t("finish.auto.committing")); }
+    if (!a) {
+      // A finished run not committed yet waits for other work (its project steps, another write).
+      if (state.autoPending) { return noteLine(null, t("finish.auto.queued")); }
+      // Files that no finished run left behind are never committed by themselves; said so beside the button.
+      return noteLine(null, t(state.files.length ? "finish.auto.idle_files" : "finish.auto.idle"));
+    }
+    if (a.failedLock) {
+      return noteLine("attention", t("finish.auto.locked", { file: a.failedLock }), lockButton(state, ctx));
+    }
+    if (a.failed && a.failedSlow) {
+      return noteLine("attention", t("finish.auto.slow"), againButton(state, ctx));
+    }
     if (a.failed && a.failedStep) {
       // The step before the commit failed: its log and Run Now are on its card in Setup > Languages.
       return [noteLine("attention", t("finish.auto.step_failed", { message: a.failed }), languagesButton(ctx, "finish.auto.open_steps")),
@@ -123,18 +193,7 @@
       return [noteLine("attention", t("finish.auto.failed", { message: a.failed })),
         el("p", { class: "kit-muted", text: t("finish.auto.failed_fix") })];
     }
-    if (a.waiting) {
-      // Not a warning: the commit is waiting for the person's review, and Open Review is the way there.
-      // Narrowed: Review's newer-check list shows only some texts, so the line names the fix there (Show
-      // Everything) instead of a count that may be short.
-      const text = a.waiting.narrowed ? t("finish.auto.narrowed")
-        : tp("finish.auto.waiting", a.waiting.count, { languages: a.waiting.languages.join(", ") });
-      return noteLine(null, text,
-        // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-        kit.button({ label: t("finish.auto.open_review"), kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.send({ type: "switchTab", tab: "review" }); } }));
-    }
-    return null;
+    return noteLine(null, t("finish.auto.idle"));
   }
 
   /** Opens Activity, the one place a running translation shows its progress (Activity plan surface 9). */
@@ -233,7 +292,14 @@
     return kit.headline({ tone: "ok", title: t("finish.files.none"), detail: t("finish.files.none_detail") });
   }
 
-  /** The files card: headline, both lists, the message, Commit and the result line. */
+  /** The button that clears what the commit's result line says (style guide 7.11); null when none is needed. */
+  function noteFix(n, state, ctx) {
+    if (n.code === "commit_locked") { return [lockButton(state, ctx), againButton(state, ctx)]; }
+    if (n.code === "commit_slow" || n.code === "commit_stopped" || n.code === "lock_removed") { return againButton(state, ctx); }
+    return null;
+  }
+
+  /** The files card: headline, the message, Commit, the automatic commit's state, the result and both lists. */
   function filesCard(state, ctx) {
     const ticked = tickedPaths(state);
     const n = state.files.length;
@@ -242,7 +308,8 @@
       class: "finish-history", children: [el("p", { class: "kit-muted", text: t("finish.history.body") }),
         el("ul", { class: "finish-list" }, state.history.map(function (f) { return fileRow(f, state, ctx); }))] }).node : null;
     // Commit is the tab's one primary while files wait; with no branch checked out there is nowhere to commit.
-    const canCommit = ticked.length > 0 && Boolean(state.branch) && !state.busy;
+    // No second commit while one (the automatic one included) is under way.
+    const canCommit = ticked.length > 0 && Boolean(state.branch) && !state.busy && !state.committingSince;
     const commit = n || ticked.length ? kit.button({
       label: state.busy === "commit" ? t("finish.commit.busy") : tp("finish.commit.button", ticked.length),
       kind: "primary", icon: "git-commit", disabled: !canCommit, busyOnClick: true,
@@ -251,20 +318,23 @@
         typed = null;
       } }) : null;
     const n2 = state.note;
-    const own = n2 && ["committed", "commit_failed", "diff_failed", "stale"].indexOf(n2.code) >= 0;
+    const own = n2 && ["committed", "commit_failed", "commit_slow", "commit_stopped", "commit_locked", "lock_removed",
+      "diff_failed", "stale"].indexOf(n2.code) >= 0;
     // Fix: with nothing to commit, a lone Open Source Control button sat under "No translation files to commit"
     // with nothing to say why. It is drawn only beside files that can be committed.
     const actions = n || ticked.length ? el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]) : null;
+    // Commit sits above the lists, with the automatic commit beside it: below 16 files neither was in view.
     return [
       head,
-      n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
-      history,
-      autoLine(state, ctx),
       n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
       n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
       actions,
-      own ? noteLine(noteLevel(n2.code), noteWords(n2)) : null,
-      own && n2.code === "commit_failed" ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null
+      runningLine(state, ctx),
+      own ? noteLine(noteLevel(n2.code), noteWords(n2), noteFix(n2, state, ctx)) : null,
+      own && n2.code === "commit_failed" ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null,
+      autoStatus(state, ctx),
+      n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
+      history
     ];
   }
 
@@ -705,7 +775,8 @@
       slots.guard.node.hidden = noFolder;
       slots.publish.node.hidden = noFolder;
       slots.gates.node.hidden = noFolder;
-      slots.settings.node.hidden = noFolder;
+      // With the files card shown, the choices are at its top; this card repeats them only while Git cannot be read.
+      slots.settings.node.hidden = noFolder || !off;
       if (!noFolder) {
         // The merge control is part of this card: its question is this card's too.
         const confirmId = state.confirm && (state.guard.pending || (state.guard.merge && state.guard.merge.pending)) ? state.confirm.id : null;
@@ -721,7 +792,7 @@
           slots.gates.draw([state.gates, gatesConfirm], function () { return gatesFold(state, ctx); });
         }
         // The Git choices stay visible while Git cannot be read (they wait for the next run).
-        slots.settings.draw(state.settings, function () { return settingsCard(state, ctx); });
+        slots.settings.draw(off ? state.settings : null, function () { return off ? settingsCard(state, ctx) : null; });
       }
       if (off) {
         return;
@@ -729,7 +800,7 @@
       // A failed recheck keeps the last good lists under the failure line with Try Again.
       const files = [state.files, state.history, state.branch, state.busy, state.note, state.auto, state.checkedAt, state.message,
         state.patterns, state.patternsError, state.writing, state.rereading,
-        state.settingsFile];
+        state.settingsFile, state.settings, state.autoPending, state.committingSince];
       slots.files.draw(files, function () {
         return [state.lastGood ? kit.failure({ line: (state.error && state.error.line) || t("finish.failed.line"), fix: t("finish.failed.fix"),
           retry: { label: t("finish.retry"), onClick: function () { ctx.op("recheck"); } },
@@ -747,6 +818,7 @@
       if (first) { first.update(frameState && frameState.rechecking); }
     },
     destroy: function () {
+      stopClock();
       if (holder) { holder.remove(); }
       holder = null;
       slots = null;

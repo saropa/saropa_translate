@@ -2,7 +2,7 @@
 
 The project's own steps after a translation run (UI plan 9.6, work item 18). Read by Setup > Languages, section "After translation finishes". Code: `scripts/.shared/hub/after_run/`, `scripts/.shared/hub/cli/after_run.py`.
 
-The extension reads `list` and `presets` in its check kind `after_run` (`extension/src/checks/kinds/afterRun.ts`), and runs `run-auto` every time a run it started (Translate, Review, a write from Problems or Overview) ends well and changed translation files, without reading `list` first: at once (`--when written`) when the project's automatic commit after review is off; when it is on, `--when before_commit` at once, holding the commit until it ends (a failed step stops the commit), and the rest after the commit (a failed commit or push stops them). `enable`, `auto STEP on` and `run` carry the click signal only from the owner's click on the page (`extension/src/pageGate.ts`); `run-auto` never does. An empty answer leaves no run bar, log or notice.
+The extension reads `list` and `presets` in its check kind `after_run` (`extension/src/checks/kinds/afterRun.ts`), and runs `run-auto` every time a run it started (Translate, Review, a write from Problems or Overview) ends well and changed translation files, without reading `list` first: at once (`--when written`) when the project's automatic commit is off; when it is on, `--when before_commit` at once, holding the commit until it ends (a failed step stops the commit), and the rest after the commit (a failed commit or push stops them). `enable`, `auto STEP on` and `run` carry the click signal only from the owner's click on the page (`extension/src/pageGate.ts`); `run-auto` never does. An empty answer leaves no run bar, log or notice.
 
 ## Where steps come from
 

@@ -376,7 +376,7 @@ describe("languages screen", () => {
   });
   it("the Git card has two switches that send gitSetting; push says it needs the automatic commit", () => {
     const s = screen(stateFor({ git: { commitAfterReview: false, pushAfterCommit: false, canSave: true, saveFailed: false } }));
-    assert.ok(s.root.textContent.includes("After review, commit the translation files"));
+    assert.ok(s.root.textContent.includes("Commit the translation files after each run"));
     assert.ok(s.root.textContent.includes("Applies only when the automatic commit above is on."));
     const sw = s.root.findAll((e) => e.getAttribute("role") === "switch" && e.getAttribute("aria-label") === "Push after committing")[0];
     sw.click();

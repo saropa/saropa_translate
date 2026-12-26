@@ -15,7 +15,7 @@
   "after.auto_off": "Off",
   "after.last": "Last run: {result}, took {seconds} s,",
   "after.output": "Output",
-  "after.waiting": "The steps that run by themselves wait for the automatic commit after review.",
+  "after.waiting": "The steps that run by themselves wait for the automatic commit.",
   "after.waiting_run": "The steps that run by themselves start when the current work ends.",
   "after.open_finish": "Open Commit",
   "after.auto_done.one": "After translations were last written, 1 step ran.",

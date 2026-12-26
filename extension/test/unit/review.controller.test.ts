@@ -192,7 +192,7 @@ describe("review check kind", () => {
     const broken = checkCtx({ "redo attention": { code: 1, stderr: "Traceback\nJournal damaged" } });
     // The line a screen draws is plain; the command's own words go to the failure log only.
     await assert.rejects(reviewKind.run(broken.ctx), (err: unknown) => err instanceof CheckFailed
-      && err.message === "The list of texts to review could not be read." && /Journal damaged/.test(err.output));
+      && err.message === "The Review list could not be read." && /Journal damaged/.test(err.output));
   });
 
   it("starts every command at once and merges their language counts into one line", async () => {
@@ -221,7 +221,7 @@ describe("review check kind", () => {
     sinks[1]({ step: "read_language", label: "Reading the stored ko texts", done: 6, total: 10 });
     // The total stays the number of languages (never 20 for two reads of 10); the words are those of the slowest
     // read; the count never goes back when the second, slower read first reports.
-    assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the texts to review", undefined, undefined],
+    assert.deepEqual(events.map((e) => [e.label, e.done, e.total]), [["Reading the Review list", undefined, undefined],
       ["Reading the stored de texts", 3, 10], ["Reading the stored fr texts", 3, 10], ["Reading the stored fr texts", 3, 10],
       ["Reading the stored ja texts", 4, 10]]);
     // The slow read ends: it no longer holds the line back.
@@ -269,14 +269,11 @@ describe("review tab: view model", () => {
     assert.equal(none.status, "failed");
   });
 
-  it("the tab count is what waits; red when a check held texts back", () => {
+  // Owner ruling: review is optional, so the tab asks for no attention.
+  it("the tab has no count and no status, whatever Review lists", () => {
     const r = rig();
-    assert.equal(controller.count(r.ctx), 4);
-    assert.equal(controller.level!(r.ctx), "problem");
-    const empty = rig({ checks: { review: ok("review", reviewData(true, "redo-attention.empty.json")) } });
-    assert.equal(controller.count(empty.ctx), 0);
-    assert.equal(controller.level!(empty.ctx), "ok");
-    assert.equal(controller.count(rig({ checks: { review: undefined } }).ctx), null);
+    assert.equal(controller.count!(r.ctx), null);
+    assert.equal(controller.level!(r.ctx), null);
   });
 
   it("declares its checks, with engines for the model picker, and inventory controls", () => {
@@ -755,7 +752,7 @@ describe("review tab: other actions", () => {
     const needed = rig({ checks: { review: ok("review", reviewData(false)) } });
     assert.equal(needed.view().readOnly, false);
     assert.ok(needed.view().approvalSwitch);
-    assert.ok(controller.count!(needed.ctx)! > 0);
+    assert.equal(controller.count!(needed.ctx), null);
   });
 
   // A failed protection check also sends exports to the tool's folder; that must not read as "never changed".

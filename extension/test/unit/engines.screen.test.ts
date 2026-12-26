@@ -1293,9 +1293,9 @@ describe("engines screen: the Model checks section", () => {
 describe("engines screen: walk fixes", () => {
   const button = (root: FakeElement, label: string) => root.findAll((el) => el.tagName === "button" && el.textContent === label);
 
-  it("Open Review names the Review tab", () => {
+  it("Show in Review names the Review tab", () => {
     const l = showingModels("current", { followUps: { goBack: null, remove: [], oldTexts: 3 } });
-    button(l.screen, "Open Review")[0].click();
+    button(l.screen, "Show in Review")[0].click();
     assert.deepEqual(l.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "review" });
   });
 

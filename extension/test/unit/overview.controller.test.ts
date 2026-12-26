@@ -324,18 +324,18 @@ describe("overview state from the checks", () => {
     assert.equal(stateOf({ ...results(), project: passed("project", { ...hub, hub_repo: undefined }) }).hubRepo, false);
   });
 
-  it("chooses the primary action in order: broken, missing, review waiting, then the commit check", () => {
+  it("chooses the primary action in order: broken, missing, then the commit check; never review", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
-    assert.equal(primaryOf(check, 3)?.kind, "fix_broken");
-    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } }, 3)?.kind, "translate_missing");
-    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0 } }, 3), { kind: "review_waiting", count: 3 });
+    assert.equal(primaryOf(check)?.kind, "fix_broken");
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0 } })?.kind, "translate_missing");
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } })?.kind, "commit_check");
     // Warnings only: the yellow headline opens the warnings, not the commit check (UI guide 7.11).
-    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 4 } }, 0), { kind: "show_warnings", count: 4 });
-    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } }, 0)?.kind, "commit_check");
+    assert.deepEqual(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 4 } }), { kind: "show_warnings", count: 4 });
+    assert.equal(primaryOf({ ...check, totals: { ...check.totals, broken: 0, missing: 0, warnings: 0 } })?.kind, "commit_check");
     // All clean: no suggestion cards, the commit check offered.
     const clean = stateOf({ ...results("project-check.clean.json"), history: passed("history", { name: "my_app", progress: null, bad: null }) });
     assert.deepEqual(clean.cards, []);
-    assert.equal(clean.primary?.kind, "review_waiting", "the review fixture still has 5 waiting");
+    assert.equal(clean.primary?.kind, "commit_check", "texts listed in Review ask for nothing");
   });
 
   it("shows only the menu items that apply", () => {
@@ -1264,8 +1264,7 @@ describe("overview handover fixes", () => {
   it("with translation runs off, missing texts alone give a neutral headline and no translate primary", () => {
     const check = fixture<ProjectCheck>("project-check.ok.json");
     const only = { ...check, totals: { ...check.totals, broken: 0, warnings: 0 } };
-    assert.equal(primaryOf(only, 0, false), null);
-    assert.deepEqual(primaryOf(only, 3, false), { kind: "review_waiting", count: 3 });
+    assert.equal(primaryOf(only, false), null);
     assert.equal(stateOf({ ...results(), project: passed("project", only) }, { translation: false }).level, "neutral");
     assert.equal(stateOf({ ...results(), project: passed("project", only) }).level, "attention");
   });

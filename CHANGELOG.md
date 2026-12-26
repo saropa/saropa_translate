@@ -50,11 +50,13 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
 - Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
+- Commit no longer gives up after 20 seconds while the project's commit checks run: it shows the time taken with Stop Commit, leaves no Git lock behind, and says what happened with its button.
 
 ### Updated
 
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
+- Review is optional everywhere: the automatic commit (now shown at the top of the Commit tab) runs after each translation run without waiting for it, and no count, warning or notification asks for a review.
 
 ---
 
