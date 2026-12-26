@@ -18,8 +18,8 @@
   "reports.release.unused_pending": "Still counting unused texts.",
   "reports.release.no_files": "No translation files found",
   "reports.release.only_english": "Only English found",
-  "reports.release.only_english_detail": "Add a language on [Setup > Languages](tab:languages).",
-  "reports.release.no_files_detail": "Name the translation files on [Setup > Languages](tab:languages).",
+  "reports.release.only_english_detail": "Add a language on [Setup > Languages](tab:languages#languages).",
+  "reports.release.no_files_detail": "Name the translation files on [Setup > Languages](tab:languages#files).",
   "reports.release.failed": "The check did not finish",
   "reports.release.failed_fix": "Fix the cause in [the log](log:last), then check again.",
   "reports.release.failed_fix_no_log": "Fix the cause, then check again.",
@@ -139,6 +139,6 @@
   "reports.files.failed_fix": "Open [the log](log:last) for the cause, then check again.",
   "reports.files.failed_fix_no_log": "Check again to read the list.",
   "reports.gate.counts": "{failing} translated wrongly, {missing} not translated yet, {orphans} extra, {repeated} repeated.",
-  "reports.gate.settings": "{count} serious project setting notes also stop it. They are listed with the project notes on [Languages](tab:languages).",
+  "reports.gate.settings": "{count} serious project setting notes also stop it. They are listed with the project notes on [Languages](tab:languages#fixes).",
   "reports.dev.body": "Checks every project on this PC and only reads them; nothing in any project is changed. Takes a while, so it runs only when clicked. Then [Export All Projects Report](here:prev) writes one report for all of them."
 }

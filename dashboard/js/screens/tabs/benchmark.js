@@ -87,7 +87,11 @@
   /** A button that opens another tab, where the fix of the line beside it is. */
   function openTab(ctx, key, tab) {
     return act(key, ctx.t(tab === "languages" ? "benchmark.open.languages" : "benchmark.open.engine"), false,
-      function () { ctx.send({ type: "switchTab", tab: tab }); });
+      function () {
+        // Languages is another screen, opened at the section that holds the Allow Changes switch.
+        if (tab === "languages") { ctx.command("saropaTranslate.openScreen", ["languages", { section: "files" }]); return; }
+        ctx.send({ type: "switchTab", tab: tab });
+      });
   }
 
   /** "Check Again": reads what is downloaded and how much memory is free. */

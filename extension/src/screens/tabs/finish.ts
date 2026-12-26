@@ -476,8 +476,8 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
       return;
     case "openLanguages":
       // The read-only Git choices line: they are set on Setup > Languages (UI plan 4.3a, the Git card).
-      // The Git choices are inside a closed section, so the request names it.
-      ctx.open?.("languages", { section: "git" });
+      // Every part there is a closed section, so the request names the button's own; the Git line names none.
+      ctx.open?.("languages", { section: (args as { section?: string } | null)?.section || "git" });
       ctx.refresh();
       return;
   }

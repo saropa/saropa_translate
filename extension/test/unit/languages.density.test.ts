@@ -187,13 +187,44 @@ describe("languages sections", () => {
     assert.ok(foldNamed(s.root, "Fixes Needed"));
   });
 
-  it("a go-to request waits for the real page, then is acted on once", () => {
-    const focus = { section: "languages", n: 1 };
-    const s = screen(stateFor({ view: "first_check", focus }));
-    assert.equal(s.posted.filter((m) => m.op === "focusDone").length, 0);
-    s.update(stateFor({ focus }));
+  const goTo = (s: ReturnType<typeof screen>, section: string) => s.send({ type: "section", tab: "languages", section });
+
+  it("a go-to opens its sections without a redraw, so what is open inside them stays", () => {
+    const s = screen(stateFor());
+    const add = foldNamed(s.root, "Add New Languages");
+    const inside = add.findAll((e) => tag(e) === "button")[0];
+    goTo(s, "languages");
     assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
-    assert.deepEqual(s.posted.filter((m) => m.op === "focusDone").map((m) => m.args), [{ n: 1 }]);
+    assert.ok(add.hasAttribute("open"));
+    // The same elements: nothing was drawn again (an open pick list lives in them), and no op went to the host.
+    assert.equal(foldNamed(s.root, "Add New Languages"), add);
+    assert.equal(add.findAll((e) => tag(e) === "button")[0], inside);
+    assert.deepEqual(s.posted.filter((m) => m.type === "op"), []);
+  });
+
+  it("a go-to waits for a section drawn by later data, is and is used once", () => {
+    const s = screen(stateFor({ view: "first_check" }));
+    goTo(s, "files");
+    s.update(stateFor());
+    const fold = () => foldNamed(s.root, "Files, changes, commits and old project data");
+    assert.ok(fold().hasAttribute("open"));
+    (fold().children.filter((c) => tag(c as FakeElement) === "summary")[0] as FakeElement).fire("click");
+    s.update(stateFor({ missing: 1 }));
+    assert.ok(!fold().hasAttribute("open"), "not replayed over the person's close");
+    // Fixes Needed appears only once the settings check answered: the request waits for it.
+    goTo(s, "fixes");
+    s.update(literal());
+    assert.ok(foldNamed(s.root, "Fixes Needed").hasAttribute("open"));
+  });
+
+  it("every section a link can name is drawn by this page", () => {
+    for (const [name, title] of [["selected", "Selected Languages"], ["add", "Add New Languages"], ["model", "Model for each language"],
+      ["files", "Files, changes, commits and old project data"], ["git", "Files, changes, commits and old project data"],
+      ["wording", "Tone and wording"], ["fixes", "Fixes Needed"]]) {
+      const s = screen(literal());
+      goTo(s, name);
+      assert.ok(foldNamed(s.root, title).hasAttribute("open"), name);
+    }
   });
 
   it("the Save to Project bar is outside every section", () => {
@@ -221,11 +252,6 @@ describe("languages sections", () => {
     assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
   });
 
-  it("a go-to request opens the language sections", () => {
-    const s = screen(stateFor({ focus: { section: "languages", n: 1 } }));
-    assert.ok(foldNamed(s.root, "Selected Languages").hasAttribute("open"));
-    assert.ok(foldNamed(s.root, "Add New Languages").hasAttribute("open"));
-  });
 });
 
 describe("languages density: states with a warning keep the fix in the same section", () => {

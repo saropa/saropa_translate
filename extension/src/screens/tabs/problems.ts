@@ -78,7 +78,7 @@ import { APP_UPDATE_KEY_PREFIX, AppUpdateConfirm, REPAIR_CARD, appUpdateView, ap
 import { TabId } from "../protocol";
 import { Fix, REMOVE_DUPLICATES_KEY_PREFIX, RemoveDuplicatesData, ScreenFix, causeCard, isRemoveDuplicates, screenFix } from "../../causes";
 import * as fs from "fs";
-import { pinLog } from "../../pathLinks";
+import { atSection, pinLog } from "../../pathLinks";
 import { tempDir } from "../../rootProbe";
 import * as path from "path";
 import { fileName } from "../../paths";
@@ -541,9 +541,10 @@ function unavailableFor(ctx: TabContext, prereq: PrereqData | null, check: Proje
   // English only: the card stays only when there is nothing to list. Unused texts (certain or uncertain) are
   // listed even before a second language exists, so they are not hidden behind "add a language".
   if (check?.state === "only_english" && !(check.unused || []).length && !(check.not_in_catalog || []).length) {
-    return { title: t("Only English so far"), // The link names the section like the button. Added after translating, so the string and its translations stay.
-      why: t("Add a language on [Setup > Languages](tab:languages); its problems will show here.")
-        .replace("(tab:languages)", "(tab:languages:languages)"), action: languages };
+    return { title: t("Only English so far"), 
+      // The link names the section like the button (atSection).
+      why: atSection(t("Add a language on [Setup > Languages](tab:languages); its problems will show here."), "languages", "languages"),
+      action: languages };
   }
   return null;
 }

@@ -421,7 +421,16 @@ except a spinner. Under reduce motion nothing moves.
 22. **No header that hides its reason.** A closed section whose content warns shows the reason and its fix button
     (or its one plain sentence) on the header, through `kit.fold` `fixes`; "Open this section for the fix", a bare
     warning icon and a bare number beside a name are forbidden. A header count is a pill named by what it counts
-    ("4 models") (7.17).
+    ("4 models") (7.17). Pressing a header fix opens its section, so the run is seen; `kit.fold` does both, so a tab
+    never redraws header fixes on a toggle.
+23. **A message that names a place links to the exact section.** Link markup: `[words](tab:ID)` opens a screen,
+    `[words](tab:ID#section)` opens it with that collapsed section open, and `?project=NAME` comes before `#`. A
+    section is a `kit.fold` whose id is `ID.section`, or one listing the name in `data-section`. A button passes the
+    same as `openScreen` arguments: `["languages", { section: "files" }]`. On a translated `ctx.t` sentence add the
+    section with `atSection`, so the string does not change. Setup > Languages: `languages` (both language
+    sections), `selected`, `add`, `fixes`, `model`, `files` (also `git`), `wording`. The Save to Project bar is
+    outside every section, so a sentence about saving names none. A section that is not drawn is dropped, never
+    opened later.
 
 ## 8. Before a screen goes to the owner
 

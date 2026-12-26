@@ -1340,3 +1340,22 @@ describe("Stop a running check from the header", () => {
     assert.ok(r.host.frame("run").rechecking);
   });
 });
+
+describe("screen host: a named section", () => {
+  it("is posted once, after the tab's state, and not again on a later redraw or a reopened panel", async () => {
+    const r = rig();
+    r.host.open("problems", { section: "files" });
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    const types = p.posted.map((m) => m.type);
+    assert.deepEqual(of(p.posted, "section"), [{ type: "section", tab: "problems", section: "files" }]);
+    assert.ok(types.indexOf("section") > types.indexOf("tab"));
+    r.host.sendTab("problems");
+    assert.equal(of(p.posted, "section").length, 1);
+    p.close();
+    r.host.open("problems");
+    const q = r.panels.made.filter((x) => x.section === "audit").pop()!;
+    await q.send({ type: "ready" });
+    assert.equal(of(q.posted, "section").length, 0);
+  });
+});
