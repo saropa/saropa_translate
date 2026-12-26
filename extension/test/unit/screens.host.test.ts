@@ -604,6 +604,25 @@ describe("screen host", () => {
     assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-boom");
   });
 
+  it("a click that fails while a run holds the bar keeps the running line and adds the error to its card", async () => {
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    await p.send({ type: "op", tab: "problems", op: "write", args: null });
+    const bar = (of(p.posted, "tab").pop()!.state as { confirm: { id: string } }).confirm;
+    // Not awaited: the run stays under way while the second click fails.
+    const writing = p.send({ type: "confirm", tab: "problems", confirmId: bar.id });
+    await flush();
+    await p.send({ type: "op", tab: "problems", op: "boom", args: null });
+    const frame = of(p.posted, "frame").pop()!.frame;
+    assert.equal(frame.run!.phase, "running");
+    assert.equal(frame.clickLine!.anchor, "card-boom");
+    assert.match(frame.clickLine!.summary!, /did not finish: exploded/);
+    r.spawn.last.child.close(0);
+    await writing;
+  });
+
   it("Copy Path: an openRef with copy puts the file's path on the clipboard and opens nothing; an unknown token says so", async () => {
     const r = rig();
     r.host.open("problems");

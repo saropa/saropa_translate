@@ -882,6 +882,10 @@ export class ScreenHost {
         return;
       }
       case "op": {
+        // The last click's error line goes with a new click (optional on run service test doubles).
+        if (this.deps.runs.clearClickLine?.(sectionOf(m.tab))) {
+          this.sendFrame(sectionOf(m.tab));
+        }
         // The anchor names the card that owns the control: its run bar and confirmation open there.
         const opKey = `${m.tab}:${m.op}:${++this.opSeq}`;
         const ctx = this.ctx(m.tab, false, null, this.anchorOf(m.tab, m.op, m.args), null, opKey);
@@ -962,6 +966,10 @@ export class ScreenHost {
         }
         // "busy" (its run is still under way), "stale" (flagged: the tab now says nothing changed) or
         // an id this host never issued (forged): nothing runs, the tab is redrawn as it is now.
+        if (one?.kind === "stale") {
+          // A stale Fix All or Fix N click only redrew: the tab says in that card that nothing ran.
+          controller.stale?.(one.key, this.ctx(m.tab, false, null, this.anchorOf(m.tab, "oneClick", one.key)));
+        }
         this.sendTab(m.tab);
         // A run bar button waits busy for a new frame; an unchanged one would be dropped (lastFrames).
         if (one) {
@@ -1055,6 +1063,11 @@ export class ScreenHost {
       paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: visibleTabs(section).map((id) => this.tabCount(id)),
     };
+    // A click that failed while a run holds the run bar: its own line, added only while there is one.
+    const clicked = this.deps.runs.clickLine?.(section);
+    if (clicked) {
+      frame.clickLine = this.screenRun(clicked);
+    }
     // The shared first-check words (kit.holdFirstChecks): held for focus, or the project check. Added only when
     // true, so the frame of a window with nothing held stays exactly as before.
     const shown = this.shownKinds(active);

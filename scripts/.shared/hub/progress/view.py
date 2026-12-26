@@ -104,7 +104,12 @@ def build(root: Path, project: str | None = None) -> dict:
     Raises StoreReadError for a damaged history file and ValueError for a
     named project whose name cannot be a file name.
     """
-    from_audits, skipped = history.audit_points(root)
+    # One named project with history: only audits newer than its newest stored point can add to it (the history was
+    # backfilled from the older ones when it began).
+    newest = None
+    if project:
+        newest = max((p["time"] for p in history.read_history(root, project)), default=None)
+    from_audits, skipped = history.audit_points(root, after=newest)
     names = [project] if project else sorted(set(history.projects_with_history(root)) | set(from_audits))
     out = []
     for name in names:

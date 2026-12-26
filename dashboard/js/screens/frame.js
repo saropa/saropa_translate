@@ -125,11 +125,22 @@
       el("div", { class: "run-main" }, [kit.icon("debug-pause"), el("div", { class: "run-words" }, [pausedLabel])]),
       el("div", { class: "run-actions" }, [pausedShow])
     ]);
+    // A click that failed while a run holds the run line: its own line in the clicked card, dismissable.
+    const clickLabel = el("span", { class: "run-label" });
+    const clickFix = el("span", { class: "run-fix" });
+    let clickDismissed = null;
+    const clickBox = el("div", { class: "run-bar phase-failed", role: "alert", hidden: true }, [
+      el("div", { class: "run-main" }, [el("div", { class: "run-words" }, [clickLabel])]),
+      el("div", { class: "run-actions" }, [clickFix, kit.iconButton("close", t("kit.run.dismiss"), function () {
+        clickDismissed = current && current.clickLine ? current.clickLine.id : null;
+        clickBox.hidden = true;
+      }, { class: "run-dismiss" })])
+    ]);
     // Phase changes (started, finished) are announced once; progress ticks are not (too chatty).
     const live = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
 
     const body = el("main", { class: "screen-body" });
-    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, body, live]);
+    const screen = el("div", { class: "screen", dataset: { section: o.section } }, [header, runBox, pausedBox, clickBox, body, live]);
     // Opening or closing a section or group shows or hides a card's own copy of the run bar's button.
     // "toggle" does not bubble, so it is caught on the way down.
     // Both listeners are guarded: a throw while moving the run bar's twin button is reported and drawn on the screen.
@@ -221,6 +232,7 @@
       if (changed && current) {
         paintRun(current.run);
         paintPaused(current.paused);
+        paintClick(current.clickLine);
         placeRun();
       }
       // A tab switch shows or hides the card's own copy of the run bar's button.
@@ -567,6 +579,13 @@
       } else if (pausedBox.parentNode !== screen) {
         screen.insertBefore(pausedBox, body);
       }
+      // The failed click's line goes in its card too, after the run's line.
+      const clickSlot = slotOf(current && current.clickLine);
+      if (clickSlot) {
+        if (clickBox.parentNode !== clickSlot) { clickSlot.appendChild(clickBox); }
+      } else if (clickBox.parentNode !== screen) {
+        screen.insertBefore(clickBox, body);
+      }
       // A redraw of the tab may have added or removed the card's own copy of the bar's button.
       hideTwin(run);
     }
@@ -578,6 +597,18 @@
       pausedLabel.textContent = t("kit.run.paused_line", { label: p.label || "" });
       // The sentence names Activity as link markup; this label is drawn outside the tabs' own redraw, so it is linked here.
       kit.linkPaths(pausedLabel);
+    }
+
+    /** Draw the failed click's line from frame.clickLine; hidden when there is none or it was dismissed. */
+    function paintClick(line) {
+      clickBox.hidden = !line || clickDismissed === line.id;
+      if (!line) { return; }
+      clickLabel.textContent = line.summary || "";
+      // The sentence can name a place or a log as link markup.
+      kit.linkPaths(clickLabel);
+      const fix = fixNode(line);
+      clickFix.replaceChildren.apply(clickFix, fix ? [fix] : []);
+      kit.statusFrame(clickBox, "problem");
     }
 
     /** Draw the run line from frame.run; hidden when there is no run or its summary was dismissed. */
@@ -655,6 +686,7 @@
       }
       paintRun(current && current.run);
       paintPaused(current && current.paused);
+      paintClick(current && current.clickLine);
       placeRun();
     }
 

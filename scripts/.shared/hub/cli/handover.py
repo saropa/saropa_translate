@@ -26,6 +26,7 @@ from pathlib import Path
 from hub import problems_export as pe
 from hub.audit import utc_stamp
 from hub.handover import build, check, groups, store
+from hub.health import project
 from hub.l10n import t
 from hub.settings import registry
 from hub.write import file_undo
@@ -280,6 +281,9 @@ def run(args) -> int:
     if folder is None:
         _common.err(t("handover.error.not_project", project=args.project))
         return _common.USAGE
+    # The list needs only the name: reading and judging the whole project first made it time out on a large one.
+    if args.action == "list":
+        return _do_list(project.name_at(hub, folder), args, hub)
     _common.progress(t("handover.progress.read"), step="read")
     try:
         snap = pe.snapshot(hub, folder)
@@ -287,8 +291,6 @@ def run(args) -> int:
         # The catalog line for the person, the technical cause after it for the log.
         _common.err(t("handover.error.read", error=" ".join(p for p in (t(exc.reason_key), exc.detail) if p)))
         return _common.FAILED
-    if args.action == "list":
-        return _do_list(snap.found.name, args, hub)
     if args.action == "check":
         return _do_check(snap, args, hub)
     plan = build.plan(snap, hub)
