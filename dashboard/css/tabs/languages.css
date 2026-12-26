@@ -89,6 +89,12 @@
 .lang-section + .lang-section, .lang-section + .lang-notes, .lang-notes + .lang-section {
   padding-top: var(--space-3); border-top: 1px solid var(--screen-border);
 }
+/* Fix: in Fixes Needed the card's button and text sat 8px in from the sentences under the card, and its title a
+   further 9px. The card is flat (style guide 5.3), so it takes the section's left edge. */
+.lang-notes .ov-note-group { padding-left: 0; padding-right: 0; }
+/* The title's status is quieted (the section header carries the one icon), but its 1px screen-reader box still took a
+   flex gap. Out of the flow it is still read and no longer pushes the title right. */
+.lang-notes .ov-note-head > .kit-status.kit-quiet { position: absolute; }
 /* A section or flattened fold title: the name, its count or status, and the (i) tooltip on one line. */
 .lang-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 /* The (i) icon: a quiet, focusable mark whose tooltip holds the explanation; it runs nothing. */

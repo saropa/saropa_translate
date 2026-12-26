@@ -46,6 +46,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
+- Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
 
 ### Updated
 
