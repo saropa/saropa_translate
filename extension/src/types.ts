@@ -79,8 +79,15 @@ export interface JobRow {
   kind?: string;
   /** Plain words naming the job, when its client gave one. */
   label?: string | null;
-  /** Who gave the go-ahead and when; null while the job waits for the owner's Allow This Run. */
+  /**
+   * Who gave the go-ahead and when; null only while a child job has none. A `strings` job reports its owner record
+   * here (daemon/queue.py row_consent); an older helper sends null for it, which is not a wait for a go-ahead.
+   */
   consent?: { by: string; at: string } | null;
+  /** True once Run Now was pressed: the job no longer waits for an idle PC or its window. */
+  run_now?: boolean;
+  /** Why the job at the head of the line has not started, in the helper's words; null on every other queued row. */
+  reason_text?: string | null;
   /** The id of the job this one follows (an after-run step behind its translation). */
   chain?: string | null;
   /** What an ended job did: verdict, counts, next action, backup id for Undo This Run. */

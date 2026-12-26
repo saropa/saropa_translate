@@ -49,6 +49,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - This PC > Projects: a project whose settings were not yet saved into its own folder is no longer reported as unreadable by background runs; a read that does fail now says why, opens the file at fault and has Check Again.
 - This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
+- Translate > Activity: a waiting job no longer says it waits for a go-ahead the helper never asks for; it says why it has not started and who added it, offers Run Now where that skips a wait for an idle PC, offers Remove instead of Pause and Cancel, and shows move buttons only where they move something.
 
 ### Updated
 

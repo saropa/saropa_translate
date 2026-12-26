@@ -88,7 +88,37 @@ describe("activity: the lists", () => {
     assert.deepEqual(v.finished.map((i) => [i.id, i.verdict]), [["job:d", "Ollama is not running"]]);
     // A window translation offers Pause, Pause After This Language (two languages left), Stop and its log.
     assert.deepEqual(v.now[0].actions, ["pause", "pauseAfter", "stop", "openLog"]);
-    assert.deepEqual(v.waiting[0].actions, ["runNext", "up", "down", "pause", "cancel"]);
+    // The first queued job is already next: no Run Next, no Move Up, and no Pause on a job that is not running.
+    assert.deepEqual(v.waiting[0].actions, ["down", "remove"]);
+    assert.deepEqual(v.waiting[1].actions, ["runNext", "up", "down", "remove"]);
+    assert.deepEqual(v.waiting[2].actions, ["resume", "up", "remove"]);
+  });
+
+  // Owner report: a single idle job said "Waits for your go-ahead", offered Pause and had no go button.
+  it("offers a waiting idle job Run Now with no move buttons, and words the helper's own reason", () => {
+    const v = rig({ jobs: [job({ kind: "strings", window: "idle", consent: null, reason_text: "the PC is in use" })] }).view();
+    assert.deepEqual(v.waiting[0].actions, ["runNow", "remove"]);
+    assert.deepEqual([v.waiting[0].why, v.waiting[0].reason], ["reason", "The PC is in use."]);
+    assert.equal(v.waiting[0].startedBy, "unknown");
+    const ran = rig({ jobs: [job({ kind: "strings", window: "idle", run_now: true, consent: { by: "schedule", at: "x" } })] }).view();
+    assert.deepEqual(ran.waiting[0].actions, ["remove"]);
+    assert.equal(ran.waiting[0].startedBy, "background");
+  });
+
+  it("offers no way to start a job behind a held line or without a go-ahead", () => {
+    const v = rig({ jobs: [job({ job_id: "h", state: "paused", reason: "helper_closed", position: 0 }),
+      job({ job_id: "a", position: 1 }), job({ job_id: "n", position: 2, consent: null })] }).view();
+    assert.deepEqual(v.waiting.map((i) => i.why), ["held", "line_held", "consent"]);
+    for (const row of v.waiting.slice(1)) {
+      assert.ok(!row.actions.includes("runNext") && !row.actions.includes("runNow"), row.id);
+    }
+  });
+
+  it("answers a row's refused button in that row, and a row that left in the list", () => {
+    const r = rig({ jobs: [job({ job_id: "a" })] });
+    assert.equal(controller.anchor!("job", { id: "job:a", control: "remove" }, r.ctx), "row:job:a");
+    assert.equal(controller.anchor!("job", { id: "job:zz" }, r.ctx), "jobs");
+    assert.equal(controller.anchor!("resumeLine", null, r.ctx), "jobs");
   });
 
   // A queued row names the project that runs now and how many jobs are ahead (the run bar's count, jobBehind.ts).
@@ -135,10 +165,11 @@ describe("activity: the lists", () => {
   });
 
   it("says why a job waits: no go-ahead, a background schedule, or the helper's line held after a stop", () => {
-    const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 }),
-      job({ job_id: "c", state: "paused", reason: "helper_closed", position: 2 })] }).view();
-    assert.deepEqual(v.waiting.map((i) => i.why), ["consent", "background", "held"]);
-    assert.equal(v.helper.held, true);
+    const v = rig({ jobs: [job({ job_id: "a", consent: null }), job({ job_id: "b", kind: "strings", consent: undefined, position: 1 })] }).view();
+    assert.deepEqual(v.waiting.map((i) => i.why), ["consent", "background"]);
+    const held = rig({ jobs: [job({ job_id: "c", state: "paused", reason: "helper_closed" })] }).view();
+    assert.equal(held.waiting[0].why, "held");
+    assert.equal(held.helper.held, true);
   });
 
   it("folds finished rows after the first five and counts the rest", () => {
@@ -195,10 +226,10 @@ describe("activity: controls", () => {
       job({ job_id: "c", state: "running", position: 0 })] });
     await r.op("job", { id: "job:b", control: "up" });
     await r.op("job", { id: "job:a", control: "down" });
-    await r.op("job", { id: "job:a", control: "runNext" });
+    await r.op("job", { id: "job:b", control: "runNext" });
     await r.op("job", { id: "job:c", control: "pauseAfter" });
     await r.op("job", { id: "job:c", control: "cancel" });
-    assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "a", undefined],
+    assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "b", undefined],
       ["jobs.pause", "c", { after_language: true }], ["jobs.cancel", "c", undefined]]);
     // A control the row does not offer, an unknown row and a path are refused.
     for (const args of [{ id: "job:a", control: "pauseAfter" }, { id: "job:zz", control: "cancel" }, { id: "../x", control: "cancel" }, null]) {
@@ -389,7 +420,8 @@ describe("activity: the screen", () => {
     const text = s.root.textContent;
     assert.ok(text.includes("Translating German"));
     assert.ok(text.includes("Started by you"));
-    assert.ok(text.includes("Waits for your go-ahead."));
+    assert.ok(text.includes("Not started: it has no go-ahead"));
+    assert.ok(text.includes("Added by you") === false && text.includes("Started in the background") === false);
     assert.ok(text.includes("Measuring speed..."));
     assert.ok(text.includes("Nothing has finished today."));
     s.button("Stop")!.click();
@@ -399,9 +431,13 @@ describe("activity: the screen", () => {
   });
 
   it("sends a helper row's control by row id, never a job command", () => {
-    const s = screen(viewOf({ jobs: [job({ job_id: "a" })] }));
-    s.button("Run Next")!.click();
-    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNext" } });
+    const s = screen(viewOf({ jobs: [job({ job_id: "a", window: "idle" })] }));
+    assert.ok(s.root.textContent.includes("Added by you"));
+    assert.equal(s.button("Pause"), undefined);
+    s.button("Run Now")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNow" } });
+    s.button("Remove")!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "remove" } });
   });
 
   it("changes a row's numbers in place: the same node and the same buttons stay", () => {
