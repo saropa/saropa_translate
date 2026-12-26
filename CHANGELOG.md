@@ -35,7 +35,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.15.1] - Unreleased
+## [0.16.10] - Unreleased
+
+ [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-10)
 
 ### Fixed
 
@@ -46,6 +48,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Updated
 
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
+
+---
 
 ## [0.15.0] - 2026-12-23
 
