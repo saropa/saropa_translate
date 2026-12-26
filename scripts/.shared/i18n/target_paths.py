@@ -76,6 +76,32 @@ def target_root() -> Path:
     return Path(raw).resolve() if raw else UNSET_TARGET
 
 
+def protected_reason(path: Path) -> dict[str, str] | None:
+    """Why *path* is never written, or None when it may be.
+
+    ``rule`` is ``name`` (a folder name protected in code), ``folder`` (added on
+    Setup > Settings > Folders) or ``variable`` (``SAROPA_TRANSLATE_PROTECTED``);
+    ``value`` is that name or protected folder. The screens show it, so they never
+    work the reason out themselves. The added folders come before the variable:
+    they are the ones a person can change from a screen.
+    """
+    resolved = Path(path).resolve()
+    for part in resolved.parts:
+        if part.lower() in _PROTECTED_NAMES:
+            return {"rule": "name", "value": part}
+    for rule, roots in (("folder", data_paths.protected_folders()),
+                        ("variable", os.environ.get(PROTECTED_ENV, "").split(os.pathsep))):
+        for raw in roots:
+            if not raw.strip():
+                continue
+            try:
+                resolved.relative_to(Path(raw.strip()).resolve())
+            except ValueError:
+                continue
+            return {"rule": rule, "value": raw.strip()}
+    return None
+
+
 def is_protected(path: Path) -> bool:
     """True when *path* is inside saropa_lints or an extra protected root.
 
@@ -84,19 +110,7 @@ def is_protected(path: Path) -> bool:
     settings UI ruling O-S5). Both only add protection: saropa_lints is
     matched by name here, before either list is read, so neither can remove it.
     """
-    resolved = Path(path).resolve()
-    if any(part.lower() in _PROTECTED_NAMES for part in resolved.parts):
-        return True
-    extra = [*os.environ.get(PROTECTED_ENV, "").split(os.pathsep), *data_paths.protected_folders()]
-    for raw in extra:
-        if not raw.strip():
-            continue
-        try:
-            resolved.relative_to(Path(raw.strip()).resolve())
-            return True
-        except ValueError:
-            continue
-    return False
+    return protected_reason(path) is not None
 
 
 # Where output meant for a protected project goes instead: the tool's own reports (git-ignored in

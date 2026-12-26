@@ -219,6 +219,40 @@ class AcceptAndProtectedTests(unittest.TestCase):
             row = next(p for p in json.loads(out)["projects"] if p["name"] == name)
             self.assertEqual((row["protected"], row["migration_approved"]), (folder_protected, True))
 
+    def test_redo_keep_records_real_entries_and_writes_nothing_in_the_project(self):
+        """Keep New on journaled redos records each decision in the tool's folder; the project stays byte for byte."""
+        from hub.redo import journal  # noqa: PLC0415
+
+        self.check()
+        name = self.approve()
+        # The entries a real redo leaves behind, written by the journal's own writer.
+        for key, old, new in (("bye", "Tschau", "Tschüss"), ("hi", "Hi {name}", "Hallo")):
+            journal.add_redo(self.hub, name, run_id="r1", resource=FILE, key=key, locale="de", english=ENGLISH[key],
+                             old_value=old, old_engine="nllb", old_source="provenance", new_value=new, model="m")
+        with self.protected():
+            before = self.snapshot()
+            code, out = self.cli("redo", "keep", name)
+            self.assertEqual(code, 0, out)
+            self.assertEqual([e.decision for e in journal.entries(self.hub, name)], [journal.KEPT, journal.KEPT])
+            self.assertEqual(self.snapshot(), before)
+
+    def test_project_list_states_why_read_only(self):
+        """`protected_by` names the rule and the folder; a writable project has none."""
+        self.check()
+        for folder_protected in (False, True):
+            with self.protected() if folder_protected else contextlib.nullcontext():
+                code, out = self.cli("projects", "list", "--json")
+            self.assertEqual(code, 0, out)
+            row = next(p for p in json.loads(out)["projects"] if p["name"] == "my_app")
+            self.assertEqual(row["protected_by"],
+                             {"rule": "variable", "value": str(self.project)} if folder_protected else None)
+        import target_paths  # noqa: PLC0415
+
+        self.assertEqual(target_paths.protected_reason(self.project / "saropa_lints" / "x"),
+                         {"rule": "name", "value": "saropa_lints"})
+        with mock.patch.object(target_paths.data_paths, "protected_folders", return_value=(str(self.project),)):
+            self.assertEqual(target_paths.protected_reason(self.project), {"rule": "folder", "value": str(self.project)})
+
     def test_levels_commands_refuse_a_protected_project(self):
         """Every level action of the command line is refused for a read-only project, approved on record or not."""
         self.check()

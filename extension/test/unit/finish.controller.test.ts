@@ -75,6 +75,23 @@ function withProjconf(ctx: TabContext, answer: { ok: boolean; data: unknown } | 
 }
 
 describe("finish tab", () => {
+  it("on a read-only project offers no commit or push, ignores those clicks, and counts nothing", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const h = await harness(dir);
+    const before = h.ctx.check;
+    const data = { ...review({}), approval: { approved: true, name: "p", protected: true as const } };
+    h.ctx.check = <T>(kind: CheckKind) => (kind === "review"
+      ? { kind, at: "2026-12-04T10:00:00Z", ok: true, data, lastGood: null } as unknown as CheckResult<T> : before<T>(kind));
+    const s = h.state();
+    assert.deepEqual([s.readOnly, s.push, s.last, s.files.length], [true, null, null, 1]);
+    assert.equal(controller.count!(h.ctx), null);
+    const head = (await run(["status", "--porcelain"], dir)).stdout;
+    await h.op("commit", { message: "m" });
+    assert.equal((await run(["status", "--porcelain"], dir)).stdout, head);
+    assert.equal(h.state().note, null);
+  });
+
   // Regression: sets listed only in the settings (detection cannot guess their names) were never listed, so the
   // tab said every translation file matched the last commit while Git showed them changed and untracked.
   it("lists files that only the settings' patterns name, and parked.jsonl with the history files", async () => {

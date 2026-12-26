@@ -161,7 +161,7 @@ export interface LegacyKindView {
   groups: LegacyGroupView[];
   blocked: { what: string; why: string; do: string } | null;
   /** Apply would write nothing: the tool's three sentences, and whether the fix is Allow Changes. */
-  applyBlocked: { what: string; why: string; do: string; approval: boolean } | null;
+  applyBlocked: { what: string; why: string; do: string; approval: boolean; readOnly?: true } | null;
   applied: boolean;
   written: number;
   /** The kind can be previewed now (it has entries to read and nothing blocks it). */
@@ -237,7 +237,7 @@ function applicable(r: LegacyKindRow, action: LegacyMem["action"]): boolean {
 }
 
 /** The rows as the screen draws them, in the document's order. */
-function kindViews(m: LegacyMem): LegacyKindView[] {
+function kindViews(m: LegacyMem, readOnly: boolean): LegacyKindView[] {
   return m.order.filter((id) => m.rows[id]).map((id): LegacyKindView => {
     const r = m.rows[id];
     const blockedBy = r.apply_blocked || null;
@@ -250,10 +250,12 @@ function kindViews(m: LegacyMem): LegacyKindView[] {
         examples: (g.examples ?? []).slice(0, MAX_EXAMPLES) })),
       blocked: r.blocked ? { what: r.blocked.what, why: r.blocked.why, do: r.blocked.do } : null,
       applyBlocked: blockedBy ? { what: blockedBy.what, why: blockedBy.why, do: blockedBy.do,
-        approval: blockedBy.reason === "write_not_approved" } : null,
+        approval: blockedBy.reason === "write_not_approved",
+        ...(blockedBy.reason === "write_protected" ? { readOnly: true as const } : {}) } : null,
       applied: !!r.applied, written: r.written ?? 0,
       canPreview: previewable(r), canApply: applicable(r, m.action),
-      corrections: r.id === "manual_overrides" && r.applied && r.converted_file && r.next_step?.command === "import_overrides"
+      // Import Corrections writes the project, so a read-only project is not offered it.
+      corrections: !readOnly && r.id === "manual_overrides" && r.applied && r.converted_file && r.next_step?.command === "import_overrides"
         && (r.counts?.add ?? 0) > 0 ? { file: r.converted_file } : null,
     };
   });
@@ -272,10 +274,10 @@ function saveWaits(ctx: TabContext): boolean {
 /** The fold's view model. */
 export function legacyView(ctx: TabContext): LegacyView {
   const m = mem(ctx);
-  const kinds = kindViews(m);
+  const kinds = kindViews(m, approvalState(ctx) === "read_only");
   // The project's approval is what holds a write back: a kind whose apply the tool says is not approved, or the
   // corrections import while the approval is missing.
-  const needsApproval = kinds.some((k) => k.applyBlocked?.approval)
+  const needsApproval = (approvalState(ctx) !== "read_only" && kinds.some((k) => k.applyBlocked?.approval))
     || (kinds.some((k) => k.corrections) && approvalState(ctx) === "needed");
   const undos = m.cards.map((card) => ({ card, line: undoLine(ctx, card) })).filter((u): u is { card: string; line: UndoLine } => !!u.line);
   return { source: m.source, canPick: !!ctx.pickFile, busy: m.busy, kinds, action: m.action, summary: m.summary, attention: m.attention,
@@ -383,7 +385,7 @@ export async function previewLegacy(ctx: TabContext, kind: unknown): Promise<voi
 /** Ask before anything is written: every kind that can be brought in, or one. */
 export function askLegacyApply(ctx: TabContext, kind: unknown, anchor?: string): void {
   const m = mem(ctx);
-  const views = kindViews(m);
+  const views = kindViews(m, approvalState(ctx) === "read_only");
   const one = typeof kind === "string" ? views.find((k) => k.id === kind) : undefined;
   const chosen = one ? [one] : views.filter((k) => k.canApply);
   // Only a previewed kind with something to add and no block can be written; anything else only redraws.
@@ -452,7 +454,7 @@ export async function applyLegacy(ctx: TabContext, kinds: string[] | null): Prom
 /** Ask before the converted manual corrections are imported (the existing Import Corrections). */
 export function askLegacyCorrections(ctx: TabContext, anchor?: string): void {
   const m = mem(ctx);
-  const view = kindViews(m).find((k) => k.corrections);
+  const view = kindViews(m, approvalState(ctx) === "read_only").find((k) => k.corrections);
   if (!view || m.busy || approvalState(ctx) === "needed") {
     ctx.refresh();
     return;
