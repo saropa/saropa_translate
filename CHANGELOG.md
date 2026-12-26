@@ -39,8 +39,14 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
  [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-10)
 
+### Added
+
+- Check > Problems: **Fix All** covers every language in one click: rule fixes (backup and Undo), then the local model translates the failed texts again, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time and has Stop
+
 ### Fixed
 
+- Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
+- Check > Problems: while a fix is running, the other fix buttons wait and say why instead of failing with "Another run is under way"
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.
 - Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
@@ -54,6 +60,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
+- Check > Problems: the Brief for AI Tool blocks are folded under **Briefs by group**, with their count
 
 ---
 

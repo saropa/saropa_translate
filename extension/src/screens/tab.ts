@@ -177,6 +177,11 @@ export interface TabContext {
    */
   whenIdle?(callback: () => void): void;
   /**
+   * Stop a run by the id its onState reported (a card's own Stop button, as the run bar's Stop does). False when no
+   * such run is under way. Optional: a test double or an older host offers none.
+   */
+  stopRun?(runId: string): boolean;
+  /**
    * Put a stopped multi-step action's summary on its stopped run's bar, in place of "Stopped." (steps.ts calls
    * it; a tab does not). Absent in older hosts and test contexts: the bar keeps its own words.
    */

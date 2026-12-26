@@ -1,6 +1,6 @@
 # `handover.v1`
 
-`translate.py handover <project> plan|make|check|list [--locale TAG ...] [--group G ...] [--part N] [--from-brief ID] [--root-run RUN] [--brief ID] [--backup-root DIR] [--json]`
+`translate.py handover <project> plan|make|check|list [--locale TAG ...] [--group G ...] [--part N] [--from-brief ID] [--root-run RUN] [--combined] [--brief ID] [--backup-root DIR] [--json]`
 
 The backend of "Brief for AI Tool". For the texts a developer cannot fix without reading the language, the
 hub makes a brief (one language, one group, at most 40 texts) that the developer hands to an AI coding tool.
@@ -49,6 +49,8 @@ combines with `--from-brief` (the explicit `RUN` wins as `root_run`); without `-
 Before a brief is returned, every file it lists is copied into the backup folder through
 `hub.write.file_undo.start` (one backup run per brief). If that fails, the command stops, exits `1`, and
 no brief exists for that part; briefs made before the failure stay valid.
+
+`make --combined` also writes one Markdown file holding every brief made (a heading line, then each brief, parted by a rule) into the project's briefs folder and names it in `combined` (absent when not asked or no brief was made). Each brief keeps its own id, so `check --brief ID` is unchanged.
 
 `briefs[]`: `id`, `group`, `title`, `locale`, `language`, `part`, `parts`, `items`, `files[]` (`file`
 project-relative, `path` absolute, `items`), `json` and `md` (absolute paths of the saved files), `backup_run`

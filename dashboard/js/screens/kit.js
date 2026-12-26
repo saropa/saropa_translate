@@ -1066,6 +1066,8 @@
       g.status = status({});
       g.detail = el("span", { class: "kit-group-detail" });
       g.body = el("ul", { class: "kit-rows", role: "list" });
+      // What an open group says when it has no row to show (`note`: a node), so it never opens empty.
+      g.note = el("div", { class: "kit-group-note", hidden: true });
       // One control that acts on the whole group (its fix button, or a tab's own `action` node), beside its title.
       g.action = el("span", { class: "kit-group-action" });
       /** The user's own open or close of this group. */
@@ -1092,6 +1094,7 @@
         el("div", { class: "kit-group-head" }, [g.box || null, g.toggle, g.counter.node, g.detail, g.action, g.status.node]),
         g.allLine || null,
         g.body,
+        g.note,
         g.pager.node
       ]);
       // A group is a section too: the header's Expand All button opens it like a fold().
@@ -1141,6 +1144,8 @@
         g.allLine.hidden = !paged || !open;
       }
       g.pager.node.hidden = !paged || !open;
+      // Closed groups hide their note with their rows.
+      g.note.hidden = !open || !g.note.firstChild;
     }
 
     /** Move a group's page to the one holding its row at index (a refusal or a row asked for by name). */
@@ -1336,6 +1341,9 @@
         g.detail.textContent = group.detail || "";
         g.detail.hidden = !group.detail;
         drawFix(g, group);
+        g.note.replaceChildren();
+        append(g.note, group.note || null);
+        g.note.hidden = !group.note || collapsed.has(group.id);
         // The anchor a "[words](here:group-ID)" link scrolls to (showAnchor).
         if (g.node.setAttribute) { g.node.setAttribute("data-anchor", "group-" + group.id); }
         g.node.className = names("kit-group", group.tone && "tone-" + group.tone, collapsed.has(group.id) && "is-collapsed");

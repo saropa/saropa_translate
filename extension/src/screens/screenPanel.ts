@@ -1484,6 +1484,8 @@ export class ScreenHost {
         return outcome;
       },
       runAgain: (card) => this.runAgain(tab, card),
+      // A card's own Stop (Fix All) ends its run exactly as the run bar's Stop does.
+      stopRun: (runId) => this.deps.runs.stop(runId),
       refuseFix: (key) => this.refuse(tab, key),
       // The languages every live run writes, whichever screen started it (optional on run service test doubles).
       writing: () => this.deps.runs.writing?.() ?? { all: false, locales: [] },

@@ -3,7 +3,7 @@
 Commands (``scripts/translate.py handover ...``)::
 
     handover <project> plan  [--json]
-    handover <project> make  [--locale TAG] [--group G] [--part N] [--from-brief ID] [--root-run RUN] [--backup-root DIR] [--json]
+    handover <project> make  [--locale TAG] [--group G] [--part N] [--from-brief ID] [--root-run RUN] [--combined] [--backup-root DIR] [--json]
     handover <project> check --brief ID [--json]
     handover <project> list  [--json]
 
@@ -29,6 +29,7 @@ from hub.handover import build, check, groups, store
 from hub.l10n import t
 from hub.settings import registry
 from hub.write import file_undo
+from hub.write.atomic import atomic_write_bytes
 from hub.write.backup import BackupError, default_root
 
 from . import _common
@@ -53,6 +54,8 @@ def configure(parser) -> None:
     parser.add_argument("--brief", metavar="ID", default=None, help=t("handover.opt.brief"))
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
                         help=t("handover.opt.backup_root"))
+    # One file holding every brief made, so a person pastes once into the AI tool (the screen's Fix All).
+    parser.add_argument("--combined", action="store_true", help=t("handover.opt.combined"))
     parser.add_argument("--json", action="store_true", help=t("handover.opt.json"))
 
 
@@ -110,6 +113,19 @@ def _from_brief(plan: build.Plan, old: dict) -> list[groups.Part]:
     if not rows:
         return []
     return [groups.Part(old["group"], old["locale"], 1, 1, tuple(rows), len(rows))]
+
+
+def _combine(hub: Path, project: str, made: list[dict]) -> Path:
+    """Write every brief of *made* into one Markdown file beside the brief folders and return it.
+
+    Each brief keeps its own text and id, so ``check --brief ID`` still works per brief. The file sits
+    next to the brief folders (not inside one), so ``list`` never takes it for a brief.
+    """
+    head = t("handover.combined.head", count=len(made))
+    body = "\n\n---\n\n".join(row["markdown"].rstrip() for row in made)
+    target = store.folder_for(hub, project) / f"combined-{build.new_id()}.md"
+    atomic_write_bytes(target, f"{head}\n\n---\n\n{body}\n".encode("utf-8"))
+    return target
 
 
 def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
@@ -177,8 +193,17 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
                      "files": [{"file": f["file"], "path": f["path"], "items": f["items"]} for f in brief["files"]],
                      "json": str(folder / store.BRIEF), "md": str(folder / store.MARKDOWN),
                      "backup_run": run.run_id, "markdown": markdown})
+    combined = None
+    # The briefs already made stay usable when a later one failed, so they are still combined.
+    if args.combined and made:
+        try:
+            combined = _combine(hub, snap.found.name, made)
+        except (OSError, store.StoreError) as exc:
+            failure = failure or t("handover.error.save", error=str(exc))
     if args.json:
         doc = {"schema": "handover-make.v1", "briefs": made}
+        if combined:
+            doc["combined"] = str(combined)
         if failure:
             doc["error"] = failure
         _common.print_json(doc)
@@ -186,6 +211,8 @@ def _do_make(plan: build.Plan, snap: pe.Snapshot, args, hub: Path) -> int:
         for row in made:
             _say(t("handover.make.row", id=row["id"], title=row["title"], language=row["language"],
                    part=row["part"], parts=row["parts"], items=row["items"], json=row["json"], md=row["md"]))
+        if combined:
+            _say(t("handover.make.combined", path=combined))
         if not made and not failure:
             _say(t("handover.error.from_brief", brief=args.from_brief) if args.from_brief
                  else t("handover.error.nothing"))

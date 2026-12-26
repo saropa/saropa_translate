@@ -1462,7 +1462,9 @@ describe("Problems screen: the simple view", () => {
     // Fix, History and the one Translate link, plus one Fix This Language button for each of the first three languages
     // (the others wait in a closed section, so the controls in sight stay at six or fewer however many languages there are).
     const guided = nonGroup.filter((c) => c.textContent === "Fix This Language");
-    assert.equal(nonGroup.length - guided.length, 3, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
+    // Plus Fix All (owner request), the tab's one blue button.
+    assert.equal(nonGroup.filter((c) => c.textContent === "Fix All With Model").length, 1);
+    assert.equal(nonGroup.length - guided.length, 4, `visible controls: ${nonGroup.map((c) => c.tagName + ":" + c.textContent.slice(0, 20) + ":" + c.className).join(" | ")}`);
     assert.ok(guided.length >= 1 && guided.length <= 3, `Fix This Language buttons in sight: ${guided.length}`);
     // Each cause has exactly one action: Fix by Rule where a rule fixes some of its texts, otherwise Hand Over.
     const groups = panel.findAll((el) => el.classList.contains("kit-group") && shown(el));

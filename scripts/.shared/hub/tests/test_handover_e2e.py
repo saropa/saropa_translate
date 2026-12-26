@@ -254,6 +254,16 @@ class HandoverEndToEnd(unittest.TestCase):
         self.restore(first["backup_run"])
         self.assertEqual((self.project / RU).read_bytes(), original)
 
+    def test_make_combined_writes_one_file_with_every_brief(self):
+        """``--combined`` (the screen's Fix All): one Markdown file holds each brief; list shows only the briefs."""
+        made = self.handover("make", "--combined")
+        text = Path(made["combined"]).read_text(encoding="utf-8")
+        for brief in made["briefs"]:
+            self.assertIn(brief["markdown"].rstrip(), text)
+        self.assertEqual(len(self.handover("list")["briefs"]), len(made["briefs"]))
+        # Without the flag no combined file is named.
+        self.assertNotIn("combined", self.handover("make", "--group", "wrong_script"))
+
     def test_undo_refused_for_unapproved_project_writes_nothing(self):
         """The write gate: an unapproved project is never restored, even with a recorded brief run."""
         made = self.handover("make", "--group", "wrong_script")

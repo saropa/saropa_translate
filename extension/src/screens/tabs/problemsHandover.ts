@@ -549,6 +549,44 @@ export async function makeBrief(ctx: TabContext, project: string, key: string, f
   return "ok";
 }
 
+/** What Fix All's brief step did: the card keys of the briefs made, the one file holding them all, and how it ended. */
+export interface AllBriefs {
+  end: StepEnd;
+  keys: string[];
+  /** The combined Markdown file (`make --combined`), or "" when none was written. */
+  combined: string;
+  /** The tool's sentence and log of a failure, else "". */
+  why: string;
+  logRef: string | null;
+}
+
+/**
+ * Fix All, step 3: `handover make --combined` for everything left, in one run. Each brief is recorded like one made from
+ * its own button (so Copy Brief, Check Result and Undo AI Edits work per brief) and the tool writes one more file
+ * holding them all, which is what the person pastes into their AI coding tool.
+ */
+export async function makeAllBriefs(ctx: TabContext, project: string): Promise<AllBriefs> {
+  const outcome = await ctx.run({ label: ctx.t("Making the brief and a backup"), script: "translate",
+    args: ["handover", project, "make", "--combined", "--json"], log: "onFailure", resultInTab: true });
+  const doc = obj(outcome.json);
+  const at = new Date().toISOString();
+  const keys: string[] = [];
+  for (const brief of list(doc.briefs)) {
+    const rec = recOfMade(brief, at);
+    // A brief with no page or backup is not one the card can show; the tool's error line says why.
+    if (rec) {
+      const key = cardKey(rec.group, rec.locale, rec.part);
+      recs(ctx)[key] = rec;
+      notes(ctx)[key] = null;
+      keys.push(key);
+    }
+  }
+  ctx.refresh();
+  const why = outcome.ok ? "" : str(doc.error) || reasonOf(outcome, ctx.t("The tool gave no answer."));
+  return { end: outcome.reason === "cancel" ? "canceled" : outcome.ok ? "ok" : "failed", keys,
+    combined: str(doc.combined), why, logRef: outcome.log ? ctx.ref(outcome.log) : null };
+}
+
 /** Copy Brief: the brief's page on the clipboard, with the one sentence that says what to do next. */
 export async function copyBrief(ctx: TabContext, key: string): Promise<void> {
   const rec = recOf(ctx, key);

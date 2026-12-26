@@ -103,7 +103,12 @@
       "action": {
         "label": "Open Languages",
         "command": "saropaTranslate.openScreen",
-        "arg": "languages"
+        "arg": [
+          "languages",
+          {
+            "section": "languages"
+          }
+        ]
       }
     }
   },
@@ -141,7 +146,12 @@
     "action": {
       "label": "Open Languages",
       "command": "saropaTranslate.openScreen",
-      "arg": "languages"
+      "arg": [
+        "languages",
+        {
+          "section": "languages"
+        }
+      ]
     }
   },
   "guided": {
@@ -149,5 +159,10 @@
     "flows": [],
     "claimed": [],
     "busyLocales": []
+  },
+  "flowRunning": null,
+  "everything": {
+    "offer": null,
+    "flow": null
   }
 }

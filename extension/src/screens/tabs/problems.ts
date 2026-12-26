@@ -111,6 +111,9 @@ import { FAILED_ANCHOR, copyFailed, dismissFailed, failedView, pastedAnswer } fr
 // The Brief for AI Tool card: the texts no rule can fix, briefed for the developer's own AI coding tool, then checked.
 import { checkBrief, copyBrief, dismissBriefNote, handoverAnchor, handoverView, makeBrief, meaningLocales,
   queueBrief, undoBrief } from "./problemsHandover";
+// Fix All: every language in one click (rule fixes, the model, one brief, Check Result) (problemsFixAll.ts).
+import { FIX_EVERYTHING_ANCHOR, FIX_EVERYTHING_KEY, FIX_EVERYTHING_OPS, FixAllDeps, checkEverything, closeEverything, copyEverything,
+  fixEverything, fixEverythingView, fixingEverything, stopFixEverything } from "./problemsFixAll";
 // Fix This Language: one guided flow per language that composes the rule repairs and the briefs above (problemsGuided.ts).
 import { FixSummary, GUIDED_OPS, GuidedDeps, GuidedScope, guidedAnchor, guidedCheck, guidedDismiss, guidedOwns, guidedStart, guidedUndoAi, guidedView,
   rowsComplete } from "./problemsGuided";
@@ -243,6 +246,10 @@ export const problemsFiles = {
 
 /** What the tab remembers between calls (ctx.memory, cleared when another folder is opened). */
 interface Memory {
+  /** The list read under way (uncut list or one language's), so a flow waits for it instead of colliding with it. */
+  reading?: Promise<void> | null;
+  /** List reads the screen asked for while a flow ran: made when the flow ends. */
+  deferred?: { all?: boolean; language?: unknown };
   busy: string[];
   errors: Record<string, string>;
   /** Rows written successfully, hidden until a newer project check replaces the one they came from. */
@@ -411,6 +418,8 @@ type Pending =
   | { kind: "dismissLabels" }
   /** Keep All: every text of one rule code kept as it is, in one language (locale) or all of them (null). */
   | { kind: "keepKind"; group: string; locale: string | null }
+  /** Fix All's click: the go-ahead for that flow's one model run (problemsFixAll.ts). */
+  | { kind: "fixEverything" }
   | { kind: "plurals" }
   /** Import Corrections: the checked temp file, its count and languages, and who wrote the answers. */
   | { kind: "import"; file: string; count: number; locales: string[]; origin: ImportOrigin }
@@ -770,7 +779,67 @@ function guidedScope(ctx: TabContext, state: ProblemsState): GuidedScope {
 export function problemsState(ctx: TabContext): ProblemsState {
   const state = problemsBaseState(ctx);
   // Fix This Language: the language list and the flows, read from the rows the state holds (before the screen trims them).
-  return { ...state, guided: guidedView(ctx, state.rows, state.languages, guidedScope(ctx, state)) };
+  const guided = guidedView(ctx, state.rows, state.languages, guidedScope(ctx, state));
+  const running = flowRunning(ctx, guided.busyLocales);
+  return { ...state, guided, flowRunning: running ? flowSentence(ctx) : null,
+    everything: fixEverythingView(ctx, state.rows, state.truncated, running) };
+}
+
+/** True while Fix All or a Fix This Language runs its steps: a second run beside it would be refused by the run service. */
+function flowRunning(ctx: TabContext, busyLocales: readonly string[] = guidedView(ctx, [], [], { truncated: false, rowsLocale: "",
+  rowsCut: null, counts: [] }).busyLocales): boolean {
+  return fixingEverything(ctx) || busyLocales.length > 0;
+}
+
+/** What a button that would collide with a running flow says instead of starting. */
+function flowSentence(ctx: TabContext): string {
+  return ctx.t("A fix is running on this screen. This button works when it finishes.");
+}
+
+/** Ops that start no run beside a flow: they only read what is on screen, close a line, or stop the flow. */
+const OPS_DURING_A_FLOW: readonly string[] = ["fixEverythingStop", "fixEverythingCopy", "copyBrief", "openIssue", "dismiss",
+  "dismissBrief", "dismissFailed", "dismissExport", "dismissUpdate", "guidedDismiss", "showRemoved", "reject"];
+
+/** What Fix All borrows from this tab: its rows, its write gates and its Fix by rule write. */
+function fixAllDeps(ctx: TabContext): FixAllDeps {
+  return {
+    rows: () => problemsState(ctx).rows,
+    loadEverything: async () => {
+      // A read the screen already started is waited for: starting a second one would be refused.
+      await memoryOf(ctx).reading;
+      await loadAll(ctx, true);
+      await memoryOf(ctx).reading;
+      return !problemsState(ctx).truncated;
+    },
+    // The gates are asked on the tab's own context, so their line and button stand in this card.
+    blocked: (run) => outdatedRefused(run) || writeBlocked(run),
+    fix: (run, rows) => doFix(run, rows),
+  };
+}
+
+/** A list read the screen asks for: kept as `reading` while it runs, and put off while a flow runs. */
+async function readList(ctx: TabContext, read: () => Promise<void>): Promise<void> {
+  const mem = memoryOf(ctx);
+  const running = read();
+  // A failure is drawn by the read itself; `reading` only says when it is over.
+  mem.reading = running.catch(() => undefined);
+  await running;
+}
+
+/** The list reads put off while a flow ran, made now that it has ended. */
+async function runDeferredReads(ctx: TabContext): Promise<void> {
+  const mem = memoryOf(ctx);
+  const deferred = mem.deferred;
+  if (!deferred || flowRunning(ctx)) {
+    return;
+  }
+  mem.deferred = undefined;
+  if (deferred.all) {
+    await readList(ctx, () => loadAll(ctx));
+  }
+  if (deferred.language !== undefined) {
+    await readList(ctx, () => loadLanguage(ctx, deferred.language));
+  }
 }
 
 function problemsBaseState(ctx: TabContext): ProblemsState {
@@ -3203,6 +3272,18 @@ async function confirmed(ctx: TabContext, data: Pending): Promise<void> {
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   switch (data.kind) {
+    case "fixEverything":
+      // The click is the go-ahead for the model: a call that is not the click starts nothing.
+      if (!ctx.clicked) {
+        ctx.refresh();
+        return;
+      }
+      try {
+        await fixEverything(ctx, projectArg(ctx), fixAllDeps(ctx));
+      } finally {
+        await runDeferredReads(unstepped(ctx));
+      }
+      return;
     case "fixProblems":
       await doFixProblems(ctx);
       return;
@@ -3548,16 +3629,51 @@ async function doRevertRows(ctx: TabContext, rows: RowView[]): Promise<void> {
   }
 }
 
+/** Fix All's Check Result, then the list reads that waited for it. */
+async function checkThenRead(ctx: TabContext): Promise<void> {
+  ctx = stepped(ctx);
+  try {
+    await checkEverything(ctx, projectArg(ctx));
+  } finally {
+    // The plain context: a Stop of the check must not also drop the reads the screen asked for meanwhile.
+    await runDeferredReads(unstepped(ctx));
+  }
+}
+
 /** One op from the screen. */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
   const mem = memoryOf(ctx);
+  // A click that would start a run beside a running flow is refused here in plain words, never by the run service.
+  if (flowRunning(ctx) && !OPS_DURING_A_FLOW.includes(op)) {
+    if (op === "loadAll") {
+      mem.deferred = { ...mem.deferred, all: true };
+    } else if (op === "loadLanguage") {
+      mem.deferred = { ...mem.deferred, language: record(args).locale };
+    } else {
+      setNotice(ctx, "neutral", flowSentence(ctx));
+    }
+    ctx.refresh();
+    return;
+  }
   // The History filter's buttons: the Issues record's own ops, run with its own memory (historyCtx).
   if (op.startsWith(HISTORY_PREFIX)) {
     await issuesTab.handle(op.slice(HISTORY_PREFIX.length), args, historyCtx(ctx));
     return;
   }
   switch (op) {
+    case "fixEverythingStop":
+      stopFixEverything(ctx);
+      return;
+    case "fixEverythingCheck":
+      await checkThenRead(ctx);
+      return;
+    case "fixEverythingCopy":
+      await copyEverything(ctx);
+      return;
+    case "fixEverythingClose":
+      closeEverything(ctx);
+      return;
     case "showRemoved": {
       // The Removed translations card's Show Text: focus that text's row (the same request as a link from another
       // screen), so its Edit and Add to Glossary are one click away. Nothing is written.
@@ -3685,7 +3801,13 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     // Fix This Language. Each step's own gates apply inside the flow: the write gates before its rule repairs, the same
     // gates as Undo AI Edits before an undo. Making briefs and checking write only the tool's own folders.
     case "guidedStart":
-      await guidedStart(ctx, projectArg(ctx), String(record(args).locale ?? ""), guidedDeps(ctx));
+      // A list read under way would make the flow's first run fail: it is waited for.
+      await mem.reading;
+      try {
+        await guidedStart(ctx, projectArg(ctx), String(record(args).locale ?? ""), guidedDeps(ctx));
+      } finally {
+        await runDeferredReads(ctx);
+      }
       return;
     case "guidedCheck":
       await guidedCheck(ctx, projectArg(ctx), String(record(args).locale ?? ""));
@@ -4115,10 +4237,10 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     }
     case "loadAll":
       // Read only: the uncut list for this check, once (Try Again after a failure).
-      await loadAll(ctx, record(args).retry === true);
+      await readList(ctx, () => loadAll(ctx, record(args).retry === true));
       return;
     case "loadLanguage":
-      await loadLanguage(ctx, record(args).locale, record(args).retry === true);
+      await readList(ctx, () => loadLanguage(ctx, record(args).locale, record(args).retry === true));
       return;
     case "undo":
       await doUndo(ctx, record(args).id);
@@ -4241,6 +4363,10 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     if (op === "accept" && typeof a.row === "string") {
       return "row:" + a.row;
     }
+    // Fix All's buttons keep every line in its card.
+    if (FIX_EVERYTHING_OPS.includes(op) || (op === "oneClick" && args === FIX_EVERYTHING_KEY)) {
+      return FIX_EVERYTHING_ANCHOR;
+    }
     switch (op) {
       // Fix N Problems: its question, run bar, result and Undo open under its button.
       case "fixAll":
@@ -4351,6 +4477,12 @@ export const controller: TabController & { focus(args: unknown, ctx: TabContext)
     let data = ctx.confirmData() as Pending | null;
     // The host only calls this for the open id of this tab, so data is always there; a stale call redraws.
     if (!data) {
+      ctx.refresh();
+      return;
+    }
+    // A one-click button or question answered while a flow runs would collide with it: refused in plain words.
+    if (flowRunning(ctx)) {
+      setNotice(ctx, "neutral", flowSentence(ctx));
       ctx.refresh();
       return;
     }

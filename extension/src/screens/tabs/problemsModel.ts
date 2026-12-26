@@ -10,6 +10,7 @@
  * Command lines always put the options first and the positional parts after "--": a translation
  * that starts with "-" ("-5 items") must reach the tool as a value, never as an option.
  */
+import type { FixEverythingView } from "./problemsFixAll";
 import type { FailedView } from "./problemsFailed";
 import type { GuidedView } from "./problemsGuided";
 import type { HandoverView } from "./problemsHandover";
@@ -455,6 +456,10 @@ export function checkerWasUpdated(check: { checker?: { version: string; last_ver
 }
 
 export interface ProblemsState {
+  /** Fix All: its button and the progress and outcome of its flow (problemsFixAll.ts). */
+  everything?: FixEverythingView | null;
+  /** The sentence shown on run buttons while Fix All or Fix This Language runs; null when nothing does. */
+  flowRunning?: string | null;
   /** Fix This Language: the languages with problems and the guided flows of this window (problemsGuided.ts). */
   guided?: GuidedView | null;
   /** The Failed translations card: the report for an AI made after every check (problemsFailed.ts). */

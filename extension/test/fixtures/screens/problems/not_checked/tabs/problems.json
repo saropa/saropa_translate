@@ -128,5 +128,10 @@
     "flows": [],
     "claimed": [],
     "busyLocales": []
+  },
+  "flowRunning": null,
+  "everything": {
+    "offer": null,
+    "flow": null
   }
 }

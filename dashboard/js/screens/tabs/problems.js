@@ -258,6 +258,8 @@
     let handoverShown = null;
     // Fix This Language: the card's last drawn data (JSON), and the timer that counts a running flow's elapsed time up.
     let guidedShown = null;
+    // Fix All: the card's last drawn data (JSON), so it is rebuilt only when that changes (drawEverything).
+    let everythingShown = null;
     let guidedTimer = null;
     // Languages drawn in plain sight in Fix This Language; the others sit in a closed section.
     const GUIDED_OPEN_ROWS = 3;
@@ -365,6 +367,8 @@
       parts.outdated = el("div", { class: "pr-outdated-slot" });
       // The headline, or the critical block with the guided path (plan 4.7b, 5.7).
       parts.head = el("div", { class: "pr-head" });
+      // Fix All: one button for every language, its progress and its outcome, right under the headline.
+      parts.everything = el("div", { class: "pr-everything-slot" });
       // The neutral "checker was updated" info note (no button), in the card where the results appear.
       parts.checker = el("div", { class: "pr-checker-slot" });
       // Plan 4.7b requirement 1: one line per kind of problem in its own unit, for the whole project (never the chip).
@@ -452,7 +456,7 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.checker, parts.notice, parts.confirm, parts.broken, parts.guided, parts.handover, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.everything, parts.checker, parts.notice, parts.confirm, parts.broken, parts.guided, parts.handover, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
         parts.causes.node]);
       kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
@@ -651,6 +655,7 @@
       // The broken-file cards first: nothing below them can be trusted while a language file cannot be read.
       drawBrokenFiles();
       // Before the notice: an import or paste line names this card's slot, which must exist when the line is placed.
+      drawEverything(status);
       drawGuided();
       drawHandover();
       drawFailed();
@@ -1184,11 +1189,17 @@
           }
           ctx.op("fixAll");
         };
+        // A running flow would collide with this write: the button waits and the sentence under it says so.
+        const waits = state.flowRunning || null;
+        // Fix All, when offered, is the tab's one blue button (style guide 5.2); this one is then gray.
+        const second = Boolean(state.everything && state.everything.offer);
         const button = confirmOwns(label) ? null
-          : mayLead() ? kit.primary(label, run, { icon: "wrench", title: off || preview, disabled: Boolean(off) || Boolean((state.busy || []).length) })
-            : kit.button({ label: label, icon: "wrench", onClick: run, title: off || preview });
+          : mayLead() && !second ? kit.primary(label, run, { icon: "wrench", title: off || waits || preview,
+            disabled: Boolean(off) || Boolean(waits) || Boolean((state.busy || []).length) })
+            : kit.button({ label: label, icon: "wrench", onClick: run, title: off || waits || preview, disabled: Boolean(waits) });
         if (button) { children.push(el("div", { class: "kit-actions" }, [button])); }
         children.push(el("p", { class: "kit-muted pr-explain", text: preview }));
+        if (state.flowRunning) { children.push(el("p", { class: "kit-muted", text: state.flowRunning })); }
         blockPrimary = true;
         simpleLead = true;
       }
@@ -1961,7 +1972,7 @@
       const cards = h ? h.cards.filter(function (c) { return !claimed.has(c.key); }) : [];
       const moved = h ? h.cards.length - cards.length : 0;
       const show = Boolean(h) && (h.state === "failed" || cards.length > 0 || moved > 0);
-      const key = show ? JSON.stringify([h, moved, busy]) : "";
+      const key = show ? JSON.stringify([h, moved, busy, state.flowRunning || null]) : "";
       if (key === handoverShown) { return; }
       handoverShown = key;
       parts.handover.replaceChildren();
@@ -1985,14 +1996,104 @@
         }
       }
       let worst = null;
+      const blocks = [];
       cards.forEach(function (card) {
-        children.push(briefCard(card, false, busy.indexOf(card.locale) >= 0));
+        blocks.push(briefCard(card, false, busy.indexOf(card.locale) >= 0));
         const level = cardLevel(card);
         if (level === "attention" || (level === "ok" && !worst)) { worst = level; }
       });
+      // Owner: 31 buttons in plain sight were too many. One block per group stays, inside an expander with its count; it
+      // starts open only while a block holds a line about its last click (style guide 5.3).
+      if (blocks.length) {
+        children.push(kit.fold({ id: "fold.problems.brief.groups", title: t("problems.brief.groups"), count: blocks.length,
+          class: "engines-more", open: cards.some(function (c) { return c.note || c.result; }), children: blocks }).node);
+      }
       parts.handover.appendChild(kit.fold({ id: "fold.problems.brief", title: t("problems.brief.title"), count: cards.length,
         level: h.state === "failed" ? "problem" : worst === "attention" ? "attention" : null, open: true, class: "pr-brief-fold",
         children: children }).node);
+    }
+
+    /**
+     * Fix All (owner: "i want to fix EVERYTHING"): one button for every language. The click is the go-ahead for one local
+     * model run, so the label says a model runs. Its card shows the four steps, the progress (done of total, percent,
+     * time elapsed), Stop, the outcome, the one brief file with Copy Brief, and Check Result. Redrawn only when its
+     * data changes, so a button keeps the focus.
+     */
+    function drawEverything(status) {
+      const e = state.everything;
+      const show = Boolean(e) && Boolean(e.flow || (e.offer && status === "attention"));
+      const off = writeOff();
+      const key = show ? JSON.stringify([e, off]) : "";
+      if (key === everythingShown) { return; }
+      everythingShown = key;
+      parts.everything.replaceChildren();
+      if (!show) { return; }
+      const children = [];
+      const o = e.offer;
+      if (o) {
+        const label = t(o.model ? "problems.everything.button" : "problems.everything.button_no_model");
+        const tip = t(o.model ? "problems.everything.explain" : "problems.everything.explain_no_model");
+        const run = function () { ctx.confirm(o.token); };
+        const opts = { icon: "wrench", title: off || tip, disabled: Boolean(off) };
+        children.push(el("div", { class: "kit-actions" }, [off ? kit.button(Object.assign({ label: label, onClick: run }, opts))
+          : kit.primary(label, run, opts)]));
+        children.push(el("p", { class: "kit-muted pr-explain", text: tp(o.atLeast ? "problems.everything.scope_least" : "problems.everything.scope",
+          o.texts, { count: kit.number(o.texts), languages: kit.number(o.languages) }) + " " + tip }));
+        if (off) { children.push(guidedOffLine(off)); }
+      }
+      // The run bar, the Allow Changes line and the Undo line of the flow open here, above its outcome.
+      children.push(kit.runSlot("fixeverything"));
+      if (e.flow) { everythingFlow(e.flow).forEach(function (node) { children.push(node); }); }
+      parts.everything.appendChild(el("section", { class: "pr-everything", "aria-label": t("problems.everything.title") },
+        [el("h3", { class: "pr-section-title", text: t("problems.everything.title") })].concat(children)));
+      tickGuided();
+    }
+
+    /** The flow's steps, progress, outcome, brief file, lines and buttons. */
+    function everythingFlow(f) {
+      const tone = { done: "ok", running: "neutral", waiting: "neutral", none: "neutral", stopped: "neutral", failed: "bad" };
+      const names = ["rules", "model", "brief", "check"];
+      const out = [el("ol", { class: "pr-guided-steps", "aria-label": t("problems.guided.steps") }, names.map(function (id) {
+        const st = f[id];
+        const mark = st === "running" ? kit.spinner(t("problems.guided.state.running")) : kit.status({ level: kit.level(tone[st]), compact: true }).node;
+        return el("li", { class: "pr-guided-step" }, [mark, el("span", { text: t("problems.everything.step." + id) + ": " }),
+          el("span", { class: "kit-muted", text: t("problems.guided.state." + st) })]);
+      }))];
+      // Progress: the model's texts while it runs, else the steps finished; done of total and percent either way.
+      const finished = names.filter(function (id) { return f[id] === "done" || f[id] === "none"; }).length;
+      const done = f.progress ? Math.min(f.progress.done, f.progress.total) : finished;
+      const total = f.progress ? f.progress.total : names.length;
+      const words = { done: kit.number(done), total: kit.number(total), percent: kit.pct(total ? done / total * 100 : 0, done >= total) };
+      out.push(el("div", { class: "pr-guided-progress" }, [
+        el("progress", { class: "pr-guided-meter", max: String(Math.max(1, total)), value: String(done), "aria-label": t("problems.guided.bar_label") }),
+        el("span", { text: t(f.progress ? "problems.everything.progress_texts" : "problems.everything.progress_steps", words) }),
+        el("span", { class: "pr-guided-elapsed", dataset: { since: f.runningSince || "", work: String(f.workMs) }, text: guidedElapsed(f.workMs, f.runningSince) })]));
+      f.results.forEach(function (line) { out.push(el("p", { text: line })); });
+      if (f.combined) {
+        out.push(el("p", { class: "kit-muted", text: t("problems.everything.how") }));
+        out.push(el("div", { class: "kit-actions" }, [
+          kit.button({ label: t("problems.brief.copy"), icon: "copy", onClick: function () { ctx.op("fixEverythingCopy"); } }),
+          kit.button({ copyPath: true, label: t("problems.brief.open"), icon: "go-to-file", busyOnClick: false,
+            onClick: function () { ctx.openRef(f.combined.ref); } })]));
+        out.push(el("div", { class: "pr-line pr-path" }, [el("span", { class: "kit-muted", text: t("problems.brief.file") }),
+          el("code", { class: "kit-path", text: f.combined.path }),
+          kit.fixButton({ /* icon-only Copy Path: its name is the title and aria-label (kit.copyPathButton) */ isPath: true, copy: f.combined.path }, {})]));
+      }
+      f.notes.forEach(function (n) { const node = briefNote({ note: n, payload: {} }); if (node) { out.push(node); } });
+      const buttons = [];
+      if (f.stage === "running") {
+        buttons.push(kit.button({ label: f.stopping ? t("problems.everything.stopping") : t("problems.everything.stop"), icon: "debug-stop",
+          kind: "secondary", disabled: f.stopping, onClick: function () { ctx.op("fixEverythingStop"); } }));
+      }
+      if (f.canCheck) {
+        buttons.push(kit.button({ label: t("problems.brief.check"), icon: "checklist", kind: "secondary", title: t("problems.guided.check_tip"),
+          disabled: Boolean(state.flowRunning), onClick: function () { ctx.op("fixEverythingCheck"); } }));
+      }
+      if (f.stage !== "running") {
+        buttons.push(kit.iconButton("close", t("problems.guided.close"), function () { ctx.op("fixEverythingClose"); }));
+      }
+      if (buttons.length) { out.push(el("div", { class: "kit-actions" }, buttons)); }
+      return out;
     }
 
     /**
@@ -2008,7 +2109,7 @@
       const show = Boolean(g) && (g.offers.length > 0 || g.flows.length > 0);
       const owned = new Set((g && g.claimed) || []);
       const off = writeOff();
-      const key = show ? JSON.stringify([g, off, (state.handover && state.handover.cards || []).filter(function (c) { return owned.has(c.key); })]) : "";
+      const key = show ? JSON.stringify([g, off, state.flowRunning || null, (state.handover && state.handover.cards || []).filter(function (c) { return owned.has(c.key); })]) : "";
       if (key === guidedShown) { return; }
       guidedShown = key;
       parts.guided.replaceChildren();
@@ -2033,10 +2134,12 @@
         // The button is off while the flow runs and while writes are off; the reason is a line in this card with its button
         // (style guide 7.11), and the tooltip says what the button does.
         head.push(kit.button({ label: flow ? t("problems.guided.again") : t("problems.guided.start"), icon: "wrench",
-          title: t("problems.guided.start_tip"), disabled: running || Boolean(off), ariaLabel: t("problems.guided.start") + ": " + name,
+          title: t("problems.guided.start_tip"), disabled: running || Boolean(off) || Boolean(state.flowRunning), ariaLabel: t("problems.guided.start") + ": " + name,
           onClick: function () { ctx.op("guidedStart", { locale: locale }); } }));
         const row = [el("div", { class: "pr-guided-head" }, head)];
         if (off) { row.push(guidedOffLine(off)); }
+        // Said once, on the first language, for every button that waits.
+        if (state.flowRunning && !running && index === 0) { row.push(el("p", { class: "kit-muted", text: state.flowRunning })); }
         // The click's run bar, Allow Changes line and Undo line come first, so every flow line that says "the line above"
         // is true: the flow's block (and its own notes) is drawn below them.
         row.push(kit.runSlot("guided:" + locale));
@@ -2329,9 +2432,10 @@
         kids.push(el("p", { class: "kit-muted", text: t("problems.brief.what", { language: card.language }) }));
         // While Fix This Language makes this language's briefs the button is off and the reason is shown beside it.
         kids.push(el("div", { class: "kit-actions" }, [
-          kit.button({ label: t("problems.brief.make"), icon: "sparkle", title: t("problems.brief.make_tip"), disabled: Boolean(owned),
+          kit.button({ label: t("problems.brief.make"), icon: "sparkle", title: t("problems.brief.make_tip"), disabled: Boolean(owned) || Boolean(state.flowRunning),
             onClick: function () { ctx.op("makeBrief", { card: card.key }); } })]));
         if (owned) { kids.push(el("p", { class: "kit-muted", text: t("problems.guided.owns", { language: card.language }) })); }
+        else if (state.flowRunning) { kids.push(el("p", { class: "kit-muted", text: state.flowRunning })); }
       } else {
         briefMade(card, guided).forEach(function (node) { kids.push(node); });
         if (card.result) { briefResult(card, guided).forEach(function (node) { kids.push(node); }); }
@@ -2577,6 +2681,20 @@
 
     // ------------------------------------------------------------ the list
 
+    /**
+     * The body of a group the check counted but whose texts are not listed yet (the check cuts a long list): it opened
+     * empty. It now says the texts are being read, or that the read failed, with its Try Again.
+     */
+    function unlistedNote() {
+      if (state.snapshot === "failed") {
+        return el("div", { class: "pr-line" }, [el("span", { class: "pr-text", text: t("problems.line.all_failed") }),
+          kit.button({ label: t("problems.line.try_again"), kind: "secondary", icon: "refresh",
+            onClick: function () { ctx.op("loadAll", { retry: true }); } })]);
+      }
+      if (filtered()) { return null; }
+      return el("p", { class: "kit-muted", text: t(state.flowRunning ? "problems.line.listing_after" : "problems.line.listing_group") });
+    }
+
     /** The list groups for the current filters and grouping (the missing texts are drawn by drawMissing). */
     function listGroups() {
       const rows = listRows();
@@ -2627,7 +2745,8 @@
           tone: g.kind === MAYBE_USED || g.severity === "broken" ? null : SEVERITY_TONES[g.severity],
           count: count, countLabel: g.kind === MAYBE_USED ? null : countUnit(count),
           // History open keeps the per-row Fix of a filtered view; otherwise each cause carries its own one button.
-          fix: view.history ? groupFix(mine) : null, action: view.history ? null : [causeButton(g), keepButton(g)], rows: mine.map(toRow) };
+          fix: view.history ? groupFix(mine) : null, action: view.history ? null : [causeButton(g), keepButton(g)],
+          note: mine.length || !g.count ? null : unlistedNote(), rows: mine.map(toRow) };
         // Fix: a cause the check counted but whose texts were not listed yet (a big project's list is cut) vanished, so
         // 3,847 broken texts were not on the screen at all. A group with a count stays, also while its rows load.
       }).filter(function (g) { return g.rows.length || g.count; });
@@ -2768,11 +2887,26 @@
         : row.kind === MAYBE_USED ? t("problems.why.maybe_used")
         // A row with hand tools has a button (Open For Translators), so only a row with neither says it has no button.
         : !firstActionId(row) && !(row.translatorActions && row.translatorActions.length) ? t("problems.why.no_button") : t("problems.kind." + row.kind);
-      return el("span", { class: "pr-compact" }, [
-        row.severity === "unused" || row.kind === MAYBE_USED ? null : kit.flag(row.locale, { label: lang, name: lang }),
-        row.severity === "unused" || row.kind === MAYBE_USED ? null : el("span", { class: "pr-lang", text: lang }),
-        el("code", { class: "pr-id kit-muted", text: row.key }),
-        el("span", { class: "pr-compact-what kit-muted", text: what })]);
+      // An unused text or a name pattern has no translation to compare: its one line is all there is to say.
+      if (row.severity === "unused" || row.kind === MAYBE_USED) {
+        return el("span", { class: "pr-compact" }, [el("code", { class: "pr-id kit-muted", text: row.key }),
+          el("span", { class: "pr-compact-what kit-muted", text: what })]);
+      }
+      // Owner: the rows of a group showed an ID and a few words, so opening a group told nothing. Each row now shows the
+      // English, the text the file holds now, and what is wrong, without another click.
+      const value = row.value === null || row.value === undefined
+        ? el("span", { class: "kit-muted", text: t("problems.row.not_translated") })
+        : el("bdi", { dir: "auto", lang: row.locale, text: row.value });
+      // A row whose line is only the kind's name also gets the kind's sentence, which says what is wrong.
+      const more = what === t("problems.kind." + row.kind) ? t(groupMeaning(row.kind)) : "";
+      return el("span", { class: "pr-compact pr-compact-texts" }, [
+        el("span", { class: "pr-compact-head" }, [kit.flag(row.locale, { label: lang, name: lang }),
+          el("span", { class: "pr-lang", text: lang }), el("code", { class: "pr-id kit-muted", text: row.key })]),
+        el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.english") + " " }),
+          el("bdi", { lang: "en", text: row.english })]),
+        el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.translation") + " " }), value]),
+        el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.wrong") + " " }),
+          el("span", { class: "pr-compact-what", text: what }), more ? el("span", { class: "kit-muted", text: " " + more }) : null])]);
     }
 
     /**

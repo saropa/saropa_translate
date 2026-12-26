@@ -71,6 +71,11 @@ interface RunRequestBase {
    */
   queueFirst?: boolean;
   /**
+   * Told the run's state as it starts and while it moves (at the run bar's own throttle): a card that draws its own
+   * progress and Stop (Fix All) reads the run id and the text counts from here. Not kept with a paused run.
+   */
+  onState?: (state: Readonly<RunState>) => void;
+  /**
    * What this step of a multi-step action handles (a file, a language, a project, a text), for the summary after
    * Stop (steps.ts). Not used by the run service itself.
    */
@@ -311,6 +316,8 @@ export interface QueuedJob {
   behind?: { project: string | null; ahead: number };
   /** The child runner's result (daemon/runner.py): exit code, causes, refusals, last lines, backup runs. */
   result?: Record<string, unknown> | null;
+  /** The job's texts done so far (jobs.v2 progress), for a card that draws its own progress (onState). */
+  progress?: { done: number; total: number } | null;
 }
 
 /** The background helper's states that end a job: the run service resolves its outcome on one of them. */
@@ -1672,6 +1679,8 @@ export class RunService {
     // The watch pause is taken before the child starts, so its first write is already ignored.
     const hold = request.writesProject ? this.deps.suspendWatch() : null;
     this.deps.onChange(section, { ...state });
+    // The run id is known from here, so a card's own Stop button works before the first progress line.
+    request.onState?.({ ...state });
     let lastSent = 0;
     // W7: the newest `done` of this part's progress, so each finished text counts once for its language.
     let lastDone = 0;
@@ -1761,6 +1770,8 @@ export class RunService {
       if (languagesChanged || now - lastSent >= PROGRESS_EVERY_MS) {
         lastSent = now;
         this.deps.onChange(section, { ...state });
+        // Same throttle for the card that draws its own progress.
+        request.onState?.({ ...state });
       }
     }, request.liveOutput ? (line) => {
       // A live-output run: the newest lines go on the state, so the bar in the step's card shows the output while it
@@ -2256,6 +2267,8 @@ export class RunService {
       }
       state.jobId = sent.jobId;
       this.deps.onChange(section, { ...state });
+      // The job id is what Stop needs, so the card that offers Stop hears it at once.
+      request.onState?.({ ...state });
       const end = await queue.follow(sent.jobId, (job) => {
         // Waiting covers a job still in the line and one paused on Activity; the card's line says which way to go.
         const waiting = job.state !== "running";
@@ -2273,6 +2286,12 @@ export class RunService {
             delete state.fix;
           }
           this.deps.onChange(section, { ...state });
+        }
+        // The job's own counts reach the card that draws them; the run bar's state is unchanged otherwise.
+        if (request.onState && job.progress) {
+          state.done = job.progress.done;
+          state.total = job.progress.total;
+          request.onState({ ...state });
         }
       });
       return this.endQueued(live, end, "");
