@@ -80,6 +80,10 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Check > Problems: the Brief for AI Tool blocks are folded under **Briefs by group**, with their count
 - Review is optional everywhere: the automatic commit (now shown at the top of the Commit tab) runs after each translation run without waiting for it, and no count, warning or notification asks for a review.
 
+### Internal
+
+- A test fails when a link to a section of a screen names a section that screen does not have.
+
 ---
 
 ## [0.15.0] - 2026-12-23
