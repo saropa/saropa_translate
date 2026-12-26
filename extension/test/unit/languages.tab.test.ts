@@ -65,6 +65,23 @@ describe("languages controller", () => {
 
   // The per-language plural and ordinal checks come from projconf's plural_checks; a tag it leaves out, or an
   // older tool without the field, claims nothing (null), so the row never shows a guessed check.
+  // A Dart package or extension with no Flutter text draws no Flutter rows; a place chosen by hand brings them back.
+  it("draws the Flutter rows only for a project with Flutter text, and never says Not found", () => {
+    const base = results();
+    const check = fixture<ProjectCheck>("project-check.ok.json");
+    const conf = fixture<ProjectConfig>("project-config.ok.json");
+    const plain = { ...base,
+      project: passed("project", { ...check, project: { ...check.project, kind: "vscode_extension" as const } }),
+      projconf: passed("projconf", { ...conf, save_preview: null, detected: { ...conf.detected, resources: [] } }) };
+    const state = languagesState(fakeCtx(plain).ctx);
+    assert.equal(state.place.flutter, false);
+    const text = screen({ ...state, confirm: null }).root.textContent;
+    assert.ok(!text.includes("Flutter app texts") && !text.includes("Not found"), text);
+    // A Flutter project whose place the settings check did not report still says where it comes from.
+    const flutter = screen({ ...state, confirm: null, place: { ...state.place, flutter: true } }).root.textContent;
+    assert.ok(flutter.includes("Taken from the project's Flutter settings") && !flutter.includes("Not found"), flutter);
+  });
+
   it("carries each language's plural and ordinal checks, null when the tool did not say", () => {
     const base = results();
     const conf = fixture<ProjectConfig>("project-config.ok.json");

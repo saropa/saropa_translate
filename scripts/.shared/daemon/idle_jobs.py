@@ -8,11 +8,12 @@ per registered project, whether a job is queued:
 
 * ``not_included``: the registry's ``active`` switch is off (the project's
   "Include This Project in Background Runs" choice);
+* ``read_only``: the project is protected, so nothing may ever write it and nothing can allow that;
 * ``changes_not_allowed``: the project's migration is not approved (D30), so
   the write path would refuse every text; queuing it would only fail later;
 * ``already_queued``: an unfinished job for the project is in the queue, so a
   second one would translate the same texts twice;
-* ``unreadable``: its translation files could not be read;
+* ``unreadable``: its translation files could not be read (the entry also says why, and which file);
 * ``nothing_missing``: every text already has a translation.
 
 Otherwise one job is queued with window ``idle`` and level ``missing`` over
@@ -46,6 +47,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 from hub.locale_tags import fold
 
@@ -59,7 +61,9 @@ CHANGES_NOT_ALLOWED = "changes_not_allowed"
 ALREADY_QUEUED = "already_queued"
 UNREADABLE = "unreadable"
 NOTHING_MISSING = "nothing_missing"
-SKIP_REASONS = (NOT_INCLUDED, CHANGES_NOT_ALLOWED, ALREADY_QUEUED, UNREADABLE, NOTHING_MISSING)
+# Apart from CHANGES_NOT_ALLOWED: that one has a button (Allow Changes), a protected project has nothing to press.
+READ_ONLY = "read_only"
+SKIP_REASONS = (NOT_INCLUDED, READ_ONLY, CHANGES_NOT_ALLOWED, ALREADY_QUEUED, UNREADABLE, NOTHING_MISSING)
 # Only missing texts: failed and outdated ones need the owner's look first (Review), not an unattended run.
 IDLE_LEVELS = ("missing",)
 # Idle jobs sit behind owner-started jobs (priority 0): the queue starts only its first job, so an idle job
@@ -213,8 +217,40 @@ def missing_locales(rows: Iterable, allowed: Iterable[str] = ()) -> list[str]:
     return sorted(loc for loc in found if not limit or fold(loc) in limit)
 
 
+def _is_read_only(entry) -> bool:
+    """True when the project is protected, so the write path refuses it whatever its approval says."""
+    from hub.write.approval import is_read_only  # noqa: PLC0415 - loaded on use, as _fixable does
+    return is_read_only(entry.path)
+
+
+def unreadable_detail(entry, exc: BaseException, hub_root: Path | None = None) -> dict:
+    """Why a project's translation files could not be read, for its card: ``cause``, ``reason`` and ``file``.
+
+    The screen needs the reason and the file to name a fix. Fix: the error was dropped here, so the card could
+    only say that the read failed. ``file`` is None when no existing file can be named.
+    """
+    from hub import project_config  # noqa: PLC0415 - loaded on use, as project_rows does
+    from hub.settings import paths  # noqa: PLC0415
+    held = paths.hub_config_file(hub_root, entry.name) if hub_root else None
+    file = None
+    if isinstance(exc, project_config.ConfigError):
+        # The settings themselves are at fault: the file that was read is the one to open.
+        file = project_config.config_path(entry.path) or (held if held and held.is_file() else None)
+        if file is None:
+            # No settings anywhere has its own fix (save them), so it gets its own cause.
+            return {"cause": "no_settings", "reason": "", "file": None}
+    # The adapter's error is wrapped by the audit; the operating system's own error names the file.
+    system = exc if isinstance(exc, OSError) else exc.__cause__
+    if file is None and isinstance(system, OSError) and system.filename:
+        file = Path(system.filename)
+    # An OSError's text repeats the full path, which the card shows as a link instead.
+    text = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+    first = next((line.strip() for line in text.splitlines() if line.strip()), type(exc).__name__)
+    return {"cause": "error", "reason": first[:300], "file": str(file) if file and Path(file).is_file() else None}
+
+
 def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set[str],
-         owner: Mapping, now: datetime) -> IdlePlan:
+         owner: Mapping, now: datetime, hub_root: Path | None = None) -> IdlePlan:
     """Decide the idle jobs for every registered project (*projects*: ``registry.RegisteredProject``).
 
     *rows_for* returns a project's C12 level rows (injected so the tests read
@@ -229,6 +265,10 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
         if not entry.active:
             out.skipped.append({"project": name, "why": NOT_INCLUDED})
             continue
+        # Before the approval: a protected project cannot be allowed, so asking for that would be a dead end.
+        if _is_read_only(entry):
+            out.skipped.append({"project": name, "why": READ_ONLY})
+            continue
         if not entry.migration_approved:
             out.skipped.append({"project": name, "why": CHANGES_NOT_ALLOWED})
             continue
@@ -237,8 +277,11 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
             continue
         try:
             rows = rows_for(entry)
-        except Exception:  # noqa: BLE001 - one unreadable project must not stop the others' jobs
-            out.skipped.append({"project": name, "why": UNREADABLE})
+        except Exception as exc:  # noqa: BLE001 - one unreadable project must not stop the others' jobs
+            # Recorded with its traceback, and sent with the answer so the card can say what to fix.
+            from hub import crash  # noqa: PLC0415 - loaded on use; recording never raises
+            crash.note(f"idle_jobs.plan project {name}", exc)
+            out.skipped.append({"project": name, "why": UNREADABLE, **unreadable_detail(entry, exc, hub_root)})
             continue
         locales = missing_locales(rows, getattr(entry, "locales", ()) or ())
         if not locales:
@@ -250,7 +293,7 @@ def plan(projects: Iterable, rows_for: Callable[[object], list], open_names: set
     return out
 
 
-def project_rows(entry) -> list:
+def project_rows(entry, hub_root: Path | None = None) -> list:
     """The project's level rows without the region texts that variants makes from the base (WS27 task 9).
 
     The same filter as the job runner (``hub.translate.jobs.JobRunner.items``), so a project whose only
@@ -258,8 +301,12 @@ def project_rows(entry) -> list:
     """
     from hub import project_config  # noqa: PLC0415 - loaded on use, as hub_backend does
     from hub.audit import levels as audit_levels  # noqa: PLC0415
+    from hub.settings import paths  # noqa: PLC0415
     from hub.variants import varieties  # noqa: PLC0415
-    config = project_config.load(entry.path, entry.name)
+    # Fix: a project whose settings are kept in the tool's folder (not yet saved into the project) read as
+    # "could not be read" here, while every command read it: the fallback copy was not passed.
+    held = paths.hub_config_file(hub_root, entry.name) if hub_root else None
+    config = project_config.load(entry.path, entry.name, fallback=held)
     covered = set(varieties.engine_skip_pairs(config))
     # Owner rule: a language without issues is never blocked. An unreadable language file is left out here (its
     # language queues nothing), so the other languages are still queued; the job's own count names the skipped one

@@ -540,7 +540,7 @@
   function placeRow(label, chosen, found, op, change, state, ctx) {
     const value = chosen || found;
     return el("p", { class: "set-row lang-place" }, [el("span", { text: label }),
-      el("code", { class: "kit-path", text: value || t("languages.files.not_found") }),
+      el("code", { class: "kit-path", text: value || t("languages.files.from_project") }),
       // Said only for a path the tool found itself, so a chosen path never reads as automatic.
       !chosen && found ? el("span", { class: "kit-muted", text: t("languages.files.found") }) : null,
       // Two buttons both reading "Change…" did not say what each changes.
@@ -646,6 +646,8 @@
     const chosen = Boolean(pl.chosen.folder || pl.chosen.template);
     const none = state.view === "no_files";
     const source = p.sourceChoice(state, ctx);
+    // Only English files the settings do not name are a warning; a named one is information (guide 7.11).
+    const unnamed = p.sourceUnnamed(state);
     const unlisted = p.unlistedBlock(state, ctx);
     const node = section("languages.files.title", t("languages.files.about"), [
       none ? el("p", { class: "kit-muted", text: t("languages.files.none") }) : null,
@@ -670,8 +672,8 @@
     ]);
     return {
       node: node,
-      // No file found, a left-out file (red) and two English file sets are warnings; each has its button inside.
-      level: none ? "attention" : unlisted ? "problem" : source ? "attention" : null,
+      // No file found, a left-out file (red) and English files nothing names are warnings; each has its button inside.
+      level: none ? "attention" : unlisted ? "problem" : unnamed ? "attention" : null,
       // A Format Files result (or its Undo) must not sit in a closed fold.
       reveal: Boolean(state.placeNote || (state.resultAt === "files" && state.result) || (state.formatFiles && (state.formatFiles.result || state.formatFiles.undo)))
     };
@@ -899,8 +901,10 @@
     } else if (left.length) {
       out.push({ text: t("languages.more.unlisted_many", { count: kit.number(left.length) }) });
     }
-    if (state.config && state.config.candidates && state.config.candidates.length > 1) {
-      out.push({ text: t("languages.more.source"), label: t("languages.files.pick"), onClick: pick });
+    // Same rule as the card: the header warns only when the settings name none of the English files.
+    if (parts().sourceUnnamed(state)) {
+      const vscode = parts().extensionEnglish(state.config.candidates);
+      out.push({ text: t(vscode ? "languages.more.source_vscode" : "languages.more.source"), label: t("languages.files.pick"), onClick: pick });
     }
     if (needsAllow) {
       const sw = state.approvalSwitch;
