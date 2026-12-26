@@ -2583,11 +2583,13 @@
   "everything": {
     "offer": {
       "token": "tok:everything",
-      "texts": 12,
-      "languages": 3,
+      "problems": 12,
+      "missing": 48,
+      "unused": 1,
       "model": true,
       "atLeast": false
     },
+    "undos": [],
     "flow": null
   }
 }

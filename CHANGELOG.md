@@ -41,7 +41,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Added
 
-- Check > Problems: **Fix All** covers every language in one click: rule fixes (backup and Undo), then the local model translates the failed texts again, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time and has Stop
+- Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
 
 ### Fixed
 

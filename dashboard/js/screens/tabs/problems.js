@@ -2021,7 +2021,7 @@
      */
     function drawEverything(status) {
       const e = state.everything;
-      const show = Boolean(e) && Boolean(e.flow || (e.offer && status === "attention"));
+      const show = Boolean(e) && Boolean(e.flow || e.undos.length || (e.offer && (status === "attention" || e.offer.missing)));
       const off = writeOff();
       const key = show ? JSON.stringify([e, off]) : "";
       if (key === everythingShown) { return; }
@@ -2037,13 +2037,15 @@
         const opts = { icon: "wrench", title: off || tip, disabled: Boolean(off) };
         children.push(el("div", { class: "kit-actions" }, [off ? kit.button(Object.assign({ label: label, onClick: run }, opts))
           : kit.primary(label, run, opts)]));
-        children.push(el("p", { class: "kit-muted pr-explain", text: tp(o.atLeast ? "problems.everything.scope_least" : "problems.everything.scope",
-          o.texts, { count: kit.number(o.texts), languages: kit.number(o.languages) }) + " " + tip }));
+        children.push(el("p", { class: "kit-muted pr-explain", text: t(o.atLeast ? "problems.everything.scope_least" : "problems.everything.scope",
+          { problems: kit.number(o.problems), missing: kit.number(o.missing), unused: kit.number(o.unused) }) + " " + tip }));
         if (off) { children.push(guidedOffLine(off)); }
       }
       // The run bar, the Allow Changes line and the Undo line of the flow open here, above its outcome.
       children.push(kit.runSlot("fixeverything"));
       if (e.flow) { everythingFlow(e.flow).forEach(function (node) { children.push(node); }); }
+      // Each model step's Undo stays here, also after the block above is closed.
+      e.undos.forEach(function (line) { const node = kit.undoLine(line, ctx); if (node) { children.push(node); } });
       parts.everything.appendChild(el("section", { class: "pr-everything", "aria-label": t("problems.everything.title") },
         [el("h3", { class: "pr-section-title", text: t("problems.everything.title") })].concat(children)));
       tickGuided();
@@ -2052,7 +2054,7 @@
     /** The flow's steps, progress, outcome, brief file, lines and buttons. */
     function everythingFlow(f) {
       const tone = { done: "ok", running: "neutral", waiting: "neutral", none: "neutral", stopped: "neutral", failed: "bad" };
-      const names = ["rules", "model", "brief", "check"];
+      const names = ["rules", "model", "translate", "brief", "check"];
       const out = [el("ol", { class: "pr-guided-steps", "aria-label": t("problems.guided.steps") }, names.map(function (id) {
         const st = f[id];
         const mark = st === "running" ? kit.spinner(t("problems.guided.state.running")) : kit.status({ level: kit.level(tone[st]), compact: true }).node;
