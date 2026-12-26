@@ -53,6 +53,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Updated
 
+- Translate > Commit is grouped into collapsible sections, each with its count or state on the header; sections that need action start open, the rest closed, and your open or closed choice is kept.
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
 
