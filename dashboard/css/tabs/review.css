@@ -93,7 +93,7 @@
   outline-offset: -1px;
 }
 
-/* One row: language and maker on top, then the texts, the ID small and gray, then the buttons. */
+/* One row: the English, the translation, then the key (and maker), then the buttons. */
 .review-row {
   display: flex;
   flex-direction: column;
@@ -101,7 +101,7 @@
   min-width: 0;
 }
 
-.review-row-head {
+.review-row-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -116,10 +116,6 @@
 .review-made {
   color: var(--screen-muted);
   font-size: var(--text-small);
-}
-
-.review-made {
-  margin-left: auto;
 }
 
 .review-id {
@@ -223,7 +219,6 @@
   gap: 4px 16px;
 }
 
-.review-hidden,
 .review-last-good {
   margin: 0;
 }
@@ -233,14 +228,20 @@
     grid-template-columns: 1fr;
   }
 
-  .review-made {
-    margin-left: 0;
-    flex-basis: 100%;
-  }
-
   .review-tag {
     flex-basis: 72px;
   }
+}
+
+/* Reasons inside a language sit one step in (no box); Show More sits under its rows. */
+.review-tab .kit-sections,
+.review-tab .kit-group-more {
+  padding-left: var(--space-5);
+}
+
+.review-tab .kit-group-more:empty,
+.review-tab .kit-group-slot:empty {
+  display: none;
 }
 
 /* Every project being read, and the backup status: icon beside its words. */

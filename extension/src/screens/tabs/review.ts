@@ -48,6 +48,7 @@ import {
   ACTION_CHIPS, CHIPS, ChipId, EVERY_CHIPS, EveryCheck, MadeBy, ModelPicker, PastRedo, REDO_DECISIONS,
   REDO_SOURCES, RedoDecision, RedoNarrow, RedoSource, RestorePreview, ReviewCheck, Row, allRows, acceptedChecks,
   ApproveReport, parseApproveReport, undoCounts,
+  GROUP_PAGE, GroupCount, groupCounts, pageKey, rowsOfGroup, stopReason,
   chipCounts, defaultChip, detectAllArgs, detectArgs, dismissArgs, editArgs, everyLevelArgs, everyRows, keepAsIsArgs,
   ImportOrigin, exportCsv, importArgs, importFacts, itemId, keepNewArgs, levelArgs, levelsUndoArgs, madeBy, modelLabel, modelParts, modelPicker, overridesFromFile,
   parsePastRedos, parseRestorePreview, pick, previewFacts, queueArgs, redoPreviewArgs, redoReviewArgs, redoRunArgs,
@@ -75,6 +76,10 @@ export interface RowView {
   level: string;
   reasons: string[];
   madeBy: MadeBy;
+  /** Why a check stopped it, per chip that stops texts (a reason code); absent for a row no check stopped. */
+  why?: Partial<Record<ChipId, string>>;
+  /** A token that opens the row's translation file; absent when the folder is not known. */
+  file?: string;
   /** Only in the every-project view. */
   project?: string;
 }
@@ -193,8 +198,8 @@ export interface ReviewView {
   /** Texts waiting for a person (the tab count). */
   total: number;
   rows: RowView[];
-  /** Rows per chip left out of `rows` (more than MAX_ROWS). */
-  hidden: Partial<Record<ChipId, number>>;
+  /** Each chip's languages with their reasons, counted over every row (rows holds only the pages shown). */
+  groups: Partial<Record<ChipId, GroupCount[]>>;
   models: ModelPicker;
   /** The old models of the redoable texts, for the redo's "Made by" filter (redo --old-model). */
   oldModels: { tag: string; name: string; version: string; size: string }[];
@@ -310,6 +315,8 @@ interface Memory {
   notes: Record<string, string>;
   /** The Language filter ("" for every language); kept until changed or the folder changes. */
   language: string;
+  /** Extra rows Show More asked for, by group (reviewModel.pageKey); kept until the folder changes. */
+  more: Record<string, number>;
 }
 
 /**
@@ -335,6 +342,7 @@ function mem(ctx: TabContext): Memory {
   m.past = m.past || { run: "", decision: "", entries: null, loading: false, error: null, runs: [] };
   m.notes = m.notes || {};
   m.language = typeof m.language === "string" ? m.language : "";
+  m.more = m.more || {};
   return m as Memory;
 }
 
@@ -395,8 +403,19 @@ function enginesData(ctx: TabContext): unknown {
 }
 
 /** The view of one row. */
-function rowView(r: Row): RowView {
-  return { id: r.id, chips: r.chips, locale: r.locale, key: r.key, english: r.english, value: r.value,
+function rowView(ctx: TabContext, r: Row): RowView {
+  // Said once on the row's group, never on the row: only the codes travel here.
+  const why: Partial<Record<ChipId, string>> = {};
+  for (const chip of r.chips) {
+    const code = stopReason(chip, r);
+    if (code) {
+      why[chip] = code;
+    }
+  }
+  // The key opens its translation file. An every-project row is another folder's, so it gets no link.
+  const folder = ctx.project?.folder;
+  return { ...(Object.keys(why).length ? { why } : {}),
+    ...(folder && !r.project && r.resource ? { file: ctx.ref(path.resolve(folder, r.resource)) } : {}), id: r.id, chips: r.chips, locale: r.locale, key: r.key, english: r.english, value: r.value,
     oldValue: r.oldValue, redone: r.entry !== null && r.chips.includes("redone"), level: r.level, reasons: r.reasons,
     madeBy: madeBy(r), ...(r.project ? { project: r.project } : {}) };
 }
@@ -548,14 +567,7 @@ function state(ctx: TabContext): ReviewView {
   // The chips, the headline and the list count only the chosen language, like the actions (rowsNow).
   const rows = ofLanguage(ctx, allListed);
   const counts = chipCounts(rows);
-  const shown = shownRows(rows);
-  const hidden: Partial<Record<ChipId, number>> = {};
-  for (const chip of CHIPS) {
-    const left = counts[chip] - rowsOfChip(shown, chip).length;
-    if (left > 0) {
-      hidden[chip] = left;
-    }
-  }
+  const shown = shownRows(rows, m.more);
   // The failure shown is the one of the list on screen.
   const broken = [everyResult, result].find((r) => r && !r.ok);
   // The card names the log's path as well as offering Open Log (style guide 4, Failed).
@@ -578,7 +590,7 @@ function state(ctx: TabContext): ReviewView {
     translation: ctx.translation,
     chips: chips.map((id) => ({ id, count: counts[id] })), defaultChip: defaultChip(counts),
     focusChip: (ctx.memory.focusChip as ReviewView["focusChip"] | undefined) || null,
-    total: waiting(rows), rows: shown.map(rowView), hidden,
+    total: waiting(rows), rows: shown.map((r) => rowView(ctx, r)), groups: groupCounts(rows),
     models: modelPicker(enginesData(ctx)), oldModels: oldModelsOf(rows), past: pastView(ctx), markChanged: unmarkedEnglishChanged((every ? all?.levels : data?.levels) ?? null),
     // A click with an outdated approval token changed nothing: the notice says so (no dead click).
     busy: m.busy, errors: m.errors, notice: sw?.stale ? { tone: sw.allowed ? "neutral" : "attention", text: approvalStaleFor(ctx, sw.allowed) } : m.notice,
@@ -1941,7 +1953,30 @@ async function keep(ctx: TabContext, args: unknown, folder: string): Promise<voi
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const t = ctx.t;
   const folder = ctx.project?.folder || "";
-  const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  let a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
+  // Show More on one group: the next page of its rows is sent. The screen is untrusted, so only a known chip counts.
+  if (op === "more") {
+    const chip = picked(args).chip;
+    if (chip && typeof a.locale === "string") {
+      const key = pageKey(chip, a.locale, typeof a.project === "string" ? a.project : "", typeof a.reason === "string" ? a.reason : "");
+      mem(ctx).more[key] = (mem(ctx).more[key] ?? 0) + GROUP_PAGE;
+    }
+    ctx.refresh();
+    return;
+  }
+  // A group's own button names its language (and reason), not ids: it covers every text of the group, including the
+  // ones not sent yet. An empty match must stop here, since no ids means "the whole chip" to the actions below.
+  if (a.from === "group" && typeof a.locale === "string") {
+    const chip = picked(args).chip;
+    const ids = chip ? rowsOfGroup(rowsNow(ctx).rows, chip, a.locale, typeof a.project === "string" ? a.project : "",
+      typeof a.reason === "string" ? a.reason : "").map((r) => r.id) : [];
+    if (!ids.length) {
+      notify(ctx, { tone: "neutral", text: t("Those texts are no longer in the list. Nothing was changed.") });
+      return;
+    }
+    a = { ...a, ids };
+    args = a;
+  }
   // The every-project view offers only level changes; they take their own path.
   if (mem(ctx).scope === "every" && op !== "scope" && op !== "language" && op !== "dismissNotice") {
     const what = ({ redo: "queue", approve: "approve", lock: "block", unlock: "unblock", useEnglish: "clear" } as
@@ -2205,6 +2240,11 @@ function level(): StatusLevel | null {
   return null;
 }
 
+/** The run slot of one group's line; the screen builds the same string (review.js groupAnchor). */
+function groupAnchor(a: Record<string, unknown>): string {
+  return "group:" + JSON.stringify([a.locale ?? "", a.project ?? "", a.reason ?? ""]);
+}
+
 /** Every control the tab offers (inventory ids; the inventory union test reads these). */
 const controls: ControlSpec[] = [
   { fn: "redo.attention", label: "Review list", gate: "auto" },
@@ -2298,10 +2338,9 @@ export const controller: TabController = {
         if (a.from === "head") {
           return "head";
         }
-        // A language group's own fix: even a group of one text answers above the list, since the row's
-        // own slot sits inside the group, which is usually closed.
+        // A group's own fix answers on that group's line (visible while it is closed), where the click was.
         if (a.from === "group") {
-          return "actions";
+          return groupAnchor(a);
         }
         return ids.length === 1 ? "row:" + ids[0] : "actions";
       case "markChanged":
@@ -2323,7 +2362,7 @@ export const controller: TabController = {
         // that left the list).
         const card = undoCardOf(ctx);
         if (card && args === undoKey(card)) {
-          return undoAnchor(card, shownRows(rowsNow(ctx).rows));
+          return undoAnchor(card, shownRows(rowsNow(ctx).rows, mem(ctx).more));
         }
         return typeof args === "string" && args.startsWith("approval") ? "approval" : null;
       }

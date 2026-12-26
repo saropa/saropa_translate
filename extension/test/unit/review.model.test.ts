@@ -102,15 +102,41 @@ describe("review model: chips and rows", () => {
     assert.deepEqual(m.pick(rows, null, []), []);
   });
 
-  it("sends at most MAX_ROWS rows per chip; the counts stay whole", () => {
+  it("sends one page of each group, more on request; the group counts stay whole", () => {
     const big: m.ReviewCheck = { ...check(), attention: m.parseAttention(fixture("redo-attention.large.json"))! };
     const rows = m.allRows(big);
     const shown = m.shownRows(rows);
+    const groups = m.groupCounts(rows);
     const counts = m.chipCounts(rows);
     for (const chip of m.CHIPS) {
-      assert.ok(m.rowsOfChip(shown, chip).length <= m.MAX_ROWS);
-      assert.equal(m.rowsOfChip(shown, chip).length, Math.min(m.MAX_ROWS, counts[chip]));
+      const list = groups[chip] ?? [];
+      // Every text is counted in exactly one language.
+      assert.equal(list.reduce((n, g) => n + g.count, 0), counts[chip]);
+      for (const g of list) {
+        const sent = m.rowsOfGroup(shown, chip, g.locale, g.project, "").length;
+        const reasons = g.reasons.length ? g.reasons.map((r) => r.code) : [""];
+        for (const code of reasons) {
+          const all = m.rowsOfGroup(rows, chip, g.locale, g.project, code).length;
+          assert.ok(m.rowsOfGroup(shown, chip, g.locale, g.project, code).length >= Math.min(m.GROUP_PAGE, all));
+          if (all > m.GROUP_PAGE) {
+            // Show More for this group reaches the next page, so no text stays out of reach.
+            const more = m.shownRows(rows, { [m.pageKey(chip, g.locale, g.project, code)]: all });
+            assert.equal(m.rowsOfGroup(more, chip, g.locale, g.project, code).length, all);
+          }
+        }
+        assert.ok(sent > 0);
+      }
     }
+  });
+
+  it("names why a check stopped a text, one reason per text, only for the stopped groups", () => {
+    assert.equal(m.stopReason("held_back", { findings: ["length.ratio", "parity.placeholders"] }), "placeholders");
+    assert.equal(m.stopReason("held_back", { findings: ["loop.echo"] }), "repeats");
+    assert.equal(m.stopReason("held_back", { findings: ["new.check"] }), "other");
+    // A level recorded as failed with no finding left, or an older tool's list.
+    assert.equal(m.stopReason("held_back", {}), "unnamed");
+    assert.equal(m.stopReason("stricter", { newerChecks: ["script.wrong"], findings: ["empty"] }), "alphabet");
+    assert.equal(m.stopReason("old_engine", { findings: ["empty"] }), "");
   });
 });
 

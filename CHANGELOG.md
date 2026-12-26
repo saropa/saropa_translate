@@ -80,6 +80,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.
 - Check > Problems: the Brief for AI Tool blocks are folded under **Briefs by group**, with their count
 - Review is optional everywhere: the automatic commit (now shown at the top of the Commit tab) runs after each translation run without waiting for it, and no count, warning or notification asks for a review.
+- Review is grouped: one closed line per language, held-back and newer-check texts split by what is wrong with a Redo on each line, texts shown only when a line is opened, and Show More in place of the texts that were not listed.
 ---
 
 ## [0.15.0] - 2026-12-23
