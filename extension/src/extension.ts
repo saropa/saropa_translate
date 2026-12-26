@@ -2634,6 +2634,14 @@ class Extension {
       const text = decisionText(result || {}, t);
       if (result?.state === "refused") {
         void safe("extension reviewProposals", () => vscode.window.showErrorMessage(text));
+      } else if (result?.state === "queued") {
+        // The change has not happened yet: the message links to Activity, where its job is.
+        const show = t("Show Activity");
+        void safe("extension reviewProposals", async () => {
+          if (await vscode.window.showInformationMessage(text, show) === show) {
+            await vscode.commands.executeCommand("saropaTranslate.openScreen", "activity");
+          }
+        });
       } else {
         void safe("extension reviewProposals", () => vscode.window.showInformationMessage(text));
       }

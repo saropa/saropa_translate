@@ -40,7 +40,7 @@ import log_layout
 from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
-from . import idle_jobs, locks, logs, runner, schema, worker
+from . import idle_jobs, job_inputs, locks, logs, runner, schema, worker
 from . import journal as jn
 from . import queue as q
 from . import scheduler as sch
@@ -423,6 +423,8 @@ class Service:
             self._housekeeping()
             self._check_memory()
             self._agent_requests()
+            # Ended jobs no longer need their input files.
+            job_inputs.sweep(self.hub_root, list(self.queue.entries.values()))
             snap = self._read()
             # Before picking: a project left out since its job was queued must not be translated.
             self._drop_uncovered()

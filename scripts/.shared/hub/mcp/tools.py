@@ -503,8 +503,8 @@ def _job_arguments(args: Mapping) -> dict:
     return {k: args[k] for k in ("locales", "levels", "keys", "window", "max_strings") if k in args}
 
 
-def _act(name: str, carry_out: Callable[[Context, Mapping], dict]) -> Callable[[Context, dict], dict]:
-    """An act handler: refuse, propose (``ask``) or carry out, by the project's access level."""
+def _act(name: str) -> Callable[[Context, dict], dict]:
+    """An act handler: refuse, propose (``ask``) or hand to the daemon's line, by the project's access level."""
 
     def handler(ctx: Context, args: dict) -> dict:
         project = _plain(args, "project")
@@ -520,28 +520,32 @@ def _act(name: str, carry_out: Callable[[Context, Mapping], dict]) -> Callable[[
         if level.proposes:
             rid = requests.propose(ctx.root, record)
             return {"status": requests.PENDING, "request_id": rid, "message": t("mcp.act.proposed")}
-        # A job always goes through the daemon: this process never starts a model.
-        if name == requests.JOB_TOOL:
-            rid = requests.submit(ctx.root, record)
-            running = daemon_running(ctx)
-            return {"status": requests.WAITING, "request_id": rid, "daemon_running": running,
-                    "message": t("mcp.act.job_waiting" if running else "mcp.act.job_no_daemon")}
-        result = carry_out(ctx, args)
-        requests.log(ctx.root, {"event": "act", "request_id": record["request_id"], "tool": name,
-                                "project": project, "client": ctx.client, "access": level.level})
-        return {"status": requests.DONE, "request_id": record["request_id"], "result": result}
+        # Everything that acts goes through the daemon's line: this process never starts a model or writes a
+        # project itself. An unapproved project is still refused at once (D30).
+        if name != requests.JOB_TOOL:
+            _approved(ctx, project)
+        rid = requests.submit(ctx.root, record)
+        running = daemon_running(ctx)
+        kind = "job" if name == requests.JOB_TOOL else "change"
+        return {"status": requests.WAITING, "request_id": rid, "daemon_running": running,
+                "message": t(f"mcp.act.{kind}_waiting" if running else f"mcp.act.{kind}_no_daemon")}
 
     return handler
 
 
-# The functions an approved proposal runs (the daemon's backend calls carry_out_proposal).
+def queued_label(tool: str, project: str) -> str:
+    """The Activity row of one agent change."""
+    return t("mcp.act.queued_label", action=t(f"mcp.tool.{tool}.title"), project=project)
+
+
+# The functions a queued agent change runs (``mcp --carry-out`` calls carry_out_proposal).
 CARRY_OUT: dict[str, Callable[[Context, Mapping], dict]] = {
     "set_value": do_set_value, "make_variants": do_make_variants, "remove_keys": do_remove_keys,
 }
 
 
 def carry_out_proposal(root: Path, record: Mapping) -> dict:
-    """Carry out an approved non-job proposal; raises ValueError (``ToolError`` text) to refuse."""
+    """Carry out one non-job proposal or request; raises ValueError (``ToolError`` text) to refuse."""
     func = CARRY_OUT.get(record.get("tool"))
     if func is None:
         raise ValueError(f"unknown proposal tool {record.get('tool')!r}")
@@ -551,11 +555,6 @@ def carry_out_proposal(root: Path, record: Mapping) -> dict:
         return {"result": func(ctx, args)}
     except ToolError as exc:
         raise ValueError("; ".join([str(exc), *exc.problems])) from exc
-
-
-def _start_job_noop(ctx: Context, args: Mapping) -> dict:
-    """Never called: a job is always handed to the daemon by ``_act``."""
-    raise ToolError("internal: a job is handed to the daemon")
 
 
 # ----- the table -----------------------------------------------------------
@@ -602,15 +601,15 @@ TOOLS: tuple[Tool, ...] = (
         "project": _NAME, "locales": {**_LOCALES, "minItems": 1}, "levels": _LEVELS, "keys": _KEYS,
         "window": {"type": "string", "enum": ["now", "idle", "overnight"]},
         "max_strings": {"type": "integer", "minimum": 1}}, ("project", "locales")),
-         _act(requests.JOB_TOOL, _start_job_noop)),
+         _act(requests.JOB_TOOL)),
     Tool("set_value", ACT, _input({"project": _NAME, "key": _TEXT, "locale": _LOCALE,
                                    "value": {"type": ["string", "null"], "maxLength": 20000},
                                    "resource": _TEXT, "reason": {"type": "string", "maxLength": 500}},
-                                  ("project", "key", "locale", "value")), _act("set_value", do_set_value)),
+                                  ("project", "key", "locale", "value")), _act("set_value")),
     Tool("make_variants", ACT, _input({"project": _NAME, "locales": _LOCALES}, ("project",)),
-         _act("make_variants", do_make_variants)),
+         _act("make_variants")),
     Tool("remove_keys", ACT, _input({"project": _NAME, "keys": {**_KEYS, "minItems": 1}}, ("project", "keys")),
-         _act("remove_keys", do_remove_keys)),
+         _act("remove_keys")),
 )
 BY_NAME = {tool.name: tool for tool in TOOLS}
 

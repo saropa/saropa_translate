@@ -28,11 +28,10 @@ import json
 import logging
 import os
 import threading
-import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import api, idle_jobs, levels_jobs, schema
+from . import api, idle_jobs, job_inputs, levels_jobs, schema
 from . import clock as _clock
 from . import queue as q
 from .server import ActionError
@@ -268,7 +267,7 @@ class HubBackend:
                 continue
             # The job changes exactly the strings counted now: a filter read again later could cover more.
             picked = [{"resource": r.resource, "key": r.key, "locale": r.locale} for r in the_plan.changes]
-            args = ["levels", action["action"], entry.name, "--select", self._job_input(picked),
+            args = ["levels", action["action"], entry.name, "--select", job_inputs.write(self.root, picked),
                     "--apply", "--json", "--backup-root", str(self.root / "backups")]
             # "--reason=text", so a reason starting with "-" is not read as an option.
             if reason:
@@ -281,18 +280,6 @@ class HubBackend:
                 for job in levels_jobs.jobs_for(entry.name, the_plan.changes, self._owner(), self.clock.now()):
                     jobs.append(self.queue.add(job).job_id)
         return {"queued": True, "affected": affected, "refused": refused, "jobs": jobs}
-
-    def _job_input(self, items: list) -> str:
-        """Write a queued job's list of strings to a file under the hub folder and return its path.
-
-        A job's command is bounded (200 arguments of 4096 characters), so a long pick travels as a file. The
-        file stays: a job can be started again after the helper restarts and reads it then.
-        """
-        folder = self.root / "queued_actions"
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{uuid.uuid4().hex}.json"
-        path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
-        return str(path)
 
     def _queue_change(self, project: str, args: list, label: str) -> str:
         """Add one ``change`` job (a file write that runs no model) to the line; its id.
@@ -437,7 +424,7 @@ class HubBackend:
         if target_of(Target(entry.name, entry.path, True), self.root) == ks.TARGET_OTHER:
             raise ActionError(api.ERR_REFUSED, [f"{entry.name}: migration not approved; use the CLI change set"])
         picked = [{"resource": str(cfg.get("name")), "key": key} for cfg, keys in selections for key in keys]
-        args = ["keyscan", "remove", entry.name, "--items", self._job_input(picked), "--json",
+        args = ["keyscan", "remove", entry.name, "--items", job_inputs.write(self.root, picked), "--json",
                 "--reason=dashboard removal of unused keys", "--backup-root", str(self.root / "backups")]
         count = len({item["key"] for item in picked})
         job_id = self._queue_change(entry.name, args, t("keyscan.remove.queued_label", count=count,
@@ -561,7 +548,14 @@ class HubBackend:
                     fields["limits"] = {"max_strings": args["max_strings"]}
                 job = api.job_from_queue_action(fields, self._owner(), self.clock.now())
                 return {"job_id": self.queue.add(job).job_id}
-            return tools.carry_out_proposal(self.root, record)
+            # Fix: an approved write ran here, inside the helper, and never showed on Activity. It is now a job
+            # in the line running the same function (``mcp --carry-out``), with this click as its confirmation.
+            tool = str(record.get("tool"))
+            if tool not in tools.CARRY_OUT:
+                raise ValueError(f"unknown proposal tool {tool!r}")
+            project = record.get("project")
+            args = ["mcp", "--carry-out", job_inputs.write(self.root, dict(record))]
+            return {"job_id": self._queue_change(project, args, tools.queued_label(tool, project))}
 
         try:
             return requests.decide(self.root, action["request_id"], kind == "proposals.approve", carry_out)

@@ -125,7 +125,7 @@ describe("proposal review", () => {
   });
 
   it("reports each decision", () => {
-    assert.match(decisionText({ state: "queued", job_id: "j-1" }, t), /j-1/);
+    assert.match(decisionText({ state: "queued", job_id: "j-1" }, t), /Activity queue/);
     assert.match(decisionText({ state: "rejected" }, t), /Nothing changed/);
     assert.match(decisionText({ state: "refused", problems: ["blocked"] }, t), /blocked/);
   });

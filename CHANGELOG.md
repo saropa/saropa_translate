@@ -41,7 +41,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 
 ### Fixed
 
-- Review and the other screens no longer refuse a click with "Another run is under way on this screen": every model run and every change to a project's files joins the Activity queue, the clicked card says it was added and links to Activity, and reading a list or a backup runs at once beside it. On the web dashboard, applying a level action and removing unused keys are jobs on Activity too.
+- Review and the other screens no longer refuse a click with "Another run is under way on this screen": every model run and every change to a project's files joins the Activity queue, the clicked card says it was added and links to Activity, and reading a list or a backup runs at once beside it. On the web dashboard, applying a level action and removing unused keys are jobs on Activity too, and so is every change an agent makes or that is approved from an agent's proposal.
 - Review on a read-only project (saropa_lints) no longer offers Allow Changes, which answered "The screen was out of date" on every click; it says the project is never changed, and shows no warning or badge count.
 - Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.

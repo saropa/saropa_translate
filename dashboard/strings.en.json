@@ -439,7 +439,7 @@
   "proposals.approve": "Approve",
   "proposals.reject": "Reject",
   "proposals.sending": "Sending the decision...",
-  "proposals.state.queued": "Approved: job {job} queued.",
+  "proposals.state.queued": "Approved: added to the Activity queue.",
   "proposals.state.done": "Approved and done.",
   "proposals.state.rejected": "Rejected. Nothing changed.",
   "proposals.state.refused": "Not done."

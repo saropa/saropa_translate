@@ -1,5 +1,7 @@
 {
   "mcp.cli.help": "Serve the hub to LLM agents over MCP on stdio (the agent access setting decides what they may do)",
+  "mcp.cli.opt.carry_out": "Run one queued agent change from its file (used by the background helper).",
+  "mcp.cli.error.carry_out": "The queued change could not be read: {detail}",
   "mcp.cli.opt.list_tools": "print the tools the current agent access level lists, as JSON, and exit",
   "mcp.server.title": "Saropa Translate",
   "mcp.server.instructions": "Saropa Translate manages the translations of the user's registered projects. US English is the source language and is never changed. Never edit a translation file by hand: read with the read tools, check a change with the preview tools, then use the act tools, which go through the hub's write path and its checks. Start with hub_status; explain a finding with explain_check before fixing it. A translation run is queued for the background daemon with start_translation_job; it never runs inside this server. What you may do is the user's agent access setting: off, read, ask (your change waits for the user's Approve click), user_directed (the default: act when the user asked you to) or unattended.",
@@ -57,6 +59,9 @@
   "mcp.act.refused": "The hub refused the change: {detail}",
   "mcp.act.undone": "The value was written, then put back by the run-end check.",
   "mcp.act.proposed": "Proposal stored. Nothing changes until the user clicks Approve in the dashboard or in VS Code.",
+  "mcp.act.queued_label": "Agent request in {project}: {action}",
+  "mcp.act.change_waiting": "Request handed to the daemon; it adds the change to the Activity queue at its next check. Ask agent_request_status for the outcome.",
+  "mcp.act.change_no_daemon": "Request stored. The daemon is not running, so the change is made when the user starts it.",
   "mcp.act.job_waiting": "Request handed to the daemon; it queues the job at its next check, within a few seconds.",
   "mcp.act.job_no_daemon": "Request stored. The daemon is not running, so the job is queued when the user starts it.",
   "mcp.resource.audit.title": "Project audit",
