@@ -1,7 +1,8 @@
 """Links for every message that points the person somewhere (owner rule: a pointer is always clickable).
 
 A catalog text marks the place it points at with the same markup the dashboard and the extension draw:
-``[words](tab:problems)`` opens a screen, ``[words](log:last)`` opens the last run log. The words stay the
+``[words](tab:problems)`` opens a screen (``[words](tab:languages#files)`` at one
+section of it), ``[words](log:last)`` opens the last run log. The words stay the
 string's own, so a translation keeps its own wording; only the target id is fixed.
 
 This module is the ONE place that turns that markup (and a path) into something a Python surface can show:
@@ -40,18 +41,20 @@ PLAIN = "plain"
 SURFACES = (MARKUP, TERMINAL, MARKDOWN, PLAIN)
 
 # The same pattern the extension (pathLinks.ts TARGET_MARK) and the screens (kit.linkPaths) read.
-TARGET_MARK = re.compile(r"\[([^\]\n]+)\]\((tab|log):([\w-]*)\)")
+TARGET_MARK = re.compile(r"\[([^\]\n]+)\]\((tab|log):([\w-]*)(?:#([\w-]*))?\)")
 
 # Terminals known to draw OSC 8 hyperlinks; read from the environment variables each one sets.
 _HYPERLINK_TERM_PROGRAMS = {"vscode", "iTerm.app", "WezTerm", "ghostty", "Hyper", "Tabby"}
 
 
-def target_uri(kind: str, ident: str) -> str:
-    """The full address of a screen (``tab``) or of the last run log (``log``)."""
+def target_uri(kind: str, ident: str, section: str | None = None) -> str:
+    """The full address of a screen (``tab``, at *section* when named) or of the last run log (``log``)."""
     # The log target takes no id (there is one "last" log); a screen target carries its id.
     if kind == "log":
         return f"{URI_BASE}/openLastLog"
-    return f"{URI_BASE}/openScreen/{quote(ident, safe='')}"
+    address = f"{URI_BASE}/openScreen/{quote(ident, safe='')}"
+    # The extension's address handler opens the named section (uriHandler.ts).
+    return f"{address}?section={quote(section, safe='')}" if section else address
 
 
 def path_uri(path: str | os.PathLike) -> str:
@@ -115,7 +118,7 @@ def render(text: str, surface: str) -> str:
     # The markup surface is the one the dashboard and the extension read: nothing is rewritten.
     if surface == MARKUP or surface not in SURFACES:
         return text
-    return TARGET_MARK.sub(lambda m: link(m.group(1), target_uri(m.group(2), m.group(3)), surface), text)
+    return TARGET_MARK.sub(lambda m: link(m.group(1), target_uri(m.group(2), m.group(3), m.group(4)), surface), text)
 
 
 def plain_words(text: str) -> str:

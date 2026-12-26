@@ -269,6 +269,8 @@ export class ScreenHost {
   /** The focus one tab handed another (TabContext.open), newest per receiving tab. */
   private readonly focuses = new Map<TabId, { seq: number; value: unknown }>();
   private focusSeq = 0;
+  /** Tab -> the section a "go to" asked for and the screen was not sent yet. Sent once, so it is never replayed. */
+  private readonly sections = new Map<TabId, string>();
   /** The JSON of the languages the live runs were last seen writing (runChanged), so tabs redraw only on a change. */
   private lastWriting = "null";
   /** Callbacks waiting for a screen to have no run under way (TabContext.whenIdle), by screen. */
@@ -333,6 +335,11 @@ export class ScreenHost {
     const screen = this.screens.get(section);
     const tab = isTabId(target) ? target : screen?.active || firstTab(section);
     if (isTabId(target) && focus !== undefined && focus !== null) {
+      // A named section ("tab:languages#files") is the screen's to open; kept until the screen can take it.
+      const named = (focus as { section?: unknown }).section;
+      if (typeof named === "string" && /^[\w-]{1,40}$/.test(named)) {
+        this.sections.set(tab, named);
+      }
       // Stored before the tab opens, so the tab's first state already applies it.
       this.focusSeq += 1;
       this.focuses.set(tab, { seq: this.focusSeq, value: focus });
@@ -1395,13 +1402,18 @@ export class ScreenHost {
     // tab rebuild its cards for nothing, flickering the screen; drop it. Only check-driven sends ask for
     // this: a click's answer must always arrive, because delivering it is what ends the button's busy look.
     const json = JSON.stringify(state);
-    if (skipSame && this.lastStates.get(tab) === json) {
-      return;
+    if (!(skipSame && this.lastStates.get(tab) === json)) {
+      this.lastStates.set(tab, json);
+      const version = (this.versions.get(tab) || 0) + 1;
+      this.versions.set(tab, version);
+      screen.handle.post({ type: "tab", tab, state, version, ...this.links(state) });
     }
-    this.lastStates.set(tab, json);
-    const version = (this.versions.get(tab) || 0) + 1;
-    this.versions.set(tab, version);
-    screen.handle.post({ type: "tab", tab, state, version, ...this.links(state) });
+    // After the state, so the section it names is drawn when the screen looks for it.
+    const section = this.sections.get(tab);
+    if (section !== undefined) {
+      this.sections.delete(tab);
+      screen.handle.post({ type: "section", tab, section });
+    }
   }
 
   // ---- internals -------------------------------------------------------------------

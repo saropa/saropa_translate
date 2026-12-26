@@ -17,6 +17,7 @@
  *
  * No vscode import.
  */
+import { atSection } from "../../pathLinks";
 import { MODELS, modelName } from "../../checks/kinds/bench";
 import { ProjectCheck } from "../../checks/types";
 import { approvalName, approvalRefusal, approvalState } from "../approval";
@@ -229,7 +230,7 @@ export function quickView(ctx: TabContext, testSet: readonly string[]): object {
 /** The approval line of a result: it names Setup > Languages, where the switch is (its button opens it). */
 function approvalLine(ctx: TabContext, state: "needed" | "read_only"): string {
   return state === "read_only" ? approvalRefusal(ctx, state)
-    : ctx.t("Changes to this project are not approved yet. Allow them on [Setup > Languages](tab:languages), then use these translations.");
+    : atSection(ctx.t("Changes to this project are not approved yet. Allow them on [Setup > Languages](tab:languages), then use these translations."), "languages", "files");
 }
 
 /** The project results as the screen draws them: one block per model, for the open project only. */

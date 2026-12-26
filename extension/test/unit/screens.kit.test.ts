@@ -1311,3 +1311,23 @@ describe("card slots shared by every tab (kit.runSlot, kit.confirmPlacer)", () =
     assert.equal(byClass(byClass(holder, "run-slot")[0], "kit-confirm").length, 1);
   });
 });
+
+describe("kit fold: header fixes", () => {
+  it("shows them only while closed, on every open and close, and a press opens the section first", () => {
+    const { kit } = load();
+    const seen: boolean[] = [];
+    const fold = kit.fold({ id: "fx.one", title: "One", count: 1, level: "attention",
+      fixes: [{ text: "Broken.", label: "Fix It", onClick: () => { seen.push(fold.isOpen()); } }] });
+    const node = fold.node as FakeElement;
+    const fixes = () => node.findAll((el) => el.classList.contains("kit-fold-fixes"))[0];
+    assert.ok(!fixes().hidden);
+    fold.reveal();
+    assert.ok(fixes().hidden);
+    fold.setOpen(false);
+    assert.ok(!fixes().hidden);
+    fold.update({ fixes: [{ text: "Still broken.", label: "Fix It", onClick: () => { seen.push(fold.isOpen()); } }] });
+    buttonsNamed(node, "Fix It")[0].click();
+    assert.deepEqual(seen, [true]);
+    assert.ok(fold.isOpen() && fixes().hidden);
+  });
+});

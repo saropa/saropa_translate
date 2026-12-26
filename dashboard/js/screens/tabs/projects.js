@@ -102,7 +102,7 @@
       // its own Languages page. Gray, not blue: the tab keeps one blue button.
       row.here
         ? kit.button({ label: t("projects.row.open_languages"), kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "files" }]); } })
         : openButton(row, state, ctx)
     ];
   }

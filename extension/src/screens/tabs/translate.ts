@@ -68,7 +68,7 @@ import { StatusLevel } from "../status";
 import { stepped } from "../steps";
 import { VARIETY_ANCHOR, VARIETY_KEY_PREFIX, VarietiesView, VarietyRunData, askAdapt, handleVarietyFix, moreVarietyRows, offerRegionalUndo, pickVariety, startVarietyRun,
   varietiesView, varietyTags, varietyWrites } from "./translateVarieties";
-import { pinLog } from "../../pathLinks";
+import { atSection, pinLog } from "../../pathLinks";
 import { isTryOp, isTryPending, tryAnchor, tryConfirm, tryHandle, tryView } from "./tryTexts";
 
 /** Preview rows shown in all. */
@@ -2176,7 +2176,7 @@ async function setUpFoundFolder(args: unknown, ctx: TabContext): Promise<void> {
       // The generic "invalid value" says nothing here; the card gives what failed, why and what to do in its own words.
       const r = change.refused[0];
       failure = { line: r.reason_key === "projconf.refused.invalid_value"
-        ? ctx.t("{where} could not be set up: no file set can be made from its files, or it was set up already. Open [Languages](tab:languages) and add the file set there.", { where })
+        ? atSection(ctx.t("{where} could not be set up: no file set can be made from its files, or it was set up already. Open [Languages](tab:languages) and add the file set there.", { where }), "languages", "files")
         : r.reason };
     } else if (!changed.ok) {
       failure = { line: changed.summary || ctx.t("{where} could not be set up. Open [the log](log:last), then try again.", { where }), log: changed.log };

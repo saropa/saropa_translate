@@ -328,3 +328,32 @@ describe("languages screen: Bring In Old Project Data", () => {
     assert.equal(FOLDER.length > 0, true);
   });
 });
+
+describe("languages screen: each old-project-data warning shows its fix", () => {
+  const rows = (root: FakeElement) => root.findAll((e) => (e.getAttribute("class") || "").includes("lang-legacy-row"));
+  const marked = (e: FakeElement) => e.findAll((x) => /level-(problem|attention)/.test(x.getAttribute("class") || "")).length > 0;
+
+  it("a marked kind with no sentence from the tool still says what to do", async () => {
+    const r = rig({ list: "legacy-import.list" });
+    await controller.handle("legacyPick", null, r.ctx);
+    const state = languagesState(r.ctx);
+    const kind = state.legacy!.kinds[0];
+    const bare = { ...kind, state: "unreadable", blocked: null, files: kind.files.map((f) => ({ ...f, words: null })) };
+    const s = drawn({ ...state, legacy: { ...state.legacy!, kinds: [{ ...bare, state: "unreadable" as const }] } });
+    assert.ok(marked(rows(s.root)[0]));
+    assert.ok(rows(s.root)[0].textContent.includes("Repair this data's files in the old project"));
+  });
+
+  it("the closed section's header carries Choose Old Project Folder, and pressing it opens the section", async () => {
+    const r = rig({ list: "legacy-import.list" });
+    await controller.handle("legacyPick", null, r.ctx);
+    const state = languagesState(r.ctx);
+    const s = screen({ ...state, confirm: null, legacy: { ...state.legacy!, attention: true } }, { "languages.files": false });
+    const fold = foldOf(s.root);
+    const fix = fold.findAll((e) => (e.getAttribute("class") || "").includes("kit-fold-fixes") && !e.hidden)[0];
+    const button = fix.findAll((e) => e.tagName === "button" && e.textContent === "Choose Old Project Folder")[0];
+    button.click();
+    assert.ok(fold.hasAttribute("open"));
+    assert.ok(s.posted.some((m) => m.op === "legacyPick"));
+  });
+});

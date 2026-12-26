@@ -67,8 +67,6 @@
 
   let holder = null;
   let body = null;
-  // The last "go to" request acted on (state.focus.n), so a later redraw does not reopen what the person closed.
-  let focusSeen = null;
   // The last drawn state, so an update that changes nothing (a frame refresh) does not wipe a word being typed.
   let lastKey = null;
 
@@ -291,48 +289,17 @@
     });
   }
 
-  /** Open a section and remember it, as a click on its header would (header fix buttons and "go to" requests). */
-  function openSection(fold, id) {
-    fold.reveal();
-    kit.rememberFold(id, true);
-  }
-
   /**
    * One collapsible section of the page, closed by default. spec: kit.fold's, plus `reveal` (a question or a result
-   * inside must be seen) and `focus` (another screen asked to go here). Header fixes show only while it is closed.
+   * inside must be seen) and `also` (a section name a link can use besides the fold's own).
    */
   function sectionFold(spec) {
-    const shown = Boolean(spec.reveal || spec.focus || kit.foldChoice(spec.id));
     // The count is named again here so the collapsible source check sees every section gives its pill.
-    const fold = kit.fold(Object.assign({}, spec, { count: spec.count, class: "kit-card lang-fold " + (spec.class || ""),
-      // An open section holds its fixes inside, so the header does not repeat them.
-      fixes: shown || (spec.open && kit.foldChoice(spec.id) === undefined) ? [] : spec.fixes,
-      // Fix: a section drawn open got no header fixes, and closing it by hand redraws nothing, so it showed its
-      // warning with no button. The header's fixes follow each open and close.
-      onToggle: function (open) { fold.update({ fixes: open ? [] : spec.fixes || [] }); } }));
+    const fold = kit.fold(Object.assign({}, spec, { count: spec.count, class: "kit-card lang-fold " + (spec.class || "") }));
+    if (spec.also) { fold.node.dataset.section = spec.also; }
     keepOpen(fold, spec.id);
-    if (spec.focus) { openSection(fold, spec.id); } else if (spec.reveal) { fold.reveal(); }
+    if (spec.reveal) { fold.reveal(); }
     return fold;
-  }
-
-  /** True when the newest "go to" request (state.focus) names `section` and was not acted on yet. */
-  function focused(state, section) {
-    const f = state.focus;
-    return Boolean(f && f.n !== focusSeen && f.section === section);
-  }
-
-  /**
-   * The "go to" request is used up: the person's own open or close wins from here on. Only once the part it names
-   * was drawn (a first-check or unavailable page has none, so the request waits for the real one). The host is
-   * told, so a panel closed and opened again does not replay it over what the person closed since.
-   */
-  function useFocus(state, ctx) {
-    const f = state.focus;
-    if (!f || f.n === focusSeen || state.view === "first_check" || state.view === "unavailable") { return; }
-    // A failed check with no list draws the files part but not the language sections.
-    if (f.section === "languages" && state.view === "failed" && state.error && !state.languages.length) { return; }
-    focusSeen = f.n;
-    ctx.op("focusDone", { n: f.n });
   }
 
   /** The Selected Languages section: one row per language, with the number chosen on its header. */
@@ -344,7 +311,7 @@
     const reveal = asks || Boolean(state.defaultsNote) || rows.some(function (r) { return r.result || r.busy; });
     return sectionFold({ id: "languages.selected", title: t("languages.list.title"), count: rows.length,
       countLabel: tp("languages.selected.count", rows.length, { count: kit.number(rows.length) }),
-      reveal: reveal, focus: focused(state, "languages"),
+      reveal: reveal, also: "languages",
       children: [
         rows.length ? el("ul", { class: "lang-list" }, rows.map(function (r) { return languageRow(r, state, ctx); }))
           : el("p", { text: empty }),
@@ -367,8 +334,8 @@
     const unclear = Boolean(l && l.state === "unclear");
     const available = ((state.config && state.config.available) || []).length;
     const result = state.resultAt === "list" ? state.result : null;
-    let fold = null;
-    const open = function () { openSection(fold, "languages.add"); };
+    // Pressing a header fix opens the section (kit.fold); the control it names is then in view.
+    const open = function () {};
     const fixes = [];
     // Each warning of this section, with its fix for the closed header (style guide 7.22).
     if (none && add) { fixes.push({ text: t("languages.add.none_chosen"), label: t("languages.add.open"), busyOnClick: false, onClick: open }); }
@@ -378,11 +345,11 @@
         ? { text: t("languages.add.no_list"), label: t("languages.add.choose_list"), busyOnClick: false, onClick: open }
         : { text: l.text });
     }
-    fold = sectionFold({ id: "languages.add", title: t("languages.add.title"), count: available,
+    const fold = sectionFold({ id: "languages.add", title: t("languages.add.title"), count: available,
       countLabel: tp("languages.add.count", available, { count: kit.number(available) }),
       // One marker for the whole section; the lists part inside draws none of its own.
       level: fixes.length ? "attention" : null, fixes: fixes,
-      reveal: Boolean(result || (l && (l.note || l.busy))), focus: focused(state, "languages"),
+      reveal: Boolean(result || (l && (l.note || l.busy))), also: "languages",
       children: [add, topButtons(state, ctx), result ? p.resultLine(result, "general", ctx) : null, kit.runSlot("list"),
         listsPart(state, ctx)] });
     return fold.node;
@@ -704,33 +671,28 @@
     parts().notesPart(state, holder, ctx);
     // Each warning with its button, for the closed header (style guide 7.22).
     const fixes = [];
-    // Fix: a header button's run bar sits inside the closed section, so the click showed nothing while it ran.
-    // Every header button opens the section first.
-    let fold = null;
-    const run = function (op, args) { openSection(fold, "languages.fixes"); ctx.op(op, args); };
     const literal = notes.filter(function (n) { return n.ruleId === "manifest.literal_string"; })[0];
     if (literal) {
       // A read-only project has no button: the sentence says to edit by hand.
       fixes.push(state.approval === "read_only" ? { text: t("overview.manifest_text.read_only") }
         : { text: literal.title || literal.detail, label: t("overview.manifest_text.fix"), busyOnClick: false,
-          onClick: function () { run("previewManifestText", null); } });
+          onClick: function () { ctx.op("previewManifestText", null); } });
     }
     const files = notes.filter(function (n) { return n.ruleId === "settings.manifest_not_listed" && n.evidence; })
       .map(function (n) { return n.evidence; });
     if (files.length > 1) {
       fixes.push({ text: t("languages.more.unlisted_many", { count: kit.number(files.length) }),
-        label: t("overview.notes.add_all", { count: kit.number(files.length) }), onClick: function () { run("addAllResources", null); } });
+        label: t("overview.notes.add_all", { count: kit.number(files.length) }), onClick: function () { ctx.op("addAllResources", null); } });
     } else if (files.length) {
       fixes.push({ text: t("languages.more.unlisted", { file: files[0] }), label: t("overview.unlisted.add"),
-        onClick: function () { run("addResource", { file: files[0], target: "notes" }); } });
+        onClick: function () { ctx.op("addResource", { file: files[0], target: "notes" }); } });
     }
     const level = notes.some(function (n) { return n.level === "problem"; }) ? "problem" : notes.length ? "attention" : null;
     // A question, a preview or an outcome inside must be seen.
     const asks = Boolean(state.confirm) && state.confirmFor === "notes";
-    fold = sectionFold({ id: "languages.fixes", title: t("languages.fixes.title"), level: level, fixes: fixes, count: notes.length,
+    return sectionFold({ id: "languages.fixes", title: t("languages.fixes.title"), level: level, fixes: fixes, count: notes.length,
       countLabel: tp("languages.more.count", notes.length, { count: kit.number(notes.length) }),
-      reveal: asks || shows, children: [holder] });
-    return fold.node;
+      reveal: asks || shows, children: [holder] }).node;
   }
 
   /** The Regional English section: Overview's regional rows only; null when the project has none. */
@@ -929,25 +891,22 @@
     // Opens by itself while a fix button here is waiting for a click.
     const wantOpen = Boolean(files.level || needsAllow);
     // Fix (owner report): a closed header said "Open this section for the fix", which hid the fix. A closed section now
-    // shows each warning's reason and its button on the header; an open one has them inside (the CSS hides these).
-    const chosen = kit.foldChoice("languages.files");
+    // shows each warning's reason and its button on the header; an open one has them inside (kit.fold hides these).
     const fixes = level ? foldFixes(state, ctx, files, needsAllow, legacy) : [];
     const todo = fixes.length;
     const fold = kit.fold({ id: "languages.files", title: t("languages.more.title"), class: "kit-card lang-fold",
-      level: level, fixes: (chosen === undefined ? wantOpen : chosen) ? [] : fixes,
+      level: level, fixes: fixes,
       // The count pill (style guide 7.17): how many things the section holds to fix; 0 is shown as "0 things to fix", never hidden,
       // so a healthy project's closed header still carries its pill.
       count: todo, countLabel: tp("languages.more.count", todo, { count: kit.number(todo) }),
       open: wantOpen,
-      // Closing it by hand redraws nothing, so the header's fixes follow each open and close (as in sectionFold).
-      onToggle: function (open) { fold.update({ fixes: open ? [] : fixes }); },
       children: [files.node, hubSection(state, ctx), elsewhereSection(state, ctx), changesPart(state, ctx), gitSection(state, ctx),
         afterSection(state, ctx), legacy ? legacy.node : null] });
     // A result or a question inside must not sit in a closed part.
     if (files.reveal || (legacy && legacy.reveal)) { fold.reveal(); }
     keepOpen(fold, "languages.files");
-    // "Change these on Setup > Languages" for the Git choices lands here.
-    if (focused(state, "git")) { openSection(fold, "languages.files"); }
+    // "Change these on Setup > Languages" for the Git choices lands here ("#git" as well as "#files").
+    fold.node.dataset.section = "git";
     return fold.node;
   }
 
@@ -1032,6 +991,9 @@
       k.files.length ? el("ul", { class: "lang-legacy-files" }, k.files.map(legacyFile)) : null,
       // A kind that cannot run: the tool's what, why and do, which says what to do (the fix is that sentence).
       k.blocked ? legacyLine("problem", threeSentences(k.blocked)) : null,
+      // A marked row whose tool sent no sentence for any file still says what to do (style guide 7.11).
+      (legacyLevel(k) === "problem" || legacyLevel(k) === "attention") && !k.blocked && !k.files.some(function (f) { return f.words; })
+        ? el("p", { class: "kit-muted", text: t("languages.legacy.row_fix") }) : null,
       counts ? el("p", { text: counts }) : null,
       k.groups.length ? el("ul", { class: "lang-legacy-groups" }, k.groups.map(function (g) { return legacyGroup(k.id, g, ctx); })) : null,
       // Preview works but writing would not: not approved is cleared by Allow Changes in this fold; the others by the sentence.
@@ -1153,7 +1115,6 @@
       lastKey = key;
       body.replaceChildren();
       kit.append(body, draw(state, ctx));
-      useFocus(state, ctx);
       // One "waits for the run" line per card, however many controls wait (the host pass does the same later).
       kit.settleWhy(body);
     },
@@ -1163,7 +1124,6 @@
       if (holder) { holder.remove(); }
       holder = body = null;
       lastKey = null;
-      focusSeen = null;
     }
   });
 })(typeof window !== "undefined" ? window : globalThis);

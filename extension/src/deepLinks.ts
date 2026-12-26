@@ -75,12 +75,15 @@ export interface PageLink {
   page: string;
   project?: string;
   locale?: string;
+  section?: string;
 }
 
 /** The object form of openPage; a plain string is the sidebar's own call and is handled as before. */
 export function parsePage(args: unknown): PageLink | null {
   const page = field(args, "page");
-  return page ? { page, project: field(args, "project"), locale: locale(args) } : null;
+  // The section is left out unless named, so a link without one reads as it always did.
+  const section = field(args, "section");
+  return page ? { page, project: field(args, "project"), locale: locale(args), ...(section ? { section } : {}) } : null;
 }
 
 /** True for a tab of the three screens. */

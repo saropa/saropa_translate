@@ -8,6 +8,7 @@
  *
  * No vscode import.
  */
+import { atSection } from "../pathLinks";
 import * as path from "path";
 
 import { CheckResult, ProjectCheck } from "../checks/types";
@@ -114,7 +115,7 @@ export function approvalRefusal(ctx: TabContext, state: Exclude<ApprovalState, "
     ? ctx.t("Changes to this project are not approved yet. Press Allow Changes on this line first.")
     // Fix: "at the top of this tab" was false on most screens that show this line. The switch on Setup >
     // Languages always exists, and a screen's own Allow Changes is named without a place on it.
-    : ctx.t("Allow changes to this project first: use Allow Changes on this screen or the switch on [Setup > Languages](tab:languages).");
+    : atSection(ctx.t("Allow changes to this project first: use Allow Changes on this screen or the switch on [Setup > Languages](tab:languages)."), "languages", "files");
 }
 
 /**

@@ -113,8 +113,6 @@ export interface LanguagesState {
   config: OverviewState["config"];
   /** Which part the open question belongs to ("lang:de", "save"). */
   confirmFor: string | null;
-  /** The part another screen asked to see, numbered per request; null when none did. */
-  focus: { section: "languages" | "git"; n: number } | null;
   /** The last result that belongs to no row, and where it is drawn ("list" or "files"). */
   result: OverviewState["result"];
   resultAt: "list" | "files";
@@ -472,7 +470,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     view: o.view, checkedAt: o.checkedAt, prereq: o.prereq, error: o.error, project: o.project,
     missing: o.languages.reduce((n, r) => n + r.missing, 0),
     languages: [...languages].sort((a, b) => a.name.localeCompare(b.name)),
-    config: o.config, focus: (ctx.memory.focus as LanguagesState["focus"] | undefined) || null, confirmFor: o.confirmFor, result: o.result, resultAt: resultAt(ctx), saveResult: o.saveResult,
+    config: o.config, confirmFor: o.confirmFor, result: o.result, resultAt: resultAt(ctx), saveResult: o.saveResult,
     approval: o.approval, approvalResult: o.approvalResult, approvalSwitch: o.approvalSwitch, busy: o.busy,
     // The editable choices without E1, so no control for the Projects page's option is drawn here.
     projectSettings: o.projectSettings, runSettings: run ? { ...run, active: null } : null,
@@ -662,13 +660,6 @@ export const controller: TabController = {
     ctx = stepped(ctx);
     const locale = (args as { locale?: unknown } | null)?.locale;
     switch (op) {
-      case "focusDone":
-        // The page acted on a "go to" request, so it is dropped: closing and reopening Setup must not replay it.
-        // Only the request it names, so a newer one is kept.
-        if ((ctx.memory.focus as { n?: number } | undefined)?.n === (args as { n?: unknown } | null)?.n) {
-          delete ctx.memory.focus;
-        }
-        return;
       case "addLanguage":
         // Overview's add (the result target "general"), drawn by the language list.
         ctx.memory.resultAt = "list";
@@ -859,17 +850,6 @@ export const controller: TabController = {
    * Project live here (the files part), so the other pages carry no copy of them. Any other focus is ignored.
    */
   focus(args, ctx) {
-    // "Change Languages" and the like name the part they mean: its sections are closed by default, so the page opens
-    // them. The number makes each request new, so a redraw does not reopen what the person has closed since.
-    const section = (args as { section?: unknown } | null)?.section;
-    if (section === "languages" || section === "git") {
-      // Counted apart from the request, which is dropped once the page acted on it: a number used twice would be
-      // ignored by a page that had already seen it.
-      const n = ((ctx.memory.focusCount as number | undefined) || 0) + 1;
-      ctx.memory.focusCount = n;
-      ctx.memory.focus = { section, n };
-      return;
-    }
     if ((args as { pick?: unknown } | null)?.pick !== "source") {
       return;
     }
