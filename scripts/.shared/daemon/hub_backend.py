@@ -9,8 +9,8 @@ so the dashboard does nothing the CLI could not:
 | ``keys.set``, ``keys.delete`` | the C13 key store; the value is never echoed or logged |
 | ``setup.apply`` | ``hub.setup.fixes.apply`` (C16) with ``confirmed_by="click"`` |
 | ``levels.preview`` | ``hub.report.levels.preview`` over the live ``levels.v1`` document |
-| ``levels.apply`` | ``hub.audit.levels.plan`` and ``apply`` (WS09), registered and approved projects only (D30); ``queue`` also queues a daemon job (task 10, ``levels_jobs``) |
-| ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview and removal through C6 (WS23) |
+| ``levels.apply`` | planned with ``hub.audit.levels.plan``, then one ``change`` job per approved project (D30) running ``translate.py levels``; ``queue`` also queues translation jobs behind it (task 10, ``levels_jobs``) |
+| ``keyscan.preview_remove``, ``keyscan.remove`` | ``hub.keyscan`` preview (WS23); the removal is a ``change`` job running ``translate.py keyscan remove`` |
 | ``jobs.*`` | the daemon queue (``queue.py``) |
 | ``jobs.queue_idle`` | ``idle_jobs.plan``: one idle job per opted-in project with missing texts (UI plan 9.2) |
 | ``jobs.cancel_idle`` | cancel the unfinished jobs the idle switch queued (switch turned off) |
@@ -31,7 +31,7 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import api, idle_jobs, levels_jobs, schema
+from . import api, idle_jobs, job_inputs, levels_jobs, schema
 from . import clock as _clock
 from . import queue as q
 from .server import ActionError
@@ -240,17 +240,23 @@ class HubBackend:
             raise ActionError(api.ERR_INVALID, [str(exc)]) from exc
 
     def _levels_apply(self, action: Mapping) -> dict:
-        """Apply a level action per project through WS09; queue also makes daemon jobs."""
+        """Queue one ``change`` job per project for a level action; ``queue`` also queues translation jobs.
+
+        Fix: the write ran here, inside the helper, so it never showed on Activity and ran beside whatever was
+        in the line. It is planned here (same count as the preview, refusals said at the click) and carried out
+        by ``translate.py levels ... --apply`` as a job in the line.
+        """
         from hub.audit import levels as lvl  # noqa: PLC0415
-        from hub.write.commit import ProjectRef  # noqa: PLC0415
+        from hub.l10n import t  # noqa: PLC0415
         filters = _page_filters(action["filters"])
-        reason = (action.get("reason") or "").strip() or None
+        # The reason travels as one argument, and a job's arguments carry no control characters.
+        reason = "".join(" " if ord(c) < 32 else c for c in action.get("reason") or "").strip() or None
         affected, refused, jobs = 0, [], []
         for entry in self._projects():
             # A project filter or selection that names other projects skips this one.
             if not _project_in(filters, entry.name):
                 continue
-            config, rows = self._rows(entry)
+            _config, rows = self._rows(entry)
             chosen = lvl.select(rows, _audit_filter(filters, entry.name))
             the_plan = lvl.plan(action["action"], chosen, reason=reason)
             if not the_plan.changes:
@@ -259,16 +265,34 @@ class HubBackend:
             if not entry.migration_approved:
                 refused.append(f"{entry.name}: migration not approved")
                 continue
-            project = ProjectRef(config.name, entry.path, config, self.root / "backups")
-            outcome = lvl.apply(the_plan, project, reason=reason)
-            affected += len(outcome.done)
-            refused += [f"{entry.name} {r.key} [{r.locale}]: {why}" for r, why in outcome.refused]
-            # Task 10: a queue action also puts a job in the daemon queue for those strings.
-            if action["action"] == "queue" and outcome.done:
-                owner = self._owner()
-                for job in levels_jobs.jobs_for(entry.name, outcome.done, owner, self.clock.now()):
+            # The job changes exactly the strings counted now: a filter read again later could cover more.
+            picked = [{"resource": r.resource, "key": r.key, "locale": r.locale} for r in the_plan.changes]
+            args = ["levels", action["action"], entry.name, "--select", job_inputs.write(self.root, picked),
+                    "--apply", "--json", "--backup-root", str(self.root / "backups")]
+            # "--reason=text", so a reason starting with "-" is not read as an option.
+            if reason:
+                args.append(f"--reason={reason}")
+            label = t("cli.levels.queued_label", count=len(picked), project=entry.name)
+            jobs.append(self._queue_change(entry.name, args, label))
+            affected += len(picked)
+            # Task 10: a queue action also puts the translation jobs in the line, behind the change itself.
+            if action["action"] == "queue":
+                for job in levels_jobs.jobs_for(entry.name, the_plan.changes, self._owner(), self.clock.now()):
                     jobs.append(self.queue.add(job).job_id)
-        return {"affected": affected, "refused": refused, "jobs": jobs}
+        return {"queued": True, "affected": affected, "refused": refused, "jobs": jobs}
+
+    def _queue_change(self, project: str, args: list, label: str) -> str:
+        """Add one ``change`` job (a file write that runs no model) to the line; its id.
+
+        The click that sent the action is the job's consent, which the child reads as the typed "yes" (owner
+        ruling O1); a ``change`` job never gets the model go-ahead (runner.job_env).
+        """
+        # The child must read this helper's hub folder, not the default one.
+        command = {"script": "translate", "args": [*args, "--settings-dir", str(self.root)]}
+        job = api.job_from_queue_job_action(
+            {"job_kind": schema.KIND_CHANGE, "command": command, "project": project, "label": label},
+            self._owner(), self.clock.now())
+        return self.queue.add(job).job_id
 
     # ---- other actions -------------------------------------------------
 
@@ -308,6 +332,35 @@ class HubBackend:
         The defaults are the dashboard click; the MCP server (WS25) passes the
         agent confirmation, the agent's provenance and its own history label.
         """
+        from hub import keyscan as ks  # noqa: PLC0415
+        from hub.l10n import t  # noqa: PLC0415
+        entry, preview, _selections, notes = self._plan_keys(action)
+        note = " ".join(notes)
+        if not remove:
+            lines = [line for change in preview.changes for line in change.diff().splitlines()]
+            return {"lines": lines + notes}
+        refused: list[str] = []
+        outcome, run, report, folder = self._remove(entry, preview, ks, confirmed_by=confirmed_by,
+                                                    provenance=provenance, label=label)
+        refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
+        text = t("keyscan.remove.done", count=outcome.writes)
+        # Fix (keyscan_undo gap d): the dashboard claims only what happened. A value the run-end check put back is
+        # said; and when values left a file, the line says how to take them back (the run id) or, when no Undo
+        # could be recorded, where the files as they were are kept.
+        for line in report.restored:
+            text += " " + t("keyscan.remove.verify_failed", line=line)
+        if outcome.writes:
+            if run:
+                text += " " + t("keyscan.remove.recorded", project=entry.name, run=run)
+            else:
+                text += " " + t("keyscan.remove.no_undo", count=outcome.writes, folder=folder)
+        # source_edits: the US English files that still hold the keys (C6 never edits the source).
+        return {"removed": outcome.writes, "refused": refused, "source_edits": list(outcome.source_edits),
+                "backup_run": run, "verify": list(report.restored),
+                "text": f"{text} {note}" if note else text}
+
+    def _plan_keys(self, action: Mapping):
+        """One removal plan for the picked keys: ``(entry, preview, selections, notes)``; only reads."""
         from hub import keyscan as ks  # noqa: PLC0415
         from hub.l10n import t  # noqa: PLC0415
         from hub.settings import registry  # noqa: PLC0415
@@ -353,28 +406,33 @@ class HubBackend:
         notes = preview.kept_lines(t)
         if preview.unchecked:
             notes.append(t("keyscan.remove.unchecked", names=", ".join(preview.unchecked)))
-        note = " ".join(notes)
-        if not remove:
-            lines = [line for change in preview.changes for line in change.diff().splitlines()]
-            return {"lines": lines + notes}
-        outcome, run, report, folder = self._remove(entry, preview, ks, confirmed_by=confirmed_by, provenance=provenance,
-                                            label=label)
-        refused += [f"{r.path} {r.key} [{r.locale}]: {r.reason}" for r in outcome.refused]
-        text = t("keyscan.remove.done", count=outcome.writes)
-        # Fix (keyscan_undo gap d): the dashboard claims only what happened. A value the run-end check put back is
-        # said; and when values left a file, the line says how to take them back (the run id) or, when no Undo
-        # could be recorded, where the files as they were are kept.
-        for line in report.restored:
-            text += " " + t("keyscan.remove.verify_failed", line=line)
-        if outcome.writes:
-            if run:
-                text += " " + t("keyscan.remove.recorded", project=entry.name, run=run)
-            else:
-                text += " " + t("keyscan.remove.no_undo", count=outcome.writes, folder=folder)
+        return entry, preview, selections, notes
+
+    def _keyscan_queue(self, action: Mapping) -> dict:
+        """The dashboard's removal of unused keys: checked at the click, carried out as a job in the line.
+
+        Fix: the removal ran inside the helper, so it never showed on Activity. The checks are unchanged (the
+        session token, the unused-key and clash refusals, the project approval) and the click still reaches the
+        command as its confirmation. ``translate.py keyscan remove`` records the Undo run.
+        """
+        from hub import keyscan as ks  # noqa: PLC0415
+        from hub.cli._common import Target  # noqa: PLC0415
+        from hub.cli.keyscan import target_of  # noqa: PLC0415
+        from hub.l10n import t  # noqa: PLC0415
+        entry, preview, selections, notes = self._plan_keys(action)
+        # Refused at the click, as before: a job that could only print a change set would look like a removal.
+        if target_of(Target(entry.name, entry.path, True), self.root) == ks.TARGET_OTHER:
+            raise ActionError(api.ERR_REFUSED, [f"{entry.name}: migration not approved; use the CLI change set"])
+        picked = [{"resource": str(cfg.get("name")), "key": key} for cfg, keys in selections for key in keys]
+        args = ["keyscan", "remove", entry.name, "--items", job_inputs.write(self.root, picked), "--json",
+                "--reason=dashboard removal of unused keys", "--backup-root", str(self.root / "backups")]
+        count = len({item["key"] for item in picked})
+        job_id = self._queue_change(entry.name, args, t("keyscan.remove.queued_label", count=count,
+                                                        project=entry.name))
         # source_edits: the US English files that still hold the keys (C6 never edits the source).
-        return {"removed": outcome.writes, "refused": refused, "source_edits": list(outcome.source_edits),
-                "backup_run": run, "verify": list(report.restored),
-                "text": f"{text} {note}" if note else text}
+        sources = [c.ref.path for c in preview.changes if c.ref.is_source] + list(preview.manual_edits)
+        return {"queued": True, "jobs": [job_id], "source_edits": sources,
+                "text": " ".join(notes)}
 
     def _remove(self, entry, preview, ks, *, confirmed_by=None, provenance=None,
                 label: str = "dashboard removal of unused keys"):
@@ -454,8 +512,10 @@ class HubBackend:
                 return self._levels_preview(action)
             if kind == "levels.apply":
                 return self._levels_apply(action)
-            if kind in ("keyscan.preview_remove", "keyscan.remove"):
-                return self._keyscan(action, kind == "keyscan.remove")
+            if kind == "keyscan.preview_remove":
+                return self._keyscan(action, False)
+            if kind == "keyscan.remove":
+                return self._keyscan_queue(action)
             if kind.startswith("proposals."):
                 return self._proposals(kind, action)
         except q.QueueError as exc:
@@ -488,7 +548,14 @@ class HubBackend:
                     fields["limits"] = {"max_strings": args["max_strings"]}
                 job = api.job_from_queue_action(fields, self._owner(), self.clock.now())
                 return {"job_id": self.queue.add(job).job_id}
-            return tools.carry_out_proposal(self.root, record)
+            # Fix: an approved write ran here, inside the helper, and never showed on Activity. It is now a job
+            # in the line running the same function (``mcp --carry-out``), with this click as its confirmation.
+            tool = str(record.get("tool"))
+            if tool not in tools.CARRY_OUT:
+                raise ValueError(f"unknown proposal tool {tool!r}")
+            project = record.get("project")
+            args = ["mcp", "--carry-out", job_inputs.write(self.root, dict(record))]
+            return {"job_id": self._queue_change(project, args, tools.queued_label(tool, project))}
 
         try:
             return requests.decide(self.root, action["request_id"], kind == "proposals.approve", carry_out)

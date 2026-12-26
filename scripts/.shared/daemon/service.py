@@ -40,7 +40,7 @@ import log_layout
 from . import admission as adm
 from . import alerts as al
 from . import clock as _clock
-from . import idle_jobs, locks, logs, runner, schema, worker
+from . import idle_jobs, job_inputs, locks, logs, runner, schema, worker
 from . import journal as jn
 from . import queue as q
 from . import scheduler as sch
@@ -71,7 +71,7 @@ NIGHTLY = data_paths.reports_dir() / "nightly"
 JOB_LOG_WHAT = "helper_translate"
 # Kinds whose child does not take the GPU lock itself, so the helper takes it for them (Activity plan 5.3). Compare
 # Models, the speed test and trials take it in the child (bench/gpu.py), and a second holder would wait on itself.
-GPU_CHILD_KINDS = frozenset({schema.KIND_TRANSLATE, schema.KIND_REDO})
+GPU_CHILD_KINDS = frozenset({schema.KIND_TRANSLATE, schema.KIND_REDO, schema.KIND_ADAPT})
 # Python logging for the helper: ``translate.py daemon serve`` sends it to stderr, which the extension keeps in
 # the hub's dated helper log, so a failure is never only in the JSON daemon log.
 _log = logging.getLogger("saropa.daemon")
@@ -423,6 +423,8 @@ class Service:
             self._housekeeping()
             self._check_memory()
             self._agent_requests()
+            # Ended jobs no longer need their input files.
+            job_inputs.sweep(self.hub_root, list(self.queue.entries.values()))
             snap = self._read()
             # Before picking: a project left out since its job was queued must not be translated.
             self._drop_uncovered()

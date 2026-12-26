@@ -483,6 +483,9 @@
      * Translate screen, which has the home tab. Any other run keeps its own card's slot.
      */
     function panelRun(run) {
+      // A run still waiting in the queue, clicked on another tab (a Redo on Review), says so in the card that was
+      // clicked; it moves to the home's panel once it runs.
+      if (run && run.waiting && run.anchor && run.tab !== "translate") { return false; }
       return Boolean(run) && Boolean(run.pausable) && o.section === "run" && Boolean(tabs.translate);
     }
 

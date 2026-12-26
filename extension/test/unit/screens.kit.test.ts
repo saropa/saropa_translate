@@ -447,7 +447,7 @@ describe("run bar", () => {
   it("a run waiting in the helper's line says it was added to the line", () => {
     const l = audit();
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: true, jobId: "j1" } } });
-    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: added to the line.");
+    assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: added to the Activity queue.");
     l.send({ type: "frame", frame: { ...FRAME, run: { ...RUN, waiting: false, jobId: "j1" } } });
     assert.equal(one(one(l.screen, "run-bar"), "run-label").textContent, "Checking the project: running.");
   });

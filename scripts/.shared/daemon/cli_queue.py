@@ -87,6 +87,9 @@ def queue_kind(name: str, args: list[str]) -> str | None:
         return "speed_test"
     if name == "semantic_check":
         return "meaning_check"
+    # Regional texts adapted by the model: a model job like the screens' own.
+    if name == "variants" and "--adapt" in flags:
+        return "adapt"
     if name == "engines":
         kinds = {"pull": "download_model", "remove": "remove_model", "trial": "trial", "ollama-move": "install_engine"}
         if first == "ollama" and second in ("install", "update"):

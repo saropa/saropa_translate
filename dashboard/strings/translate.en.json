@@ -120,7 +120,7 @@
   "translate.counting": "Counting the texts to translate. Translate does not wait for the count.",
   "translate.go.blocked": "The model is not ready. [This PC > Engine](tab:engines) says what to fix.",
   "translate.go.replaces_paused": "The paused run is replaced and cannot be resumed.",
-  "translate.go.busy": "Another run is under way. Translate returns when it ends.",
+  "translate.ready.fix.restart_busy": "Restarting would end the run under way. Wait for it to end, or stop it on Activity.",
   "translate.go.nothing_chosen": "Nothing is left to translate in the chosen languages.",
   "translate.go.in_sidebar": "A translation is running. Its progress, Pause and Stop are on [Activity](tab:activity); Stop keeps everything already written.",
   "translate.go.paused_in_sidebar": "A translation is paused. Resume and Stop are on [Activity](tab:activity).",
