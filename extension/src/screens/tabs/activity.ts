@@ -11,8 +11,8 @@
  * for every 2 seconds while it runs ("tail"), as Check > Logs does.
  *
  * Controls. A window run's Pause, Pause After {language}, Stop and Resume go straight from the screen to the run
- * service (the frame's stop, pause and resume messages carry the run id). A helper job's Run Next, Move Up, Move
- * Down, Pause, Resume and Cancel, and Resume Line, go through ctx.jobAction to the helper (jobs.* actions). The screen
+ * service (the frame's stop, pause and resume messages carry the run id). A helper job's Run Now, Run Next, Move Up,
+ * Move Down, Remove, Pause, Resume and Cancel, and Resume Line, go through ctx.jobAction to the helper (jobs.* actions). The screen
  * names a row by its id only; a log is opened through ctx.ref, never a path from the screen.
  *
  * No vscode import: the controller is tested without VS Code.
@@ -46,8 +46,11 @@ const NO_PAUSE_KINDS = new Set(["compare", "speed_test", "trial", "meaning_check
   // A file change and a regional adapt have no point to continue from; while they wait they are moved or removed.
   "change", "adapt"]);
 
-/** Who started a row, in plain words on the screen (plan section 3: "who started it and how"). */
-export type StartedBy = "click" | "terminal" | "background" | "agent";
+/**
+ * Who started (or, for a job still waiting, added) a row (plan section 3: "who started it and how"). "background" is
+ * a setting the person turned on; "unknown" is a row whose helper does not say, so the screen words nothing.
+ */
+export type StartedBy = "click" | "terminal" | "background" | "agent" | "unknown";
 
 /** One job or run as the Activity list draws it. */
 export interface ActivityItem {
@@ -61,8 +64,13 @@ export interface ActivityItem {
   project: string | null;
   startedBy: StartedBy;
   state: "running" | "queued" | "paused" | "done" | "failed" | "stopped";
-  /** Why a waiting row waits, as a code the screen words ("next", "paused", "consent", "held", "background"). */
+  /**
+   * Why a waiting row waits, as a code the screen words ("next", "paused", "consent", "held", "line_held",
+   * "background", "overnight", or "reason" for the helper's own sentence in `reason`).
+   */
   why: string | null;
+  /** The helper's sentence for why the job at the head of the line has not started; null otherwise. */
+  reason: string | null;
   done: number | null;
   total: number | null;
   /** The text under way: "German: appTitle", or the step's words. */
@@ -262,7 +270,7 @@ function fromRun(run: RunState, ctx: TabContext, logsOf: () => LogLeft[]): Activ
   const endsAt = left !== null && textsPerMs > 0 ? new Date(Date.now() + left / textsPerMs).toISOString() : null;
   return {
     id: `run:${run.id}`, source: "window", ref: run.id, label: run.label, project: null,
-    startedBy: run.auto ? "background" : "click", state, why: state === "paused" ? "paused" : null,
+    startedBy: run.auto ? "background" : "click", state, why: state === "paused" ? "paused" : null, reason: null,
     done: run.done ?? null, total: run.total ?? null,
     item: run.text && run.textLanguage ? `${run.textLanguage}: ${run.text}` : run.step ?? null,
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
@@ -281,8 +289,76 @@ function startedByOf(job: JobRow): StartedBy {
   if (by === "click" || by === "terminal" || by === "agent") {
     return by;
   }
-  // A strings job with no go-ahead record: queued by a background schedule (idle runs, levels queue).
-  return "background";
+  // A switch or schedule the person turned on. No record at all (an older helper) says nothing about who.
+  return by === "schedule" ? "background" : "unknown";
+}
+
+/** The helper's reason as one sentence: capitalized and ended with a period (it sends fragments). */
+function sentence(text: string | null | undefined): string | null {
+  const plain = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!plain) {
+    return null;
+  }
+  const first = plain.charAt(0).toLocaleUpperCase() + plain.slice(1);
+  return /[.!?]$/.test(first) ? first : `${first}.`;
+}
+
+/**
+ * Why a queued job has not started. The order is what actually stops it: a child job with no go-ahead, then the
+ * held line (nothing runs), then the helper's own reason, then the window it waits for, else its place in line.
+ */
+function queuedWhy(job: JobRow, first: boolean, open: readonly JobRow[]): string {
+  // Fix: a strings job from an older helper also has a null consent, but the helper never holds it for a go-ahead
+  // (daemon/service.py gates only child jobs), so it must not be told it waits for one.
+  if (job.consent === null && (job.kind ?? "strings") !== "strings") {
+    return "consent";
+  }
+  if (open.some((j) => j.state === "paused" && j.reason === "helper_closed")) {
+    return "line_held";
+  }
+  if (sentence(job.reason_text)) {
+    return "reason";
+  }
+  if (!job.run_now && job.window === "idle") {
+    return "background";
+  }
+  if (!job.run_now && job.window === "overnight") {
+    return "overnight";
+  }
+  // An older helper's row with no window and no go-ahead record is an idle job.
+  if (!job.window && job.consent === undefined && !job.agent) {
+    return "background";
+  }
+  return first ? "next" : "later";
+}
+
+/**
+ * A waiting job's buttons that change something: Run Now where it skips a wait for an idle PC or a window, else Run
+ * Next where it is not already next; Move Up and Move Down only with a waiting job above or below.
+ */
+function waitingControls(job: JobRow, state: "queued" | "paused", why: string | null, first: boolean,
+  open: readonly JobRow[]): string[] {
+  const actions: string[] = [];
+  if (state === "paused") {
+    actions.push("resume");
+  } else if (why !== "consent" && why !== "line_held") {
+    // Neither would start a job the helper holds for a go-ahead or behind a held line.
+    if (!job.run_now && !!job.window && job.window !== "now") {
+      actions.push("runNow");
+    } else if (!first) {
+      actions.push("runNext");
+    }
+  }
+  const places = open.filter((j) => j.state === "queued" || j.state === "paused").map((j) => j.position ?? 0);
+  const at = job.position ?? 0;
+  if (places.some((p) => p < at)) {
+    actions.push("up");
+  }
+  if (places.some((p) => p > at)) {
+    actions.push("down");
+  }
+  actions.push("remove");
+  return actions;
 }
 
 /** A row of one background helper job (jobs.v2, or an older helper's jobs.v1). */
@@ -308,21 +384,18 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     actions.push("cancel");
     // Force Stop: the abrupt, per-job end for a job that does not respond to Pause or Cancel in time.
     actions.push("forceStop");
-  } else if (state === "queued") {
-    actions.push("runNext", "up", "down", "pause", "cancel");
-  } else if (state === "paused") {
-    actions.push("resume", "up", "down", "cancel");
+  }
+  // Why it waits: paused by the person or the helper's stop, else queuedWhy. A force-stopped job says what was ended
+  // and what happens to the string in flight (why.forced), in the card.
+  const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : job.reason === "force_stopped" ? "forced" : "paused")
+    : state === "queued" ? queuedWhy(job, first, open) : null;
+  // A job not running offers no Pause and no Cancel: it is removed from the line.
+  if (state === "queued" || state === "paused") {
+    actions.push(...waitingControls(job, state, why, first, open));
   }
   if (job.log && !logGone) {
     actions.push("openLog");
   }
-  // Why it waits: the helper's line held, the go-ahead missing, paused by the person, next, or a background job.
-  // A force-stopped job says what was ended and what happens to the string in flight (why.forced), in the card.
-  const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : job.reason === "force_stopped" ? "forced" : "paused")
-    : state !== "queued" ? null
-      : job.consent === null ? "consent"
-        : startedByOf(job) === "background" ? "background"
-          : first ? "next" : "later";
   const item = progress?.item ? [progress.item.text, progress.item.key].filter(Boolean).join(": ") || null : null;
   const pace = state === "running" && progress?.pace ? { perMinute: Math.round(progress.pace.per_minute), unit: "texts" as const,
     endsAt: progress.pace.ends_at } : null;
@@ -337,6 +410,7 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
   return {
     id: `job:${job.job_id}`, source: "helper", ref: job.job_id,
     label: job.label || "", project: job.project || null, startedBy: startedByOf(job), state, why,
+    reason: why === "reason" ? sentence(job.reason_text) : null,
     done, total, item, startedAt: job.started_at ?? null, endedAt: ENDED.has(state) ? job.updated_at ?? null : null,
     pace, translation, actions,
     verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
@@ -493,6 +567,8 @@ function tail(ctx: TabContext): void {
 /** The helper action of a row's button, with its extra fields; null for a button that is not a helper control. */
 function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Record<string, unknown> } | null {
   switch (op) {
+    // One helper action for both buttons: front of the line, without the idle and window waits (queue.run_now).
+    case "runNow":
     case "runNext":
       return { kind: "jobs.run_now" };
     case "up":
@@ -505,6 +581,8 @@ function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Rec
       return { kind: "jobs.pause", extra: { after_language: true } };
     case "resume":
       return { kind: "jobs.resume" };
+    // Remove is Cancel's name for a job that is not running.
+    case "remove":
     case "cancel":
       return { kind: "jobs.cancel" };
     case "forceStop":
@@ -564,7 +642,15 @@ export const controller: TabController = {
   // The tab names what runs; it asks for nothing by number.
   count: () => null,
   // A refused job control reports in the list's own slot (activity.js "jobs"), not in the screen's header bar.
-  anchor: (op) => (op === "job" || op === "resumeLine" ? "jobs" : null),
+  // A row's own button reports in that row's slot (activity.js makeRow); a row that has left, and Resume Line, report
+  // in the list's slot.
+  anchor: (op, args, ctx) => {
+    if (op === "job") {
+      const id = idOf(args);
+      return id && allItems(ctx).some((i) => i.id === id) ? `row:${id}` : "jobs";
+    }
+    return op === "resumeLine" ? "jobs" : null;
+  },
   handle: async (op, args, ctx) => {
     ctx.memory.note = undefined;
     // The file line answers the click that made it; the 2-second log read is not a click and leaves it.
