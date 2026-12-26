@@ -372,6 +372,16 @@
   }
 
   /**
+   * Turning a working check off, behind one closed "Details" section. Fix: a bare Remove button on a healthy card read
+   * as advice to remove it. Removal stays reachable, with what it would allow said first. `count`: the checks that
+   * are on (the section's pill, style guide 7.17).
+   */
+  function removalFold(id, count, children) {
+    return kit.fold({ id: id, title: t("finish.checks.details"), count: count, countLabel: tp("finish.checks.count", count),
+      children: children }).node;
+  }
+
+  /**
    * Check Before Every Commit (moved from Reports): off, on, or not readable, each with what clears it in this card
    * (style guide 7.11). Adding or removing asks in an inline bar that shows the lines written.
    */
@@ -382,10 +392,15 @@
     const preview = g.preview;
     // A button that cannot work is left out, never shown disabled without a reason.
     const blocked = Boolean(g.refused.length) || !preview;
-    const change = g.state === "unknown" || asking || blocked ? null : kit.button({
+    const installed = g.state === "installed";
+    // Healthy: on and not in need of repair. What only stops its removal is then no problem with the card.
+    const healthy = installed && !g.stale;
+    const button = g.state === "unknown" || asking || blocked ? null : kit.button({
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      label: t(g.state === "installed" ? "finish.guard.remove" : "finish.guard.install"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.op(g.state === "installed" ? "guardRemove" : "guardInstall"); } });
+      label: t(installed ? "finish.guard.remove" : "finish.guard.install"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op(installed ? "guardRemove" : "guardInstall"); } });
+    // Only adding is offered on the card itself; removing goes into the closed Details section below.
+    const change = installed ? null : button;
     // The merge control (Check Before Every Merge) lives in this card; its refusals may need the same approval.
     const m = g.merge || null;
     // Only the approval refusal has a one-click fix here; any other refusal is cleared at its cause, then read again.
@@ -397,34 +412,45 @@
     // Fix (duplicate warning): the "changes not allowed" refusal drew its own warning line right above the approval
     // line, which says the same with its Allow Changes fix. The approval line alone carries that fact now.
     const others = g.refused.filter(function (r) { return !(approve && /\.not_approved$/.test(r.reason_key)); });
-    // Removing the commit check while the merge hook calls it is refused; its fix is removing the merge check, in the
-    // same line. Every other refusal is cleared at its cause and read again.
+    // Removing the commit check while the merge hook calls it is refused. That only concerns removal, so the sentence
+    // sits in Details beside Remove Merge Check. Every other refusal is cleared at its cause and read again.
     const usesMerge = others.filter(function (r) { return /\.merge_uses_it$/.test(r.reason_key); });
     const rest = others.filter(function (r) { return !/\.merge_uses_it$/.test(r.reason_key); });
-    const mergeAsking = Boolean(m && state.confirm && m.pending !== null);
     const refusedNote = g.approvalNote;
     // An installed check that needs repair: its warning carries the fix. Without the approval the repair would be
     // refused, so then the Allow Changes line below is the first step and the button comes after it.
     const repair = g.stale && !approve ? kit.button({ label: t("finish.guard.repair"), kind: "secondary", busyOnClick: true,
       onClick: function () { ctx.op("guardRepair"); } }) : null;
+    // Each refusal as a line, then the way to read again. Drawn on the card, or in Details when only removal is refused.
+    // Fix (style guide 7.11): beside the approval line, other refusals showed with no way to clear them.
+    const restBlock = rest.length ? [rest.map(function (r) { return noteLine("attention", r.reason); }),
+      fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null;
+    const approvalBlock = approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
+      onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
+    // A refused Allow Changes keeps its log one click away; the button above it is the way to try again.
+    refusedNote ? noteLine("attention", refusedNote.text || t("finish.guard.approve_failed"), logButton(refusedNote.logRef, ctx)) : null] : null;
+    // The approval stays on the card while something offered there needs it (adding either check, or a repair).
+    const approvalForRemovalOnly = healthy && !(m && m.state === "absent");
+    const merge = m ? mergeBlock(state, ctx, healthy) : null;
+    // How many checks of this card are on: the Details pill, and no section at all when none is.
+    const on = (installed ? 1 : 0) + (m && m.state === "installed" ? 1 : 0);
+    const removing = [
+      // What removal would allow is said first, also for a check that needs repair.
+      installed ? el("p", { class: "kit-muted", text: t("finish.guard.without") }) : null,
+      healthy ? [usesMerge.map(function (r) { return el("p", { class: "kit-muted", text: r.reason }); }), restBlock,
+        approvalForRemovalOnly ? approvalBlock : null] : null,
+      installed && button ? el("div", { class: "kit-actions" }, button) : null,
+      merge ? merge.removal : null
+    ];
     return card(t("finish.guard.title"), [
       // "On. Git stops..." would contradict a check that cannot work, so the warning stands in its place.
-      g.stale ? noteLine("attention", g.stale.reason, repair) : el("p", { text: status }),
+      // A working check says so with the healthy (ok) mark.
+      g.stale ? noteLine("attention", g.stale.reason, repair) : healthy ? noteLine("ok", status) : el("p", { text: status }),
       // A commit stopped by wrong texts is cleared on Problems; this card only links there.
       el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
         onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })),
-      rest.map(function (r) { return noteLine("attention", r.reason); }),
-      // Fix (style guide 7.11): beside the approval line, other refusals showed with no way to clear them.
-      rest.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
-      usesMerge.map(function (r) {
-        // The bar of the merge question replaces the button, so one question is open at a time.
-        return noteLine("attention", r.reason, mergeAsking ? null : kit.button({ label: t("finish.merge.remove"), kind: "secondary",
-          busyOnClick: false, onClick: function () { ctx.op("mergeRemove"); } }));
-      }),
-      approve ? [kit.approvalLine({ state: "needed", text: t("finish.guard.approve"), primary: false, switch: g.approvalSwitch || null,
-        onSwitch: function (token) { ctx.confirm(token); }, onAllow: function () { ctx.op("approveProject"); } }),
-      // A refused Allow Changes keeps its log one click away; the button above it is the way to try again.
-      refusedNote ? noteLine("attention", refusedNote.text || t("finish.guard.approve_failed"), logButton(refusedNote.logRef, ctx)) : null] : null,
+      healthy ? null : restBlock,
+      approvalForRemovalOnly ? null : approvalBlock,
       // With no preview and nothing refused there is nothing to add or remove now: said plainly, not as a warning.
       g.state !== "unknown" && !asking && !preview && !g.refused.length ? el("p", { class: "kit-muted", text: t("finish.guard.no_change") }) : null,
       asking && preview ? [
@@ -435,10 +461,12 @@
       ] : null,
       change ? el("div", { class: "kit-actions" }, change) : null,
       g.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
-      m ? mergeBlock(state, ctx, usesMerge.length > 0) : null,
+      merge ? merge.node : null,
       // The commit check's run bar (progress, failure) appears under its button.
       kit.runSlot("guard"),
-      guardNote(g.note, ctx)
+      guardNote(g.note, ctx),
+      // Last, so turning a check off never competes with the card's status.
+      on ? removalFold("finish.guard.removal", on, removing) : null
     ]);
   }
 
@@ -456,13 +484,15 @@
 
   /**
    * Check Before Every Merge, a control of the commit check's card: a clean merge runs no commit hook, so this puts the
-   * same check in the repository's merge hook. `removalShown`: the commit check's own line already carries Remove Merge
-   * Check (its refusal), so this block does not draw a second button with the same label.
+   * same check in the repository's merge hook. Returns {node, removal}: what the card shows, and what goes into its
+   * closed Details section (Remove Merge Check). `commitHealthy`: the commit check is on and needs no repair.
    */
-  function mergeBlock(state, ctx, removalShown) {
+  function mergeBlock(state, ctx, commitHealthy) {
     const g = state.guard;
     const m = g.merge;
+    // Nothing to draw or remove until the first read answers.
     if (m.state === "loading") { return null; }
+    const installed = m.state === "installed";
     const asking = Boolean(state.confirm) && m.pending !== null;
     const preview = m.preview;
     // Adding it before the commit check stands is refused; the fix is that button, in this line.
@@ -474,28 +504,35 @@
       return !/\.(no_commit_check|not_approved)$/.test(r.reason_key) && said.indexOf(r.reason) < 0;
     });
     const blocked = Boolean(m.refused.length) || !preview;
-    const change = m.state === "unknown" || asking || blocked || (m.state === "installed" && removalShown) ? null : kit.button({
-      label: t(m.state === "installed" ? "finish.merge.remove" : "finish.merge.install"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.op(m.state === "installed" ? "mergeRemove" : "mergeInstall"); } });
+    const button = m.state === "unknown" || asking || blocked ? null : kit.button({
+      label: t(installed ? "finish.merge.remove" : "finish.merge.install"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op(installed ? "mergeRemove" : "mergeInstall"); } });
+    // What only stops removing a working merge check goes into Details with its button.
+    const refusals = others.length ? [others.map(function (r) { return noteLine("attention", r.reason); }),
+      fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null;
     const status = t(m.state === "installed" ? "finish.merge.on" : m.state === "absent" ? "finish.merge.off" : "finish.merge.unknown_body");
-    return el("div", { class: "finish-merge" }, [
-      el("p", { text: status }),
+    // Removal is handed to the card's closed Details section, never drawn beside the status.
+    const removal = installed ? [el("p", { class: "kit-muted", text: t("finish.merge.without") }), commitHealthy ? refusals : null,
+      button ? el("div", { class: "kit-actions" }, button) : null] : null;
+    const node = el("div", { class: "finish-merge" }, [
+      // A working merge check carries the same healthy mark as the commit check.
+      installed ? noteLine("ok", status) : el("p", { text: status }),
       needsCommit.map(function (r) {
         return noteLine("attention", r.reason, kit.button({ label: t("finish.guard.install"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("guardInstall"); } }));
       }),
-      others.map(function (r) { return noteLine("attention", r.reason); }),
-      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      installed && commitHealthy ? null : refusals,
       asking && preview ? [
         el("p", { text: t(preview.action === "install" ? "finish.guard.adds" : "finish.guard.removes", { file: preview.file }) }),
         el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") }),
         preview.chains_existing ? el("p", { class: "kit-muted", text: t("finish.guard.keeps") }) : null,
         ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action })
       ] : null,
-      change ? el("div", { class: "kit-actions" }, change) : null,
+      !installed && button ? el("div", { class: "kit-actions" }, button) : null,
       m.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
       mergeNote(m.note, ctx)
     ]);
+    return { node: node, removal: removal };
   }
 
   /** The publish check's last click (added, removed, refused, failed), worded like the commit check's. */
@@ -524,9 +561,10 @@
     const preview = p.preview;
     const byHand = Boolean(preview && preview.byHand);
     const blocked = Boolean(p.refused.length) || !preview || byHand;
-    const change = p.state === "unknown" || asking || blocked ? null : kit.button({
-      label: t(p.state === "installed" ? "finish.publish.remove" : "finish.publish.install"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.op(p.state === "installed" ? "publishRemove" : "publishInstall"); } });
+    const installed = p.state === "installed";
+    const button = p.state === "unknown" || asking || blocked ? null : kit.button({
+      label: t(installed ? "finish.publish.remove" : "finish.publish.install"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op(installed ? "publishRemove" : "publishInstall"); } });
     // A refusal for the step's kind is said by the hand line itself; the other refusals are listed with their fix.
     const others = p.refused.filter(function (r) { return !/\.unsupported_step$/.test(r.reason_key); });
     const status = t(p.state === "installed" ? "finish.publish.on" : p.state === "absent" ? "finish.publish.off" : "finish.publish.unknown_body",
@@ -544,11 +582,14 @@
         ctx.op("publishStep", { step: value });
       });
     }
+    // What only stops removing a working publish check goes into Details with its button.
+    const refusals = others.length ? [others.map(function (r) { return noteLine("attention", r.reason); }),
+      fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null;
     return card(t("finish.publish.title"), [
-      el("p", { text: status }),
+      // A working check carries the healthy mark, as on the commit card.
+      installed ? noteLine("ok", status) : el("p", { text: status }),
       pick ? el("label", { class: "finish-pick" }, [el("span", { class: "kit-muted", text: t("finish.publish.pick") + " " }), pick]) : null,
-      others.map(function (r) { return noteLine("attention", r.reason); }),
-      others.length ? [fixWords(t("finish.guard.refused_fix")), el("div", { class: "kit-actions" }, guardRecheck(ctx))] : null,
+      installed ? null : refusals,
       byHand ? [el("p", { text: t("finish.publish.by_hand", { file: preview.file }) }),
         el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") })] : null,
       p.state !== "unknown" && !asking && !preview && !p.refused.length ? el("p", { class: "kit-muted", text: t("finish.guard.no_change") }) : null,
@@ -557,10 +598,13 @@
         el("pre", { class: "finish-preview", tabindex: "0", text: preview.lines.join("\n") }),
         ctx.confirmBar({ id: state.confirm.id, text: state.confirm.text, label: state.confirm.action })
       ] : null,
-      change ? el("div", { class: "kit-actions" }, change) : null,
+      !installed && button ? el("div", { class: "kit-actions" }, button) : null,
       p.state === "unknown" ? el("div", { class: "kit-actions" }, guardRecheck(ctx)) : null,
       kit.runSlot("publish"),
-      publishNote(p.note, ctx)
+      publishNote(p.note, ctx),
+      // Removal is reachable only from the closed Details section, never offered on the card.
+      installed ? removalFold("finish.publish.removal", 1, [el("p", { class: "kit-muted", text: t("finish.publish.without") }),
+        refusals, button ? el("div", { class: "kit-actions" }, button) : null]) : null
     ]);
   }
 

@@ -50,6 +50,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
 - Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
+- Translate > Commit: a working commit, merge or publish check shows as healthy, and removing it is inside a closed Details section that says what removal would allow.
 
 ### Updated
 
