@@ -40,6 +40,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 ### Fixed
 
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
+- This PC > Projects: a project whose settings were not yet saved into its own folder is no longer reported as unreadable by background runs; a read that does fail now says why, opens the file at fault and has Check Again.
+- This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
 
 ## [0.15.0] - 2026-12-23
 

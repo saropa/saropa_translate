@@ -83,33 +83,66 @@
       onClick: function () { ctx.op("open", { name: row.name }); } });
   }
 
-  /** The row's idle line while idle runs are on; a blocked one names its fix beside it. */
+  /** The fix of a row whose files cannot be read: open the file at fault, check again, open where it is fixed. */
+  function unreadableFixes(row, state, ctx) {
+    const file = row.problem && row.problem.file;
+    const checking = state.busy && state.busy.name === row.name && state.busy.what === "check";
+    return [
+      file ? kit.button({ label: t("projects.row.open_file", { name: file.name }), icon: "go-to-file", busyOnClick: false,
+        onClick: function () { ctx.openRef(file.ref); } }) : null,
+      kit.button({ label: t(checking ? "projects.row.checking" : "projects.row.check_again"), icon: "refresh",
+        disabled: Boolean(state.busy), onClick: function () { ctx.op("check_again", { name: row.name }); } }),
+      // This window's project is already open: a new window of the same folder fixed nothing, so its fix is
+      // its own Languages page. Gray, not blue: the tab keeps one blue button.
+      row.here
+        ? kit.button({ label: t("projects.row.open_languages"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })
+        : openButton(row, state, ctx)
+    ];
+  }
+
+  /** The sentence of an unreadable row: what failed, why and what to do. */
+  function unreadableText(row) {
+    const ref = kit.enc(row.folder || row.name);
+    const suffix = row.here ? "_here" : "";
+    const problem = row.problem;
+    // No settings anywhere is its own fix (save them); otherwise the helper's reason is shown as it is.
+    if (problem && problem.noSettings) { return t("projects.idle.no_settings" + suffix, { ref: ref }); }
+    if (problem && problem.reason) { return t("projects.idle.blocked_unreadable_why", { reason: problem.reason }); }
+    return t("projects.idle.blocked_unreadable" + suffix, { ref: ref });
+  }
+
+  /** The row's idle line; a warning names its fix beside it, a protected project's line is plain information. */
   function idleLine(row, state, ctx) {
     if (!row.idle) { return null; }
-    const blocked = isBlocked(row);
-    // This window's project is already open: a new window of the same folder fixed nothing, so its fix is
-    // its own Languages page.
-    const fix = !blocked ? null : row.here
-      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      ? kit.button({ label: t("projects.row.open_languages"), kind: "secondary", busyOnClick: false,
-        onClick: function () { ctx.command("saropaTranslate.openScreen", "languages"); } })
-      // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      : openButton(row, state, ctx);
-    // Waiting and nothing-to-do are neutral info; a blocked row is a warning.
-    return noteLine(blocked ? "attention" : null, t("projects.idle." + row.idle + (blocked && row.here ? "_here" : ""), { ref: kit.enc(row.folder || row.name) }), fix);
+    if (row.idle === "blocked_changes") {
+      // Allowed right here in one click: the line it leaves offers Undo.
+      return noteLine("attention", t("projects.idle.blocked_changes"), kit.allowButton({ state: "needed", switch: row.allow,
+        primary: false, disabled: Boolean(state.busy), onSwitch: function (token) { ctx.confirm(token); } }));
+    }
+    if (row.idle === "blocked_unreadable") {
+      return noteLine("attention", unreadableText(row), unreadableFixes(row, state, ctx));
+    }
+    // Waiting, nothing to do and read-only are neutral info: nothing is wrong and nothing can be pressed.
+    return noteLine(null, t("projects.idle." + row.idle), null);
   }
 
   /** The row's result line after a refused click: the tool's words, Try Again, and Open Log when one was written. */
   function rowNote(row, state, ctx) {
     const n = state.note;
     if (!n || n.name !== row.name) { return null; }
-    const words = n.code === "refused" ? t("projects.note.refused", { message: n.text || "" }) : t("projects.note." + n.code);
+    const words = n.code === "refused" || n.code === "allow_failed" ? t("projects.note." + n.code, { message: n.text || "" })
+      : t("projects.note." + n.code);
     // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
     const retry = n.retry ? kit.button({ label: t("projects.retry"), icon: "refresh", kind: "secondary", busyOnClick: false,
       disabled: Boolean(state.busy), onClick: function () { ctx.op(n.retry.op, n.retry.args); } }) : null;
     const log = n.logRef ? kit.button({ copyPath: true, label: t("projects.open_log"), icon: "go-to-file", busyOnClick: false,
       onClick: function () { ctx.openRef(n.logRef); } }) : null;
-    return noteLine("attention", words, [retry, log]);
+    // An approval change that worked is plain information; the allowed line carries its Undo.
+    const done = n.code === "allowed" || n.code === "disallowed";
+    const undo = n.code === "allowed" ? kit.button({ label: t("projects.undo"), icon: "discard", kind: "secondary",
+      disabled: Boolean(state.busy), onClick: function () { ctx.op("disallow", { name: row.name }); } }) : null;
+    return noteLine(done ? null : "attention", words, [retry, undo, log]);
   }
 
   /** One project: place, name, folder, switch, arrows and Open, then its idle line and result line. */
@@ -135,8 +168,8 @@
           // Fix: a move showed nothing until the new order arrived.
           state.busy && state.busy.name === row.name && state.busy.what === "move"
             ? el("span", { class: "kit-muted", role: "status", text: t("projects.row.saving") }) : null]),
-        // A blocked row's Open is the one beside its warning; a second, identical one is not drawn.
-        row.here || isBlocked(row) ? null : openButton(row, state, ctx)
+        // An unreadable row's Open is the one beside its warning; a second, identical one is not drawn.
+        row.here || row.idle === "blocked_unreadable" ? null : openButton(row, state, ctx)
       ]),
       el("span", { class: "kit-muted projects-path", text: row.folder }),
       idleLine(row, state, ctx),

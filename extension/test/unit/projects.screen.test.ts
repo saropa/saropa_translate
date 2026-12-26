@@ -102,9 +102,9 @@ describe("projects screen", () => {
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
   });
 
-  it("this window's blocked project offers Open Languages, not a new window of the same folder", () => {
+  it("this window's unreadable project offers Open Languages, not a new window of the same folder", () => {
     const d = show(view({ idleOn: true,
-      rows: [{ name: "a", folder: "D:\\a", rank: 1, on: true, here: true, canUp: false, canDown: false, idle: "blocked_changes" }] }));
+      rows: [{ name: "a", folder: "D:\\a", rank: 1, on: true, here: true, canUp: false, canDown: false, idle: "blocked_unreadable" }] }));
     assert.equal(d.byLabel("Open a in a new window").length, 0);
     d.buttons("Open Languages")[0].click();
     assert.deepEqual(d.last(), { type: "command", command: "saropaTranslate.openScreen", args: "languages" });
@@ -182,3 +182,26 @@ describe("projects screen", () => {
     assert.equal(s.screen.findAll((e) => /attention|problem/.test(e.getAttribute("class") || "")).length, 0);
   });
 });
+
+describe("projects screen: warnings and their fixes", () => {
+  /** One row in the given idle state. */
+  const one = (over: Record<string, unknown>) => view({ idleOn: true,
+    rows: [{ name: "b", folder: "D:\\src\\b", rank: 1, on: true, here: false, canUp: false, canDown: false, ...over }] });
+
+  it("draws Allow Changes for a blocked row and no button for a read-only one", () => {
+    const blocked = show(one({ idle: "blocked_changes", allow: { allowed: false, token: "t1" } }));
+    assert.equal(blocked.buttons("Allow Changes").length, 1);
+    const readOnly = show(one({ idle: "read_only" }));
+    assert.equal(readOnly.buttons("Allow Changes").length, 0);
+    assert.ok(readOnly.screen.textContent.includes("nothing needs doing"));
+  });
+
+  it("says why a read failed, with the file and Check Again", () => {
+    const s = show(one({ idle: "blocked_unreadable", problem: { noSettings: false, reason: "bad key",
+      file: { name: "x.json", ref: "r9" } } }));
+    assert.ok(s.screen.textContent.includes("bad key"));
+    assert.equal(s.buttons("Open x.json").length, 1);
+    assert.equal(s.buttons("Check Again").length, 1);
+  });
+});
+
