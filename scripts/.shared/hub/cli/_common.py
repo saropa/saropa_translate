@@ -99,6 +99,19 @@ def resolve_project(arg: str, root: Path) -> Target:
     raise LookupError(t("cli.error.no_project", project=arg))
 
 
+def held_settings(folder: Path, root: Path) -> Path | None:
+    """The settings copy the tool keeps for the project at *folder*, or None when the folder is not registered.
+
+    For code that is handed a folder, not a command argument (the gates, the progress history). It goes through
+    :func:`resolve_project` so those read the same copy, under the same registry name, as every command does.
+    """
+    try:
+        return resolve_project(str(folder), root).hub_config
+    except (LookupError, registry.RegistryError, OSError):
+        # An unknown folder or an unreadable registry must not stop a read: the project's own file still counts.
+        return None
+
+
 def write_refusal(target: Target, root: Path) -> str | None:
     """The line saying why *target* may not be written, or None when it may (``hub.write.approval``).
 

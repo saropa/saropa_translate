@@ -164,7 +164,7 @@ class RunnerTests(unittest.TestCase):
             runner.register(runner.get("literals"))
 
     def test_a_crashing_gate_fails_with_a_fix_and_the_others_still_run(self):
-        def boom(root):
+        def boom(root, hub):
             raise RuntimeError("disk gone")
 
         self.register("boom", boom)
@@ -179,7 +179,7 @@ class RunnerTests(unittest.TestCase):
     def test_a_failure_without_a_fix_gets_the_generic_one_and_absolute_paths_become_relative(self):
         inside = self.root / "lib" / "a.dart"
         outside = Path(tempfile.gettempdir()) / "elsewhere.dart"
-        self.register("bare", lambda root: {"status": "failed", "message": "m",
+        self.register("bare", lambda root, hub: {"status": "failed", "message": "m",
                                             "items": [{"path": str(inside), "text": "t"},
                                                       {"path": str(outside), "text": "t"},
                                                       {"path": "lib\\b.dart", "text": "t"}]})
@@ -190,7 +190,7 @@ class RunnerTests(unittest.TestCase):
     def test_runs_in_parallel_and_keeps_registry_order(self):
         barrier = threading.Barrier(2, timeout=10)
 
-        def meet(root):
+        def meet(root, hub):
             # Both gates must be running at the same time for the barrier to open.
             barrier.wait()
             return {"status": "ok", "message": "m", "items": []}

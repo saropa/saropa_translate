@@ -5,21 +5,28 @@ import fnmatch
 from pathlib import Path
 
 from hub import project_config
+from hub.settings import paths
 
 # Folders that hold copies or build output, never the project's own sources: a stale copy there is not a
 # disagreement and would only produce noise.
 SKIP_PARTS = frozenset({"__pycache__", ".dart_tool", ".git", "node_modules"})
 
 
-def block(root: Path, name: str) -> dict[str, tuple[str, ...]]:
+def block(root: Path, name: str, hub: Path | None = None) -> dict[str, tuple[str, ...]]:
     """The project's own lists for gate *name* (``literals`` or ``cdn_urls``), ``{}`` for the defaults.
 
     A project without settings, or with settings that do not validate, gets the defaults: the gates must still
     run on a project that is not set up for translation (the config problem is the settings screen's to report).
+    *hub* is the tool's data folder (default: this PC's), where a project's settings copy may be kept.
     """
+    # Imported on use: the command layer imports the gates, so a top-level import would be a cycle.
+    from hub.cli._common import held_settings  # noqa: PLC0415
     try:
         # The default name is fixed: the gates never use it, and a folder name with a space would fail validation.
-        config = project_config.load(root, "project")
+        # Fix: the tool's own copy was not passed, so a project not yet saved into its folder was checked with the
+        # default globs instead of its own lists.
+        held = held_settings(root, hub if hub else paths.hub_root())
+        config = project_config.load(root, "project", fallback=held)
     except (project_config.ConfigError, OSError):
         return {}
     return dict(config.gates.get(name, {}))

@@ -81,7 +81,8 @@ def run(args) -> int:
     ids = list(args.gate) if args.gate else None
     try:
         if args.action == RUN:
-            doc = runner.run_gates(folder, ids)
+            # The chosen data folder (--settings-dir) is where the project's settings copy is read from.
+            doc = runner.run_gates(folder, ids, hub=_common.hub_root(args))
         else:
             if not ids or len(ids) != 1:
                 _common.err(t("gates.error.accept_needs_one"))
@@ -97,7 +98,8 @@ def run(args) -> int:
                 doc["refused"] = [{"reason_key": key, "reason": t(key)} for key in reasons]
                 _emit(args, doc)
                 return _common.FAILED
-            doc = runner.accept(folder, ids[0])
+            # Same data folder as the refusal check above and as ``run``.
+            doc = runner.accept(folder, ids[0], hub=_common.hub_root(args))
     except runner.UnknownGate as exc:
         _common.err(t("gates.error.unknown_gate", gate=exc.gate, known=", ".join(runner.gate_ids())))
         return _common.USAGE
