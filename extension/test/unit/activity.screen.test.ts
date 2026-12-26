@@ -422,7 +422,7 @@ describe("activity: the screen", () => {
     (fold as unknown as { open: boolean }).open = true;
     fold.dispatch("toggle");
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "processes", args: null });
-    s.update({ ...viewOf({}), others: { rows: [{ id: "pid:9", label: "Translating", project: "contacts", detail: "Process 9", model: true }], reading: false } });
+    s.update({ ...viewOf({}), others: { rows: [{ id: "pid:9", label: "Translating", project: "contacts", detail: "Process 9", model: true, logRef: null }], reading: false } });
     assert.ok(s.root.textContent.includes("contacts"));
   });
 
@@ -442,6 +442,66 @@ describe("activity: the screen", () => {
     const before = s.posted.length;
     s.win.advance(2000);
     assert.deepEqual(s.posted.slice(before), [{ type: "op", tab: "activity", op: "tail", args: null }]);
+  });
+});
+
+describe("activity: logs and settings files", () => {
+  /** A context that knows where its data folder is, recording what was shown and copied. */
+  function places() {
+    const data = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-activity-data-"));
+    made.push(data);
+    const r = rig({ logFolders: [path.join(data, "reports")] });
+    const shown: string[] = [];
+    const copied: string[] = [];
+    Object.assign(r.ctx, { logPlaces: () => ({ data, legacy: [] }),
+      revealFolder: async (folder: string) => { shown.push(folder); return true; },
+      copyText: async (text: string) => { copied.push(text); return true; } });
+    return { ...r, data, shown, copied };
+  }
+
+  it("lists every location with nothing running, and says which are not made yet", () => {
+    const p = places();
+    fs.writeFileSync(path.join(p.data, "registry.json"), "{}", "utf8");
+    const rows = p.view().files.rows;
+    assert.deepEqual(rows.map((r) => r.what), ["newest_log", "error_log", "logs_all", "helper_logs", "registry", "shared_settings"]);
+    const registry = rows.find((r) => r.what === "registry")!;
+    assert.equal(registry.path, path.join(p.data, "registry.json"));
+    assert.equal(registry.ref, "ref:registry.json");
+    assert.equal(rows.find((r) => r.what === "shared_settings")!.exists, false);
+    assert.equal(rows.find((r) => r.what === "newest_log")!.path, null);
+  });
+
+  it("shows the nearest existing folder for a file not made yet, and copies the file's own path", async () => {
+    const p = places();
+    await p.op("fileReveal", { id: "shared_settings" });
+    assert.deepEqual(p.shown, [p.data]);
+    await p.op("fileCopy", { id: "shared_settings" });
+    assert.deepEqual(p.copied, [path.join(p.data, "settings", "shared.json")]);
+    assert.equal(p.view().files.note, "copied");
+    await p.op("fileReveal", { id: "nope" });
+    assert.equal(p.view().files.note, "folder_failed");
+  });
+
+  it("draws each path as a button under a plain label, and sends no path from the screen", () => {
+    const p = places();
+    const s = screen(p.view());
+    assert.ok(s.root.textContent.includes("Project list (all projects)"));
+    assert.ok(s.root.textContent.includes("Not made yet."));
+    s.button(path.join(p.data, "registry.yaml"))!.click();
+    assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "fileReveal", args: { id: "registry" } });
+  });
+
+  it("offers a listed process the log it is writing", async () => {
+    const p = places();
+    const day = path.join(p.data, "reports", "20261213");
+    fs.mkdirSync(day, { recursive: true });
+    // This test's own process id, so the log reads as still being written.
+    fs.writeFileSync(path.join(day, "20261213_090000_helper.log"),
+      `# saropa-translate log\nwhat: Background helper\npid: ${process.pid}\nstarted: 2026-12-13T09:00:00Z\n--- output ---\n`, "utf8");
+    Object.assign(p.ctx, { processes: async () => [{ pid: process.pid, ppid: 0, name: "python.exe", start: "2026-12-13T08:59:59Z",
+      cmd: "python translate.py daemon serve" }] });
+    await p.op("processes", null);
+    assert.equal(p.view().others!.rows[0].logRef, "ref:20261213_090000_helper.log");
   });
 });
 

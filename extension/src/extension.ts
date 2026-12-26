@@ -583,6 +583,7 @@ class Extension {
       t, factory: this.panelFactory(), scheduler: this.scheduler, runs: this.runs,
       logFolders: () => this.logFoldersNow(),
       otherLogs: () => this.otherLogsNow(),
+      logPlaces: () => this.logPlacesNow(),
       // Integrator fix: both services were made without their deps. RenderService then answered
       // "not available yet" to every preview, and LookupService guessed the folder from the active
       // editor instead of using this window's project (the same folder the screens show).
@@ -938,11 +939,16 @@ class Extension {
    * exists, because logs written before the move stay there.
    */
   private otherLogsNow(): string[] {
+    const { data, legacy } = this.logPlacesNow();
+    return findOtherLogs({ data, legacy, reports: [...this.logFoldersNow(), ...legacy.map((root) => path.join(root, LOG_FOLDER))] });
+  }
+
+  /** The data folder, and the old %LOCALAPPDATA% one when it is a different folder (logs written before the move). */
+  private logPlacesNow(): { data: string; legacy: string[] } {
     const data = this.data();
     const local = (process.env.LOCALAPPDATA || "").trim();
     const old = local ? path.join(local, "saropa-translate") : "";
-    return findOtherLogs({ data, legacy: old && path.resolve(old) !== path.resolve(data) ? [old] : [],
-      reports: [...this.logFoldersNow(), ...(old ? [path.join(old, LOG_FOLDER)] : [])] });
+    return { data, legacy: old && path.resolve(old) !== path.resolve(data) ? [old] : [] };
   }
 
   /** Open the file Saropa Log Capture writes the check lines to; says so when there is none yet. */

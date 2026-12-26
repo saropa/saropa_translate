@@ -26,6 +26,7 @@ import { JobRow } from "../../types";
 import { nothingSet } from "../../services/afterRunAuto";
 import { RunState } from "../protocol";
 import { JobFailure, TabContext, TabController } from "../tab";
+import { FilesView, fileOp, filesView, processLogs } from "./activityFiles";
 import { languageName } from "./overview";
 import { jobSkipped } from "./translate";
 
@@ -144,6 +145,8 @@ export interface ActivityView {
   others: { rows: OtherRow[]; reading: boolean } | null;
   /** The last click that changed less than asked: "gone" (the row ended or left), "no_log" (it wrote none). */
   note: "gone" | "no_log" | null;
+  /** Where the logs and the all-projects settings files are; listed whether or not anything runs. */
+  files: FilesView;
 }
 
 /** The translation memory as the screen words it. */
@@ -188,12 +191,24 @@ export interface OtherRow {
   detail: string | null;
   /** True for a model or translation at work (a spinner icon), false for a server or helper waiting. */
   model: boolean;
+  /** The token that opens the log this process writes, or null when it writes none. */
+  logRef: string | null;
 }
 
-/** The processes as last read, in ctx.memory. */
+/** The processes as last read, in ctx.memory: each with its log's path (the token is made per view). */
 interface Others {
-  rows: OtherRow[];
+  rows: (Omit<OtherRow, "logRef"> & { log: string | null })[];
   reading: boolean;
+}
+
+/** The kept processes as the screen gets them: a log still on disk becomes an open token, a removed one none. */
+function othersView(ctx: TabContext): ActivityView["others"] {
+  const others = ctx.memory.others as Others | undefined;
+  if (!others) {
+    return null;
+  }
+  return { reading: others.reading,
+    rows: others.rows.map(({ log, ...row }) => ({ ...row, logRef: log && fs.existsSync(log) ? ctx.ref(log) : null })) };
 }
 
 /** The chosen row's log as last read, in ctx.memory. */
@@ -444,7 +459,8 @@ export function activityView(ctx: TabContext, nowMs: number = Date.now()): Activ
     memory: memoryLine(doc?.memory),
     log: logView(ctx, logRow(ctx, items)),
     note: (ctx.memory.note as ActivityView["note"] | undefined) ?? null,
-    others: (ctx.memory.others as Others | undefined) ?? null,
+    others: othersView(ctx),
+    files: filesView(ctx),
   };
 }
 
@@ -517,8 +533,10 @@ async function readOthers(ctx: TabContext): Promise<void> {
   const nowMs = Date.now();
   const rows = processRows(list, { t: ctx.t, number: (n) => n.toLocaleString(),
     time: (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), nowMs });
+  // A process that writes a run log offers it, as a job row does; matched by process id.
+  const logs = processLogs(ctx, list);
   ctx.memory.others = { rows: rows.map((r) => ({ id: r.id, label: r.label, project: r.description ?? null, detail: r.detail ?? null,
-    model: !!r.model })), reading: false } satisfies Others;
+    model: !!r.model, log: logs.get(Number(r.id.slice(4))) ?? null })), reading: false } satisfies Others;
 }
 
 /**
@@ -547,7 +565,13 @@ export const controller: TabController = {
   anchor: (op) => (op === "job" || op === "resumeLine" ? "jobs" : null),
   handle: async (op, args, ctx) => {
     ctx.memory.note = undefined;
-    if (op === "select") {
+    // The file line answers the click that made it; the 2-second log read is not a click and leaves it.
+    if (op !== "tail") {
+      ctx.memory.fileNote = undefined;
+    }
+    if (op === "fileReveal" || op === "fileCopy") {
+      await fileOp(ctx, op, args);
+    } else if (op === "select") {
       const id = idOf(args);
       // The row shown already, clicked again: back to the running row's log.
       ctx.memory.chosen = id && ctx.memory.chosen !== id ? id : undefined;
