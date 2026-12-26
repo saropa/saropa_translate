@@ -461,7 +461,10 @@ export function languagesState(ctx: TabContext): LanguagesState {
     checks: checksOf(config, r.locale), busy: r.busy, result: r.result }));
   // A project kind of "flutter" has the text list; an older check without the kind falls back to an ARB file found.
   const found = foundManifestPlace(config);
-  const flutter = o.project?.kind === "flutter" || !!found.template;
+  // A place chosen by hand also counts (as in the tool's has_text_list), so the choice stays visible and can be
+  // reset. A pubspec alone never does: the check's kind already requires Flutter text.
+  const chosen = manifestPlace(ctx);
+  const flutter = o.project?.kind === "flutter" || !!found.template || !!chosen.folder || !!chosen.template;
   const run = translateSettingsView(ctx);
   // Read off E1 before it is taken out of the editable choices below.
   const background = run?.active ? { included: run.active.on, projectsPage: PROJECTS_PAGE } : null;
@@ -474,7 +477,7 @@ export function languagesState(ctx: TabContext): LanguagesState {
     // The editable choices without E1, so no control for the Projects page's option is drawn here.
     projectSettings: o.projectSettings, runSettings: run ? { ...run, active: null } : null,
     background,
-    place: { chosen: manifestPlace(ctx), found, canPick: !!ctx.pickFile, flutter },
+    place: { chosen, found, canPick: !!ctx.pickFile, flutter },
     placeNote: (ctx.memory.placeNote as string | undefined) || "",
     git: { ...gitSettingsOf(ctx), saveFailed: ctx.memory.gitSaveFailed === true },
     fromDefaults: config?.config?.locales_from_defaults === true,

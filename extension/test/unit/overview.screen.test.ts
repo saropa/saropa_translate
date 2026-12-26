@@ -548,7 +548,7 @@ describe("overview screen", () => {
     assert.equal(texts(one(row(), "ov-row-counts")).filter((x) => x === "Check 2 Warnings").length, 1);
   });
 
-  it("has Save to Project on the no-files screen, and Use This File only on the English file not in use", () => {
+  it("has Save to Project on the no-files screen; a named English file is neutral, unnamed ones warn", () => {
     const l = load();
     const unsaved = passed("projconf", { ...fixture<ProjectConfig>("project-config.unsaved.json"),
       save_preview: { diff: [{ field: "locales", before: [], after: ["ko-KR"] }], refused: [] } });
@@ -557,16 +557,23 @@ describe("overview screen", () => {
     // The builder Setup > Languages draws.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const parts = l.win.SaropaOverviewParts as Record<string, any>;
-    const card = parts.sourceChoice({ config: { candidates: [{ file: "a.arb", likely: true }, { file: "b.arb", likely: false }] } },
-      { op: () => undefined }) as FakeElement;
-    assert.equal(card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Use This File").length, 1);
-    assert.equal(byClass(card, "ov-badge").length, 0);
-    assert.ok(card.textContent.includes("In use"));
-    assert.ok(!card.textContent.includes("likely"));
-    // The row in use states why: the settings name it.
-    const named = parts.sourceChoice({ config: { candidates: [{ file: "a.arb", likely: true, reason: "settings" }, { file: "b.arb", likely: false }] } },
-      { op: () => undefined }) as FakeElement;
+    const draw = (candidates: object[]) => parts.sourceChoice({ config: { candidates } }, { op: () => undefined }) as FakeElement;
+    const uses = (card: FakeElement) => card.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Use This File").length;
+    // Nothing names a file: a warning, and every file (the one in use too) has the button that settles it.
+    const unnamed = draw([{ file: "a.arb", likely: true, reason: "languages" }, { file: "b.arb", likely: false }]);
+    assert.equal(uses(unnamed), 2);
+    assert.equal(byClass(unnamed, "ov-badge").length, 0);
+    assert.ok(unnamed.textContent.includes("Two sets of English files were found"));
+    assert.ok(!unnamed.textContent.includes("likely"));
+    // The settings name it: no warning words, the other file sits in the expander with its button.
+    const named = draw([{ file: "extension/l10n/bundle.l10n.json", likely: true, reason: "settings" },
+      { file: "l10n/bundle.l10n.json", likely: false }]);
+    assert.ok(named.textContent.includes("VS Code extension English file"));
     assert.ok(named.textContent.includes("the project settings name this file"));
+    assert.ok(!named.textContent.includes("were found"));
+    assert.equal(named.findAll((el) => el.tagName === "details").length, 1);
+    assert.equal(uses(named), 1);
+    assert.equal(parts.sourceUnnamed({ config: { candidates: [{ file: "a", likely: true, reason: "settings" }, { file: "b" }] } }), false);
   });
 
   it("sorts A to Z or by completeness, remembers the choice and keeps the row nodes", () => {

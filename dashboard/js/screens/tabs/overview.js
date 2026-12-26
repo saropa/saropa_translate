@@ -942,23 +942,60 @@
     ]), readOnly ? "neutral" : "attention");
   }
 
-  /** Two English file sets found: a list of the candidates; the one in use says why, the other has Use This File. */
+  /** True when every candidate is a VS Code extension's English file, so the card can say so plainly. */
+  function extensionEnglish(candidates) {
+    // Decided by the file names VS Code fixes; a Flutter or web set among them keeps the generic words.
+    return candidates.every(function (c) { return /(^|\/)(bundle\.l10n|package\.nls)\.json$/.test(c.file); });
+  }
+
+  /**
+   * True when there is more than one English file and the project settings name none of them: the only case
+   * that is a warning (guide 7.11). A named file is a settled choice, so it is neutral information.
+   */
+  function sourceUnnamed(state) {
+    const candidates = (state.config && state.config.candidates) || [];
+    return candidates.length > 1 && !candidates.some(function (c) { return c.likely && c.reason === "settings"; });
+  }
+
+  /** One candidate file: its path, why it is in use, and Use This File where that click changes something. */
+  function sourceRow(c, offer, ctx) {
+    return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: c.file }),
+      // Fix: "In use" was a pill (style guide 5.4 allows none); it is muted text. The row states why, never guesses.
+      c.likely ? el("span", { class: "kit-muted", text: t(c.reason === "settings" ? "overview.source.in_use_settings"
+        : c.reason === "languages" ? "overview.source.in_use_languages" : "overview.source.in_use") }) : null,
+      offer ? kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } }) : null]);
+  }
+
+  /**
+   * More than one English file found. Named by the settings: the file in use, with the others behind an expander
+   * (nothing hidden, no warning). Named by nothing: a warning listing every file, each with Use This File.
+   */
   function sourceChoice(state, ctx) {
     const candidates = (state.config && state.config.candidates) || [];
     if (candidates.length < 2) { return null; }
-    return kit.statusFrame(el("div", { class: "kit-card ov-source" }, [
-      el("h3", { class: "kit-headline-title" }, [kit.status({ level: "attention", compact: true }).node, el("span", { text: t("overview.source.title") })]),
-      el("p", { class: "kit-muted", text: t("overview.source.detail") }),
-      el("ul", { class: "ov-source-list" }, candidates.map(function (c) {
-        return el("li", { class: "ov-source-item" }, [el("code", { class: "kit-path", text: c.file }),
-          // Fix: "In use" was a pill (style guide 5.4 allows none); it is muted text now.
-          // The row in use says why it is in use (no guessing) and carries no button: it is already the source.
-          c.likely ? el("span", { class: "kit-muted", text: t(c.reason === "settings" ? "overview.source.in_use_settings"
-            : c.reason === "languages" ? "overview.source.in_use_languages" : "overview.source.in_use") }) : null,
-          // Only the other file offers the button: it is the fix that makes that file the source.
-          c.likely ? null : kit.button({ label: t("overview.source.use"), onClick: function () { ctx.op("useSource", { file: c.file }); } })]);
-      }))
-    ]), "attention");
+    const vscode = extensionEnglish(candidates);
+    const unnamed = sourceUnnamed(state);
+    const list = function (items, offer) {
+      return el("ul", { class: "ov-source-list" }, items.map(function (c) { return sourceRow(c, offer(c), ctx); }));
+    };
+    // Its own title, so these files are never read as part of the Flutter rows that may follow.
+    const title = el("h3", { class: "lang-sub" }, [
+      unnamed ? kit.status({ level: "attention", compact: true }).node : null,
+      el("span", { text: t(unnamed ? (vscode ? "overview.source.title_vscode" : "overview.source.title")
+        : (vscode ? "overview.source.named_vscode" : "overview.source.named")) })]);
+    if (unnamed) {
+      // Every row has the button, the one in use too: it is the only way to settle on that file and end the warning.
+      return kit.statusFrame(el("div", { class: "kit-card ov-source" }, [title,
+        el("p", { class: "kit-muted", text: t("overview.source.choose") }),
+        list(candidates, function () { return true; })]), "attention");
+    }
+    const inUse = candidates.filter(function (c) { return c.likely; });
+    const others = candidates.filter(function (c) { return !c.likely; });
+    // The switch stays one click away; the pill counts the files inside (guide 7.17).
+    const more = kit.fold({ id: "languages.source", title: t("overview.source.switch"), count: others.length,
+      countLabel: tp("overview.source.others", others.length, { count: kit.number(others.length) }),
+      children: [list(others, function () { return true; })] });
+    return el("div", { class: "kit-card ov-source" }, [title, list(inUse, function () { return false; }), more.node]);
   }
 
   /**
@@ -1973,7 +2010,7 @@
    * project choices (UI plan 4.3a). Each takes (state, ctx) and sends Overview's ops, which each tab's controller hands
    * to Overview's actions with its own context.
    */
-  root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice,
+  root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice, sourceUnnamed: sourceUnnamed, extensionEnglish: extensionEnglish,
     unlistedBlock: unlistedBlock, resultLine: resultLine, confirmFor: confirmFor, allowButton: allowButton,
     projectSettingsContent: projectSettingsContent, languageTable: languageTable, makeCard: makeCard, notesPart: notesPart };
 })(typeof window !== "undefined" ? window : globalThis);
