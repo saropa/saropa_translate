@@ -54,6 +54,8 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Setup > Languages: **Use This File** replaces only the other English files and keeps the extension's `package.nls.json` and other entries in the project's settings
 - Check > Problems: the Undo of **Fix All**'s first step also takes back what the model translated afterwards, and a paused model run that is resumed joins the model step's Undo
 - Review: a text edited while a translation run writes the same file is no longer lost
+- Check > Problems: repairs that rewrite a whole file (merge conflicts, duplicate texts, extra plural forms) wait for other writes instead of overwriting them
+- Setup > Languages: **Use This File** no longer drops an unrelated file just because it is named `en.json`; it compares the texts
 - Setup > Languages: **Use This File** names the English files it takes off the settings list and offers Undo
 - A run the background helper ends at its limit says so instead of "Stopped."
 - Review and the other screens no longer refuse a click with "Another run is under way on this screen": every model run and every change to a project's files joins the Activity queue, the clicked card says it was added and links to Activity, and reading a list or a backup runs at once beside it. On the web dashboard, applying a level action and removing unused keys are jobs on Activity too, and so is every change an agent makes or that is approved from an agent's proposal.

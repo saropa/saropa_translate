@@ -54,3 +54,9 @@ Review of Check > Problems "Fix All" and the English file choice found that Stop
 ### Tests
 
 The extension test files for Problems, the overview, the run service, undo, steps, translate, languages, style and markers; the Python test files that write through the catalog path, and `test_projconf*`; `tsc -p .`; `scripts/build.py check`. No model ran.
+
+## Follow-up hardening
+
+- Whole-file repairs (merge conflicts, duplicate keys, plural forms) run under the per-project write lock; a busy lock is that repair's own refusal.
+- Use This File judges a listed English file without translations by the keys it shares with the picked file (more than half of the smaller set), not by its name. A detected set with translations is still replaced, named and undoable.
+- Tests: busy lock for the three repairs; removal chain Undo byte for byte on ARB; Resume through the helper's queue; unrelated and matching `en.json`.

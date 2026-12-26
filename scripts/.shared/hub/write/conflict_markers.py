@@ -37,7 +37,7 @@ from . import file_undo
 from .approval import is_read_only
 from .atomic import atomic_write_bytes
 from .backup import BackupError
-from .commit import ProjectRef
+from .commit import ProjectRef, RefusedWrite, one_writer
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Prefix of the backup run's id, so a person can tell this run apart in the backup folder.
@@ -555,6 +555,18 @@ def preview(project: ProjectRef, file: str) -> Result:
 
 
 def apply(project: ProjectRef, file: str, backup_root: Path) -> Result:
+    """``_apply`` under the project's write lock: the whole file is rewritten, so no other writer may be in it.
+
+    A lock that stays busy is this fix's own refusal (ConflictFixError), which every caller already shows.
+    """
+    try:
+        with one_writer(project.root):
+            return _apply_locked(project, file, backup_root)
+    except RefusedWrite as exc:
+        raise ConflictFixError(str(exc)) from exc
+
+
+def _apply_locked(project: ProjectRef, file: str, backup_root: Path) -> Result:
     """Resolve the conflicts of *file*: backup first, one atomic write, then the record Undo needs.
 
     ConflictFixError (nothing written) for a file this fix does not take or a result that would be invalid;

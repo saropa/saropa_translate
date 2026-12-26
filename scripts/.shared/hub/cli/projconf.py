@@ -1009,11 +1009,31 @@ def _derive_set(folder: Path, value: str) -> detect.Detected:
     return item
 
 
+def _text_keys(path: Path) -> set[tuple[str, ...]]:
+    """The keys of the texts in the JSON or ARB file at *path*; empty when it is not one that can be read."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        # Unreadable, or not JSON (a code file): no claim that it holds the same texts.
+        return set()
+
+    def walk(node: object, at: tuple[str, ...]):
+        """Each leaf's path; ARB ``@`` entries describe a text and are not one."""
+        if not isinstance(node, dict):
+            yield at
+            return
+        for key, child in node.items():
+            if not key.startswith("@"):
+                yield from walk(child, (*at, key))
+
+    return set(walk(data, ())) if isinstance(data, dict) else set()
+
+
 def _set_source(data: dict, value: str, folder: Path) -> None:
     """Make *value* the English file: it replaces the other English sets, and every other entry stays.
 
-    Replaced are the entries that are rivals of the picked file: any other English catalog (an ``en.json``,
-    ``bundle.l10n.json`` or ``*_en.arb``, or a detected set), and an entry whose English file is gone. A
+    Replaced are the entries that are rivals of the picked file: any other set detected on disk, a catalog holding
+    mostly the same texts, and an entry whose English file is gone. The file's name alone decides nothing. A
     companion (the manifest, ``package.nls.json``) is never a rival. Fix: the list was cut to the picked file
     alone, so Use This File silently dropped the manifest and its texts stopped being checked.
     """
@@ -1029,9 +1049,12 @@ def _set_source(data: dict, value: str, folder: Path) -> None:
     def rival(resource: Mapping, source: str) -> bool:
         if not replaces or resource.get("adapter") in detect.WIDENED_ADAPTERS:
             return False
-        # An English file alone (no translations) is not detected, so it is also told by its name.
-        name = PurePosixPath(source).name
-        return source in detected or name in ("en.json", "bundle.l10n.json") or name.endswith("_en.arb")
+        # An English file alone (no translations) is not detected, so it is told by what it holds: another version
+        # of the same English file shares most of its texts' keys. An unrelated file of the same name stays.
+        if source in detected:
+            return True
+        held, chosen = _text_keys(folder / source), _text_keys(folder / item.source)
+        return bool(held and chosen) and 2 * len(held & chosen) > min(len(held), len(chosen))
 
     def stays(resource: Mapping) -> bool:
         source = resource.get("source") or _catalogs_glob(resource)

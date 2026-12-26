@@ -352,7 +352,8 @@ class ChangeTests(_Case):
         _write(self.project / "package.json", {"name": "x", "engines": {"vscode": "^1.0.0"}})
         _write(self.project / "package.nls.json", {"t": "T"})
         _write(self.project / "package.nls.de.json", {"t": "T"})
-        _write(self.project / "assets" / "en.json", {"a": "A"})
+        # The same texts as app_en.arb: two versions of one English file.
+        _write(self.project / "assets" / "en.json", {"hello": "Hello"})
         # The manifest is listed first, as Add to Settings leaves it; then the English file is switched twice.
         self.assertEqual(self.change("add-resource", "package.nls.json")[0], 0)
         for picked in ("assets/en.json", "lib/l10n/app_en.arb"):
@@ -361,6 +362,17 @@ class ChangeTests(_Case):
                 held = json.loads(self.copy_file().read_text(encoding="utf-8"))
                 self.assertEqual(sorted(r["source"] for r in held["resources"]), sorted([picked, "package.nls.json"]))
                 self.assertEqual(len({r["name"] for r in held["resources"]}), 2)
+
+    def test_set_source_judges_a_lone_english_file_by_its_texts(self):
+        """A listed en.json with no translations is replaced only when it holds the same texts, not for its name."""
+        _write(self.project / "assets" / "en.json", {"a": "A", "b": "B"})
+        for keys, kept in (({"x": "X"}, True), ({"a": "A", "b": "B"}, False)):
+            with self.subTest(kept=kept):
+                _write(self.project / "other" / "en.json", keys)
+                self.assertEqual(self.change("set-source", "other/en.json")[0], 0)
+                self.assertEqual(self.change("set-source", "assets/en.json")[0], 0)
+                held = json.loads(self.copy_file().read_text(encoding="utf-8"))
+                self.assertEqual("other/en.json" in [r["source"] for r in held["resources"]], kept)
 
     def test_set_source_names_what_it_removed_and_can_be_undone(self):
         """A second English set never leaves the list silently: it is named, and the change has a backup run."""

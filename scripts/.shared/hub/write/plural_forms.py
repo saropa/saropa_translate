@@ -62,7 +62,7 @@ from .approval import is_read_only
 from .atomic import atomic_write_bytes
 from . import file_undo
 from .backup import BackupError
-from .commit import ProjectRef
+from .commit import ProjectRef, RefusedWrite, one_writer
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Only ARB catalogs are compiled by gen-l10n, so only they have the overlap.
@@ -744,6 +744,19 @@ class Result:
 
 
 def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None,
+          log: Callable[[str], None] | None = None) -> Result:
+    """``_apply_locked`` under the project's write lock: whole files are rewritten, so no other writer may be in them.
+
+    A lock that stays busy writes nothing and is reported as a failed line, which the screen already shows.
+    """
+    try:
+        with one_writer(project.root):
+            return _apply_locked(project, backup_root, progress, log)
+    except RefusedWrite as exc:
+        return Result((), ((project.name, str(exc)),), None)
+
+
+def _apply_locked(project: ProjectRef, backup_root: Path, progress: Progress | None = None,
           log: Callable[[str], None] | None = None) -> Result:
     """Remove the extra forms from every language file, each backed up first and written in one step.
 

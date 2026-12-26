@@ -339,6 +339,28 @@ describe("translation run pause and resume", () => {
     assert.deepEqual(heard.slice(before).map((x) => x.phase).filter((x, i, all) => all.indexOf(x) === i), ["running", "done"]);
   });
 
+  it("a Resume that joins the helper's line still tells the card that follows the run", async () => {
+    const { s, spawn } = service();
+    const heard: RunState[] = [];
+    const outcome = s.start({ tab: "translate", label: "Translating Urdu", script: "translate", args: RUN_ARGS, log: "always",
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", onState: (state) => heard.push({ ...state }) });
+    assert.ok(s.pause(s.state("run")!.id));
+    spawn.last.child.err(PAUSED_CAUSE).close(1);
+    await outcome;
+    // The line appears only now, so the first part ran here and the Resume goes through the queue.
+    (s as unknown as { deps: RunServiceDeps }).deps.queue = {
+      submit: () => Promise.resolve({ jobId: "j1" }),
+      follow: () => Promise.resolve({ state: "done", result: { code: 0, parts: ["backup-2"] } }),
+      stop: () => undefined,
+    };
+    const before = heard.length, spawned = spawn.calls.length;
+    await s.resume(s.pausedState("run")!.id);
+    assert.equal(spawn.calls.length, spawned, "the helper runs the resumed part");
+    const last = heard.slice(before).pop()!;
+    assert.equal(last.phase, "done");
+    assert.ok(last.parts!.includes("backup-2"), "the card gets the resumed part's backup run for Undo");
+  });
+
   it("Stop on a paused redo removes the file it kept for Resume", async () => {
     const { s, spawn, dir } = service();
     const select = path.join(dir, "select.json");

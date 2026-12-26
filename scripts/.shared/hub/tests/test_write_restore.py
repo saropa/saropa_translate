@@ -27,7 +27,8 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.memory.protected import ProtectedStore  # noqa: E402
 from hub.repair import engine as repair_engine  # noqa: E402
-from hub.write import commit, file_undo, restore  # noqa: E402
+from hub.adapters.base import ResourceRef  # noqa: E402
+from hub.write import commit, conflict_markers, duplicate_keys, file_undo, plural_forms, restore  # noqa: E402
 from hub.write.commit import commit_value, end_run  # noqa: E402
 
 
@@ -141,6 +142,67 @@ class OneWriterTests(_Base):
         self.apply(self.plan())
         end_run("undo1")
         outcome = file_undo.undo(self.project.backup_root, self.project.name, self.project.root, "rm", apply=True)
+        self.assertIsNone(outcome.refused)
+        self.assertEqual(path.read_bytes(), start)
+
+
+    def test_whole_file_repairs_wait_their_turn_too(self):
+        """Conflicts, duplicates and plurals rewrite whole files: each is refused while another writer holds on."""
+        holding, done = threading.Event(), threading.Event()
+
+        def hold():
+            """Another writer that does not let go."""
+            with commit.one_writer(self.project.root):
+                holding.set()
+                done.wait(5)
+
+        other = threading.Thread(target=hold)
+        other.start()
+        self.assertTrue(holding.wait(5))
+        rel, backups = wp.ref("de").path, self.project.backup_root
+        try:
+            with mock.patch.object(commit, "WRITE_WAIT", 0.1):
+                with self.assertRaises(conflict_markers.ConflictFixError):
+                    conflict_markers.apply(self.project, rel, backups)
+                with self.assertRaises(duplicate_keys.DuplicateFixError):
+                    duplicate_keys.apply(self.project, rel, backups)
+                result = plural_forms.apply(self.project, backups)
+        finally:
+            done.set()
+            other.join(10)
+        self.assertEqual((result.written, len(result.failed)), ((), 1))
+        self.assertEqual(self.values(), {"b": "Speichern"})
+
+    def test_arb_removal_chain_undoes_byte_for_byte(self):
+        """The same chain on ARB files, which carry "@" descriptions and CRLF line ends."""
+        root = self.tmp / "arb"
+        (root / "lib" / "l10n").mkdir(parents=True)
+        english = {"@@locale": "en", "a": "Open {name}", "@a": {"placeholders": {"name": {}}}, "b": "Save",
+                   "@b": {"description": "Button"}}
+        german = {"@@locale": "de", "b": "Speichern", "@b": {"description": "Button"}}
+        for tag, data in (("en", english), ("de", german)):
+            (root / "lib" / "l10n" / f"app_{tag}.arb").write_bytes(wp.dump(data, crlf=True))
+        state = root / ".saropa" / "translate"
+        state.mkdir(parents=True)
+        (state / "config.json").write_text(json.dumps({
+            "schema": "project-config.v1", "name": "arb", "locales": ["de"], "resources": [{
+                "name": "app", "adapter": "arb", "source": "lib/l10n/app_en.arb",
+                "pattern": "lib/l10n/app_{file_tag}.arb"}]}), encoding="utf-8")
+        project = commit.ProjectRef.load(root, "arb", backup_root=self.tmp / "arb-backups")
+        ref = ResourceRef("arb", "lib/l10n/app_de.arb", "de", "de", False)
+        path = root / ref.path
+        start = path.read_bytes()
+        commit_value(project, ref, "b", "de", None, wp.owner(), run_id="rm", reason="unused")
+        end_run("rm")
+        removed = restore.load_run(project.backup_root, project.name, "rm")
+        file_undo.finish(file_undo.FileRun(removed, root, tuple(sorted(removed.saved))))
+        self.assertNotEqual(path.read_bytes(), start)
+        commit_value(project, ref, "a", "de", "{name} öffnen", wp.engine(), run_id="r1")
+        end_run("r1")
+        run = restore.load_run(project.backup_root, project.name, "r1")
+        restore.apply(project, restore.plan(project, run), source_run="r1", run_id="undo1", reason="undo")
+        end_run("undo1")
+        outcome = file_undo.undo(project.backup_root, project.name, root, "rm", apply=True)
         self.assertIsNone(outcome.refused)
         self.assertEqual(path.read_bytes(), start)
 
