@@ -17,17 +17,22 @@
  *   - a save refused: the tool's reason in the row, with Try Again (the same click again);
  *   - a window that did not open: said in the row, with Try Again;
  *   - idle runs on but unable to start: one line with Open Background Helper, where the idle card names the cause;
- *   - a project whose idle job cannot be made (changes not allowed, unreadable): Open (another project) or
- *     Open Languages (this window's), where it is fixed.
+ *   - changes not allowed: Allow Changes in the row (one click, with Undo on the line it leaves);
+ *   - a project whose files cannot be read: the reason, Open File when one is at fault, Check Again, and Open
+ *     (another project) or Open Languages (this window's).
+ * A protected (read-only) project is neutral information: nothing can allow changes to it.
  * Off, idle runs being off, and a row's "Running" badge (a helper job of that project is at work) are neutral:
  * nothing is wrong, so none has a fix.
  *
  * No vscode import: the host hands in openProject (extension.ts) and the tests a fake.
  */
+import * as path from "path";
+
 import { reportError } from "../../errorReport";
 import { CauseCard, causeCard, thrownReason } from "../../causes";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { projectKey } from "../runService";
+import { ApprovalSwitch, approvalKey, changeApproval, oneClickExtras } from "../approval";
 import { ControlSpec, TabContext, TabController } from "../tab";
 
 /** One row of the list. */
@@ -47,7 +52,7 @@ export interface ProjectRow {
    * The project's idle state from the helper's last answer, while idle runs are on; null otherwise.
    * waiting: an idle job waits; nothing: nothing to translate; blocked_*: no job could be made (fix: Open).
    */
-  idle: "waiting" | "nothing" | "blocked_changes" | "blocked_unreadable" | null;
+  idle: "waiting" | "nothing" | "blocked_changes" | "blocked_unreadable" | "read_only" | null;
   /**
    * True while a helper job of this project is running (jobs.v2 `project` equals the registry name, the same
    * match Activity shows). Neutral info: nothing is wrong, so it carries no fix.
@@ -55,12 +60,21 @@ export interface ProjectRow {
   running: boolean;
   /** The running job's current item (the text Activity shows beside its row), or null when it has none. */
   runningItem: string | null;
+  /** The one-click Allow Changes button, only while idle is "blocked_changes". */
+  allow?: ApprovalSwitch;
+  /** Why the read failed, only while idle is "blocked_unreadable" (the file is a token for Open File). */
+  problem?: { noSettings: boolean; reason: string; file: { name: string; ref: string } | null };
+}
+
+/** What a row's one-click Allow Changes carries back. */
+interface Pending {
+  name: string;
 }
 
 /** The result line of the last click on a row (codes the screen turns into words; `text` is the tool's reason). */
 export interface ProjectsNote {
   name: string;
-  code: "refused" | "open_failed" | "stale";
+  code: "refused" | "open_failed" | "stale" | "allowed" | "disallowed" | "allow_failed";
   text?: string;
   logRef?: string | null;
   /** The op to repeat on Try Again, so the fix is the same click. */
@@ -85,7 +99,7 @@ export interface ProjectsView {
   retrying: boolean;
   rows: ProjectRow[];
   /** The row being saved and how: its switch or arrows wait, nothing else on it can start. */
-  busy: { name: string; what: "include" | "move" | "open" } | null;
+  busy: { name: string; what: "include" | "move" | "open" | "allow" | "check" } | null;
   note: ProjectsNote | null;
   /** "Translate when the PC is idle" (A20): true, false, or null when this host cannot say. */
   idleOn: boolean | null;
@@ -108,6 +122,8 @@ const NOTE = "projects.note";
 const SAVED = "projects.saved";
 /** The settings result in place at a Try Again click; while it is still the newest, the retry is under way. */
 const RETRY = "projects.retry";
+/** Allow Changes (and Undo) results the settings check has not read back yet, by project name. */
+const ALLOWED = "projects.allowed";
 /** The VS Code setting of idle runs (catalog row A20), without the "saropaTranslate." prefix. */
 const IDLE_SETTING = "run.backgroundWhenIdle";
 
@@ -161,8 +177,26 @@ function idleBlockedNow(ctx: TabContext): boolean {
   return !!view && view.on && view.phase === "blocked" && view.why !== "no_projects";
 }
 
+/** A click's own approval result, until a newer settings check replaces the list it was made against. */
+interface Allowed {
+  allowed: boolean;
+  basis: unknown;
+}
+
+/** Whether changes to the project are allowed, as the newest click or list says. */
+function allowedOf(ctx: TabContext, project: ListedProject): boolean | undefined {
+  const mine = (ctx.memory[ALLOWED] as Record<string, Allowed> | undefined)?.[project.name];
+  // The list read before the click is stale; a newer one is the authority.
+  return mine && mine.basis === ctx.check<SettingsData>("settings") ? mine.allowed : project.migration_approved;
+}
+
 /** The idle state of one project from the helper's last answer (services/idleRuns.ts), while idle runs are on. */
-function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] {
+function idleOf(ctx: TabContext, project: ListedProject, on: boolean): ProjectRow["idle"] {
+  const name = project.name;
+  // A protected project is never written whatever the switches say, so its row always says why.
+  if (project.protected === true) {
+    return "read_only";
+  }
   const view = ctx.idleRuns?.view();
   // Only a helper that answered says anything about a project. Fix: with the helper down, not started or
   // refusing, the skip list is empty, so every project read "Waiting for idle time." although nothing waited.
@@ -180,8 +214,11 @@ function idleOf(ctx: TabContext, name: string, on: boolean): ProjectRow["idle"] 
       return "waiting";
     case "nothing_missing":
       return "nothing";
+    case "read_only":
+      return "read_only";
     case "changes_not_allowed":
-      return "blocked_changes";
+      // Fix: just after Allow Changes the helper's answer is still the old one; no warning, no button, until it asks again.
+      return allowedOf(ctx, project) === true ? null : "blocked_changes";
     case "unreadable":
       return "blocked_unreadable";
     default:
@@ -233,11 +270,24 @@ function state(ctx: TabContext): ProjectsView {
   const rows = list.projects.map((p, i): ProjectRow => {
     const on = activeOf(ctx, p);
     const job = runningJobOf(ctx, p.name);
-    return { name: p.name, folder: p.path, rank: typeof p.rank === "number" ? p.rank : i + 1, on,
-      here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle: idleOf(ctx, p.name, on),
+    const idle = idleOf(ctx, p, on);
+    const row: ProjectRow = { name: p.name, folder: p.path, rank: typeof p.rank === "number" ? p.rank : i + 1, on,
+      here: here !== null && projectKey(p.path) === here, canUp: i > 0, canDown: i < n - 1, idle,
       running: !!job, runningItem: job?.item ?? null };
+    // The one-click Allow Changes of a blocked row; a host without one-click tokens draws no button.
+    if (idle === "blocked_changes" && ctx.oneClick) {
+      const key = approvalKey(p.name);
+      row.allow = { allowed: false, token: ctx.oneClick(key, { name: p.name } satisfies Pending), ...oneClickExtras(ctx, key) };
+    }
+    const skip = idle === "blocked_unreadable" ? ctx.idleRuns?.view().skipped.find((s) => s.project === p.name) : undefined;
+    // The screen gets a token for the file, never its path as something to run.
+    if (skip) {
+      row.problem = { noSettings: skip.cause === "no_settings", reason: skip.reason ?? "",
+        file: skip.file ? { name: path.basename(skip.file), ref: ctx.ref(skip.file) } : null };
+    }
+    return row;
   });
-  // W11: developer functions only. Read only: this window never approves another project (UI plan 4.3b P9).
+  // W11: developer functions only, and read only: approval here is the blocked row's own Allow Changes.
   const developerProjects = ctx.dev ? list.projects.map((p) => ({ name: p.name, path: p.path, approved: p.migration_approved === true,
     protected: p.protected === true })) : null;
   return { ...base, status: "ok", checkedAt: list.at, error: list.error, lastGood: !list.ok, retrying, rows, developerProjects };
@@ -296,6 +346,64 @@ async function save(ctx: TabContext, name: string, what: "include" | "move", arg
   }
 }
 
+/** Ask the helper to check every project again; a failure is logged, and the row keeps its warning. */
+async function askAgain(ctx: TabContext): Promise<void> {
+  try {
+    await ctx.idleRuns?.retry();
+  } catch (err) {
+    ctx.log?.(`idle runs retry threw: ${String((err as Error)?.message || err)}`);
+    // Also in the error log: the click is already done, so this is the only place the failure can be seen.
+    reportError("projects idle runs retry", err, { quiet: true, severity: "warning",
+      what: ctx.t("The background helper could not be asked for new translation jobs right away.") });
+  }
+}
+
+/** Allow (or, as its Undo, disallow) changes to one listed project; the row says the outcome. */
+async function setAllowed(ctx: TabContext, project: ListedProject, allow: boolean): Promise<void> {
+  // One change at a time, as for the other registry changes; a protected project is never offered this.
+  if (ctx.memory[BUSY] || project.protected === true) {
+    ctx.refresh();
+    return;
+  }
+  ctx.memory[BUSY] = { name: project.name, what: "allow" };
+  ctx.memory[NOTE] = null;
+  ctx.refresh();
+  try {
+    const result = await changeApproval(ctx, project.name, allow);
+    if (result.ok) {
+      ctx.memory[ALLOWED] = { ...(ctx.memory[ALLOWED] as Record<string, Allowed> | undefined),
+        [project.name]: { allowed: allow, basis: ctx.check<SettingsData>("settings") } };
+    }
+    ctx.memory[NOTE] = result.ok
+      // Undo is offered only on the line that allowed: taking the Undo leaves the warning and its button.
+      ? { name: project.name, code: allow ? "allowed" : "disallowed" } satisfies ProjectsNote
+      : { name: project.name, code: "allow_failed", text: result.line, logRef: result.log ? ctx.ref(result.log) : null } satisfies ProjectsNote;
+  } catch (err) {
+    ctx.log?.(`projects approval threw: ${String((err as Error)?.message || err)}`);
+    ctx.memory[NOTE] = { name: project.name, code: "allow_failed", text: thrownReason(ctx.t, err), logRef: null } satisfies ProjectsNote;
+  } finally {
+    ctx.memory[BUSY] = null;
+    ctx.requestCheck("settings", "approval changed");
+    ctx.refresh();
+  }
+  // The row's idle line comes from the helper's answer, so it is asked again now, not in 30 minutes.
+  void askAgain(ctx);
+}
+
+/** The click on a row's Allow Changes (a one-click token, so it counts as the owner's own yes). */
+async function confirm(_id: string, ctx: TabContext): Promise<void> {
+  const pending = ctx.confirmData() as Pending | null;
+  const project = pending ? projectNamed(ctx, pending.name) : null;
+  // The list changed since the button was drawn: nothing runs, and the list says so.
+  if (!project) {
+    ctx.memory[NOTE] = { name: pending?.name ?? "", code: "stale" } satisfies ProjectsNote;
+    ctx.requestCheck("settings", "projects stale name");
+    ctx.refresh();
+    return;
+  }
+  await setAllowed(ctx, project, true);
+}
+
 /** One click from the screen. Every op ends with a visible change (a waiting row, then the new list or a line). */
 async function handle(op: string, args: unknown, ctx: TabContext): Promise<void> {
   const a = (args && typeof args === "object" ? args : {}) as Record<string, unknown>;
@@ -316,6 +424,24 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     return;
   }
   switch (op) {
+    case "disallow": {
+      // Undo of Allow Changes: taking the permission back is the safe direction, so it needs no token.
+      await setAllowed(ctx, project, false);
+      return;
+    }
+    case "check_again": {
+      if (ctx.memory[BUSY]) {
+        ctx.refresh();
+        return;
+      }
+      ctx.memory[BUSY] = { name: project.name, what: "check" };
+      ctx.memory[NOTE] = null;
+      ctx.refresh();
+      await askAgain(ctx);
+      ctx.memory[BUSY] = null;
+      ctx.refresh();
+      return;
+    }
     case "include": {
       // Only a real boolean from the switch; the value already in use saves nothing.
       if (typeof a.on !== "boolean" || a.on === activeOf(ctx, project)) {
@@ -382,6 +508,7 @@ export const controller: TabController = {
   // COUNTED_TABS, unit in its tooltip). Null while the list is unread or failed, so a failed read shows no 0.
   count: (ctx) => listOf(ctx).projects?.length || null,
   handle,
+  confirm,
   /** Every click's result line is drawn in the row that owns it, so no anchor is needed for a run bar. */
   anchor: () => null,
 };

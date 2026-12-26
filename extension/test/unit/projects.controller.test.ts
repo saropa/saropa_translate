@@ -191,3 +191,43 @@ describe("projects tab", () => {
     assert.equal(harness({ list: null }).state().status, "loading");
   });
 });
+
+describe("projects tab: warnings and their fixes", () => {
+  /** A helper answer with *skipped* as its reasons. */
+  const answered = (skipped: Record<string, string>[]) => ({ on: true, phase: "ready", skipped }) as unknown as IdleRunsView;
+
+  it("offers Allow Changes on a blocked row, allows with one click and undoes it", async () => {
+    const h = harness({ idleSetting: true, idle: answered([{ project: "c", why: "changes_not_allowed" }]) });
+    (h.ctx as { oneClick?: unknown }).oneClick = (key: string) => "t:" + key;
+    assert.equal(h.state().rows[2].allow?.token, "t:approval:c");
+    Object.assign(h.ctx, { clicked: true, confirmData: () => ({ name: "c" }) });
+    await controller.confirm!("t:approval:c", h.ctx);
+    assert.deepEqual(h.runs, [["projects", "approve", "c", "--yes"]]);
+    // The helper's old answer no longer draws the warning; the row says it worked and offers Undo.
+    assert.equal(h.state().rows[2].idle, null);
+    assert.equal(h.state().note?.code, "allowed");
+    await h.op("disallow", { name: "c" });
+    assert.deepEqual(h.runs[1], ["projects", "revoke", "c"]);
+    assert.equal(h.state().rows[2].idle, "blocked_changes");
+  });
+
+  it("says a protected project is read-only and offers no button, idle runs on or off", () => {
+    const list = settings([{ name: "saropa_lints", path: "D:\\src\\saropa_lints", active: true, migration_approved: false,
+      protected: true, rank: 1 }]);
+    for (const idleSetting of [true, false]) {
+      const row = harness({ list, idleSetting }).state().rows[0];
+      assert.equal(row.idle, "read_only");
+      assert.equal(row.allow, undefined);
+    }
+  });
+
+  it("carries the reason and a file token of a failed read", () => {
+    const h = harness({ idleSetting: true,
+      idle: answered([{ project: "b", why: "unreadable", cause: "error", reason: "bad key", file: "D:\\src\\b\\x.json" }]) });
+    const problem = h.state().rows[0].problem;
+    assert.equal(problem?.reason, "bad key");
+    assert.equal(problem?.noSettings, false);
+    assert.equal(problem?.file?.ref, "ref:D:\\src\\b\\x.json");
+  });
+});
+

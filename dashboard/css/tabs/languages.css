@@ -110,3 +110,9 @@
 .brand-layer { display: flex; flex-direction: column; gap: var(--space-1); }
 .brand-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .brand-failed, .brand-line { flex-wrap: wrap; align-items: center; }
+
+/* The English files and the Flutter rows are separate subsections: a hairline parts them (no nested box). */
+.lang-section > .ov-source, .lang-section > .lang-places {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding-top: var(--space-3); border-top: 1px solid var(--screen-border);
+}

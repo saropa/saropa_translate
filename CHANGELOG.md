@@ -45,6 +45,9 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Review on a read-only project also hides the actions that could only be refused, and its More tools header carries no warning; a protection check that could not run no longer calls a project read-only, and viewing every project keeps the next step for writable ones.
 - A failed Save to Project now shows its reason in the save bar while changes are still unsaved.
 - A Dart package with no Flutter text (no l10n.yaml, no ARB files) no longer shows a failed Flutter text list card; an English file that is really missing is named, with a Choose English File button, and the folder or file chosen by hand is now what the check reads.
+- Setup > Languages: when the project settings already name the VS Code extension's English file, it is shown as plain information (other files behind Switch to another file), with a warning only when nothing names one; the Flutter rows are drawn only for projects with Flutter text and no longer say Not found.
+- This PC > Projects: a project whose settings were not yet saved into its own folder is no longer reported as unreadable by background runs; a read that does fail now says why, opens the file at fault and has Check Again.
+- This PC > Projects: a project with changes not allowed has an Allow Changes button in its row, with Undo, and a protected project is shown as read-only information instead of a warning asking to allow changes that can never be allowed.
 - Setup > Languages: the Save to Project bar no longer reads as part of Add New Languages, and Fixes Needed no longer says to click the refresh icon.
 - Setup > Languages: the card inside Fixes Needed lines up with the rest of its section.
 

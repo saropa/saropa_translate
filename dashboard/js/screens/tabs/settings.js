@@ -1099,7 +1099,7 @@
     if (h.skipped.length) {
       parts.push(el("ul", { class: "set-list" }, h.skipped.map(function (s) {
         // The helper's reason codes are known words; an unknown one from a newer helper shows the code itself.
-        const known = ["not_included", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
+        const known = ["not_included", "read_only", "changes_not_allowed", "unreadable"].indexOf(s.why) >= 0;
         return el("li", { text: s.project + ": " + (known ? t("settings.idle.skip." + s.why, { ref: kit.enc(s.project) }) : s.why) });
       })));
     }

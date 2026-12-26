@@ -189,11 +189,19 @@ class HubBackend:
         from hub.settings import registry  # noqa: PLC0415
         return registry.load(self.root)
 
+    def _project_config(self, entry):
+        """The project's settings: its own file, else the copy kept in the tool's folder.
+
+        Fix: without the fallback, a project not yet saved into its own folder failed to read in the helper only.
+        """
+        from hub import project_config  # noqa: PLC0415
+        from hub.settings import paths  # noqa: PLC0415
+        return project_config.load(entry.path, entry.name, fallback=paths.hub_config_file(self.root, entry.name))
+
     def _rows(self, entry):
         """C12 rows of one registered project."""
-        from hub import project_config  # noqa: PLC0415
         from hub.audit import levels as lvl  # noqa: PLC0415
-        config = project_config.load(entry.path, entry.name)
+        config = self._project_config(entry)
         # The helper's hub folder, where a read-only project's accepted findings are kept. An unreadable language file
         # is left out (owner rule: a language without issues is never blocked), so the page and level actions still
         # cover the project's other languages; the Translate home names the skipped one with its fix.
@@ -301,13 +309,12 @@ class HubBackend:
         agent confirmation, the agent's provenance and its own history label.
         """
         from hub import keyscan as ks  # noqa: PLC0415
-        from hub import project_config  # noqa: PLC0415
         from hub.l10n import t  # noqa: PLC0415
         from hub.settings import registry  # noqa: PLC0415
         entry = registry.find(self._projects(), action["project"])
         if entry is None:
             raise ActionError(api.ERR_NOT_FOUND, [f"no registered project {action['project']}"])
-        config = project_config.load(entry.path, entry.name)
+        config = self._project_config(entry)
         # What clears a clash, said under its sentence: the page has no button that edits the settings file.
         try:
             result = ks.scan_config(entry.path, config)
@@ -579,14 +586,14 @@ class HubBackend:
                 # The job ended since the snapshot was read: nothing left to place.
                 continue
         decided = idle_jobs.plan(projects, self._idle_rows, idle_jobs.open_projects(entries),
-                                 owner, self.clock.now())
+                                 owner, self.clock.now(), hub_root=self.root)
         queued = [{"project": job["scope"]["project"], "locales": job["scope"]["locales"],
                    "job_id": self.queue.add(job).job_id} for job in decided.jobs]
         return {"queued": queued, "skipped": decided.skipped}
 
     def _idle_rows(self, entry) -> list:
         """One project's level rows for an idle job (replaceable in tests, like ``_rows``)."""
-        return idle_jobs.project_rows(entry)
+        return idle_jobs.project_rows(entry, self.root)
 
 
 def _page_filters(filters: object) -> dict:
