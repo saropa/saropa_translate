@@ -296,6 +296,8 @@ class ConditionalCancel(unittest.TestCase):
         daemon.parts = service.RunParts(translate=None, commit=None, items=items,
                                         end=lambda job_id: seen.append(daemon.status()))
         daemon._run(daemon.queue.get(job_id))
+        # Fail with a clear message if no status snapshot was captured before asserting job_id.
+        self.assertTrue(seen, "expected at least one status block with current job")
         self.assertEqual(seen[0]["daemon"]["current"]["job_id"], job_id)
         self.assertEqual(st.check_status(seen[0]), [])
 

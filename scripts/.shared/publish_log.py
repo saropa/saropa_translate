@@ -482,8 +482,9 @@ class BuildView:
         if text.strip():
             cleaned = self.log.redact(clean(text))
             self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
-            # Skip unittest summary/divider noise from other parallel workers so recent context stays relevant.
-            if not re.match(r"^(?:Ran \d+ tests? in |OK$|\-+$)", cleaned.strip()):
+            # Skip unittest summary/divider and suite-pass lines from other workers so context stays focused.
+            stripped = cleaned.strip()
+            if not re.match(r"^(?:Ran \d+ tests? in |OK$|\-+|\[test\] .+: PASS\b)", stripped):
                 recent = list(getattr(self.tally, "_recent_raw", ()))
                 self.tally._recent_raw = [*recent, cleaned][-TAIL_SHOWN:]
 
