@@ -482,11 +482,14 @@ class BuildView:
         if text.strip():
             cleaned = self.log.redact(clean(text))
             self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
-            # Skip unittest summary/divider and suite-pass lines from other workers so context stays focused.
+            # Store recent raw lines per active suite so parallel workers do not overwrite each other's failure context.
             stripped = cleaned.strip()
             if not re.match(r"^(?:Ran \d+ tests? in |OK$|\-+|\[test\] .+: PASS\b)", stripped):
-                recent = list(getattr(self.tally, "_recent_raw", ()))
-                self.tally._recent_raw = [*recent, cleaned][-TAIL_SHOWN:]
+                suite_key = str(getattr(self.tally, "current", "") or "_default")
+                by_suite = self.tally.__dict__.setdefault("_recent_raw_by_suite", {})
+                suite_lines = [*by_suite.get(suite_key, ()), cleaned][-TAIL_SHOWN:]
+                by_suite[suite_key] = suite_lines
+                self.tally._recent_raw = suite_lines
 
     def _event(self, payload: str) -> None:
         """Apply one event to the tally and redraw."""

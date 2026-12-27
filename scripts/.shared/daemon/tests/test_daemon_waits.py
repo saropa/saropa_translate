@@ -298,6 +298,8 @@ class ConditionalCancel(unittest.TestCase):
         daemon._run(daemon.queue.get(job_id))
         # Fail with a clear message if no status snapshot was captured before asserting job_id.
         self.assertTrue(seen, "expected at least one status block with current job")
+        # Ensure a status snapshot was captured before reading seen[0] so missing callbacks fail clearly.
+        self.assertGreater(len(seen), 0, "expected at least one status block naming the active job")
         self.assertEqual(seen[0]["daemon"]["current"]["job_id"], job_id)
         self.assertEqual(st.check_status(seen[0]), [])
 
