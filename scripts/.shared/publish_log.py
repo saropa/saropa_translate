@@ -482,8 +482,10 @@ class BuildView:
         if text.strip():
             cleaned = self.log.redact(clean(text))
             self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
-            # Keep the last few raw output lines so failure_details has fallback context.
-            self.tally._recent_raw = [*self.tally._recent_raw, cleaned][-TAIL_SHOWN:]
+            # Skip unittest summary/divider noise from other parallel workers so recent context stays relevant.
+            if not re.match(r"^(?:Ran \d+ tests? in |OK$|\-+$)", cleaned.strip()):
+                recent = list(getattr(self.tally, "_recent_raw", ()))
+                self.tally._recent_raw = [*recent, cleaned][-TAIL_SHOWN:]
 
     def _event(self, payload: str) -> None:
         """Apply one event to the tally and redraw."""
@@ -516,6 +518,10 @@ class BuildView:
                 detail = str(event.get("detail") or "").strip() or " / ".join(recent_raw[-4:])
                 if detail:
                     failure_details.append(f"{label} -> {detail}")
+                # Record full failure context directly into the log file for immediate inspection.
+                self.log.line(f"[failure-context] {label}")
+                for ctx_line in recent_raw[-6:]:
+                    self.log.line(f"  | {ctx_line}")
                 recent_raw.clear()
             elif outcome == "skip":
                 tally.skipped += 1
