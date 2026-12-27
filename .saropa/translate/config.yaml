@@ -1018,6 +1018,26 @@
       }
     },
     {
+      "name": "dashboard_status",
+      "adapter": "web_json",
+      "source": "dashboard/strings/status.en.json",
+      "pattern": "dashboard/strings/status.{file_tag}.json",
+      "key_scan": {
+        "sources": [
+          "dashboard/js/**/*.js"
+        ],
+        "functions": [
+          "t",
+          "ctx.t",
+          "kit.t"
+        ],
+        "plural_functions": [
+          "tp",
+          "kit.tp"
+        ]
+      }
+    },
+    {
       "name": "dashboard_kit",
       "adapter": "web_json",
       "source": "dashboard/strings/kit.en.json",

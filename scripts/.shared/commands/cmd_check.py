@@ -128,6 +128,14 @@ def main() -> int:
     hits = scan_directory(REPO)
     print_spelling_report(hits, REPO)
     if hits:
+        # Group hits by top directory (or extension/<subdir>) so worktree/scratch folders stand out.
+        by_root: dict[str, int] = {}
+        for hit in hits:
+            rel = Path(str(getattr(hit, "path", hit))).as_posix().lstrip("./")
+            parts = rel.split("/")
+            bucket = "/".join(parts[:2]) if len(parts) >= 2 and parts[0] == "extension" else parts[0]
+            by_root[bucket] = by_root.get(bucket, 0) + 1
+        print("US spelling hits by path group: " + ", ".join(f"{k}={v}" for k, v in sorted(by_root.items())))
         failed.append(names[1])
     _verdict(names[1], bool(hits))
 

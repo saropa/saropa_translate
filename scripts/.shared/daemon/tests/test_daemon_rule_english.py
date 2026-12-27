@@ -137,6 +137,23 @@ class RuleEnglishTests(unittest.TestCase):
                 self.assertLogs("daemon.rule_english", "ERROR"):
             self.fail_until_given_up(apply_plan=mock.Mock(side_effect=ValueError("boom")))
 
+
+class UndoneRuleEnglishTests(RuleEnglishTests):
+    """An undone rule run is not written again by the next idle check."""
+
+    def test_undone_values_are_not_queued_or_written_again(self):
+        from daemon import rule_english  # noqa: PLC0415 - only this test reaches into it
+        from hub.write import restore  # noqa: PLC0415
+
+        self.run_items(True)
+        backup = restore.load_run(self.project.backup_root, self.project.name, "j-1-v")
+        items = restore.plan(self.project, backup)
+        restore.apply(self.project, items, source_run="j-1-v", run_id="r-1", reason="test")
+        rule_english.after_undo(self.project, self.hub, "j-1-v", items, [])
+        self.assertEqual(self.british(), {})
+        self.assertEqual(rule_english.pending_locales(self.project, self.hub), [])
+
+
 class SetAsideTests(unittest.TestCase):
     """A job that completed nothing is not queued again for the same texts."""
 

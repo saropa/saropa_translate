@@ -1062,7 +1062,6 @@ export interface LanguageTableView {
   /** The status filter; the rows are all sent and the screen hides the others, so its counts cover every row. */
   filter: StatusFilter;
   languages: LanguageRow[];
-  history: OverviewState["history"];
   change: OverviewState["change"];
   /** Which row the open question belongs to ("lang:de"), from this table's own actions. */
   confirmFor: string | null;
@@ -1081,9 +1080,8 @@ export function languageTableView(ctx: TabContext): LanguageTableView {
   const error = failed ? { line: projectResult!.error?.line || "", log: projectResult!.error?.log,
     logRef: projectResult!.error?.log ? ctx.ref(projectResult!.error.log) : undefined, cause: causeCard(ctx, projectResult!.error?.cause) } : null;
   const rows = rowsNow(ctx);
-  const history = dataOf(ctx.check<OverviewHistory>("history"));
   const base: LanguageTableView = { state: "none", checkedAt: null, error: null, sort: m.sort || "name", filter: m.filter || "all",
-    languages: [], history: null,
+    languages: [],
     change: null, confirmFor: m.confirmFor || null, busy: false, translation: ctx.translation, approval: approvalState(ctx),
     outdated: outdatedView(ctx) };
   // A failure is shown even with nothing good before it: the home says why the table is empty, with Check Again.
@@ -1092,8 +1090,7 @@ export function languageTableView(ctx: TabContext): LanguageTableView {
   }
   return { ...base, state: failed ? "failed" : "ok", error,
     checkedAt: failed ? projectResult!.lastGood?.at || null : projectResult!.at,
-    languages: sortRows(rows, base.sort), change: check ? changeNote(check) : null,
-    history: history?.progress ? { name: history.name, progress: history.progress } : null };
+    languages: sortRows(rows, base.sort), change: check ? changeNote(check) : null };
 }
 
 /**

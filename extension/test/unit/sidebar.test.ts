@@ -106,7 +106,7 @@ describe("sections (R36)", () => {
     assert.deepEqual(s.map((x) => x.title), ["Translate", "Check", "Setup", "This PC"]);
     // Languages is the project's own setup (UI plan 4.3a). Owner ruling (engine/model split): Models (the former
     // Compare Models) is the row right after Engine. W10 (D4): Finish is named Commit.
-    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Translate", "Activity", "Review", "Commit", "Website"],
+    assert.deepEqual(s.map((x) => x.entries.map((e) => e.label)), [["Status", "Translate", "Activity", "Review", "Commit", "Website"],
       // W9: no Overview row; its language table is the Translate home's.
       ["Problems", "Reports", "Logs", "For Translators"], ["Languages", "After Translating", "Project Settings"],
       // W11: "This PC", the same for every project; Models right after Engine (owner ruling).
@@ -704,10 +704,10 @@ describe("screenshot fixtures", () => {
 describe("the sidebar Problems row and doubled plural forms", () => {
   // The project totals do not count them; the row must still turn yellow and name the card's button.
   const repairs = (texts: number, left = 0) => ({ plurals: { schema: "plural-forms.v1", texts, left, files: [] } });
-  it("turns yellow and names Fix Plural Texts when the repairs check holds doubled plural forms", () => {
+  it("turns yellow and names Finish when the repairs check holds doubled plural forms", () => {
     const e = sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(300) }), t).entries.problems;
     assert.equal(e.level, "attention");
-    assert.match(e.tooltip, /300 texts have a doubled plural form\. Open \[Problems\]\(tab:problems\) and press Fix Plural Texts\./);
+    assert.match(e.tooltip, /300 texts have a doubled plural form\. Press Finish on \[Status\]\(tab:status\)\./);
   });
   it("stays green with no doubled plural forms, and red stays red", () => {
     assert.equal(sidebarState(input({ project: totals(0, 0, 0), repairs: repairs(0) }), t).entries.problems.level, "ok");

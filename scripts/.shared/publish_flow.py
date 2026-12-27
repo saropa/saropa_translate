@@ -1011,9 +1011,15 @@ def check_clean(plan: Plan) -> list[str]:
         _note(plan, f"{len(harmless)} uncommitted change(s) are not part of any release and do not stop it: "
                     + ", ".join(sorted({p for _s, paths in harmless for p in paths}))
                     + " (CHANGELOG.md and string bundle edits join the release commit)")
-    # Shown as "XY new (from old)" so a rename reads plainly without git's arrow syntax.
-    plan.dirty = [f"{status} {paths[0]}" + (f" (from {paths[1]})" if len(paths) > 1 else "")
-                  for status, paths in entries]
+    # Shown as "XY new (from old)" with path kind tags so worktrees and untracked folders stand out.
+    plan.dirty = []
+    for status, paths in entries:
+        target = paths[0]
+        full = REPO / target
+        kind = "worktree/dir" if full.is_dir() else ("untracked" if status == "??" else "tracked")
+        scope = " [in extension/]" if target.startswith("extension/") else ""
+        base = f"{status} {target}" + (f" (from {paths[1]})" if len(paths) > 1 else "")
+        plan.dirty.append(f"{base} ({kind}{scope})")
     plan.dirty_paths = [path for _status, paths in entries for path in paths]
     # Uncommitted files would either ship unrecorded or be swept into the release commit.
     if not plan.dirty:

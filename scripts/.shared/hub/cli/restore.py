@@ -316,6 +316,17 @@ def run(args) -> int:
         except OSError as exc:
             _common.err(t("write.config.error", error=str(exc)))
             return _common.USAGE
+    # An undone run of the helper's rule-made English is remembered, or the next idle check writes it again.
+    from daemon import rule_english  # noqa: PLC0415 - loaded only for such a run
+
+    if args.run_id.endswith(rule_english.RUN_SUFFIX):
+        try:
+            rule_english.after_undo(project, hub, args.run_id,
+                                    [i for i in items if i.status not in (restore.CHANGED, restore.GONE,
+                                                                          restore.BAD_BACKUP)], created)
+        except (OSError, ValueError, RuntimeError) as exc:
+            # The values are back already: the Undo succeeded, only the hold-back did not.
+            _common.err(t("write.restore.rule_hold_failed", error=str(exc)))
     # Anything left that differs from before the run is a failure the owner must see.
     skipped = [i for i in items if i.status in (restore.CHANGED, restore.GONE, restore.BAD_BACKUP)
                or (i.status == restore.PROTECTED and not args.include_protected)]

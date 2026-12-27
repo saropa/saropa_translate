@@ -7,7 +7,8 @@ Three files per project folder, under ``<hub root>/health/<folder id>/``:
     English and language file), with the size and change time each file had.
     ``--incremental`` reuses a result whose files are unchanged (choice C13).
 ``last.json``
-    The counts of the last good check, its fingerprint and its audit file,
+    The counts of the last good check (with its ``coverage``, read by the Status
+    screen), its fingerprint and its audit file,
     for the change note (``since_last``) and to skip writing a repeat audit.
 ``saved.json``
     The count of the old tool's bad saved translations (``saved``).
@@ -115,7 +116,7 @@ def load_last(hub: Path, project: Path) -> dict | None:
 
 
 def save_last(hub: Path, project: Path, *, at: str, counts: dict[str, int], fingerprint: str,
-              audit_file: str | None, validator_version: str = "") -> None:
+              audit_file: str | None, validator_version: str = "", coverage: dict | None = None) -> None:
     """Remember this check for the next change note (atomic; OSError goes to the caller).
 
     ``validator_version`` is the checker version that judged this check; the next check compares it with its own
@@ -124,4 +125,6 @@ def save_last(hub: Path, project: Path, *, at: str, counts: dict[str, int], fing
     """
     write_json_atomic(project_folder(hub, project) / LAST,
                       {"version": CACHE_VERSION, "at": at, "counts": counts, "fingerprint": fingerprint,
-                       "audit_file": audit_file, "validator_version": validator_version})
+                       "audit_file": audit_file, "validator_version": validator_version,
+                       # The one count (coverage.py), so the Status screen reads it without checking anything.
+                       "coverage": coverage})

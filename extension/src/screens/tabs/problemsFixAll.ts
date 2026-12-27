@@ -47,8 +47,8 @@ const UNDO_RUN = `${FIX_EVERYTHING_UNDO}Translate`;
 /** A step's state, as the card draws it. */
 export type AllStep = "waiting" | "running" | "done" | "none" | "stopped" | "failed";
 
-/** The flow as the tab remembers it. */
-interface Flow {
+/** The flow as the tab remembers it. Status > Finish (statusFinish.ts) drives the same steps with one of its own. */
+export interface Flow {
   rules: AllStep;
   model: AllStep;
   translate: AllStep;
@@ -211,7 +211,7 @@ export function fixEverythingView(ctx: TabContext, rows: readonly RowView[], cut
  * The context the flow runs with: each run reports its id and counts to the flow (Stop and progress), and after Stop no
  * further run starts, also when Stop fell between two runs.
  */
-function watched(ctx: TabContext, f: Flow): TabContext {
+export function watched(ctx: TabContext, f: Flow): TabContext {
   const base = stepped(ctx);
   const onState = (state: Readonly<RunState>): void => {
     // A paused model run that was resumed, after the flow ended: only its Undo is kept up to date.
@@ -314,6 +314,14 @@ function keepUndo(ctx: TabContext, f: Flow, project: string, card: string, local
     recheck: ["project", "review"] });
 }
 
+/** A flow about to start: every step waiting, nothing counted. */
+export function newFlow(): Flow {
+  return { rules: "waiting", model: "waiting", translate: "waiting", brief: "waiting", check: "waiting",
+    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0,
+    uncounted: false, paused: null, parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [],
+    combined: "", broke: false, notes: [] };
+}
+
 /** Fix All, after its click: steps 1 to 4; step 5 waits for the person's Check Result. */
 export async function fixEverything(ctx: TabContext, project: string, deps: FixAllDeps): Promise<void> {
   // Already running: only a stale click gets here, and the card already shows the progress.
@@ -327,9 +335,7 @@ export async function fixEverything(ctx: TabContext, project: string, deps: FixA
     ctx.refresh();
     return;
   }
-  const f: Flow = { rules: "waiting", model: "waiting", translate: "waiting", brief: "waiting", check: "waiting",
-    startedAt: new Date().toISOString(), endedAt: "", segmentSince: new Date().toISOString(), workMs: 0, sent: 0, planned: 0, translated: 0, uncounted: false, paused: null,
-    parts: [], progress: null, briefTexts: 0, aiFixed: null, runId: null, stopAsked: false, keys: [], combined: "", broke: false, notes: [] };
+  const f = newFlow();
   (ctx.memory as Memory).fixEverything = f;
   // The last flow's Undo lines stay: they are its only way back, and a new write joins them (keepUndo).
   ctx.refresh();
@@ -434,9 +440,9 @@ interface Plan {
 }
 
 /** Read the plan, or null with the flow's line saying why it could not be read. */
-async function planRun(ctx: TabContext, f: Flow, project: string): Promise<Plan | null> {
+async function planRun(ctx: TabContext, f: Flow, project: string, only: string[] = []): Promise<Plan | null> {
   const outcome = await ctx.run({ label: ctx.t("Counting the texts to translate"), script: "translate",
-    args: [...runArgs(project, [], { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
+    args: [...runArgs(project, only, { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
   const doc = outcome.json as { schema?: unknown; by_locale?: Record<string, { missing?: number; changed?: number; broken?: number; model?: string | null }>;
     held_total?: unknown; unreadable?: unknown[] } | null;
   if (!outcome.ok || doc?.schema !== "run-dry.v1" || !doc.by_locale) {
@@ -513,7 +519,7 @@ async function modelSteps(ctx: TabContext, f: Flow, project: string, rows: RowVi
 }
 
 /** Step 2: the texts that still fail go to the local model, in one run. */
-async function redoStep(ctx: TabContext, f: Flow, project: string, texts: RowView[]): Promise<boolean> {
+export async function redoStep(ctx: TabContext, f: Flow, project: string, texts: RowView[]): Promise<boolean> {
   if (!texts.length) {
     f.model = "none";
     return true;
@@ -584,10 +590,12 @@ function modelEnded(ctx: TabContext, f: Flow, step: "model" | "translate", outco
  * Step 3: the Translate button's run over every language. It has no cap of its own, but a queued job or a run that ends
  * early can leave texts, so it runs again while each run lowers the count; what is left is then said with why.
  */
-async function translateStep(ctx: TabContext, f: Flow, project: string): Promise<boolean> {
+export async function translateStep(ctx: TabContext, f: Flow, project: string, only: string[] = []): Promise<boolean> {
   // Several runs in a row are one action: Stop between them holds (steps.ts).
   ctx = stepped(ctx);
-  let plan = await planRun(ctx, f, project);
+  // Finish for one language narrows the count and every run to it; an empty list is every language.
+  const scope = only.length ? only : "all" as const;
+  let plan = await planRun(ctx, f, project, only);
   if (f.stopAsked) {
     stopHere(ctx, f, "translate");
     return false;
@@ -608,11 +616,11 @@ async function translateStep(ctx: TabContext, f: Flow, project: string): Promise
     while (plan.ready) {
       const before: number = plan.ready;
       const outcome: RunOutcome = await ctx.run({ label: ctx.t("Translating {count} texts", { count: before }), script: "translate",
-        args: runArgs(project, [], { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: "all", log: "always" });
-      pausedRun(f, outcome, UNDO_RUN, project, "all");
+        args: runArgs(project, only, { keys: [] }), ownerGo: true, repeat: "never", writesProject: true, writesLocales: scope, log: "always" });
+      pausedRun(f, outcome, UNDO_RUN, project, scope);
     const ended = modelEnded(ctx, f, "translate", outcome);
       // What is left after this run, as the tool counts it; also after a stop or failure, so "translated" is true.
-      const next = ended ? await planRun(ctx, f, project) : null;
+      const next = ended ? await planRun(ctx, f, project, only) : null;
       if (next) {
         f.translated = Math.max(0, f.planned - next.ready);
         plan = next;
@@ -630,7 +638,7 @@ async function translateStep(ctx: TabContext, f: Flow, project: string): Promise
     }
   } finally {
     // Whatever was written can be taken back, however the loop ended.
-    keepUndo(ctx, f, project, UNDO_RUN, "all");
+    keepUndo(ctx, f, project, UNDO_RUN, scope);
   }
   f.progress = null;
   if ((f.translate as AllStep) === "stopped") {

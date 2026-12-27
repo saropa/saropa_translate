@@ -88,3 +88,13 @@ describe("settings file marks", () => {
     assert.equal(m.marks.needsCheck(null, SETTINGS, false), false);
   });
 });
+
+describe("settings mark while the Problems entries are off", () => {
+  it("adds no entry: the port is only ever cleared", () => {
+    const calls: string[] = [];
+    const marks = new SettingsMarks({ set: () => calls.push("set"), clear: () => calls.push("clear") }, ((s: string) => s) as never, () => false);
+    marks.checked("D:\\p", { ok: true, data: { saved: { file: "config.yaml" }, error: { line: 3, column: 1, problems: ["x"] } } } as never);
+    assert.deepEqual(calls, ["clear"]);
+  });
+});
+

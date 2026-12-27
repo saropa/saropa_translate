@@ -24,6 +24,7 @@ import { CheckKind, CheckResult, ProjectRef } from "../checks/types";
 import { OutdatedWindow, RELOAD_COMMAND, isRepairWrite, outdatedSentence } from "../outdated";
 import { findPathLinks } from "../pathLinks";
 import { JobRow, Translate } from "../types";
+import { coverageLine, coverageOf } from "./coverage";
 import { ConfirmStore, OneClickStore, RefStore } from "./confirm";
 import { Fixtures } from "./fixtures";
 import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, startOllama } from "./ollamaStart";
@@ -40,7 +41,7 @@ import { IdleRunsControl } from "../services/idleRuns";
 import { ServiceRouter } from "./services";
 import { reportError, safe } from "../errorReport";
 import { ReadOnlyWhy, readOnlyWhy } from "./approval";
-import { handleProtection, ProtectionLine, protectionLine, UNDO_UNPROTECT_OP, UNPROTECT_OP } from "./unprotect";
+import { handleProtection, ProtectionLine, protectionLines, UNDO_UNPROTECT_OP, UNPROTECT_OP } from "./unprotect";
 import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
 
 /** One open webview panel, as the host sees it. */
@@ -887,7 +888,7 @@ export class ScreenHost {
         }
         // Remove protection and its Undo belong to the read-only sentence every tab draws, not to one tab.
         if (m.op === UNPROTECT_OP || m.op === UNDO_UNPROTECT_OP) {
-          await this.act(this.ctx(m.tab, false, null), () => handleProtection(m.op, this.ctx(m.tab, false, null)));
+          await this.act(this.ctx(m.tab, false, null), () => handleProtection(m.op, this.ctx(m.tab, false, null), m.args));
           this.sendTab(m.tab);
           return;
         }
@@ -1071,6 +1072,13 @@ export class ScreenHost {
       paused: this.deps.runs.pausedState?.(section) ?? null,
       tabs: visibleTabs(section).map((id) => this.tabCount(id)),
     };
+    // The one count in the header of the project's screens (Translate, Check), from the last good project check.
+    const project = this.deps.scheduler.get("project");
+    const counted = section === "run" || section === "audit"
+      ? coverageOf(project?.data ?? project?.lastGood?.data) : null;
+    if (counted) {
+      frame.coverage = coverageLine(this.deps.t, (n) => n.toLocaleString("en-US"), counted);
+    }
     // A click that failed while a run holds the run bar: its own line, added only while there is one.
     const clicked = this.deps.runs.clickLine?.(section);
     if (clicked) {
@@ -1392,14 +1400,14 @@ export class ScreenHost {
     // Why the open project is read-only, sent with every tab's state so no screen works it out.
     let why: ReadOnlyWhy | null = null;
     // The outcome of Remove protection, which outlives the read-only sentence it replaces.
-    let unprotect: ProtectionLine | null = null;
+    let unprotect: ProtectionLine[] | null = null;
     if (this.deps.fixtures?.tabs.has(tab)) {
       state = this.deps.fixtures.tabs.get(tab);
     } else {
       const ctx = this.ctx(tab, false, null);
       state = this.controller(tab).state(ctx);
       why = readOnlyWhy(ctx);
-      unprotect = protectionLine(ctx);
+      unprotect = protectionLines(ctx);
     }
     // The reserved key `confirm` carries the inline bar; the controller's data stays in the store.
     if (state && typeof state === "object" && !Array.isArray(state)) {

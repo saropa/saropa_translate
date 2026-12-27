@@ -613,6 +613,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         const pending = readPending(ctx.kept?.get(key));
         if (pending?.failed?.lock) {
           ctx.kept?.set(key, { ...pending, failed: undefined });
+          // Fix: nothing tried that waiting commit again, although the card said it was queued. The automatic
+          // commit tries when this check ends.
+          ctx.requestCheck("projconf", "git lock removed");
         }
         return { code: "lock_removed" };
       });

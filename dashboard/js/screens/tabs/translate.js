@@ -2140,6 +2140,8 @@
       // W3: the numbered steps sit directly above the actions, in the button's place (UX redesign 7.2).
       // W7: the run panel leads, so what is translating (or how the last run ended) is the first thing seen.
       // Texts a stopped run left unsaved come right after the run panel: they are the last run's unfinished part.
+      // A stable name: Remove protection draws its outcome back into the box that was clicked.
+      view.headline.setAttribute("data-anchor", "translate-headline");
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.readiness, view.steps, view.actions, view.runSlot,
         view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);

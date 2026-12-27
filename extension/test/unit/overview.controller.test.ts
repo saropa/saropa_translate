@@ -593,8 +593,8 @@ describe("overview actions", () => {
     assert.equal(rec.runs[0].resultInTab, true, "the run bar does not repeat the line");
     const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
     assert.equal(line.line, `${summary} Nothing was changed.`);
-    assert.equal(line.action?.label, "Remove Duplicate Texts");
-    assert.equal(line.action?.token, "tok:removeDuplicates:de:lib/l10n/app_de.arb");
+    // Finish's third step removes the duplicates (status.finish.test.ts), so the line's button leads there.
+    assert.equal(line.action?.label, "Finish");
   });
 
   it("a repair preview that skipped the only language says why with its fix, never 'no safe fixes'", async () => {
@@ -607,7 +607,7 @@ describe("overview actions", () => {
     const line = overviewState(ctx).languages.find((l) => l.locale === "de")!.result!;
     assert.equal(line.level, "problem");
     assert.match(line.line, /^Not translated: de\./);
-    assert.equal(line.action?.label, "Remove Duplicate Texts");
+    assert.equal(line.action?.label, "Finish");
   });
 
   it("the repairs card fixes first, then retranslates the rest with the engine; a refused fix stops it", async () => {

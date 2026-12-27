@@ -24,7 +24,7 @@
   "config.toast.minSeverity.hard": "Translated wrongly only",
   "config.toast.minSeverity.soft": "Translated wrongly or may be wrong",
   "config.toast.minSeverity.info": "Everything",
-  "config.problemsPanel.level": "Which problems VS Code's Problems panel lists, at the translation file and line. Known problems are never listed.",
+  "config.problemsPanel.level": "Which problems VS Code's Problems panel lists, at the translation file and line. Off (the default) lists nothing. Each other choice lists what its name says; unused texts and project setting notes follow their own settings. Known problems are never listed.",
   "config.problemsPanel.level.off": "Off",
   "config.problemsPanel.level.broken": "Translated wrongly only",
   "config.problemsPanel.level.warnings": "Translated wrongly or may be wrong",

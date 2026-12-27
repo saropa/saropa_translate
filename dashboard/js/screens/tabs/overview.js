@@ -26,6 +26,8 @@
   // Change Languages, always there, is the link to that page. W9: Translate Missing became the row's Translate Only
   // button, and the repair and cleanup items moved to Problems (its Repairs needed card and Remove Bad Translations).
   const MENU_ITEMS = ["review_waiting", "show_problems", "export", "change_languages"];
+  /** Menu items whose work Finish does (one language: the row's Finish button), so the menu no longer draws them. */
+  const MENU_FINISH = ["repair", "retranslate_broken", "cleanup_bad"];
   const MENU_ICONS = { translate_missing: "globe", repair: "wrench", retranslate_broken: "refresh", cleanup_bad: "trash",
     review_waiting: "checklist", show_problems: "warning", export: "export", change_languages: "go-to-file" };
   // Menu items that open another place and write nothing: a run under way on this screen never holds them.
@@ -254,26 +256,26 @@
       // A write that waits on the running job says so beside the button.
       return writes ? kit.withWhy(node, state.busy) : node;
     };
-    const act = function (name) {
-      // A card narrowed to one language (W10) names it, so the extension acts on that language alone.
-      return function () { ctx.op("card", data.only ? { id: data.id, act: name, locale: data.only } : { id: data.id, act: name }); };
+    // Finish does both the safe fixes and the new translations, so the card has one link and no write of its own.
+    const finish = function () {
+      // A card held by the approval or a read-only project offers no write of any kind: its fix is Allow Changes.
+      if (data.blocked) { return null; }
+      const only = data.only && (data.languages || [])[0];
+      return el("div", { class: "kit-actions" }, kit.finishLink(ctx, data.only, only && only.name));
     };
-    const fixButton = function (label) { return button(label, "wrench", act("fix"), true); };
-    const retranslate = function () { return data.off ? null : button(t("overview.split.retranslate_button"), "globe", act("retranslate"), true); };
     const counts = repairCounts(data);
-    // Not counted yet: said plainly, and both ways still work (each looks at the files before it writes).
+    // Not counted yet: said plainly, with the same link (Finish looks at the files before it writes).
     if (!counts) {
-      return [splitLine("unknown", t("overview.split.unknown"), fixButton(t("overview.split.write_safe"))), retranslate()];
+      return [splitLine("unknown", t("overview.split.unknown"), null), finish()];
     }
-    const lines = [splitLine("fix", tp("overview.split.fix", counts.fix, { count: kit.number(counts.fix) }),
-      counts.fix ? fixButton(t("overview.split.fix_button")) : null)];
-    // Null is "not counted yet", which keeps its button (the run picks the texts itself); zero needs no line.
+    const lines = [splitLine("fix", tp("overview.split.fix", counts.fix, { count: kit.number(counts.fix) }), null)];
+    // Null is "not counted yet" (the run picks the texts itself); zero needs no line.
     if (counts.retranslate === null) {
-      lines.push(splitLine("retranslate", t("overview.split.retranslate_unknown"), retranslate()));
+      lines.push(splitLine("retranslate", t("overview.split.retranslate_unknown"), null));
     } else if (counts.retranslate) {
-      lines.push(splitLine("retranslate", tp("overview.split.retranslate", counts.retranslate, { count: kit.number(counts.retranslate) }),
-        retranslate()));
+      lines.push(splitLine("retranslate", tp("overview.split.retranslate", counts.retranslate, { count: kit.number(counts.retranslate) }), null));
     }
+    if (counts.fix || counts.retranslate !== 0) { lines.push(finish()); }
     if (counts.check) {
       lines.push(splitLine("check", tp("overview.split.check", counts.check, { count: kit.number(counts.check) }),
         state.onSuggestions ? button(t("overview.split.check_button"), "eye", state.onSuggestions, false) : null));
@@ -603,19 +605,6 @@
     return button;
   }
 
-  /**
-   * W9: View {n} Errors: opens Problems on this language's broken texts, where the repairs and fixes are. Fix (owner
-   * report): it read "Fix {n}" and counted every broken text, but it fixes nothing: it only opens the list, and few
-   * of those texts have a fix by rule. Short so the row's columns fit; the tooltip and accessible name keep the
-   * whole act with the language ("View 3 wrong translations in German in Problems").
-   */
-  function fixInProblemsButton(row, ctx) {
-    const named = tp("overview.row.fix_aria", row.broken, { count: kit.number(row.broken), language: row.name });
-    return kit.button({ label: tp("overview.row.fix_short", row.broken, { count: kit.number(row.broken) }), icon: "arrow-right",
-      title: named, ariaLabel: named,
-      busyOnClick: false, onClick: function () { ctx.op("showProblems", { locale: row.locale, severity: "broken" }); } });
-  }
-
   /** True when translation runs cannot fill this row's untranslated texts (off in this build). */
   function translationOff(row, state) {
     return state.translation === false || Boolean(row.off.translate_missing);
@@ -682,8 +671,9 @@
     // Translate Only {language} where the home offers it, else Translate {n} where the row can be translated.
     const translate = only || (translateOffered(row, state) ? translateButton(row, ctx) : null);
     if (row.broken > 0) {
-      // Opening Problems writes nothing, so neither a run nor the approval holds it; a read-only row says why instead.
-      const fix = state.approval === "read_only" ? null : fixInProblemsButton(row, ctx);
+      // Finish for this language is the row's fix; a read-only row says why instead. The texts themselves open from
+      // the row's lines.
+      const fix = state.approval === "read_only" ? null : kit.finishLink(ctx, row.locale, row.name);
       // Owner report (contacts: "i can't individually translate!"): a row with wrong translations showed only Fix in
       // Problems, so its untranslated texts had no translate action on the closed row. Translate Only {language}
       // stands beside it; the opened row then does not repeat it (rowLines).
@@ -896,7 +886,9 @@
         r.menu.update(MENU_ITEMS.map(function (id) {
           // Change Languages applies to every row; the rest only where the controller says so.
           // Each label names its object, the row's language: "Export Report" alone did not say of what.
-          return { id: id, label: t("overview.menu." + id, { language: row.name }), icon: MENU_ICONS[id], hidden: id !== "change_languages" && row.menu.indexOf(id) < 0,
+          return { id: id, label: t("overview.menu." + id, { language: row.name }), icon: MENU_ICONS[id], hidden:
+            // Repair, Retranslate and Remove Bad Translations of a language are Finish's work: the row's own button.
+            (MENU_FINISH.indexOf(id) >= 0 || (id !== "change_languages" && row.menu.indexOf(id) < 0)),
             // A run under way on this screen would refuse a second one; the item waits instead. Write Safe
             // Fixes runs repair --apply, which an outdated window may not (item 28).
             disabled: (Boolean(state.busy) && MENU_NAVIGATION.indexOf(id) < 0) || (id === "repair" && Boolean(state.outdated)) };
@@ -1871,11 +1863,6 @@
       v.rows.hidden = empty;
       v.emptyText.textContent = empty ? t("overview.filter.none." + v.filterId) : "";
     }
-    v.progressHolder = el("div", { class: "ov-progress" });
-    v.progressKey = null;
-    v.progressFold = kit.fold({ id: "fold.overview.progress", title: t("overview.section.progress"), titleClass: "ov-section-title",
-      // The pill counts the languages the chart draws; updateProgress sets it (0 until there is a history).
-      count: 0, countLabel: tp("overview.progress.charted", 0), class: "ov-progress-section", children: v.progressHolder });
     // The section's own act, beside its title: the home's separate "Languages:" line (a repeat of these rows)
     // held it before.
     v.changeLanguages = el("span", { class: "ov-change-languages" });
@@ -1895,7 +1882,7 @@
     // No box around the two: the list is the section, the chart a closed part below it (one level, plan 5.3).
     // The texts behind each language's counts are listed and fixed on Problems: one link there, not a second list here.
     v.node = el("div", { class: "ov ov-table" }, [v.languages, el("div", { class: "kit-actions" }, kit.button({ label: t("problems.link.show"), kind: "link", icon: "arrow-right", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })), v.progressFold.node]);
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } }))]);
     /** Redraw from the home's table and the screen's open question. */
     v.update = function (table, confirm) {
       // The remembered sort (this panel's memory) is told to the extension once, on the first table.
@@ -1940,15 +1927,6 @@
       v.languageRows = table.languages;
       v.state = state;
       applyFilter();
-      try {
-        updateProgress(v, state);
-      } catch (err) {
-        // A chart that cannot draw must not hide the rows above it (one part never hides another).
-        v.progressKey = null;
-        v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
-        // The failure is also reported and named in the chart's own holder, so it is not mistaken for "no data".
-        kit.showError(v.progressHolder, kit.reportError("overview: draw the progress chart", err), { into: v.progressHolder });
-      }
     };
     /** The rows of one language, for a hand-over that lands on it (Translate's focus). */
     v.rowOf = function (locale) {
@@ -1957,10 +1935,9 @@
       if (part && part.node.hidden) { choose("all"); }
       return part ? part.node : null;
     };
-    /** The tab is going away: the menus and the chart let go of their listeners. */
+    /** The tab is going away: the menus let go of their listeners. */
     v.destroy = function () {
       Object.keys(v.rowParts).forEach(function (locale) { v.rowParts[locale].menu.destroy(); });
-      if (v.progress) { v.progress.destroy(); }
     };
     return v;
   }
@@ -1973,6 +1950,31 @@
     const share = function (r) { return r.cleanPct === null || r.cleanPct === undefined ? Infinity : Number(r.cleanPct); };
     return (rows || []).slice().sort(function (a, b) { return share(a) - share(b) || String(a.name).localeCompare(String(b.name)); })
       .slice(0, n).map(function (r) { return r.locale; });
+  }
+
+  /**
+   * Progress over time as one closed section (Translate > Status): {node, update(state), destroy()}.
+   * state: {history: {name, progress} or null, languages: [{locale, name, cleanPct}]}.
+   */
+  function progressSection(title) {
+    const v = { progressKey: null, progress: null, progressHolder: el("div", { class: "ov-progress" }) };
+    // The pill counts the languages the chart draws; updateProgress sets it (0 until there is a history).
+    v.progressFold = kit.fold({ id: "fold.overview.progress", title: title, titleClass: "ov-section-title",
+      count: 0, countLabel: tp("overview.progress.charted", 0), class: "ov-progress-section", children: v.progressHolder });
+    return {
+      node: v.progressFold.node,
+      update: function (state) {
+        try {
+          updateProgress(v, state);
+        } catch (err) {
+          // A chart that cannot draw must not hide the rows above it, and is reported in its own holder.
+          v.progressKey = null;
+          v.progressHolder.replaceChildren(el("p", { class: "kit-muted", text: t("overview.progress.empty") }));
+          kit.showError(v.progressHolder, kit.reportError("overview: draw the progress chart", err), { into: v.progressHolder });
+        }
+      },
+      destroy: function () { if (v.progress) { v.progress.destroy(); } }
+    };
   }
 
   /** The chart: drawn once, redrawn only when the history changed (so the line draws in once per change). */
@@ -2029,5 +2031,5 @@
    */
   root.SaropaOverviewParts = { addLanguage: addLanguage, saveBar: saveBar, sourceChoice: sourceChoice, sourceUnnamed: sourceUnnamed, extensionEnglish: extensionEnglish,
     unlistedBlock: unlistedBlock, resultLine: resultLine, confirmFor: confirmFor, allowButton: allowButton,
-    projectSettingsContent: projectSettingsContent, languageTable: languageTable, makeCard: makeCard, notesPart: notesPart };
+    projectSettingsContent: projectSettingsContent, languageTable: languageTable, progressSection: progressSection, makeCard: makeCard, notesPart: notesPart };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -3,6 +3,7 @@
   "plural_forms.opt.project": "registered project name or project folder",
   "plural_forms.opt.preview": "list each text that would change, before and after; writes nothing",
   "plural_forms.opt.apply": "remove the extra form of each pair (=N or its keyword, by language) from every language file, with a backup",
+  "plural_forms.opt.locale": "fix only this language (repeatable); without it, every language",
   "plural_forms.opt.json": "print the result as JSON",
   "plural_forms.opt.backup_root": "folder for the backup instead of the default",
   "plural_forms.progress.read": "Reading {file}",

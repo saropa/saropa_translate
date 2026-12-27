@@ -169,6 +169,7 @@ const WITHOUT_STEPS: Record<string, { sites: number; why: string }> = {
   "index.ts": { sites: 0, why: "the kind registry, runs nothing" },
   "review.ts": { sites: 8, why: "its eight commands run at the same time and report through one merged progress line, so no order exists to number" },
   "bench.ts": { sites: 3, why: "the count of commands depends on the runs found on disk (one per run), so no fixed total exists; each command prints its own progress line" },
+  "status.ts": { sites: 1, why: "one command" },
   "repairs.ts": { sites: 2, why: "each command prints its own progress lines through the scheduler (contract C-A), which the header already shows" },
 };
 

@@ -17,11 +17,14 @@ Every rule below can be checked by looking at a screen, reading the strings or r
 
 ## 2. Structure rules
 
-1. **Four sidebar sections, translation first**: Translate (Translate, Activity, Review, Commit), Check (Problems, Reports,
+1. **Four sidebar sections, translation first**: Translate (Status, Translate, Activity, Review, Commit), Check (Problems, Reports,
    Logs; the Issues record is Problems' History view), Setup (Languages, After Translating, Project Settings), This PC
    (Engine, Models, Projects, Background Helper, PC Settings). Tab ids: `projectSettings`, `helper`, `settings`;
    Models is `benchmark`. Translate's first tab is the home: the Translate button or the steps that block it, the
-   run's one line (4), and the language table (Overview is no tab; its repair cards are on Problems, its project notes
+   run's one line (4), and the language table. Status is every project's list: one row each, the open one first,
+   with a status, one percent, a warning count and links, no detail, except that the open project's row holds **Finish**
+   with its step, done of total, failure and Undo lines; Progress over time sits under it, closed
+   (Overview is no tab; its repair cards are on Problems, its project notes
    on Setup > Languages, its export and Check Every Project on Reports). In its healthy default state the home shows the
    Translate button and closed section headers only (This run: languages, model, Background, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Setup holds the open project's own setup: Languages (the project's languages and a model row per language), After
@@ -32,6 +35,8 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    languages), Projects (the tool-wide list of projects: Background on or off, priority, Open Project), Background Helper
    and PC Settings (tool-wide). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
+   Finish is the only bulk fix button on any screen. A warning about leftover texts carries `kit.finishLink`, which opens
+   the Status row (for one language where the warning names one). Fixes of one text stay on that text.
 2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are
    collapsed by default. Entries are icon plus name. The only extra text is:
    - a count that asks for attention (Translate, Commit, Problems; never Review), with its unit in the
@@ -150,7 +155,8 @@ wait for review. Nothing (commit, push, publish, completion state) waits on it. 
 Redo, the background helper's jobs, compare runs, downloads, checks that take a while) is one row on Translate >
 Activity, in queue order, with its bar, done of total, pace, expected end and its controls (**Pause**, **Resume**,
 **Stop**, move up or down, **Open Log**), and after a restart or a helper crash one **Resume** for the whole line.
-No other surface draws a job's progress or its controls: the card that started a job shows one line in its own
+Status > Finish is the one exception: its row names the step of nine and that step's done of total in words, with
+Stop (no bar, pace or expected end). No other surface draws a job's progress or its controls: the card that started a job shows one line in its own
 slot, "{label}: running." or "{label}: paused. Resume it on Activity.", with **Show in Activity**; once the job ends,
 the same slot shows its summary, its fix and **Open Log**. The Translate home keeps **Undo This Run** and the ended
 run's summary. The status bar (7.7) and the sidebar's Activity entry (2.2) are plain links to it. A guard test in

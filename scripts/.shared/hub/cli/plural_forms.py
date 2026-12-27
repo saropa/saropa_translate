@@ -43,6 +43,8 @@ def configure(parser) -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--preview", action="store_true", help=t("plural_forms.opt.preview"))
     mode.add_argument("--apply", action="store_true", help=t("plural_forms.opt.apply"))
+    # Finish for one language: no other language's file is read or written.
+    parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("plural_forms.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("plural_forms.opt.json"))
     # As in repair: tests and the storage profile pass their own root; the default is the per-machine folder.
     parser.add_argument("--backup-root", dest="backup_root", metavar="DIR", type=Path, default=None,
@@ -160,7 +162,7 @@ def _preview(args, project: ProjectRef) -> int:
     """plural-forms.v1: what would change; writes nothing."""
     reporter = _Reporter()
     skipped: list = []
-    fixes = engine.scan(project, reporter.file, on_text=reporter.text, skipped=skipped, log=_log_line)
+    fixes = engine.scan(project, reporter.file, on_text=reporter.text, skipped=skipped, log=_log_line, locales=args.locale)
     files = _preview_files(fixes)
     texts = sum(f["texts"] for f in files)
     left_files = _left_files(fixes)
@@ -206,7 +208,7 @@ def _apply(args, target, project: ProjectRef) -> int:
     except BackupError as exc:
         _common.err(t("plural_forms.error.backup", error=str(exc)))
         return _common.USAGE
-    result = engine.apply(project, Path(backup_root), _Reporter().file, log=_log_line)
+    result = engine.apply(project, Path(backup_root), _Reporter().file, log=_log_line, locales=args.locale)
     files = _files(result.written)
     texts = sum(f["texts"] for f in files)
     failed = [{"resource": path, "reason": reason} for path, reason in result.failed]

@@ -10,8 +10,10 @@ import { protectedFolderOf } from "./approval";
 export const UNPROTECT_OP = "unprotectFolder";
 export const UNDO_UNPROTECT_OP = "undoUnprotect";
 
-/** The line the screen draws in the clicked card (host.js). `undo` is the button's words while Undo stands. */
+/** One line the screen draws in the clicked card (host.js). `undo` is the button's words while Undo stands. */
 export interface ProtectionLine {
+  /** Sent back by the line's own Undo, so it restores that removal and no other. */
+  id: number;
   text: string;
   tone: "ok" | "bad" | "neutral";
   undo?: string;
@@ -19,15 +21,35 @@ export interface ProtectionLine {
 
 interface Held {
   line: ProtectionLine;
-  /** The list entries the click took out; Undo adds exactly these back. */
+  /** The list entries this click took out; its Undo adds exactly these back. Empty: nothing to undo. */
   removed: string[];
 }
 
 const MEMORY = "unprotect";
 
-/** The line of this tab, or null when the person has not used the button. */
-export function protectionLine(ctx: TabContext): ProtectionLine | null {
-  return (ctx.memory[MEMORY] as Held | undefined)?.line ?? null;
+/** This tab's lines, oldest first. */
+function heldLines(ctx: TabContext): Held[] {
+  return (ctx.memory[MEMORY] as Held[] | undefined) ?? [];
+}
+
+/** The lines of this tab, one per removal; null when the person has not used the button. */
+export function protectionLines(ctx: TabContext): ProtectionLine[] | null {
+  const all = heldLines(ctx);
+  if (!all.length) {
+    return null;
+  }
+  // Another added folder can cover the project. Worked out on every draw, because only the recheck after the
+  // click names it; until then the tool still names a removed folder, which is not "still protected".
+  const other = protectedFolderOf(ctx);
+  const gone = all.flatMap((h) => h.removed);
+  const still = other && !gone.some((f) => norm(f) === norm(other)) ? other : null;
+  // Said once, on the newest removal that stands: the same sentence on every line would repeat one fact.
+  const newest = [...all].reverse().find((h) => h.removed.length && h.line.tone === "ok");
+  return all.map((h) => (still && h === newest
+    ? { ...h.line, tone: "neutral" as const, text: ctx.t(
+      "Protection removed from {folder}. This project is still read-only because {other} is also protected. To change it, press Remove protection beside that reason.",
+      { folder: h.removed.join(", "), other: still }) }
+    : h.line));
 }
 
 /** Case, slashes and a trailing separator differ on Windows for one folder. */
@@ -60,30 +82,45 @@ async function change(ctx: TabContext, edit: (saved: string[]) => string[]): Pro
   }
 }
 
-/** Keep the outcome in the tab, then run the checks that say whether the project is read-only. */
-function settle(ctx: TabContext, held: Held): void {
-  ctx.memory[MEMORY] = held;
+/** Store the tab's lines, then run the checks that say whether the project is read-only. */
+function settle(ctx: TabContext, lines: Held[]): void {
+  ctx.memory[MEMORY] = lines;
   ctx.requestCheck("settings", "protected folders changed");
   ctx.requestCheck("review", "protected folders changed");
   ctx.refresh();
 }
 
-/** One of the two clicks. The screen sends no path: the folder is the tool's own `protected_by`. */
-export async function handleProtection(op: string, ctx: TabContext): Promise<void> {
-  const held = ctx.memory[MEMORY] as Held | undefined;
+/** Add one removal's outcome under the earlier ones. */
+function add(ctx: TabContext, removed: string[], line: Omit<ProtectionLine, "id">): void {
+  // Read after the run, not before it: another click may have added its line meanwhile. Lines with nothing left
+  // to undo (a failure, "Undone") are old news and go; so does a line for a folder this click removed again.
+  const kept = heldLines(ctx).filter((h) => h.removed.length && !h.removed.some((f) => removed.includes(f)));
+  const id = heldLines(ctx).reduce((max, h) => Math.max(max, h.line.id), 0) + 1;
+  settle(ctx, [...kept, { removed, line: { id, ...line } }]);
+}
+
+/**
+ * One of the two clicks. The screen sends no path: the folder is the tool's own `protected_by`, and Undo names
+ * its line by `args.id`.
+ */
+export async function handleProtection(op: string, ctx: TabContext, args?: unknown): Promise<void> {
   const link = ctx.t("[Folder Settings](tab:settings)");
   if (op === UNDO_UNPROTECT_OP) {
+    const id = (args as { id?: unknown } | null | undefined)?.id;
+    const held = heldLines(ctx).find((h) => h.line.id === id);
     if (!held?.removed.length) {
       ctx.refresh();
       return;
     }
     const back = held.removed;
     const result = await change(ctx, (saved) => [...saved, ...back.filter((f) => !saved.some((s) => norm(s) === norm(f)))]);
-    // A failed Undo keeps its button, so it can be pressed again.
-    settle(ctx, "reason" in result
-      ? { removed: back, line: { tone: "bad", undo: ctx.t("Undo"),
+    // A failed Undo keeps its button, so it can be pressed again. Only the clicked line changes.
+    const next: Held = "reason" in result
+      ? { removed: back, line: { id: held.line.id, tone: "bad", undo: ctx.t("Undo"),
         text: ctx.t("Undo did not work. {reason} Press Undo again, or add the folder in {link}.", { reason: result.reason, link }) } }
-      : { removed: [], line: { tone: "ok", text: ctx.t("Undone: {folder} is protected again.", { folder: back.join(", ") }) } });
+      : { removed: [], line: { id: held.line.id, tone: "ok",
+        text: ctx.t("Undone: {folder} is protected again.", { folder: back.join(", ") }) } };
+    settle(ctx, heldLines(ctx).map((h) => (h.line.id === held.line.id ? next : h)));
     return;
   }
   const folder = protectedFolderOf(ctx);
@@ -93,15 +130,18 @@ export async function handleProtection(op: string, ctx: TabContext): Promise<voi
   }
   const result = await change(ctx, (saved) => saved.filter((f) => norm(f) !== norm(folder)));
   if ("reason" in result) {
-    settle(ctx, { removed: [], line: { tone: "bad",
-      text: ctx.t("Protection was not removed. {reason} Try again, or remove the folder in {link}.", { reason: result.reason, link }) } });
+    add(ctx, [], { tone: "bad",
+      text: ctx.t("Protection was not removed. {reason} Try again, or remove the folder in {link}.", { reason: result.reason, link }) });
     return;
   }
   // Nothing taken out: already removed elsewhere, so the recheck alone redraws the screen.
   if (!result.removed.length) {
-    settle(ctx, held ?? { removed: [], line: { tone: "neutral", text: ctx.t("{folder} is no longer protected.", { folder }) } });
+    if (heldLines(ctx).length) {
+      settle(ctx, heldLines(ctx));
+    } else {
+      add(ctx, [], { tone: "neutral", text: ctx.t("{folder} is no longer protected.", { folder }) });
+    }
     return;
   }
-  settle(ctx, { removed: result.removed, line: { tone: "ok", undo: ctx.t("Undo"),
-    text: ctx.t("Protection removed from {folder}.", { folder }) } });
+  add(ctx, result.removed, { tone: "ok", undo: ctx.t("Undo"), text: ctx.t("Protection removed from {folder}.", { folder }) });
 }

@@ -81,6 +81,8 @@ function partsTab(win: any) {
   let table: any = null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cards: Record<string, any> = {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let chart: any = null;
   let cardBox: FakeElement, notesBox: FakeElement, saveBox: FakeElement;
   return {
     mount: (node: FakeElement) => {
@@ -102,6 +104,12 @@ function partsTab(win: any) {
         holder!.appendChild(notesBox);
       }
       table.update(s, s.confirm ? { ...s.confirm, anchor: s.confirmFor } : null);
+      // Progress over time, its own section now (Translate > Status draws it).
+      if (!chart) {
+        chart = P.progressSection("Progress over time");
+        holder!.appendChild(chart.node);
+      }
+      chart.update(s);
       saveBox.replaceChildren(P.saveBar(s, ctx));
       const seen: Record<string, boolean> = {};
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -211,7 +219,7 @@ describe("overview screen", () => {
     const busy = load();
     busy.tab({ ...state({ review }), busy: true } as OverviewState);
     const card = byClass(busy.panel, "ov-card").find((c) => c.getAttribute("data-card") === "repairs")!;
-    assert.ok(card.findAll((el) => el.tagName === "button")[0].disabled, "waits while a run goes");
+    assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Allow Changes")[0].disabled, "waits while a run goes");
     assert.match(card.textContent, /Waits for the current run to finish\./);
     const idle = load();
     idle.tab(state({ review }));
@@ -352,15 +360,12 @@ describe("overview screen", () => {
     click("Translate 4");
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateLanguage", args: { locale: "de" } });
     const fix = () => one(row(), "ov-row-fix").findAll((el) => el.tagName === "button").map((b) => b.textContent.trim());
-    assert.deepEqual(fix(), ["View 3 Errors"]);
-    // The short label keeps the language and the place it opens in its tooltip and accessible name.
-    const fixButton = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
-    assert.equal(fixButton.getAttribute("aria-label"), "View 3 wrong translations in German in Problems");
-    assert.equal(fixButton.getAttribute("title"), "View 3 wrong translations in German in Problems");
+    assert.deepEqual(fix(), ["Finish German"]);
+    // Finish for this language is the row's fix: the click only opens its Status row, narrowed to German.
     one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "broken" } });
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", { locale: "de" }] });
     l.tab({ ...base, approval: "ok_or_unknown", busy: true, only: {}, languages: [{ ...german, busy: true, running: true }] });
-    assert.deepEqual(fix(), ["View 3 Errors"], "opening Problems writes nothing, so a run does not hold it");
+    assert.deepEqual(fix(), ["Finish German"], "the link writes nothing, so a run does not hold it");
     assert.match(one(row(), "ov-row-counts").textContent, /counts are from the last check/);
     // An outdated window: nothing on the home's row writes, so no Repair sentence is said there.
     const outdated = { text: "This window runs Saropa Translate 0.4.1; 0.4.2 is installed." };
@@ -406,7 +411,7 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [arabic], only: { de: { token: "tok:only:de" } }, plan: {} });
     const row = () => byClass(l.panel, "ov-row")[0];
     const fix = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button");
-    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["View 134 Errors", "Translate"]);
+    assert.deepEqual(fix.map((b) => b.textContent.trim()), ["Finish German", "Translate"]);
     fix[1].click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     one(row(), "ov-row-toggle").click();
@@ -547,7 +552,7 @@ describe("overview screen", () => {
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, only: { de: { token: "tok:only:de" } }, plan: {},
       languages: [{ ...german, broken: 3, level: "problem" as const }] } as OverviewState);
     assert.equal(one(row(), "kit-status-word").textContent, "Needs repair");
-    assert.deepEqual(texts(one(row(), "ov-row-fix")), ["View 3 Errors", "Translate"]);
+    assert.deepEqual(texts(one(row(), "ov-row-fix")), ["Finish German", "Translate"]);
     assert.equal(texts(one(row(), "ov-row-counts")).filter((x) => x === "Check 2 Warnings").length, 1);
   });
 
@@ -701,10 +706,11 @@ describe("overview screen", () => {
     assert.deepEqual(cards.map((c) => c.getAttribute("data-card")), ["finish", "repairs", "cleanup"]);
     const repairs = cards[1];
     assert.deepEqual(byClass(repairs, "ov-card-lang").map((li) => li.textContent), ["German: 7 texts", "French: 1 text", "Japanese: 1 text"]);
-    // Not counted yet: said plainly, and the safe fixes can still be written.
+    // Not counted yet: said plainly, with the one Finish link and no write of the card's own.
     assert.match(repairs.textContent, /are not counted yet/);
-    buttonsNamed(repairs, "Write Safe Fixes")[0].click();
-    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "card", args: { id: "repairs", act: "fix" } });
+    assert.equal(buttonsNamed(repairs, "Write Safe Fixes").length, 0);
+    buttonsNamed(repairs, "Finish")[0].click();
+    assert.deepEqual(l.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["status", {}] });
   });
 
   it("puts the confirm bar next to what asked, and a running card says so", () => {

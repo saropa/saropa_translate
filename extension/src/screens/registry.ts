@@ -18,6 +18,7 @@ import { controller as finish } from "./tabs/finish";
 import { controller as issues } from "./tabs/issues";
 import { controller as problems } from "./tabs/problems";
 import { controller as projects } from "./tabs/projects";
+import { controller as status } from "./tabs/status";
 import { controller as reports } from "./tabs/reports";
 import { controller as review } from "./tabs/review";
 import { controller as settings, helperController as helper, projectSettingsController as projectSettings } from "./tabs/settings";
@@ -34,7 +35,7 @@ import { wrapTab } from "./tabs/tabTrap";
 // Every controller is wrapped once here (audit G4): an op or confirm that throws is logged with the tab and op named and its
 // busy state released, then rethrown to the host, whose dispatch catch draws the failure in the clicked card. So no tab op can
 // fail unseen, whichever tab it is and whether or not the tab traps its own errors.
-export const TABS: readonly TabController[] = [engines, languages, after, settings, helper, projectSettings, projects, benchmark, translate, activity, review, finish, problems,
+export const TABS: readonly TabController[] = [engines, languages, after, settings, helper, projectSettings, projects, benchmark, status, translate, activity, review, finish, problems,
   issues, reports, logs, website, translators].map(wrapTab);
 
 /** The controller of a tab. */
@@ -49,7 +50,7 @@ export function controllerOf(tab: TabId): TabController {
  */
 export function tabLabel(tab: TabId, t: Translate): string {
   const labels: Record<TabId, string> = {
-    engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Models"), settings: t("PC Settings"), projects: t("Projects"),
+    status: t("Status"), engines: t("Engine"), languages: t("Languages"), after: t("After Translating"), benchmark: t("Models"), settings: t("PC Settings"), projects: t("Projects"),
     // W11: the Background Helper and Project Settings screens left Settings.
     helper: t("Background Helper"), projectSettings: t("Project Settings"),
     // W10 (owner decision D4): "Finish" said nothing of the act; the tab commits translation files. The tab id stays
@@ -73,7 +74,8 @@ export function sectionLabel(section: SectionId, t: Translate): string {
 
 /** The first tab of a screen, opened when nothing else is asked for. */
 export function firstTab(section: SectionId): TabId {
-  return SECTION_TABS[section][0];
+  // The Translate screen still opens on its home: Status is first in the list, but it is opened by a click.
+  return section === "run" ? "translate" : SECTION_TABS[section][0];
 }
 
 /** Self-check used by the tests: every id has one controller in the right screen. */

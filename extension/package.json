@@ -2,7 +2,7 @@
   "name": "saropa-translate",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": "saropa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -400,7 +400,7 @@
             "%config.problemsPanel.level.warnings%",
             "%config.problemsPanel.level.everything%"
           ],
-          "default": "warnings",
+          "default": "off",
           "markdownDescription": "%config.problemsPanel.level%"
         },
         "saropaTranslate.problemsPanel.unused": {
@@ -738,7 +738,7 @@
       {
         "name": "saropa_showPage",
         "displayName": "%tool.showPage.name%",
-        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), settings (PC Settings), helper (Background Helper), projectSettings (Project Settings), projects (the list of projects: Background on or off and their priority), benchmark (Compare Models),translate (the home: the Translate button, the run and the language table), activity (what runs, waits and finished today), review, finish, problems, issues, reports, logs (the dated run logs) or translators (For Translators: the manual tools for people who read the language). Read only: it changes nothing.",
+        "modelDescription": "Open one Saropa Translate page in VS Code for the user: engines, languages (the project's languages and setup), settings (PC Settings), helper (Background Helper), projectSettings (Project Settings), projects (the list of projects: Background on or off and their priority), benchmark (Compare Models),translate (the home: the Translate button, the run and the language table), status (every project: status, percent done and links), activity (what runs, waits and finished today), review, finish, problems, issues, reports, logs (the dated run logs) or translators (For Translators: the manual tools for people who read the language). Read only: it changes nothing.",
         "userDescription": "%tool.showPage.description%",
         "toolReferenceName": "saropaShowPage",
         "canBeReferencedInPrompt": true,
@@ -759,6 +759,7 @@
                 "projectSettings",
                 "projects",
                 "benchmark",
+                "status",
                 "translate",
                 "activity",
                 "review",

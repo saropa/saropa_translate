@@ -19,7 +19,7 @@
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
 export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
-  "translate", "review", "finish", "benchmark", "logs", "website", "translators", "helper", "projectSettings"] as const;
+  "translate", "review", "finish", "benchmark", "logs", "website", "translators", "helper", "projectSettings", "status"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
 /**
@@ -85,7 +85,8 @@ export const INVENTORY: readonly InventoryEntry[] = [
   auto("health", "translate"),
   auto("audit", "translate", { by: "health" }),
   auto("status", "translate", { by: "projects.list" }),
-  auto("status.progress", "translate"),
+  auto("status.progress", "status"),
+  auto("projects.status", "status"),
   // The project settings notes are drawn on Setup > Languages, beside the list and the files they are about.
   auto("doctor", "languages"),
   // Check Every Project is a card on Reports, for everyone.

@@ -54,8 +54,11 @@ export interface PanelChoices {
   settings: boolean;
 }
 
-/** The panel defaults (plan "Choices"): broken and warnings, unused on, settings notes on. */
-export const DEFAULT_CHOICES: PanelChoices = { level: "warnings", unused: true, settings: true };
+/**
+ * The panel defaults. Owner ruling: the tool adds no VS Code Problems entries unless turned on, so the level is Off;
+ * the unused and settings choices apply once it is on.
+ */
+export const DEFAULT_CHOICES: PanelChoices = { level: "off", unused: true, settings: true };
 
 export type PanelSeverity = "error" | "warning" | "information" | "hint";
 
@@ -542,7 +545,7 @@ export class PanelController {
 export function readChoices(get: <T>(key: string, def: T) => T): PanelChoices {
   const level = get<string>("problemsPanel.level", DEFAULT_CHOICES.level);
   return {
-    // An unknown stored value falls back to the default rather than to Off, so a typo never hides problems.
+    // An unknown stored value falls back to the default (Off): nothing is listed that the person did not turn on.
     level: (PANEL_LEVELS as readonly string[]).includes(level) ? level as PanelLevel : DEFAULT_CHOICES.level,
     unused: get<boolean>("problemsPanel.unused", DEFAULT_CHOICES.unused),
     settings: get<boolean>("problemsPanel.settingsNotes", DEFAULT_CHOICES.settings) && get<boolean>("audit.includeSettingsCheck", true),

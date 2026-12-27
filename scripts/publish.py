@@ -287,12 +287,36 @@ def dry_run(version: str | None, skip_open_vsx: bool) -> int:
             print(f"  would run: {command}")
             run.end(name, "DRY")
     except (console.Aborted, KeyboardInterrupt) as stop:
-        # Ctrl+C between steps gets the same summary as Abort (fix: it escaped as a traceback).
+        # Ctrl+C between steps gets the same summary and triage digest as Abort (fix: it escaped as a traceback).
         run.end(run.current, "ABORTED")
         run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=True)
+        print("[publish] triage (dry run aborted):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         return 1
     ok = not run.ignored
     run.summary("PASSED" if ok else f"PASSED WITH {len(run.ignored)} IGNORED FAILURE(S)", ok, dry_run=True)
+    if not ok:
+        # Summarize ignored items, skips, slow warnings, and the log path so dry-run issues are easy to triage.
+        print("[publish] triage (dry run):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
     # The verdict line says what to do next, not only whether it passed.
     if ok:
         print(f'[publish] ready: py -3 "{SCRIPTS / ENTRY}" full' + (" --skip-open-vsx" if skip_open_vsx else ""))
@@ -388,10 +412,21 @@ def full(version: str | None, skip_open_vsx: bool) -> int:
                      # Fix (review): an upload rejected for a bad token can now take a new one on Retry.
                      on_retry=(lambda token=token: _token_retry(token)) if token else None)
     except (console.Aborted, KeyboardInterrupt) as stop:
-        # Ctrl+C outside a step's own handling gets the same summary and hand-finish as Abort.
+        # Ctrl+C outside a step's own handling gets the same summary, triage digest, and hand-finish as Abort.
         run.end(run.current, "ABORTED")
         _after_abort(plan, run.current, changed)
         run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=False)
+        print("[publish] triage (aborted):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         return 1
     return _release_verdict(run, plan, blocked, changed)
 
@@ -414,12 +449,36 @@ def tests_only(version: str | None, skip_open_vsx: bool) -> int:
         _ensure_node_deps(run)
         _build_step(run, "tests", "test", "nothing else runs; the summary names the failure")
     except (console.Aborted, KeyboardInterrupt) as stop:
-        # Ctrl+C or Abort gets the same summary as the other modes.
+        # Ctrl+C or Abort gets the same summary and triage digest as the other modes.
         run.end(run.current, "ABORTED")
         run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=False)
+        print("[publish] triage (aborted):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         return 1
     ok = not run.ignored
     run.summary("TESTS PASSED" if ok else "TESTS FAILED", ok, dry_run=False)
+    if not ok:
+        # Print notes, slow warnings, and the log path so test failures are immediately actionable.
+        print("[publish] triage (tests):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
     return 0 if ok else 1
 
 
@@ -469,6 +528,19 @@ def _release_verdict(run: console.Run, plan: flow.Plan, blocked: str = "",
     if blocked:
         run.summary(f"NOT RELEASED {plan.tag}: no release package; done: "
                     + (", ".join(done) if done else "nothing public"), False, dry_run=False)
+        # Print a consolidated triage digest when blocked so the package blocker and log path stand out.
+        print("[publish] triage:")
+        print(f"  - blocked ({plan.tag}): {blocked}")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         print(f'[publish] {flow.PACKAGE_BLOCK_FIX}: py -3 "{SCRIPTS / ENTRY}" full')
         # The uncommitted bump is what the rerun resumes; undoing or re-bumping it is not needed.
         if changed:
@@ -480,6 +552,12 @@ def _release_verdict(run: console.Run, plan: flow.Plan, blocked: str = "",
     # Clean run: every step passed or was deliberately skipped by flag.
     if not run.ignored:
         run.summary(f"RELEASED {plan.tag}", True, dry_run=False)
+        # Record a concise release digest in the log and console on a successful release.
+        print("[publish] release digest:")
+        print(f"  - version: {plan.version} ({plan.tag})")
+        print(f"  - targets: {', '.join(plan.uploaded) if plan.uploaded else 'none'}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         # The publisher page is only worth opening when the Marketplace has the version.
         if "the VS Code Marketplace" in plan.uploaded:
             print(f"[publish] {flow.MARKETPLACE_MANAGE_URL}{plan.publisher}")
@@ -488,6 +566,18 @@ def _release_verdict(run: console.Run, plan: flow.Plan, blocked: str = "",
         return 0
     run.summary(f"NOT FULLY RELEASED {plan.tag}: {len(run.ignored)} ignored failure(s); done: "
                 + (", ".join(done) if done else "nothing public"), False, dry_run=False)
+    # Print a consolidated triage digest with ignored items, skips, slow warnings, and the log path.
+    print("[publish] triage:")
+    for what, reason in run.ignored:
+        print(f"  - ignored {what}: {reason}")
+    for step_name, note in run.notes.items():
+        if note:
+            print(f"  - note ({step_name}): {note}")
+    for step_name, reason in run.slow.items():
+        if reason:
+            print(f"  - slow ({step_name}): {reason}")
+    if publish_log.active():
+        print(f"  - log: {publish_log.active().path}")
     print(f'[publish] finish the ignored steps, then run py -3 "{SCRIPTS / ENTRY}" full again '
           "(steps already done count as done).")
     if follow_up:
@@ -517,8 +607,10 @@ def menu(args: argparse.Namespace) -> int:
         try:
             choice = input(f"Choose 1-3 (Enter for {MENU_DEFAULT}, q to quit): ").strip().lower()
         except (EOFError, KeyboardInterrupt):
-            # Ctrl+Z / Ctrl+C at the prompt: say so rather than end silently.
+            # Ctrl+Z / Ctrl+C at the prompt: say so and include the active log path if one exists.
             print("\nNothing run.")
+            if publish_log.active():
+                print(f"  - log: {publish_log.active().path}")
             return 0
         # Enter alone is the default; anything else is read as typed.
         choice = choice or MENU_DEFAULT

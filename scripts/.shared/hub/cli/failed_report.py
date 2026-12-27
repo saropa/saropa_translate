@@ -3,6 +3,10 @@
 Command (``scripts/translate.py failed_report ...``)::
 
     failed_report <project> [--no-save] [--json]
+    failed_report <project> --left [--json]
+
+``--left`` (Finish) lists every text left, plain missing ones included, and saves ``ai.md`` and
+``left-for-person.md`` under ``<hub>/finish/<project>/`` (``hub.failed_report.left``).
 
 Builds ``failed-translations.v1`` (``hub.failed_report``; contract
 ``docs/contracts/failed-translations.v1.md``): every text whose translation
@@ -26,6 +30,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from hub import failed_report as fr
+from hub.failed_report import left
 from hub.audit import utc_stamp
 from hub.l10n import t
 from hub.settings import registry
@@ -42,6 +47,9 @@ def configure(parser) -> None:
     """The project, whether to save, and the JSON switch."""
     parser.add_argument("project", help=t("problems_export.opt.project"))
     parser.add_argument("--no-save", dest="no_save", action="store_true", help=t("problems_export.failed.opt.no_save"))
+    parser.add_argument("--left", action="store_true", help=t("problems_export.failed.opt.left"))
+    # Finish for one language: its two pages list that language only.
+    parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("problems_export.failed.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("problems_export.opt.json"))
 
 
@@ -70,6 +78,24 @@ def result(doc: dict, new: fr.Saved | None, saved: list[fr.Saved]) -> dict:
 PREVIEW = 5
 
 
+def _left(hub: Path, project: str, doc: dict, as_json: bool) -> int:
+    """``--left``: save Finish's two pages and say where they are."""
+    try:
+        saved = left.save(hub, project, doc)
+    except fr.StoreError as exc:
+        _common.err(t("problems_export.failed.error.save", error=str(exc)))
+        return _common.FAILED
+    if as_json:
+        _common.print_json(saved)
+        return _common.OK
+    print(t("problems_export.failed.done", items=saved["items"], languages=saved["languages"]))
+    # With nothing left there is no page to name.
+    if saved["ai"]:
+        print(t("problems_export.failed.file", file=saved["ai"]))
+        print(t("problems_export.failed.file", file=saved["report"]))
+    return _common.OK
+
+
 def run(args) -> int:
     """Build, save when new, and say the result; see the module text for the exit codes."""
     hub = _common.hub_root(args)
@@ -85,11 +111,17 @@ def run(args) -> int:
     _common.progress(t("problems_export.progress.read"), step="read")
     try:
         snap = fr.snapshot(hub, folder)
-        doc = fr.build(snap, generated_at=utc_stamp(), hub=hub)
+        doc = fr.build(snap, generated_at=utc_stamp(), hub=hub, everything=args.left)
+        # Finish for one language hands over that language's texts only.
+        if args.left and args.locale:
+            doc = {**doc, "items": [i for i in doc["items"] if i["locale"] in args.locale]}
+            doc["counts"] = {**doc["counts"], "items": len(doc["items"]), "languages": len({i["locale"] for i in doc["items"]})}
     except fr.ReportError as exc:
         # The catalog line for the person, the technical cause after it for the log.
         _common.err(t("problems_export.error.read", error=" ".join(p for p in (t(exc.reason_key), exc.detail) if p)))
         return _common.FAILED
+    if args.left:
+        return _left(hub, snap.found.name, doc, args.json)
     try:
         if args.no_save:
             new, saved = None, fr.listed(hub, snap.found.name)

@@ -450,6 +450,20 @@ function clearNotice(mem: Memory): void {
 }
 
 /** The tab's memory, made on first use. */
+/**
+ * The Undo lines of the rule fixes made with this context's memory, for a screen that runs them away from this tab
+ * (Status > Finish draws them in its row and sends the click back as this tab's "undo").
+ */
+export function ruleUndos(ctx: TabContext): { id: string; text: string; busy: boolean }[] {
+  return memoryOf(ctx).undos.map((u) => ({ id: u.id, text: u.text, busy: !!u.busy }));
+}
+
+/** Why the last rule fix did not go through, or null: the notice it left in this context's memory. */
+export function ruleFailure(ctx: TabContext): string | null {
+  const notice = memoryOf(ctx).notice;
+  return notice?.tone === "bad" ? notice.text : null;
+}
+
 function memoryOf(ctx: TabContext): Memory {
   const m = ctx.memory as Partial<Memory>;
   // Fields are filled one by one, so a memory from an older build of the tab still works.
@@ -817,7 +831,7 @@ const OPS_DURING_A_FLOW: readonly string[] = ["fixEverythingStop", "fixEverythin
   "dismissBrief", "dismissFailed", "dismissExport", "dismissUpdate", "guidedDismiss", "showRemoved", "reject"];
 
 /** What Fix All borrows from this tab: its rows, its write gates and its Fix by rule write. */
-function fixAllDeps(ctx: TabContext): FixAllDeps {
+export function fixAllDeps(ctx: TabContext, only: string | null = null): FixAllDeps {
   return {
     rows: () => problemsState(ctx).rows,
     loadEverything: async (run) => {
@@ -840,7 +854,7 @@ function fixAllDeps(ctx: TabContext): FixAllDeps {
       const seq = memoryOf(run).undoSeq;
       try {
         // Its own total: project file fixes and bad-translation removals hide no row, so rows alone undercounted.
-        return { changed: await doFixProblems(run), rows };
+        return { changed: await doFixProblems(run, only), rows };
       } finally {
         // The result line this step made (the one Undo over its parts), also when it was stopped part-way.
         const mine = memoryOf(run).undos.filter((e) => Number(e.id.slice(e.id.lastIndexOf("-") + 1)) > seq);
@@ -3013,17 +3027,19 @@ async function doUndo(ctx: TabContext, id: unknown): Promise<void> {
  * that stops (refused, failed, Stop) leaves its own line on its rows and the steps after it still run, except after Stop.
  * The project check and the issue record read themselves again at the end, so what is gone closes in the History filter.
  */
-async function doFixProblems(ctx: TabContext): Promise<number> {
+async function doFixProblems(ctx: TabContext, only: string | null = null): Promise<number> {
   // One action: Stop ends the steps that follow (steps.ts).
   ctx = stepped(ctx);
   const mem = memoryOf(ctx);
   const now = problemsState(ctx);
-  const shown = now.rows.filter((r) => !r.known);
+  // Finish for one language touches that language's rows only.
+  const shown = now.rows.filter((r) => !r.known && (!only || r.locale === only));
   const rules = splitFixes(shown).byRule;
   const unused = shown.filter((r) => r.actions.includes("removeUnused"));
   // Repeated or runaway texts with no rule fix: back to English, marked for the next run (one more step, same Undo).
   const reverts = repeatRevertRows(shown);
-  const badFound = now.bad?.found || 0;
+  // The saved bad translations and the project file fixes belong to no one language: only a whole-project run does them.
+  const badFound = only ? 0 : now.bad?.found || 0;
   const startUndos = mem.undos.length;
   const done = { rules: 0, unused: 0, bad: 0, files: 0, reverts: 0 };
   // What a step reported as not done, kept so the one result line still says it (a warning names its fix: the rows).
@@ -3061,7 +3077,7 @@ async function doFixProblems(ctx: TabContext): Promise<number> {
     keepSaid();
   }
   let filesRun: string | null = null;
-  if (!stoppedIn(ctx)) {
+  if (!only && !stoppedIn(ctx)) {
     const out = await fixProjectFiles(historyCtx(ctx));
     done.files = out.applied;
     filesRun = out.run;

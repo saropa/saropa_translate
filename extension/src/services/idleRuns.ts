@@ -85,6 +85,8 @@ export interface IdleSkip {
   reason?: string;
   /** For "unreadable": the file at fault, when the helper could name one. */
   file?: string;
+  /** For "nothing_missing": texts a finished job set aside, so no new job was queued for them. */
+  set_aside?: number;
 }
 
 /**
@@ -186,6 +188,10 @@ export function parseAnswer(raw: unknown): QueueAnswer {
         if (typeof value === "string" && value) {
           skip[key] = value;
         }
+      }
+      // A count, unlike the details above; anything else is left out.
+      if (typeof row.set_aside === "number" && row.set_aside > 0) {
+        skip.set_aside = row.set_aside;
       }
       return [skip];
     })

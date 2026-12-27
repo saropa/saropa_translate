@@ -445,16 +445,15 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
     }
     case "duplicate_keys": {
       // Owner bug report (contacts): a duplicate read as "cannot be read: invalid JSON" with only Open File. The tool
-      // can fix it (duplicate_keys --apply), so the card offers Remove Duplicate Texts where it can act (the Translate
-      // tab), else Open File. The fix sentence says what either way leads to, so it is true beside both buttons.
+      // can fix it (duplicate_keys --apply), so the card links to Finish, whose
+      // third step does it. The fix sentence says what Translate does too, so it is true without the button.
       const name = word("key");
-      // Owner decision: Translate fixes such a file itself before translating, so the sentence says so; the button
-      // does the same now, without a run.
+      // Owner decision: Translate fixes such a file itself before translating, so the sentence says so.
       return made(file ? (name ? t("{file} lists the text {name} more than once.", { file, name }) : t("{file} lists a text more than once.", { file }))
         : withDetail(t("A translation file lists a text more than once."), t("A translation file cannot be read: {detail}", { detail })),
-      then(t("Translate keeps one copy where the copies agree and removes texts whose copies differ, then translates them. Remove Duplicate Texts does it now.")),
-      file ? { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
-        ...(openFile() ? { fallback: openFile() } : {}) } : undefined);
+      then(t("Translate keeps one copy where the copies agree and removes texts whose copies differ, then translates them. Finish on [Status](tab:status) does it now.")),
+      // Removing them by hand-picked file is a step of Finish now, so the button leads there.
+      file ? open("status", t("Finish")) : undefined);
     }
     case "duplicate_keys_not_allowed": {
       // A duplicate a run may not fix because the project's changes are not allowed: that language is skipped, and
@@ -649,9 +648,8 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
       // A duplicate still skipped after a writing run is one whose fix failed (no backup, a held file): the button
       // tries the same fix again on its own.
       if (reason === "duplicate_keys" && file) {
-        return made(line, t("{file} lists a text more than once. Remove the duplicates, then translate again.", { file }),
-          { label: t("Remove Duplicate Texts"), op: REMOVE_DUPLICATES_OP, file, ...(word("locale") ? { locale: word("locale") } : {}),
-            ...(openFile() ? { fallback: openFile() } : {}) });
+        return made(line, t("{file} lists a text more than once. Finish on [Status](tab:status) removes the duplicates, then translates.", { file }),
+          open("status", t("Finish")));
       }
       // A language the tool could not add to the project's own language lists (hub.write.locale_register): the run left
       // it out. The file to edit is named and opened by the button.

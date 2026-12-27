@@ -651,7 +651,8 @@ def _file_fix(project: ProjectRef, ref, source, english: dict[str, str], clock: 
 def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: TextProgress | None = None,
          skipped: list[SkippedFile] | None = None, budget: float | None = None,
          clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] | None = None,
-         wait: Callable[[threading.Event, float], bool] = lambda event, seconds: event.wait(seconds)) -> list[FileFix]:
+         wait: Callable[[threading.Event, float], bool] = lambda event, seconds: event.wait(seconds),
+         locales: list[str] | None = None) -> list[FileFix]:
     """Every language file with texts to fix or left for a hand edit, in path order; writes nothing.
 
     A file with only texts left (``values`` empty) is never written by ``apply``.
@@ -663,7 +664,9 @@ def scan(project: ProjectRef, progress: Progress | None = None, *, on_text: Text
     """
     # Read at call time (not as a default) so a caller or test can change FILE_BUDGET_S for one run.
     budget = FILE_BUDGET_S if budget is None else budget
-    targets = sorted(_targets(project), key=lambda pair: pair[0].path)
+    # Named languages narrow the files themselves, so nothing else is even read; none named is every language.
+    targets = sorted((pair for pair in _targets(project) if not locales or pair[0].locale in locales),
+                     key=lambda pair: pair[0].path)
     out = []
     # Each English file is read once, however many languages it serves.
     sources: dict[str, dict[str, str]] = {}
@@ -744,20 +747,20 @@ class Result:
 
 
 def apply(project: ProjectRef, backup_root: Path, progress: Progress | None = None,
-          log: Callable[[str], None] | None = None) -> Result:
+          log: Callable[[str], None] | None = None, locales: list[str] | None = None) -> Result:
     """``_apply_locked`` under the project's write lock: whole files are rewritten, so no other writer may be in them.
 
     A lock that stays busy writes nothing and is reported as a failed line, which the screen already shows.
     """
     try:
         with one_writer(project.root):
-            return _apply_locked(project, backup_root, progress, log)
+            return _apply_locked(project, backup_root, progress, log, locales)
     except RefusedWrite as exc:
         return Result((), ((project.name, str(exc)),), None)
 
 
 def _apply_locked(project: ProjectRef, backup_root: Path, progress: Progress | None = None,
-          log: Callable[[str], None] | None = None) -> Result:
+          log: Callable[[str], None] | None = None, locales: list[str] | None = None) -> Result:
     """Remove the extra forms from every language file, each backed up first and written in one step.
 
     The files are read again here, so nothing is written from an older
@@ -767,7 +770,7 @@ def _apply_locked(project: ProjectRef, backup_root: Path, progress: Progress | N
     if is_read_only(project.root):
         raise PermissionError(f"{project.name} is read only (protected)")
     skipped: list[SkippedFile] = []
-    fixes = scan(project, progress, skipped=skipped, log=log)
+    fixes = scan(project, progress, skipped=skipped, log=log, locales=locales)
     # A file listed only for its hand edits has nothing to write.
     todo = [fix for fix in fixes if fix.values]
     if not todo:

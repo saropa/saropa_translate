@@ -32,19 +32,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
 
-    Published version: "version" in extension/package.json.
+Published version: "version" in extension/package.json.
 -->
 
-## [0.16.0] - Unreleased
+<!-- Open 0.16.1 section for the release pipeline diagnostic and triage updates. -->
+## [0.16.1] - Unreleased
 
- [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
+Improves release and test log diagnostics with exact test failure details, path-grouped check summaries, and consolidated triage and release digests. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-1)
 
 ### Added
 
-- A read-only project made so by a folder you added has a Remove protection button beside the reason; it takes effect at once and offers Undo.
-- Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
-- The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
-- Australian, Irish and New Zealand English (en-AU, en-IE, en-NZ) show their own flag instead of the neutral badge.
 - Activity lists waiting jobs in the order they will run, says when one goes ahead of a job that cannot start yet, and offers Move Up and Move Down only where they change that order.
 
 ### Fixed
@@ -64,6 +61,31 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Activity offers Run Now on any waiting job that gives a reason for waiting, and names the project of queued file changes.
 - The background helper no longer queues the same regional English job over and over when a value cannot be written.
 - An AI agent asking about a change whose job was removed or failed is told it did not run, not that it is still queued.
+
+### Internal
+
+- Release and test logs (`publish.py`, `publish_flow.py`, `publish_log.py`, `cmd_check.py`) now record exact test failure lines, label untracked worktrees separately from tracked edits, group spelling hits by path, and print consolidated triage and release digests with the active log path.
+
+---
+
+## [0.16.0] - 2026-12-27
+
+Adds a Status page with unified progress counts and a one-click Finish on Status that replaces the separate bulk fix buttons, makes Review optional and grouped, queues runs on Activity instead of refusing clicks, writes rule-based regional variants automatically without a model, and improves read-only project handling, commit checks, and collapsible screens. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
+
+### Added
+
+- A Finish button on the open project's Status row: one click checks, makes regional English by rules, fixes by rule, translates what is missing, redoes broken texts once, commits only the translation files it wrote (never a push), and writes a file for an online AI (Copy for AI, Import Answers) and a report for a person. Each step and any failure shows in the row, and Finish continues where it stopped, also after a restart.
+- `failed_report <project> --left` saves every text left, missing ones included, as a page for an AI and a page for a person.
+- A Status page, first under Translate: one row per project with a status, one percent done, a warning count, set-aside texts, links to its settings, last log, report and AI handover file, Undo for regional English written in the background, and Progress over time (moved from the home). The percent and texts left are now one count, shown the same in the tab header, the sidebar and the status bar.
+- A read-only project made so by a folder you added has a Remove protection button beside the reason; it takes effect at once and offers Undo.
+- Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
+- The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
+- Australian, Irish and New Zealand English (en-AU, en-IE, en-NZ) show their own flag instead of the neutral badge.
+
+### Fixed
+
+- After Remove protection, the result and Undo stay in the section that was clicked, and a project still covered by a second added folder says it is still read-only and names that folder.
+- Removing two protecting folders one after the other keeps a separate Undo for each removal, not only for the second.
 - Regional versions made by rules (English spelling variants, and es, fr, pt varieties with a base chosen) are no longer counted as texts to translate or offered to a model; they are written by themselves after translation runs and when the English texts change, with Undo, and their rows say so
 - Background helper: regional English (en-GB, en-AU and the like) is now made by spelling rules with no model instead of being given to the job and set aside, and texts a finished job set aside no longer queue the same job again
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
@@ -103,11 +125,17 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Translate > Activity always lists where the run logs, the error log, the helper's logs, the project list and the shared settings are, each openable with Copy Path, even with nothing running; a running program that writes a log now has Open Log.
 - On a read-only project the Commit tab offers no ticks, commit, push or commit and publish checks, and old-data import shows its refusal as information with no Import Corrections button.
 - Failures and dead clicks now say what happened in the card clicked: a Fix All step that fails is no longer shown as done, an error during another run is shown, rows stop spinning when a selection cannot be saved, out-of-date buttons say nothing ran, and `status progress` and `handover list` answer in seconds on a large project.
+- After removing a Git lock file, the automatic commit that waited on it is tried again.
+- Commit Again and the automatic commit no longer collide: a click made while an automatic commit is being prepared no longer leaves that commit marked as failed.
+- A commit stopped after Git had already made it is reported as made when its message has two or more lines.
 - The empty line for a failed click no longer sits in every screen, where it could be taken for the run bar.
 - Translate > Activity: a waiting job no longer says it waits for a go-ahead the helper never asks for; it says why it has not started and who added it, offers Run Now where that skips a wait for an idle PC, offers Remove instead of Pause and Cancel, and shows move buttons only where they move something.
 
 ### Updated
 
+- Finish is now the only bulk fix button: Fix All, Fix N Problems, Fix by rule on a cause or a selection, Fix This Language, Remove Bad Translations, Fix Plural Texts, the Repairs needed buttons and Queue for Next Run are gone, and each place links to Finish; Finish now also removes duplicate texts and fixes plural texts, and can work on one language. Single-text fixes stay.
+- The tool adds nothing to VS Code's Problems tab unless turned on: `saropaTranslate.problemsPanel.level` is now Off by default (a saved choice is kept).
+- `plural_forms` and `failed_report --left` accept `--locale` to work on one language.
 - Translate > Commit is grouped into collapsible sections, each with its count or state on the header; sections that need action start open, the rest closed, and your open or closed choice is kept.
 - This PC > Projects cards are shorter: the "Background runs" switch is now "Background" with a tooltip and no On/Off word, "Open in New Window" is now "Open Project", and the "Waiting for the PC to be idle." line is gone (the tab says it once).
 - Setup > Languages is shorter: **Selected Languages** (with a count), **Add New Languages** and **Fixes Needed** are closed sections that stay open once used, the Save to Project bar stays in view, a fix button sits at the top of its card, and Change Languages buttons elsewhere open the right section.

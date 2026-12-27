@@ -1,4 +1,6 @@
 {
+  "kit.finish": "Finish",
+  "kit.finish_language": "Finish {language}",
   "kit.brand": "Saropa Translate",
   "kit.approval.text": "Changes to this project's translation files are not approved yet. Allow them to translate, repair and save.",
   "kit.approval.button": "Allow Changes",
