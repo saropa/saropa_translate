@@ -500,17 +500,27 @@ class BuildView:
             outcome = event.get("outcome")
             tally.done += 1
             if outcome == "fail":
+                label = f"{self._suite(event)}: {event.get('name', '?')}"
                 tally.failed += 1
                 tally.failed_tests += 1
-                tally.failures.append(f"{self._suite(event)}: {event.get('name', '?')}")
+                tally.failures.append(label)
+                detail = str(event.get("detail") or "").strip() or " / ".join(tally._recent_raw[-4:])
+                if detail:
+                    tally.failure_details.append(f"{label} -> {detail}")
+                tally._recent_raw.clear()
             elif outcome == "skip":
                 tally.skipped += 1
             else:
                 tally.passed += 1
         elif kind == "error":
             # A setup or import failure that belongs to no counted test, or a lost test file.
+            label = f"{self._suite(event)}: {event.get('name', '?')}"
             tally.failed += 1
-            tally.failures.append(f"{self._suite(event)}: {event.get('name', '?')}")
+            tally.failures.append(label)
+            detail = str(event.get("detail") or "").strip() or " / ".join(tally._recent_raw[-4:])
+            if detail:
+                tally.failure_details.append(f"{label} -> {detail}")
+            tally._recent_raw.clear()
         elif kind == "reused":
             # A recorded clean pass stands in for the run: its counts join the tally (skips stay
             # skips) and the reason is shown on the terminal, never only in the log.
@@ -582,6 +592,8 @@ class BuildView:
                     for name, code in tally.broke:
                         lines.append(("red", f"  {name}: exit {code} without a failed test; last output:"))
                         lines += [("", f"    {text}") for text in tally.broke_tails.get(name, self.tail)]
+                for item in tally.failure_details:
+                    self.log.line(f"  detail: {item}")
                 lines.append(("", f"  full log: {self.log.path}"))
             for color, text in lines:
                 self.log.line(text)
