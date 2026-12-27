@@ -45,9 +45,25 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 - Check > Problems: **Fix All** covers every language in one click: rule fixes and unused texts removed (backup and Undo), then the local model translates the failed texts again and every missing text, then one brief for an AI coding tool holds what is left, then Check Result; it shows progress and time, has Stop, says how many texts are left and why, and each model step has Undo This Run
 - The read-only sentence says why on hover (the rule or protected folder), with a link to Folder Settings when the folder was added there.
 - Australian, Irish and New Zealand English (en-AU, en-IE, en-NZ) show their own flag instead of the neutral badge.
+- Activity lists waiting jobs in the order they will run, says when one goes ahead of a job that cannot start yet, and offers Move Up and Move Down only where they change that order.
 
 ### Fixed
 
+- A button you press (Approve, Save, Remove Keys, Undo) no longer waits behind a background job that is waiting for the PC to be free.
+- Waiting and held-back texts no longer turn the Review headline into a warning or a problem.
+- A click, and the steps before a translation you start, no longer wait behind a background job that is waiting for an engine, this PC's readings or the graphics card.
+- Run Now is offered only where it starts the job: not for a wait it cannot skip (memory, graphics card, engine), and now also for a job waiting to try again.
+- A failed regional write, a failed backup included, is tried up to three times, spaced 5 and 30 minutes apart, and one Undo takes back every try.
+- Clicks no longer wait behind a job waiting for Allow This Run, or behind a click waiting for the graphics card; steps after a finished translation pass too.
+- An ended run's Undo comes back when a newer click that took its progress bar is removed from the line.
+- A failed automatic run says so in its own card while a translation holds the progress bar, and an automatic run never takes away a Stop or Undo there; Activity lists every run under way. With no background helper, that card offers Try Again.
+- An AI agent's request no longer stays "queued" after its job has ended or left the job history.
+- A regional write that runs by itself no longer takes over the progress bar of a translation in progress, and a run with nothing to do puts the earlier bar back.
+- Resuming a paused redo or translation when the background helper refuses or cannot start keeps the paused run, its picked texts, its counts and its Undo.
+- With commit after review on, the regional files written after a translation are committed with it.
+- Activity offers Run Now on any waiting job that gives a reason for waiting, and names the project of queued file changes.
+- The background helper no longer queues the same regional English job over and over when a value cannot be written.
+- An AI agent asking about a change whose job was removed or failed is told it did not run, not that it is still queued.
 - Regional versions made by rules (English spelling variants, and es, fr, pt varieties with a base chosen) are no longer counted as texts to translate or offered to a model; they are written by themselves after translation runs and when the English texts change, with Undo, and their rows say so
 - Background helper: regional English (en-GB, en-AU and the like) is now made by spelling rules with no model instead of being given to the job and set aside, and texts a finished job set aside no longer queue the same job again
 - Check > Problems: opening a group of problems shows each text's English, translation and what is wrong, and a group whose texts are still being listed says so instead of opening empty
