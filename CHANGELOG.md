@@ -32,8 +32,19 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Groups, in this order: ### Added, ### Fixed, ### Updated, then ### Internal for changes no
     user would notice. Sections are separated by a --- line.
 
-    Published version: "version" in extension/package.json.
+Published version: "version" in extension/package.json.
 -->
+
+<!-- Open 0.16.1 section for the release pipeline diagnostic and triage updates. -->
+## [0.16.1] - Unreleased
+
+Improves release and test log diagnostics with exact test failure details, path-grouped check summaries, and consolidated triage and release digests. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-1)
+
+### Internal
+
+- Release and test logs (`publish.py`, `publish_flow.py`, `publish_log.py`, `cmd_check.py`) now record exact test failure lines, label untracked worktrees separately from tracked edits, group spelling hits by path, and print consolidated triage and release digests with the active log path.
+
+---
 
 ## [0.16.0] - 2026-12-27
 

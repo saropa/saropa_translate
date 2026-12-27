@@ -287,9 +287,20 @@ def dry_run(version: str | None, skip_open_vsx: bool) -> int:
             print(f"  would run: {command}")
             run.end(name, "DRY")
     except (console.Aborted, KeyboardInterrupt) as stop:
-        # Ctrl+C between steps gets the same summary as Abort (fix: it escaped as a traceback).
+        # Ctrl+C between steps gets the same summary and triage digest as Abort (fix: it escaped as a traceback).
         run.end(run.current, "ABORTED")
         run.summary(f"ABORTED ({_stop_reason(stop)})", False, dry_run=True)
+        print("[publish] triage (dry run aborted):")
+        for what, reason in run.ignored:
+            print(f"  - ignored {what}: {reason}")
+        for step_name, note in run.notes.items():
+            if note:
+                print(f"  - note ({step_name}): {note}")
+        for step_name, reason in run.slow.items():
+            if reason:
+                print(f"  - slow ({step_name}): {reason}")
+        if publish_log.active():
+            print(f"  - log: {publish_log.active().path}")
         return 1
     ok = not run.ignored
     run.summary("PASSED" if ok else f"PASSED WITH {len(run.ignored)} IGNORED FAILURE(S)", ok, dry_run=True)
