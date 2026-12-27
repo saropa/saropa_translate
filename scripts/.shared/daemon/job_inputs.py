@@ -28,6 +28,28 @@ def write(root: Path, data: object) -> str:
     return str(path)
 
 
+def _settle_agent_request(root: Path, path: Path) -> None:
+    """Tell an agent waiting on an ended job that its change did not run.
+
+    Fix (review): only the job's own command recorded an end, so a job removed or canceled on Activity, or one that
+    crashed, left the agent's status call saying "queued" for good.
+    """
+    from hub.l10n import t  # noqa: PLC0415 - loaded on use
+    from hub.mcp import requests  # noqa: PLC0415
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        request_id = str(record["request_id"])
+    except (OSError, ValueError, LookupError, TypeError):
+        # Not an agent's request file (a picked list), or one that cannot be read: nothing waits on it.
+        return
+    # An OSError here reaches sweep, which keeps the file, so a locked result is settled at the next poll.
+    try:
+        requests.settle_unfinished(root, request_id, t("mcp.act.job_ended"))
+    except ValueError:
+        # Not a request id: nothing waits on it.
+        return
+
+
 def sweep(root: Path, entries: Iterable) -> list[str]:
     """Remove the input files of ended jobs, and old files no job names; the removed file names.
 
@@ -50,6 +72,9 @@ def sweep(root: Path, entries: Iterable) -> list[str]:
         try:
             if not ended and time.time() - path.stat().st_mtime < ORPHAN_SECONDS:
                 continue
+            # Fix: a file whose job already left history was removed unsettled, leaving the agent's request "queued".
+            # Settling changes only a request still marked queued, and a young orphan is left alone above.
+            _settle_agent_request(root, path)
             path.unlink()
         except OSError:
             # Held open or already gone: the next poll tries again.

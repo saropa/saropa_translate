@@ -186,6 +186,37 @@ def settle(root: Path, request_id: str, state: str, **extra: object) -> None:
         _write(path, {**record, "state": state, "decided_at": _stamp(), **extra})
 
 
+def settle_unfinished(root: Path, request_id: str, problem: str) -> None:
+    """Refuse a change still marked queued: its job ended (removed, stopped or crashed) without saying how."""
+    record = _read(folder(root) / RESULTS / f"{_check_id(request_id)}.json")
+    # A command that ran has already recorded its own end; that record stands.
+    if record is not None and record.get("state") == QUEUED:
+        settle(root, request_id, REFUSED, problems=[problem])
+
+
+def settle_gone(root: Path, ended: Mapping) -> set:
+    """Settle requests still marked queued whose job ended (*ended*: job id to final state).
+
+    A change job records its own end; a translation job records none, so its final state is the answer.
+    Returns the job ids whose record could not be written.
+    """
+    from hub.l10n import t  # noqa: PLC0415 - loaded on use
+    unwritten = set()
+    for path in (folder(root) / RESULTS).glob("a-*.json"):
+        record = _read(path)
+        if record is None or record.get("state") != QUEUED or record.get("job_id") not in ended:
+            continue
+        try:
+            if ended[record["job_id"]] == "done" and record.get("tool") == JOB_TOOL:
+                _write(path, {**record, "state": DONE, "decided_at": _stamp()})
+            else:
+                _write(path, {**record, "state": REFUSED, "decided_at": _stamp(), "problems": [t("mcp.act.job_ended")]})
+        except OSError:
+            # One unwritable record must not stop the others or the helper.
+            unwritten.add(record["job_id"])
+    return unwritten
+
+
 def ingest(root: Path, queue_job: QueueJob, now: _dt.datetime) -> list[dict]:
     """Queue every request in the inbox (the daemon calls this each poll); returns the results.
 

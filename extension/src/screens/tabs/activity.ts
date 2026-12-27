@@ -17,7 +17,7 @@
  *
  * No vscode import: the controller is tested without VS Code.
  */
-import { behindOf } from "../../jobBehind";
+import { behindOf, placeOf } from "../../jobBehind";
 import * as fs from "fs";
 import * as path from "path";
 import { describeLog, findLogs, readFrom } from "../../logFile";
@@ -66,7 +66,7 @@ export interface ActivityItem {
   state: "running" | "queued" | "paused" | "done" | "failed" | "stopped";
   /**
    * Why a waiting row waits, as a code the screen words ("next", "paused", "consent", "held", "line_held",
-   * "background", "overnight", or "reason" for the helper's own sentence in `reason`).
+   * "background", "overnight", "ahead", or "reason" for the helper's own sentence in `reason`).
    */
   why: string | null;
   /** The helper's sentence for why the job at the head of the line has not started; null otherwise. */
@@ -96,6 +96,10 @@ export interface ActivityItem {
   logsLeft: LogLeft[];
   /** Place in the line (0 is next), for a waiting helper job. */
   position: number | null;
+  /** Place in the order waiting jobs will really run; the list is sorted by it. */
+  order: number | null;
+  /** The line positions Move Up and Move Down send; absent where the row offers no such button. */
+  moveTo?: { up?: number; down?: number; front?: number };
   /**
    * Who is ahead of a queued helper job: the project that runs now (null when unnamed) and how many jobs run first.
    * Null when nothing is ahead or the row does not queue. Same count as the run bar's "queued behind".
@@ -276,7 +280,7 @@ function fromRun(run: RunState, ctx: TabContext, logsOf: () => LogLeft[]): Activ
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
     pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
     translation, actions, verdict: run.summary ?? null, logRef: null, logGone, logsLeft: logGone ? logsOf() : [],
-    position: null, behind: null, note: null, noteLevel: "neutral",
+    position: null, order: null, behind: null, note: null, noteLevel: "neutral",
   };
 }
 
@@ -319,6 +323,10 @@ function queuedWhy(job: JobRow, first: boolean, open: readonly JobRow[]): string
   if (sentence(job.reason_text)) {
     return "reason";
   }
+  // It is listed above a job that was added before it, so the card says why.
+  if (job.goes_ahead) {
+    return "ahead";
+  }
   if (!job.run_now && job.window === "idle") {
     return "background";
   }
@@ -332,29 +340,59 @@ function queuedWhy(job: JobRow, first: boolean, open: readonly JobRow[]): string
   return first ? "next" : "later";
 }
 
+/** True while a job waits out an engine failure's back-off (it runs after the jobs that can start). */
+function retrying(job: JobRow): boolean {
+  return !job.run_now && !!job.retry_at && Date.parse(job.retry_at) > Date.now();
+}
+
 /**
- * A waiting job's buttons that change something: Run Now where it skips a wait for an idle PC or a window, else Run
- * Next where it is not already next; Move Up and Move Down only with a waiting job above or below.
+ * The line positions Move Up and Move Down would send. A move is offered only where it changes the run order: the
+ * neighbor in run order must be on that side in the line too, and of the same kind (a click passing a blocked job, a
+ * job that can start in turn, a job waiting to try again). A paused row moves past any neighbor.
+ */
+function movesOf(job: JobRow, open: readonly JobRow[]): { up?: number; down?: number } {
+  const listed = open.filter((j) => j.state === "queued" || j.state === "paused")
+    .sort((a, b) => (placeOf(a) ?? 0) - (placeOf(b) ?? 0));
+  const k = listed.findIndex((j) => j.job_id === job.job_id);
+  const at = job.position ?? 0;
+  const kind = (j: JobRow): number => j.goes_ahead ? 0 : retrying(j) ? 2 : 1;
+  const swaps = (other: JobRow | undefined): other is JobRow => !!other
+    && (job.state === "paused" || other.state === "paused" || kind(other) === kind(job));
+  const before = listed[k - 1];
+  const after = listed[k + 1];
+  return {
+    ...(swaps(before) && (before.position ?? 0) < at ? { up: before.position ?? 0 } : {}),
+    ...(swaps(after) && (after.position ?? 0) > at ? { down: after.position ?? 0 } : {}),
+  };
+}
+
+/**
+ * A waiting job's buttons that change something: Run Now where it skips the wait (an idle PC, a window, a back-off or
+ * the reason the helper gives on the card), else Run Next where it is not already next; Move Up and Move Down only
+ * where they change the order.
  */
 function waitingControls(job: JobRow, state: "queued" | "paused", why: string | null, first: boolean,
-  open: readonly JobRow[]): string[] {
+  moves: { up?: number; down?: number }): string[] {
   const actions: string[] = [];
   if (state === "paused") {
     actions.push("resume");
   } else if (why !== "consent" && why !== "line_held") {
     // Neither would start a job the helper holds for a go-ahead or behind a held line.
-    if (!job.run_now && !!job.window && job.window !== "now") {
+    // Run Now is not offered where the helper says it cannot clear the wait (memory, graphics card, engine...):
+    // the click would change nothing. An older helper does not say (undefined), so the button stays.
+    const stuck = job.run_now_helps === false;
+    const waits = (!!job.window && job.window !== "now") || why === "reason" || retrying(job);
+    if (!job.run_now && !stuck && waits) {
       actions.push("runNow");
-    } else if (!first) {
+    } else if (!first && !(stuck && why === "reason")) {
+      // Run Next only reorders, so it stays on a later row that could not start yet; not on the card giving the wait.
       actions.push("runNext");
     }
   }
-  const places = open.filter((j) => j.state === "queued" || j.state === "paused").map((j) => j.position ?? 0);
-  const at = job.position ?? 0;
-  if (places.some((p) => p < at)) {
+  if (moves.up !== undefined) {
     actions.push("up");
   }
-  if (places.some((p) => p > at)) {
+  if (moves.down !== undefined) {
     actions.push("down");
   }
   actions.push("remove");
@@ -390,8 +428,10 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
   const why = state === "paused" ? (job.reason === "helper_closed" ? "held" : job.reason === "force_stopped" ? "forced" : "paused")
     : state === "queued" ? queuedWhy(job, first, open) : null;
   // A job not running offers no Pause and no Cancel: it is removed from the line.
-  if (state === "queued" || state === "paused") {
-    actions.push(...waitingControls(job, state, why, first, open));
+  const waits = state === "queued" || state === "paused";
+  const moves = waits ? movesOf(job, open) : {};
+  if (waits) {
+    actions.push(...waitingControls(job, state, why, first, moves));
   }
   if (job.log && !logGone) {
     actions.push("openLog");
@@ -414,7 +454,10 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     done, total, item, startedAt: job.started_at ?? null, endedAt: ENDED.has(state) ? job.updated_at ?? null : null,
     pace, translation, actions,
     verdict: state === "failed" ? job.cause ?? null : result?.verdict ?? null,
-    logRef: job.log && !logGone ? ctx.ref(job.log) : null, logGone, logsLeft: logGone ? logsOf() : [], position: state === "queued" || state === "paused" ? job.position ?? null : null,
+    logRef: job.log && !logGone ? ctx.ref(job.log) : null, logGone, logsLeft: logGone ? logsOf() : [], position: waits ? job.position ?? null : null,
+    order: waits ? placeOf(job) ?? null : null,
+    // A job Run Now cannot start is only moved first by Run Next: the run_now action would also drop its waits.
+    moveTo: job.run_now_helps === false ? { ...moves, front: 0 } : moves,
     // Only a queued row says who is ahead; behindOf is the run bar's own count (jobBehind.ts), so both word it alike.
     behind: state === "queued" ? behindOf(job, open) : null,
     note: [skipped, tried].filter(Boolean).join(" ") || null, noteLevel: job.skipped?.length ? "attention" : "neutral",
@@ -452,7 +495,7 @@ function allItems(ctx: TabContext): ActivityItem[] {
   const runs = (ctx.allRuns?.() ?? []).filter((run) => !run.jobId && !run.reported).map((run) => fromRun(run, ctx, left));
   const open = ctx.jobs?.() ?? [];
   // The first queued job in run order is "Next"; the rest wait behind it.
-  const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (a.position ?? 0) - (b.position ?? 0))[0];
+  const firstQueued = [...open].filter((j) => j.state === "queued").sort((a, b) => (placeOf(a) ?? 0) - (placeOf(b) ?? 0))[0];
   // Step 8: the steps after translation are asked after every run that wrote; an ask that found no step on ran nothing
   // and leaves no row, as it left no bar when it ran in the window (afterRunAuto.nothingSet).
   const ended = (ctx.endedJobs?.() ?? []).filter((j) => !(j.kind === "after_run" && j.state === "done"
@@ -520,9 +563,9 @@ export function activityView(ctx: TabContext, nowMs: number = Date.now()): Activ
   const items = allItems(ctx);
   const since = todayStart(nowMs);
   const now = items.filter((i) => i.state === "running");
-  // Waiting in run order: the helper's line by position, then this window's paused runs.
+  // Waiting in the order the jobs will run (a click may pass a blocked job), then this window's paused runs.
   const waiting = items.filter((i) => i.state === "queued" || i.state === "paused")
-    .sort((a, b) => (a.source === b.source ? (a.position ?? 0) - (b.position ?? 0) : a.source === "helper" ? -1 : 1));
+    .sort((a, b) => (a.source === b.source ? (a.order ?? 0) - (b.order ?? 0) : a.source === "helper" ? -1 : 1));
   const finished = items.filter((i) => ENDED.has(i.state) && i.endedAt && Date.parse(i.endedAt) >= since)
     .sort((a, b) => Date.parse(b.endedAt!) - Date.parse(a.endedAt!));
   // The helper is known while the status poll has a document (services/helperMonitor.ts).
@@ -569,12 +612,15 @@ function jobControl(op: string, item: ActivityItem): { kind: string; extra?: Rec
   switch (op) {
     // One helper action for both buttons: front of the line, without the idle and window waits (queue.run_now).
     case "runNow":
-    case "runNext":
       return { kind: "jobs.run_now" };
+    case "runNext":
+      return item.moveTo?.front === undefined ? { kind: "jobs.run_now" }
+        : { kind: "jobs.reorder", extra: { position: item.moveTo.front } };
     case "up":
-      return { kind: "jobs.reorder", extra: { position: Math.max((item.position ?? 0) - 1, 0) } };
+      // The neighbor's place in the line; a button pressed after the row stopped offering it moves nothing.
+      return item.moveTo?.up === undefined ? null : { kind: "jobs.reorder", extra: { position: item.moveTo.up } };
     case "down":
-      return { kind: "jobs.reorder", extra: { position: (item.position ?? 0) + 1 } };
+      return item.moveTo?.down === undefined ? null : { kind: "jobs.reorder", extra: { position: item.moveTo.down } };
     case "pause":
       return { kind: "jobs.pause" };
     case "pauseAfter":

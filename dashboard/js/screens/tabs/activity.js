@@ -45,7 +45,7 @@
     if (item.why === "reason") { return item.reason; }
     // A queued row with jobs ahead says who and how many, in place of the vaguer "Runs next" / "Runs after the jobs
     // above it" / "Runs when the PC is idle" (same facts, one line). Consent and held waits keep their own reason.
-    if (item.behind && ["next", "later", "background", "overnight"].indexOf(item.why) >= 0) {
+    if (item.behind && ["next", "later", "background", "overnight", "ahead"].indexOf(item.why) >= 0) {
       return item.behind.project
         ? t("activity.tab.why.behind", { project: item.behind.project, n: kit.number(item.behind.ahead) })
         : t("activity.tab.why.behind_unnamed", { n: kit.number(item.behind.ahead) });

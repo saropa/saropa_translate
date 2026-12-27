@@ -19,10 +19,11 @@ import _daemon_env as env  # noqa: E402
 import json  # noqa: E402
 import logging  # noqa: E402
 import unittest  # noqa: E402
+from unittest import mock  # noqa: E402
 from datetime import timedelta  # noqa: E402
 
 from daemon import hub_backend as hb  # noqa: E402
-from daemon import locks, service, worker  # noqa: E402
+from daemon import locks, schema, service, worker  # noqa: E402
 from daemon import queue as q  # noqa: E402
 from daemon import scheduler as sch  # noqa: E402
 from daemon import settings as cfg  # noqa: E402
@@ -156,6 +157,122 @@ class LineHeldTests(Rig):
         again.queue.hold_after_close()
         self.assertIn("No other job is waiting.", again.tick()["reason_text"])
 
+
+class ClickedBehindTests(Rig):
+    """Review fix: a background job held for the PC no longer holds a click behind it."""
+
+    def clicked(self, kind: str) -> str:
+        """Queue a child job a person clicked, behind whatever is already in the line."""
+        command = {"script": "translate", "args": ["levels", "approve", "app"]}
+        owner = env.owner(surface="dashboard", session_verified=True)
+        job = schema.new_child_job(owner, kind, command, self.clock.now(), project="app", label="Approve",
+                                   consent=schema.consent_record(schema.CONSENT_CLICK, "dashboard", self.clock.now()))
+        return self.svc.queue.add(job).job_id
+
+    def ran_after_refusal(self) -> list:
+        """One tick with the head refused for memory; the ids of the child jobs started."""
+        self.signals.set(free_ram_bytes=SHORT)
+        with mock.patch.object(self.svc, "_run_child", return_value={"state": st.RUNNING}) as run:
+            self.svc.tick()
+        return [c.args[0].job_id for c in run.call_args_list]
+
+    def test_a_clicked_write_runs_past_a_refused_background_job(self):
+        self.add()
+        change = self.clicked(schema.KIND_CHANGE)
+        self.assertEqual(self.ran_after_refusal(), [change])
+
+    def rows(self) -> dict:
+        return {r["job_id"]: r for r in self.svc.status()["jobs"]}
+
+    def test_the_rows_say_the_order_they_will_run_in(self):
+        head, later, change = self.add(), self.add(), self.clicked(schema.KIND_CHANGE)
+        self.ran_after_refusal()
+        rows = self.rows()
+        self.assertEqual([rows[j]["run_order"] for j in (change, head, later)], [0, 1, 2])
+        self.assertEqual([rows[j]["goes_ahead"] for j in (change, head, later)], [True, False, False])
+        # Memory is not a rule Run Now lifts, so no background card offers it; a click needs no admission.
+        self.assertEqual([rows[j]["run_now_helps"] for j in (change, head, later)], [None if change not in rows else rows[change]["run_now_helps"], False, False])
+        self.assertEqual(st.check_status(self.svc.status()), [])
+
+    def test_run_now_helps_only_where_it_would_start_the_job(self):
+        head, later = self.add(), self.add()
+        # A person at the PC is what Run Now lifts.
+        self.signals.set(idle_seconds=0)
+        self.svc.tick()
+        self.assertEqual([self.rows()[j]["run_now_helps"] for j in (head, later)], [True, True])
+
+    def test_clicks_pass_a_job_waiting_for_allow_this_run(self):
+        command = {"script": "translate", "args": ["levels", "approve", "app"]}
+        waiting = schema.new_child_job(env.owner(surface="dashboard", session_verified=True), schema.KIND_CHANGE,
+                                       command, self.clock.now(), project="app", label="Waits",
+                                       consent=schema.consent_record(schema.CONSENT_CLICK, "dashboard", self.clock.now()))
+        waiting["consent"] = None
+        entry = self.svc.queue.add(waiting)
+        change = self.clicked(schema.KIND_CHANGE)
+        with mock.patch.object(self.svc, "_run_child", return_value={"state": st.IDLE}) as run:
+            self.svc.tick()
+        self.assertEqual([c.args[0].job_id for c in run.call_args_list], [change])
+        self.assertEqual(self.svc.queue.get(entry.job_id).state, st.QUEUED)
+
+    def test_a_click_passes_a_job_waiting_for_an_engine_or_readings(self):
+        for name in ("parts", "signals"):
+            with self.subTest(name), mock.patch.object(self.svc, name, None), \
+                    mock.patch.object(self.svc, "_run_child", return_value={"state": st.RUNNING}) as run:
+                self.add()
+                change = self.clicked(schema.KIND_CHANGE)
+                self.svc.tick()
+                self.assertEqual([c.args[0].job_id for c in run.call_args_list], [change])
+                for job_id in list(self.svc.queue.order):
+                    self.svc.queue.set_state(job_id, st.STOPPED)
+
+    def steps_before(self) -> str:
+        """Queue the ask a clicked Translate waits for: the project's steps before translation."""
+        command = {"script": "translate", "args": ["after_run", "app", "run-auto", "--when", "before", "--json"]}
+        job = schema.new_child_job(env.owner(surface="dashboard", session_verified=True), schema.KIND_AFTER_RUN, command,
+                                   self.clock.now(), project="app", label="Before",
+                                   consent=schema.consent_record(schema.CONSENT_CLICK, "dashboard", self.clock.now()))
+        return self.svc.queue.add(job).job_id
+
+    def test_the_steps_before_a_clicked_translation_pass(self):
+        self.add()
+        before = self.steps_before()
+        self.assertEqual(self.ran_after_refusal(), [before])
+
+    def test_a_click_needing_a_held_card_does_not_starve_the_next_one(self):
+        self.add()
+        self.clicked(schema.KIND_TRANSLATE)
+        second = self.clicked(schema.KIND_CHANGE)
+        with mock.patch.object(self.svc, "_take_gpu", return_value=False):
+            self.assertEqual(self.ran_after_refusal(), [second])
+
+    def test_a_clicked_head_waiting_for_the_card_lets_other_clicks_pass(self):
+        self.clicked(schema.KIND_TRANSLATE)
+        change = self.clicked(schema.KIND_CHANGE)
+        answers = [{"state": st.WAITING, "reason": "gpu_lock"}, {"state": st.IDLE, "reason": None}]
+        with mock.patch.object(self.svc, "_take_gpu", return_value=False), \
+                mock.patch.object(self.svc, "_run_child", side_effect=answers) as run:
+            self.svc.tick()
+        self.assertEqual(run.call_args_list[-1].args[0].job_id, change)
+
+    def test_a_click_passes_a_head_waiting_for_the_graphics_card(self):
+        self.add()
+        change = self.clicked(schema.KIND_CHANGE)
+        with mock.patch.object(self.svc, "_run", return_value={"state": st.WAITING, "reason": "gpu_lock"}), \
+                mock.patch.object(self.svc, "_run_child", return_value={"state": st.IDLE}) as run:
+            self.svc.tick()
+        self.assertEqual([c.args[0].job_id for c in run.call_args_list], [change])
+
+    def test_a_step_after_translation_passes_once_its_translation_ran(self):
+        self.add()
+        after = self.clicked(schema.KIND_AFTER_RUN)
+        self.assertEqual(self.ran_after_refusal(), [after])
+
+    def test_a_step_after_translation_stays_behind_its_waiting_translation(self):
+        self.add()
+        self.clicked(schema.KIND_TRANSLATE)
+        self.clicked(schema.KIND_AFTER_RUN)
+        with mock.patch.object(self.svc, "_take_gpu", return_value=False):
+            self.assertEqual(self.ran_after_refusal(), [])
 
 if __name__ == "__main__":
     unittest.main()

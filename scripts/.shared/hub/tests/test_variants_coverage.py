@@ -4,6 +4,8 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 # The isolation module first: a temp cache and no owner go-ahead, before any hub import.
 _SHARED = Path(__file__).resolve().parents[2]
@@ -11,6 +13,7 @@ sys.path.insert(0, str(_SHARED))
 sys.path.insert(0, str(_SHARED / "i18n" / "tests"))
 import _isolation  # noqa: E402,F401
 
+from hub.cli import run, variants
 from hub.project_config import EnglishVariants
 from hub.variants import coverage, english
 
@@ -72,6 +75,18 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(english.respell(both, "en-GB"), both)
         # A list of different words is still respelled.
         self.assertNotEqual(english.respell("color, size", "en-GB"), "color, size")
+
+
+class RulesAfterTests(unittest.TestCase):
+    """Review fix: the cause after a run names the languages the rules wrote, so the commit takes their files."""
+
+    def test_the_cause_names_the_written_languages(self):
+        done = {"written": 2, "backup_run": "r-1", "locales": ["en-AU", "en-GB"]}
+        plan = SimpleNamespace(project=SimpleNamespace(name="demo"))
+        with mock.patch.object(variants, "make_by_rules", return_value=done), \
+                mock.patch.object(run.causes, "report") as report:
+            run.rules_after(plan, Path("."))
+        report.assert_called_once_with("rules_written", written=2, run="r-1", locales="en-AU,en-GB")
 
 
 if __name__ == "__main__":

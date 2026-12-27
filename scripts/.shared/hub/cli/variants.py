@@ -539,6 +539,8 @@ def _run_document(project: ProjectRef, outcome: dict, code: int) -> dict:
     created = outcome.get("created", [])
     return {"schema": "variants-run.v1", "project": project.name, "ok": code == EXIT_OK,
             "written": written, "created": created, "refused": outcome.get("refused", 0),
+            # The languages handled, so the automatic commit can take their files too (commit after review).
+            "locales": outcome.get("locales", []),
             # The run Undo restores (restore --run ID --apply); null when the run changed nothing.
             "backup_run": _backup_run(project, outcome.get("run_id")),
             "summary": t("variants.written", count=written)}
@@ -657,5 +659,6 @@ def _write(args, target, project: ProjectRef, plan, vplan, glossary, root: Path,
             _say(t("variants.adapt_stopped", reason=areport.stopped))
     refused = result.refused or vresult.refused or (areport.refused if areport else [])
     outcome.update(written=result.written + vresult.written + (areport.written if areport else 0),
+                   locales=sorted({item.locale for item in done}),
                    refused=len(result.refused) + len(vresult.refused) + len(areport.refused if areport else []))
     return EXIT_FAILED if (failed or refused or not report.ok or acode != EXIT_OK) else EXIT_OK

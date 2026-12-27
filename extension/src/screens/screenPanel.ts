@@ -252,6 +252,11 @@ function isOllamaStartArgs(args: readonly string[]): boolean {
   return START_OLLAMA_ARGS.every((arg, i) => args[i] === arg);
 }
 
+/** True for the data of a Try Again token of a failed automatic run. */
+function isRetryRun(data: unknown): data is { kind: "retryRun"; runId: string } {
+  return !!data && typeof data === "object" && (data as { kind?: unknown }).kind === "retryRun";
+}
+
 export class ScreenHost {
   /** The choices when no store was given: they last as long as this host. */
   private readonly localFolds: Record<string, boolean> = {};
@@ -937,7 +942,7 @@ export class ScreenHost {
         // Fix (owner bug report): Start Ollama is offered by the host on every tab's cause cards and run
         // bar, so its token is redeemed here even on a tab whose controller has no confirm() of its own.
         const one = this.oneClicks.take(m.tab, m.confirmId);
-        if (one?.kind === "act" && (controller.confirm || isStartOllama(one.data))) {
+        if (one?.kind === "act" && (controller.confirm || isStartOllama(one.data) || isRetryRun(one.data))) {
           // This redraw already shows the action as busy (its token is spent), so a second click on
           // the same button cannot start it again while it runs.
           this.sendTab(m.tab);
@@ -945,6 +950,9 @@ export class ScreenHost {
             if (isStartOllama(one.data)) {
               // One handler for every screen: the start runs here, not in each tab's controller.
               await this.startOllamaFrom(m.tab, one.key, one.data);
+            } else if (isRetryRun(one.data)) {
+              // Handled by the host: the run has no tab of its own to confirm it.
+              this.deps.runs.retry(one.data.runId);
             } else if (isRunAgain(one.data)) {
               // Only asks the question again: the context is not a click, so nothing can start from it.
               await this.askAgain(m.tab, one.key, one.data);
@@ -1141,6 +1149,12 @@ export class ScreenHost {
     const again = run && run.phase !== "running" ? this.barRunAgain(run) : null;
     if (again) {
       return again;
+    }
+    // A failed automatic run with no other way out (no helper, so no Activity row) offers Try Again in its card.
+    if (run && !run.fix && run.phase === "failed" && run.auto && this.deps.runs.canRetry?.(run.id)) {
+      const key = `retryRun:${run.id}`;
+      const token = this.oneClicks.standing(run.tab, key, { kind: "retryRun", runId: run.id });
+      return { ...run, fix: { label: this.deps.t("Try Again"), token } };
     }
     if (!run?.fix) {
       return run;
@@ -1513,8 +1527,10 @@ export class ScreenHost {
       jobs: () => this.deps.jobs?.() ?? [],
       jobAction: this.deps.jobAction ? (kind, jobId, extra) => this.deps.jobAction!(kind, jobId, extra) : undefined,
       // Activity: every screen's runs (running or ended, and the paused one) and a run's log, from the run service.
-      allRuns: () => SECTION_IDS.flatMap((s) => [this.deps.runs.state(s), this.deps.runs.pausedState?.(s) ?? null])
-        .filter((r): r is RunState => !!r),
+      // Fix: a running run whose screen bar went to a newer run was listed nowhere, so its Stop was gone; every run
+      // under way is listed too, each once.
+      allRuns: () => [...new Map([...SECTION_IDS.flatMap((s) => [this.deps.runs.state(s), this.deps.runs.pausedState?.(s) ?? null]),
+        ...(this.deps.runs.activeRuns?.() ?? [])].filter((r): r is RunState => !!r).map((r) => [r.id, r])).values()],
       runLog: (runId) => this.deps.runs.logOf?.(runId) ?? null,
       processes: this.deps.processes ? () => this.deps.processes!() : undefined,
       whenIdle: (callback) => {

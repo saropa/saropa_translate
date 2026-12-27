@@ -23,6 +23,7 @@
   "activity.tab.added.background": "Added by your settings",
   "activity.tab.added.agent": "Added by an AI agent",
   "activity.tab.why.next": "Runs next.",
+  "activity.tab.why.ahead": "Goes ahead of a job that cannot start yet.",
   "activity.tab.why.later": "Runs after [the jobs above it](here:prev).",
   "activity.tab.why.behind": "Queued behind {project}, {n} ahead.",
   "activity.tab.why.behind_unnamed": "Queued behind another job, {n} ahead.",
