@@ -35,7 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
     Published version: "version" in extension/package.json.
 -->
 
-## [0.16.0] - Unreleased
+## [0.16.0] - 2026-12-27
 
 Adds a Status page with unified progress counts and a one-click Finish on Status that replaces the separate bulk fix buttons, makes Review optional and grouped, queues runs on Activity instead of refusing clicks, writes rule-based regional variants automatically without a model, and improves read-only project handling, commit checks, and collapsible screens. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-0)
 
