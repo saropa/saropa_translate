@@ -614,11 +614,17 @@ class BuildView:
                     for name, code in tally.broke:
                         lines.append(("red", f"  {name}: exit {code} without a failed test; last output:"))
                         lines += [("", f"    {text}") for text in tally.broke_tails.get(name, self.tail)]
-                # Print captured failure details on both the terminal and the log up to FAILED_SHOWN.
-                for item in getattr(tally, "failure_details", ())[:FAILED_SHOWN]:
-                    lines.append(("red", f"  detail: {item}"))
-                for item in getattr(tally, "failure_details", ())[FAILED_SHOWN:]:
-                    self.log.line(f"  detail: {item}")
+                # Write a compact failure excerpt into the log from lines already recorded in self.log.path.
+                try:
+                    self.log._file.flush()
+                    log_lines = self.log.path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    for idx, raw_line in enumerate(log_lines):
+                        if raw_line.startswith(("FAIL:", "ERROR:")):
+                            self.log.line(f"[failure-excerpt] {raw_line}")
+                            for ctx in log_lines[idx + 1 : min(len(log_lines), idx + 12)]:
+                                self.log.line(f"  {ctx}")
+                except OSError as exc:
+                    self.log.line(f"[failure-excerpt] could not read log ({exc})")
                 lines.append(("", f"  full log: {self.log.path}"))
             for color, text in lines:
                 self.log.line(text)
