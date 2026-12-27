@@ -1521,7 +1521,10 @@ def rules_after(plan: runner.RunPlan, hub: Path | None = None) -> None:
     if not done.get("written") or not done.get("backup_run"):
         return
     _say(t("engine.run.rules_written", count=done["written"], run=done["backup_run"], project=name))
-    causes.report("rules_written", written=done["written"], run=done["backup_run"])
+    # Fix (review): the run declared only its own --locale languages, so with commit after review on the region files
+    # written here stayed uncommitted. The screen adds these languages to what the run wrote.
+    causes.report("rules_written", written=done["written"], run=done["backup_run"],
+                  locales=",".join(done.get("locales") or []))
 
 
 def _room(plan: runner.RunPlan, released: int) -> int | None:

@@ -5,13 +5,15 @@ the job's model plan leaves out, so every such text was set aside and the
 project was queued again. Those texts are now left out of the model work and
 made here by the same rule path the ``variants`` command uses.
 
-A value the write path refuses is remembered in the hub folder, so it does not
-queue another job at every idle check.
+A value that does not stick (refused, restored, or a write that raised) is
+tried ``MAX_ATTEMPTS`` times and then remembered in the hub folder, so it does
+not queue another job at every idle check.
 """
 from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -20,6 +22,13 @@ from hub.write.commit import ProjectRef, end_run
 
 _log = logging.getLogger(__name__)
 
+# How often one value is tried before it is given up: enough to outlast a passing lock, never an endless queue.
+MAX_ATTEMPTS = 3
+# Seconds before the second and the third try: quick idle checks must not use the tries up while a disk is full
+# or a file is locked for a short while.
+RETRY_AFTER = (300, 1800)
+# The counts of this process, for when the file cannot be saved (a full disk): the limit must hold then too.
+_COUNTS: dict[str, dict[str, list]] = {}
 # The backup run of a job's rule-made English is the job id with this ending.
 RUN_SUFFIX = "-v"
 
@@ -29,15 +38,85 @@ def _refused_file(hub_root: Path, name: str) -> Path:
     return Path(hub_root) / "daemon" / "rule_refused" / f"{name}.json"
 
 
-def _refused(hub_root: Path | None, name: str) -> set[tuple]:
-    """The remembered refusals; empty when none were saved or the file cannot be read."""
-    if hub_root is None:
-        return set()
+def _refused(hub_root: Path, name: str) -> set[tuple]:
+    """The values held for good (undone ones, and refusals saved earlier); empty when none or unreadable."""
     try:
         return {tuple(x) for x in json.loads(_refused_file(hub_root, name).read_text(encoding="utf-8"))}
     except (OSError, ValueError, TypeError):
-        # A lost list only means the refused values are tried once more.
+        # A lost list only means those values are tried once more.
         return set()
+
+
+def _remember(hub_root: Path, name: str, refused: set[tuple]) -> None:
+    """Add *refused* to the values held for good; a failed save is logged, never fatal."""
+    # Nothing to add: do not create or rewrite the file.
+    if not refused:
+        return
+    file = _refused_file(hub_root, name)
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(sorted(_refused(hub_root, name) | refused)), encoding="utf-8")
+    except OSError:
+        _log.exception("could not save the refused rule values of %s", name)
+
+
+def _tries_file(hub_root: Path, name: str) -> Path:
+    """Where the failed tries of project *name* are counted (the hub folder, never the project)."""
+    return Path(hub_root) / "daemon" / "rule_tries" / f"{name}.json"
+
+
+def _tries(hub_root: Path, name: str) -> dict[str, list]:
+    """``[tries, time of the last one]`` per value; the higher of the saved and the in-memory count."""
+    file = _tries_file(hub_root, name)
+    try:
+        saved = {k: [int(n), float(at)] for k, (n, at) in json.loads(file.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        # Nothing saved yet, or damaged: the values get their tries again.
+        saved = {}
+    for key, entry in _COUNTS.get(str(file), {}).items():
+        saved[key] = max(entry, saved.get(key, [0, 0.0]))
+    return saved
+
+
+def _too_soon(count: int, last: float) -> bool:
+    """True while the wait after try number *count* has not passed."""
+    return 0 < count < MAX_ATTEMPTS and time.time() - last < RETRY_AFTER[count - 1]
+
+
+def _held(hub_root: Path | None, name: str) -> set[tuple]:
+    """The values not pending now: held for good, given up after ``MAX_ATTEMPTS``, or waiting for their next try."""
+    if hub_root is None:
+        return set()
+    # Two lists on purpose: an undone value is never retried, a failed one is retried up to the limit.
+    return _refused(hub_root, name) | {
+        tuple(json.loads(key)) for key, (count, last) in _tries(hub_root, name).items()
+        if count >= MAX_ATTEMPTS or _too_soon(count, last)}
+
+
+def _count(hub_root: Path, name: str, failed: set[tuple], stuck: set[tuple] = frozenset()) -> None:
+    """Add one try to each *failed* value and forget the ones that *stuck*; a failed save is logged, never fatal."""
+    tries = _tries(hub_root, name)
+    for value in stuck:
+        tries.pop(json.dumps(value), None)
+    for value in failed:
+        key = json.dumps(value)
+        count, last = tries.get(key, [0, 0.0])
+        # A job run for other texts soon after a failure does not use up another try.
+        if not _too_soon(count, last):
+            tries[key] = [count + 1, time.time()]
+    file = _tries_file(hub_root, name)
+    _COUNTS[str(file)] = tries
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps(tries, sort_keys=True), encoding="utf-8")
+    except OSError:
+        _log.exception("could not save the tried rule values of %s", name)
+
+
+def _values(plan) -> set[tuple]:
+    """What *plan* would still make: each value, and each missing file as a value with no key."""
+    found = {(w.ref.path, w.key, w.locale, w.value) for w in plan.writes}
+    return found | {(path, "", locale, "") for path, locale in plan.missing_files}
 
 
 def _undone_file(hub_root: Path, name: str) -> Path:
@@ -95,12 +174,9 @@ def pending_locales(project: ProjectRef, hub_root: Path | None, only: Sequence[s
     A missing text whose English needs no respelling is not pending: the rules never write it, so counting it
     would queue a job at every idle check.
     """
-    plan = generate.plan_variants(project, only)
-    refused = _refused(hub_root, project.name)
     # The value is part of the key: a changed rule or English text is a new value and is tried again.
-    found = {w.locale for w in plan.writes if (w.ref.path, w.key, w.locale, w.value) not in refused}
-    found |= {locale for path, locale in plan.missing_files if (path, "", locale, "") not in refused}
-    return sorted(found)
+    left = _values(generate.plan_variants(project, only)) - _held(hub_root, project.name)
+    return sorted({locale for _path, _key, locale, _value in left})
 
 
 def make(project: ProjectRef, hub_root: Path, only: Sequence[str], run_id: str) -> int:
@@ -109,30 +185,23 @@ def make(project: ProjectRef, hub_root: Path, only: Sequence[str], run_id: str) 
     if not only:
         return 0
     plan = generate.plan_variants(project, only)
-    refused: set[tuple] = set()
-    if plan.missing_refs:
-        _created, not_created = generate.create_missing(project, plan, run_id)
-        refused |= {(path, "", locale, "") for path, locale, _why in not_created}
-        # Planned again: the plan made before the files existed holds no values for them.
-        plan = generate.plan_variants(project, only)
-    result = generate.apply_plan(project, plan, run_id)
-    # The run-end check re-reads every written value and restores a bad one.
-    restored = end_run(run_id).restored
-    for line in restored:
-        _log.warning("run %s: %s", run_id, line)
-    values = {(w.ref.path, w.key, w.locale): w.value for w in plan.writes}
-    refused |= {(path, key, locale, values[(path, key, locale)]) for path, key, locale, _why in result.refused}
-    _remember(hub_root, project.name, refused)
-    return result.written
-
-
-def _remember(hub_root: Path, name: str, refused: set[tuple]) -> None:
-    """Add *refused* to the project's saved list; a failed save is logged, never fatal."""
-    if not refused:
-        return
-    file = _refused_file(hub_root, name)
+    asked = _values(plan)
     try:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(json.dumps(sorted(_refused(hub_root, name) | refused)), encoding="utf-8")
-    except OSError:
-        _log.exception("could not save the refused rule values of %s", name)
+        if plan.missing_refs:
+            generate.create_missing(project, plan, run_id)
+            # Planned again: the plan made before the files existed holds no values for them.
+            plan = generate.plan_variants(project, only)
+            asked |= _values(plan)
+        result = generate.apply_plan(project, plan, run_id)
+        # The run-end check re-reads every written value and restores a bad one.
+        for line in end_run(run_id).restored:
+            _log.warning("run %s: %s", run_id, line)
+        # Whatever was asked for and is still owed did not stick: refused, restored or never created.
+        owed = asked & _values(generate.plan_variants(project, only))
+    except Exception:
+        # Fix: any error, a backup or locked file included, counts as one try, so the job is queued again only
+        # until the limit. Before, a disk error was retried without end and any other error never.
+        _count(hub_root, project.name, asked)
+        raise
+    _count(hub_root, project.name, owed, asked - owed)
+    return result.written

@@ -56,6 +56,7 @@
   "mcp.error.no_files": "No translation files were found in {project}.",
   "mcp.error.arguments": "The arguments do not fit this tool.",
   "mcp.act.not_allowed": "Not allowed by the user's agent access setting: {reason}.",
+  "mcp.act.job_ended": "The change did not run: its job on Activity was removed, stopped or failed. Ask again.",
   "mcp.act.refused": "The hub refused the change: {detail}",
   "mcp.act.undone": "The value was written, then put back by the run-end check.",
   "mcp.act.proposed": "Proposal stored. Nothing changes until the user clicks Approve in the dashboard or in VS Code.",

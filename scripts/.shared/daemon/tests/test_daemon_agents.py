@@ -23,9 +23,11 @@ sys.path.insert(0, str(_hub_env.fixture_dir("ws25")))
 import ws25_hub as wh  # noqa: E402
 
 from _run_change import run_change  # noqa: E402
-import json  # noqa: E402
+import json
+import os  # noqa: E402
 import unittest  # noqa: E402
 
+from daemon import job_inputs  # noqa: E402
 from daemon import hub_backend as hb  # noqa: E402
 from daemon import queue as q  # noqa: E402
 from daemon import schema  # noqa: E402
@@ -34,6 +36,7 @@ from daemon.alerts import Alerter  # noqa: E402
 from hub.engines.gate import GoAhead, NoGoAhead  # noqa: E402
 from hub.l10n import configure  # noqa: E402
 from hub.mcp import requests, tools  # noqa: E402
+from daemon import service  # noqa: E402
 
 CAPS = {"max_strings": 50, "max_gpu_hours": 0.5, "window": "overnight"}
 
@@ -176,6 +179,47 @@ class InboxTests(_Hub):
         """A project given as a path never becomes a job: the registry name check refuses it."""
         with self.assertRaises(tools.ToolError):
             tools.call(self.ctx, "start_translation_job", {"project": str(self.project.root), "locales": ["de"]})
+
+
+    def test_a_removed_change_job_ends_the_request(self):
+        """Review fix: only the job's command recorded an end, so a removed job left the status "queued" for good."""
+        rid = self.request()
+        [result] = self.ingest()
+        path = job_inputs.write(self.root, {"request_id": rid, "project": "app"})
+        entry = q.JobEntry(job={"command": {"args": ["mcp", "--carry-out", path]}})
+        entry.state = st.STOPPED
+        self.assertEqual(result["state"], "queued")
+        job_inputs.sweep(self.root, [entry])
+        self.assertEqual(requests.status(self.root, rid)["state"], "refused")
+
+    def test_a_job_that_left_history_does_not_stay_queued(self):
+        """A translation job records no end of its own: its final state is written when history drops it."""
+        for final, expected in (("done", "done"), ("stopped", "refused")):
+            with self.subTest(final):
+                rid = self.request()
+                [result] = self.ingest()
+                requests.settle_gone(self.root, {result["job_id"]: final})
+                self.assertEqual(requests.status(self.root, rid)["state"], expected)
+
+    def test_the_helper_settles_an_ended_job_at_its_next_poll(self):
+        rid = self.request()
+        [result] = self.ingest()
+        self.queue.cancel(result["job_id"])
+        helper = service.Service(self.root, clock=self.clock, nightly=self.tmp / "nightly")
+        self.addCleanup(helper.log.prune)
+        helper.tick()
+        self.assertEqual(requests.status(self.root, rid)["state"], "refused")
+
+    def test_an_old_input_file_no_job_names_settles_its_request(self):
+        """The job left history before the sweep: removing the file must not leave the status "queued"."""
+        rid = self.request()
+        self.ingest()
+        path = Path(job_inputs.write(self.root, {"request_id": rid, "project": "app"}))
+        old = path.stat().st_mtime - job_inputs.ORPHAN_SECONDS - 1
+        os.utime(path, (old, old))
+        job_inputs.sweep(self.root, [])
+        self.assertFalse(path.exists())
+        self.assertEqual(requests.status(self.root, rid)["state"], "refused")
 
 
 class ProposalTests(_Hub):

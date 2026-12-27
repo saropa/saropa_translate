@@ -1274,7 +1274,7 @@ function offerRulesUndo(ctx: TabContext): void {
   const undo = ctx.project ? readRulesAuto(ctx.kept?.get(rulesAutoKey(ctx.project.folder)))?.undo : undefined;
   if (undo && ctx.memory.rulesUndoFor !== undo.run) {
     ctx.memory.rulesUndoFor = undo.run;
-    offerRegionalUndo(ctx, undo.project, undo.run, undo.locales);
+    offerRegionalUndo(ctx, undo.project, undo.run, undo.locales, undo.parts);
   }
 }
 

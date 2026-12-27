@@ -19,10 +19,20 @@ import type { Translate } from "../types";
 /** The card of the Translate screen that reports these runs and holds their Undo (translateVarieties VARIETY_ANCHOR). */
 const ANCHOR = "regional";
 
+/** How often a failed write is tried for the same English before it waits for a change. */
+export const MAX_TRIES = 3;
+/** The wait before the second and the third try, so checks close together do not use the tries up. */
+export const RETRY_AFTER_MS = [5 * 60_000, 30 * 60_000];
+
 /** What is kept per project folder: what the last run was made for, and the backup run its Undo restores. */
 export interface RulesAutoRecord {
   signature: string;
-  undo?: { run: string; project: string; locales: string[] };
+  /** Failed tries for this signature; absent after a run that did not fail. */
+  tries?: number;
+  /** When the last failed try ended (epoch ms). */
+  failedAt?: number;
+  /** `parts`: every backup run of a retried write, newest first; absent when one run holds it all. */
+  undo?: { run: string; project: string; locales: string[]; parts?: string[] };
 }
 
 /** The key of a project's record in the kept values, the same for both separators and any casing. */
@@ -44,6 +54,9 @@ export interface RulesAutoDeps {
   start(request: RunRequest): Promise<RunOutcome>;
   requestCheck(kind: "project" | "flutter", reason: string): void;
   log(line: string): void;
+  /** The time and a delayed call; replaced in tests. */
+  now?(): number;
+  later?(ms: number, fn: () => void): void;
   /** A file's size and time, or null when it cannot be read; replaced in tests. */
   stat?(file: string): { size: number; mtimeMs: number } | null;
 }
@@ -69,6 +82,8 @@ export function wroteNoRules(json: unknown): boolean {
 export class RulesAuto {
   /** One run at a time per window: a check arriving during it is judged again by the check after the run. */
   private busy = false;
+  /** A Try Again pressed while another rules run was under way: started when that one ends. */
+  private asked: CheckResult | null = null;
 
   constructor(private readonly deps: RulesAutoDeps) {}
 
@@ -96,7 +111,11 @@ export class RulesAuto {
     })]);
     const key = rulesAutoKey(folder);
     const last = readRulesAuto(this.deps.kept.get(key));
-    if (last?.signature === signature) {
+    const same = last?.signature === signature;
+    // A failed write is tried again after a wait, a limited number of times; anything else runs once.
+    const now = this.deps.now ?? Date.now;
+    if (same && !(last!.tries !== undefined && last!.tries < MAX_TRIES
+      && now() - (last!.failedAt ?? 0) >= (RETRY_AFTER_MS[last!.tries - 1] ?? 0))) {
       return;
     }
     this.busy = true;
@@ -106,6 +125,19 @@ export class RulesAuto {
         args: ["variants", doc.project.name, "--auto", "--json"], log: "always", anchor: ANCHOR,
         // No click and no go-ahead: fixed rules, no model, and a backup of every value.
         click: false, auto: true, quietWhen: wroteNoRules, writesProject: true, writesLocales: locales,
+        // Try Again gives this English its tries back and runs through here, so the Undo stays recorded.
+        retry: () => {
+          const record = readRulesAuto(this.deps.kept.get(key));
+          if (record) {
+            this.deps.kept.set(key, { ...record, tries: 0, failedAt: 0 });
+          }
+          // Fix: the card was already gone, and a busy service started nothing.
+          if (this.busy) {
+            this.asked = result;
+            return Promise.resolve();
+          }
+          return this.checkDone(result);
+        },
       });
       this.deps.log(`rules auto: variants --auto ended (${out.reason}, exit ${out.code})`);
       // Another run was under way: nothing was tried, so the next check asks again.
@@ -113,15 +145,32 @@ export class RulesAuto {
         return;
       }
       const run = (out.json as { backup_run?: unknown } | null)?.backup_run;
-      // A failed run is kept too: it shows in the card and is not repeated until the English changes again.
-      this.deps.kept.set(key, { signature, ...(typeof run === "string" && run
-        ? { undo: { run, project: doc.project.name, locales } } : last?.undo ? { undo: last.undo } : {}) } satisfies RulesAutoRecord);
+      // A failed run is kept with its count: it shows in the card, is tried up to MAX_TRIES times (any error, a
+      // failed backup included) and then waits for the English to change. A stop by the person is not a failure.
+      const failed = !out.ok && out.reason !== "cancel";
+      // A retry writes only what was left: the earlier try's backup stays part of the same Undo.
+      const earlier = same && last!.undo ? last!.undo.parts ?? [last!.undo.run] : [];
+      const tries = failed ? (same ? last!.tries ?? 0 : 0) + 1 : 0;
+      // Nothing else may ask for a check by the time the wait ends, so one is asked for then.
+      if (failed && tries < MAX_TRIES) {
+        const later = this.deps.later ?? ((ms: number, fn: () => void) => { setTimeout(fn, ms).unref(); });
+        later(RETRY_AFTER_MS[tries - 1], () => this.deps.requestCheck("project", "regional rules retry"));
+      }
+      this.deps.kept.set(key, { signature, ...(failed ? { tries, failedAt: now() } : {}),
+        ...(typeof run === "string" && run
+        ? { undo: { run, project: doc.project.name, locales,
+          ...(earlier.length && !earlier.includes(run) ? { parts: [run, ...earlier] } : {}) } } : last?.undo ? { undo: last.undo } : {}) } satisfies RulesAutoRecord);
       if (!wroteNoRules(out.json)) {
         this.deps.requestCheck("flutter", "regional rules written");
         this.deps.requestCheck("project", "regional rules written");
       }
     } finally {
       this.busy = false;
+      const asked = this.asked;
+      this.asked = null;
+      if (asked) {
+        void this.checkDone(asked);
+      }
     }
   }
 }

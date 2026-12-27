@@ -130,6 +130,16 @@ describe("review screen", () => {
     assert.ok(!byClass(s.screen, "review-group")[0].classList.contains("kit-framed"));
   });
 
+  // Review is optional: waiting and held texts are plain information, never a warning or a problem.
+  it("draws the headline plain with waiting and held texts", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    const head = byClass(s.screen, "kit-headline")[0];
+    assert.ok(head.textContent.includes("A check stopped 1 of them"));
+    assert.ok(head.classList.contains("tone-info"));
+    assert.ok(!head.classList.contains("tone-warn") && !head.classList.contains("tone-bad"));
+  });
+
   it("the primary sits in the headline and sends from there", () => {
     const s = load();
     s.tab(viewOf(READY));

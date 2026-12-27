@@ -120,6 +120,8 @@ interface RunRequestBase {
   /** Text written to the child's stdin, then closed. Never logged (a key may travel this way). */
   stdin?: string;
   log: "always" | "onFailure";
+  /** What Try Again does for a failed automatic run; absent, the same request is started again. */
+  retry?: () => Promise<void>;
   /** The card whose bar shows this run (RunState.anchor). The host fills it from the clicked op. */
   anchor?: string;
   /**
@@ -443,6 +445,23 @@ export function isQueuedWrite(request: Pick<RunRequest, "script" | "args" | "wri
 }
 
 /**
+ * Fix (review): a translation run also writes the rule-made region files (cause rules_written), in languages its own
+ * arguments do not name. They join what the run wrote, so the automatic commit takes those files as well.
+ */
+function addRuleLocales(state: RunState, causes: readonly Cause[]): void {
+  const facts = causes.find((c) => c.code === "rules_written")?.facts;
+  if (!facts || typeof facts.locales !== "string" || !facts.locales) {
+    return;
+  }
+  // Files were written, so the steps after translation and the commit must not be told the run wrote nothing.
+  delete state.wroteNothing;
+  // "all" already covers them.
+  if (Array.isArray(state.wrote)) {
+    state.wrote = [...new Set([...state.wrote, ...facts.locales.split(",")])];
+  }
+}
+
+/**
  * The place of the "-" in `--items -` (a picked list sent on stdin), or -1. A job has no stdin, so for the queue
  * that list is written to a file the job reads instead (queuedArgs).
  */
@@ -453,7 +472,11 @@ function itemsFromStdin(request: Pick<RunRequest, "args">): number {
 
 /** The project a queued run names, as the helper lists it: a run's or redo's project argument, else its --project. */
 export function projectOfArgs(kind: QueueKind, args: readonly string[]): string | null {
-  const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" || args[0] === "try" ? args[1] : undefined;
+  // Fix (review): queued file changes name their project by position (`variants <name>`, `levels <action> <name>`,
+  // `keyscan remove <name>`), so their Activity rows, and the jobs waiting behind them, named no project.
+  const at2 = args[0] === "levels" || (args[0] === "keyscan" && args[1] === "remove");
+  const named = kind === "redo" ? args[2] : kind === "translate" || kind === "after_run" || args[0] === "try" ? args[1]
+    : (kind === "change" || kind === "adapt") && args[0] === "variants" ? args[1] : kind === "change" && at2 ? args[2] : undefined;
   const found = named !== undefined ? (named && !named.startsWith("-") ? named : null)
     : (() => { const at = args.indexOf("--project"); return at >= 0 && at + 1 < args.length ? args[at + 1] : null; })();
   // Fix: the steps before and after translation name the project by its FOLDER (`after_run <folder> run-auto`), and
@@ -929,6 +952,8 @@ interface Live {
   paused?: PausedRun;
   /** The run is `engines ollama start`. */
   ollamaStart?: boolean;
+  /** The bar a queued run replaced, put back when it ends with nothing to do (endQueued). */
+  shownBefore?: { id: string; run: Live };
   /**
    * The args as the person first started the run, before any Resume cut its --limit. Fix (review): the
    * paused record used the resumed part's args, whose --limit was already reduced, while its done count
@@ -1034,6 +1059,8 @@ export class RunService {
   private readonly latest = new Map<SectionId, string>();
   /** Per screen, the failure of a click made while another run held the bar. */
   private readonly clicks = new Map<SectionId, RunState>();
+  /** The requests of failed automatic runs, by run id, kept for their Try Again. */
+  private readonly retries = new Map<string, RunRequest>();
   /** The paused translation runs waiting for Resume, by pausedKey (screen and project; also kept in deps.kept). */
   private readonly paused = new Map<string, Live>();
   /** True once this window told the person that a run fell back from the helper to this window. */
@@ -1290,7 +1317,7 @@ export class RunService {
     // With the helper's line, Resume is a model run like any other click: it joins the queue, behind what is ahead.
     const kind = this.deps.queue ? queueKind(request) : null;
     if (kind && request.ownerGo) {
-      return this.queueRun(request, section, this.deps.queue!, kind, rec);
+      return this.queueRun(request, section, this.deps.queue!, kind, rec, run.state.noticeSeq || 0);
     }
     // The paused bar's notice count goes along, so a restored bar after a failed start counts past it.
     return this.spawnRun(request, section, repo, rec, run.state.noticeSeq || 0);
@@ -1477,6 +1504,31 @@ export class RunService {
     return this.clicks.get(section) ?? null;
   }
 
+  /** True while a failed automatic run can be started again. */
+  canRetry(runId: string): boolean {
+    return this.retries.has(runId);
+  }
+
+  /** Try Again of a failed automatic run: its line or bar goes and the same work is started once more. */
+  retry(runId: string): void {
+    const request = this.retries.get(runId);
+    // A second click, or one for a run already tried again: nothing to do.
+    if (!request) {
+      return;
+    }
+    this.retries.delete(runId);
+    const section = sectionOf(request.tab);
+    if (this.clicks.get(section)?.id === runId) {
+      this.clicks.delete(section);
+    }
+    // The failed bar goes first, so a new run with nothing to do does not put it back.
+    if (this.latest.get(section) === runId) {
+      this.latest.delete(section);
+      this.live.delete(runId);
+    }
+    void (request.retry ? request.retry() : this.start(request));
+  }
+
   /** A newer click takes the old click's line away. True when there was one. */
   clearClickLine(section: SectionId): boolean {
     return this.clicks.delete(section);
@@ -1631,9 +1683,16 @@ export class RunService {
     const state: RunState = { id, tab: request.tab, label: request.label, phase: "running",
       startedAt: this.deps.now().toISOString(), waiting: true, ...(request.anchor ? { anchor: request.anchor } : {}) };
     let stopped = false;
-    this.live.set(id, { state, section, log: null, request, cancel: () => { stopped = true; } });
-    this.latest.set(section, id);
-    this.forgetOld(section, id);
+    const shownId = this.latest.get(section);
+    const shown = shownId ? this.live.get(shownId) : undefined;
+    const waiting: Live = { state, section, log: null, request, cancel: () => { stopped = true; },
+      ...(shown && shownId ? { shownBefore: { id: shownId, run: shown } } : {}) };
+    this.live.set(id, waiting);
+    // An automatic write that waits leaves the running run's Stop where it is; Activity lists this one.
+    if (!(request.auto && this.keepsBar(section))) {
+      this.latest.set(section, id);
+      this.forgetOld(section, id);
+    }
     this.deps.onChange(section, { ...state });
     const run = tail.then((): Promise<RunOutcome> => {
       this.live.delete(id);
@@ -1644,6 +1703,8 @@ export class RunService {
         state.summary = this.deps.t("Stopped.");
         delete state.waiting;
         this.live.set(id, { state, section, log: null, cancel: () => undefined });
+        // Nothing was written: the earlier run's Undo (or Stop) comes back.
+        this.giveBack(waiting.shownBefore, id, section);
         this.deps.onChange(section, { ...state });
         removeFiles(request.files);
         return Promise.resolve({ ok: false, code: null, reason: "cancel", json: null, log: null, summary: state.summary, runId: id });
@@ -1660,6 +1721,10 @@ export class RunService {
    * run that is queued or under way (the clicked card says it was added to the queue until that run ends).
    */
   private takesBar(request: RunRequest, section: SectionId): boolean {
+    // A run that starts by itself never takes away a Stop or an Undo.
+    if (request.auto && this.keepsBar(section)) {
+      return false;
+    }
     // A write or model run is what the bar is for.
     if (request.writesProject || isModelRun(request)) {
       return true;
@@ -1671,12 +1736,70 @@ export class RunService {
   }
 
   /**
+   * A click that was removed from the line before it wrote anything gives the bar back: to the run it replaced that is
+   * still under way (its Stop) or can be undone, however many removed clicks lie between. True when it did.
+   */
+  private giveBack(replaced: Live["shownBefore"], id: string, section: SectionId): boolean {
+    for (let at = replaced; at && this.latest.get(section) === id; at = at.run.shownBefore) {
+      const had = this.live.get(at.id);
+      this.live.set(at.id, at.run);
+      this.latest.set(section, at.id);
+      if (at.run.state.phase === "running" || this.undoPlan(at.id)) {
+        this.live.delete(id);
+        return true;
+      }
+      // Not one to show: the listing is left as it was.
+      this.latest.set(section, id);
+      if (!had) {
+        this.live.delete(at.id);
+      }
+    }
+    return false;
+  }
+
+  /** A good automatic run takes away the line of an earlier failed run of the same work. */
+  private clearAutoLine(state: RunState, section: SectionId): void {
+    const line = this.clicks.get(section);
+    if (state.auto && state.phase === "done" && line?.auto && line.label === state.label) {
+      this.clicks.delete(section);
+    }
+  }
+
+  /** True while the screen's bar offers something an automatic run must not take away: Stop, or Undo This Run. */
+  private keepsBar(section: SectionId): boolean {
+    const id = this.latest.get(section);
+    const shown = id ? this.live.get(id) : undefined;
+    return !!shown && (shown.state.phase === "running" || this.undoPlan(id!) !== null);
+  }
+
+  /** Every run under way in this window, bar or no bar: Activity lists each with its Stop. */
+  activeRuns(): RunState[] {
+    return [...this.live.values()].filter((run) => run.state.phase === "running" && run.request).map((run) => run.state);
+  }
+
+  /**
    * A run that did not hold the bar has ended: show its outcome there when nothing else runs, or when a run the person
    * started failed (its error belongs in the card that was clicked). A run that says its result in its tab is left out.
    */
   private takeBarAtEnd(state: RunState, section: SectionId): void {
+    this.clearAutoLine(state, section);
+    // Kept while the run is still listed: its card line may outlive the run's own record.
+    const failedRequest = state.auto && state.phase === "failed" ? this.live.get(state.id)?.request : undefined;
+    if (failedRequest) {
+      this.retries.set(state.id, failedRequest);
+    }
     const id = this.latest.get(section);
-    if (id === state.id || state.auto || state.inTab) {
+    if (id === state.id || state.inTab) {
+      return;
+    }
+    // An automatic run never takes the bar. Fix: its failure was then shown on Activity only; it is now also drawn
+    // in its own card, and a later good automatic run takes that line away.
+    if (state.auto) {
+      if (state.phase === "failed") {
+        // The line always carries a way on: its own fix, else Activity, where the job's row has Open Log.
+        const way = state.fix ?? (state.jobId ? { label: this.deps.t("Open Activity"), tab: "activity" as const } : undefined);
+        this.clicks.set(section, { ...state, ...(way ? { fix: way } : {}) });
+      }
       return;
     }
     const shown = id ? this.live.get(id)?.state : undefined;
@@ -2121,8 +2244,10 @@ export class RunService {
           && wroteNothing({ args: request.args, json, causes, nothingToSend: nothingToSend && !base.done })) {
           state.wroteNothing = true;
         }
+        addRuleLocales(state, causes);
         if (quiet) {
           state.quiet = true;
+          this.clearAutoLine(state, section);
           // The earlier run bar (and its Run Again) comes back, unless another run took the section meanwhile.
           if (this.latest.get(section) === id) {
             if (shown && shownId) {
@@ -2326,7 +2451,8 @@ export class RunService {
    * or runs ("added to the line", then "running"); its progress, Pause and Resume are on Activity. The editor may close
    * meanwhile: the job goes on in the helper, and only this window's wait for its outcome is lost.
    */
-  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue, kind: QueueKind, from?: PausedRun): Promise<RunOutcome> {
+  private queueRun(request: RunRequest, section: SectionId, queue: RunQueue, kind: QueueKind, from?: PausedRun,
+    fromSeq = 0): Promise<RunOutcome> {
     // A resumed run keeps its id, so the screen sees one run going on.
     const id = from?.id ?? this.deps.newId();
     const started = this.deps.now();
@@ -2373,9 +2499,21 @@ export class RunService {
     const live: Live = { state, section, log: null, request, project: this.deps.project?.() ?? null,
       // Stop before the helper named the job has nothing to stop yet; after, the helper ends it.
       cancel: () => { if (state.jobId) { queue.stop(state.jobId); } } };
+    // Fix (review): every queued run took the screen's bar, so an automatic one (the regional write after an English
+    // edit) replaced the bar of a translation under way, with its Pause and Stop, or of an ended one, with its Undo.
+    // An automatic run leaves such a bar alone; its job is still listed on Activity.
+    const shownId = this.latest.get(section);
+    const shown = shownId && shownId !== id ? this.live.get(shownId) : undefined;
+    const takes = !(request.auto && this.keepsBar(section));
     this.live.set(id, live);
-    this.latest.set(section, id);
-    this.forgetOld(section, id);
+    if (takes) {
+      // The replaced bar is remembered: a run that ends with nothing to do puts it back (endQueued).
+      if (shown && shownId) {
+        live.shownBefore = { id: shownId, run: shown };
+      }
+      this.latest.set(section, id);
+      this.forgetOld(section, id);
+    }
     this.deps.onChange(section, { ...state });
     // A picked list that would go on stdin travels as a file: a job has no stdin. It is removed when the job ends.
     let args = [...request.args];
@@ -2409,14 +2547,17 @@ export class RunService {
             this.deps.fallbackNotice?.(this.deps.t("The background helper is not available, so this run is running in this window instead. Keep the window open until it ends."));
           }
           // A list written for the job goes unused: the run here reads it from stdin again.
-          return this.spawnInTurn(request, section, repo);
+          // Fix (review): a Resume that fell back here started a new run, losing the paused run's id, counts and
+          // earlier backup parts, so Undo This Run restored only the resumed part. It goes on as the same run.
+          return from ? this.spawnRun(request, section, repo, from, fromSeq) : this.spawnInTurn(request, section, repo);
         }
         this.live.set(id, live);
         // A Resume the helper refused runs nothing, so the run stays paused with its Resume.
         if (from) {
           this.keepPaused(this.pausedLive(from));
         }
-        return this.endQueued(live, null, sent.problem, sent.fix);
+        // A refused Resume stays paused, so the files its command reads (a redo's --select list) stay too.
+        return this.endQueued(live, null, sent.problem, sent.fix, !!from);
       }
       state.jobId = sent.jobId;
       this.deps.onChange(section, { ...state });
@@ -2448,7 +2589,14 @@ export class RunService {
         }
       });
       return this.endQueued(live, end, "");
-    }, (err: unknown) => this.endQueued(live, null, String((err as Error)?.message || err)));
+    }, (err: unknown) => {
+      // The request never reached the line: a Resume is paused again, as for a refusal, so it is not lost.
+      const unsent = !!from && !state.jobId;
+      if (unsent) {
+        this.keepPaused(this.pausedLive(from!));
+      }
+      return this.endQueued(live, null, String((err as Error)?.message || err), undefined, unsent);
+    });
   }
 
   /**
@@ -2456,7 +2604,7 @@ export class RunService {
    * have built it from its child: the same cause words, tally, backup runs (Undo This Run) and summary. *problem* is
    * the helper's refusal of the job, which never reached the line.
    */
-  private endQueued(live: Live, job: QueuedJob | null, problem: string, problemFix?: RunFix): RunOutcome {
+  private endQueued(live: Live, job: QueuedJob | null, problem: string, problemFix?: RunFix, keepFiles = false): RunOutcome {
     const { state, section } = live;
     const request = live.request!;
     const result = (job?.result ?? {}) as Record<string, unknown>;
@@ -2520,20 +2668,45 @@ export class RunService {
     // as for a run here. The helper's job still lists it on Activity.
     if (ok && request.quietWhen?.(json)) {
       state.quiet = true;
+      this.clearAutoLine(state, section);
       if (this.latest.get(section) === state.id) {
-        this.latest.delete(section);
+        // Fix (review): the bar it had replaced was not put back, so a finished run's bar (its Undo and Run Again)
+        // was gone once a run with nothing to do ended.
+        const before = live.shownBefore;
+        if (before) {
+          this.live.set(before.id, before.run);
+          this.latest.set(section, before.id);
+        } else {
+          this.latest.delete(section);
+        }
       }
       this.live.delete(state.id);
     }
     if (ok && state.writesTranslations && wroteNothing({ args: request.args, json, causes, nothingToSend: false })) {
       state.wroteNothing = true;
     }
+    addRuleLocales(state, causes);
     // Another run may hold the bar (queued later): a failure the person started still shows in its card.
-    if (!state.quiet) {
-      this.takeBarAtEnd(state, section);
+    // Removed from the line with nothing written: the earlier run's Undo (or Stop) comes back.
+    const removed = !state.quiet && reason === "cancel" && !state.parts?.length
+      && this.giveBack(live.shownBefore, state.id, section);
+    if (!state.quiet && !removed) {
+      // A click that never reached the line (a refused Resume) must not leave a running run without its bar and
+      // Stop: that run gets the bar back and this refusal is drawn beside it.
+      const before = live.shownBefore;
+      if (problem && before?.run.state.phase === "running" && this.latest.get(section) === state.id) {
+        this.live.set(before.id, before.run);
+        this.latest.set(section, before.id);
+        this.clicks.set(section, { ...state });
+      } else {
+        this.takeBarAtEnd(state, section);
+      }
     }
     // The job ended for good (the helper's own pause keeps it in the line): files it read (a redo's selection) go.
-    removeFiles(request.files);
+    // Fix (review): not for a refused Resume, which stays paused and names the same file on its next try.
+    if (!keepFiles) {
+      removeFiles(request.files);
+    }
     if (request.writesProject && !problem) {
       this.deps.requestCheck("project", "run ended");
     }

@@ -604,6 +604,26 @@ describe("screen host", () => {
     assert.equal(of(p.posted, "frame").pop()!.frame.run!.anchor, "card-boom");
   });
 
+  // No helper line in this rig: the failed automatic run has no Activity row, so its card must offer the way out.
+  it("a failed automatic run with no helper offers Try Again, which starts it again", async () => {
+    const r = rig({ ownerGo: true });
+    r.host.open("problems");
+    const p = r.panels.of("audit");
+    await p.send({ type: "ready" });
+    void r.runs.start({ tab: "problems", label: "Writing", script: "translate", args: ["repair", "--apply"], auto: true,
+      writesProject: true, writesLocales: "all", log: "always" });
+    await flush();
+    r.spawn.last.child.close(1);
+    await flush();
+    const fix = of(p.posted, "frame").pop()!.frame.run!.fix!;
+    assert.equal(fix.label, "Try Again");
+    const before = r.spawn.calls.length;
+    await p.send({ type: "confirm", tab: "problems", confirmId: fix.token! });
+    await flush();
+    assert.equal(r.spawn.calls.length, before + 1);
+    r.spawn.last.child.close(0);
+  });
+
   it("a click that fails while a run holds the bar keeps the running line and adds the error to its card", async () => {
     const r = rig({ ownerGo: true });
     r.host.open("problems");

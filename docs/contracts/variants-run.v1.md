@@ -19,4 +19,5 @@ Exit codes as the text run: `0` done, `1` a value or file was refused, `2` usage
 | `created` | list of paths | Locale files this run created (project-relative) |
 | `refused` | integer | Values refused by the write path |
 | `backup_run` | string or null | The run `restore <project> --run ID --apply --json` undoes: it puts every value back and removes the files in `created` that hold no value then. Null when the run changed nothing |
+| `locales` | list of strings | The languages the run handled (written or refused). A translation run passes them on so the automatic commit takes their files |
 | `summary` | string | One sentence |

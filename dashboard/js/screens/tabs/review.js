@@ -19,7 +19,7 @@
  *     "More tools" (steps by group, redo options, import and export, restore from backup, earlier redos;
  *     its header names what is inside and carries the worst mark of anything inside).
  *
- * One marker per fact (plan 5.4, 5.7): the level is the headline's edge and badge only. Chips, groups and
+ * One marker per fact (plan 5.4, 5.7): the only level is the headline's, and listed texts raise none. Chips, groups and
  * rows carry no color, pill or status word, and a text whose maker is unknown says nothing about it.
  *
  * Nothing is redrawn whole: the parts are made once in mount() and moved in update(), and row content
@@ -807,9 +807,9 @@
           kit.relTime(state.checkedAt, "kit.state.last_good")));
       }
       const heldBack = (state.chips.find(function (c) { return c.id === "held_back"; }) || {}).count || 0;
-      // A failed recheck already says so in red; the last good list keeps a plain headline.
-      // A read-only project's list is information only: nothing here can clear it, so it is no warning (7.11).
-      const tone = state.lastGood || (readOnly() && state.total) ? "info" : !state.total ? "ok" : heldBack ? "bad" : "warn";
+      // Fix: review is optional, so waiting or held texts are never a warning or a problem here (style guide 3.5):
+      // the headline is plain. Only an empty list is marked done.
+      const tone = state.lastGood || state.total ? "info" : "ok";
       // Plan 5.7: held-back texts are the critical fact, so the headline says how many a check stopped,
       // once, in plain words; the chips and groups below stay uncolored.
       const spec = state.total

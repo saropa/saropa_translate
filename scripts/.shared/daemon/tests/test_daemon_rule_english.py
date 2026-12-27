@@ -27,7 +27,7 @@ import unittest  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
 from unittest import mock  # noqa: E402
 
-from daemon import idle_jobs  # noqa: E402
+from daemon import idle_jobs, rule_english  # noqa: E402
 from daemon import queue as q  # noqa: E402
 from daemon import status as st  # noqa: E402
 from hub.translate import jobs  # noqa: E402
@@ -90,6 +90,52 @@ class RuleEnglishTests(unittest.TestCase):
         # "b" is still missing in en-GB, but the rules have nothing to write for it.
         after = idle_jobs.project_rows(self.entry, self.hub)
         self.assertEqual(idle_jobs.missing_locales(after), ["fr"])
+
+
+    def fail_once(self, run_id: str, **patches) -> None:
+        """One run of the write that does not succeed."""
+        with mock.patch.multiple(rule_english.generate, **patches):
+            try:
+                rule_english.make(self.project, self.hub, ["en-GB"], run_id)
+            except (OSError, ValueError):
+                pass
+
+    def fail_until_given_up(self, **patches) -> None:
+        """Fail up to the limit, moving past each wait; the value is queued again only after its wait."""
+        now = [1000.0]
+        with mock.patch.object(rule_english.time, "time", side_effect=lambda: now[0]):
+            for attempt in range(1, rule_english.MAX_ATTEMPTS + 1):
+                self.fail_once(f"j-{attempt}-v", **patches)
+                self.assertEqual(rule_english.pending_locales(self.project, self.hub), [], attempt)
+                if attempt < rule_english.MAX_ATTEMPTS:
+                    now[0] += rule_english.RETRY_AFTER[attempt - 1]
+                    self.assertEqual(rule_english.pending_locales(self.project, self.hub), ["en-GB"], attempt)
+            now[0] += 10 ** 6
+            self.assertEqual(rule_english.pending_locales(self.project, self.hub), [])
+
+    def test_quick_runs_in_a_short_outage_use_one_try(self):
+        with mock.patch.object(rule_english.time, "time", return_value=1000.0):
+            for n in range(5):
+                self.fail_once(f"j-{n}-v", apply_plan=mock.Mock(side_effect=OSError("disk full")))
+        with mock.patch.object(rule_english.time, "time", return_value=1000.0 + rule_english.RETRY_AFTER[0]):
+            self.assertEqual(rule_english.pending_locales(self.project, self.hub), ["en-GB"])
+
+    def test_a_write_that_raises_is_tried_a_limited_number_of_times(self):
+        """Review fix: any error, a failed backup included, is retried and then given up."""
+        from hub.write.backup import BackupError
+        for error in (ValueError("boom"), BackupError("disk full"), PermissionError("locked")):
+            with self.subTest(type(error).__name__):
+                self.setUp()
+                self.fail_until_given_up(apply_plan=mock.Mock(side_effect=error))
+
+    def test_a_value_that_did_not_stick_is_tried_a_limited_number_of_times(self):
+        """A refused or restored value was remembered at once or, before that, queued at every idle check."""
+        self.fail_until_given_up(apply_plan=lambda project, plan, run_id: rule_english.generate.ApplyResult())
+
+    def test_the_limit_holds_when_the_count_cannot_be_saved(self):
+        with mock.patch.object(Path, "write_text", side_effect=OSError("disk full")), \
+                self.assertLogs("daemon.rule_english", "ERROR"):
+            self.fail_until_given_up(apply_plan=mock.Mock(side_effect=ValueError("boom")))
 
 
 class UndoneRuleEnglishTests(RuleEnglishTests):

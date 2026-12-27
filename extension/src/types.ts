@@ -38,6 +38,12 @@ export interface JobRow {
   state: string;
   priority?: number;
   position?: number;
+  /** Where the job stands in the order jobs will really run; absent for a running or ended job and from an older helper. */
+  run_order?: number | null;
+  /** True for a click that passes a job which cannot start yet (daemon/service.py _jumpers). */
+  goes_ahead?: boolean;
+  /** False where the row's wait cannot be skipped by Run Now; null or absent where the helper has not judged it. */
+  run_now_helps?: boolean | null;
   /** When the job may run: "now", "idle" or "overnight" (daemon/status.py). Absent from an older helper. */
   window?: string;
   done: number;

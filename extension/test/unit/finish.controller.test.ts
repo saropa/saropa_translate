@@ -646,6 +646,21 @@ describe("automatic commit after review", () => {
     }
   });
 
+  // A translation run also writes rule-made region files; their languages join what the run wrote
+  // (runService.addRuleLocales), so the commit must take those files too.
+  it("commits the regional files a translation run wrote by rules", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    write(dir, "lib/l10n/app_en_GB.arb", "{}\n");
+    const x = await auto(dir, { commitAfterReview: true });
+    x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), wrote: ["fr", "en-GB"] });
+    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
+    await x.a.attempt();
+    const committed = (await git(dir, "log", "--name-only", "--format=")).split("\n").filter((l) => l.startsWith("lib/l10n/"));
+    assert.ok(committed.includes("lib/l10n/app_en_GB.arb"), committed.join());
+    assert.equal(await git(dir, "status", "--porcelain", "--", "lib/l10n"), "");
+  });
+
   it("matches a language the settings spell differently in file names", () => {
     const file = { path: "res/values-pt-rBR/strings.xml", change: "modified" as const, tag: "pt-rBR" };
     assert.equal(writtenFiles([file], ["pt-BR"], { "pt-BR": ["pt-rBR"] }).length, 1);

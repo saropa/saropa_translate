@@ -105,6 +105,45 @@ describe("activity: the lists", () => {
     assert.equal(ran.waiting[0].startedBy, "background");
   });
 
+  // Review fix: a "now" job first in line that waits for a free PC had no button to start it.
+  it("offers Run Now on a waiting job that gives a reason, whatever its window", () => {
+    const v = rig({ jobs: [job({ kind: "strings", window: "now", reason_text: "the PC is in use" })] }).view();
+    assert.deepEqual(v.waiting[0].actions, ["runNow", "remove"]);
+  });
+
+  // The card must not offer a Run Now that changes nothing (memory, graphics card, engine).
+  it("offers no Run Now where the helper says it cannot clear the wait, and offers it during a back-off", () => {
+    const stuck = rig({ jobs: [job({ kind: "strings", window: "idle", reason_text: "not enough memory", run_now_helps: false })] }).view();
+    assert.deepEqual(stuck.waiting[0].actions, ["remove"]);
+    const retry = rig({ jobs: [job({ window: "now", retry_at: "2999-01-01T00:00:00Z" })] }).view();
+    assert.deepEqual(retry.waiting[0].actions, ["runNow", "remove"]);
+  });
+
+  it("keeps Run Next, not Run Now, on a later row that could not start yet", () => {
+    const v = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", kind: "strings", window: "idle", position: 1,
+      run_now_helps: false })] }).view();
+    assert.deepEqual(v.waiting[1].actions, ["runNext", "up", "remove"]);
+    assert.equal(v.waiting[1].moveTo?.front, 0);
+  });
+
+  it("lists waiting jobs in run order: a click passing a blocked job stands above it, and no move pretends to swap them", async () => {
+    const r = rig({ jobs: [job({ job_id: "bg", kind: "strings", window: "idle", position: 0, run_order: 1, reason_text: "the PC is in use",
+      run_now_helps: true }), job({ job_id: "click", position: 1, run_order: 0, goes_ahead: true })] });
+    const v = r.view();
+    assert.deepEqual(v.waiting.map((i) => i.id), ["job:click", "job:bg"]);
+    assert.deepEqual([v.waiting[0].why, v.waiting[0].behind], ["ahead", null]);
+    assert.equal(v.waiting[1].behind?.ahead, 1);
+    assert.deepEqual(v.waiting.map((i) => i.actions), [["remove"], ["runNow", "remove"]]);
+  });
+
+  it("moves past a neighbor to its place in the line, over a passing click in between", async () => {
+    const r = rig({ jobs: [job({ job_id: "a", position: 0, run_order: 1 }), job({ job_id: "c", position: 1, run_order: 0, goes_ahead: true }),
+      job({ job_id: "b", position: 2, run_order: 2 })] });
+    await r.op("job", { id: "job:a", control: "down" });
+    await r.op("job", { id: "job:b", control: "up" });
+    assert.deepEqual(r.actions, [["jobs.reorder", "a", { position: 2 }], ["jobs.reorder", "b", { position: 0 }]]);
+  });
+
   it("offers no way to start a job behind a held line or without a go-ahead", () => {
     const v = rig({ jobs: [job({ job_id: "h", state: "paused", reason: "helper_closed", position: 0 }),
       job({ job_id: "a", position: 1 }), job({ job_id: "n", position: 2, consent: null })] }).view();

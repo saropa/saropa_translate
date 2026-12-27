@@ -354,6 +354,9 @@ class TestTally:
         self.skipped = 0
         self.current = ""
         self.failures: list[str] = []
+        # Exact failure messages and recent raw lines captured per failed test or error event.
+        self.failure_details: list[str] = []
+        self._recent_raw: list[str] = []
         # (suite, reason) for each suite that did not run at all.
         self.skipped_suites: list[tuple[str, str]] = []
         # Suites (or test files) whose process failed, with its exit code.
@@ -477,7 +480,10 @@ class BuildView:
         """Log-only output; the last lines are kept to explain a failure that named no test."""
         self.log.line(text)
         if text.strip():
-            self.tail = [*self.tail, self.log.redact(clean(text))][-TAIL_SHOWN:]
+            cleaned = self.log.redact(clean(text))
+            self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
+            # Keep the last few raw output lines so failure_details has fallback context.
+            self.tally._recent_raw = [*self.tally._recent_raw, cleaned][-TAIL_SHOWN:]
 
     def _event(self, payload: str) -> None:
         """Apply one event to the tally and redraw."""

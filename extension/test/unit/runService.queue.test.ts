@@ -467,3 +467,157 @@ describe("every write goes through the queue, and nothing is refused for a busy 
     assert.equal((await auto).ok, true);
   });
 });
+
+describe("review fixes for queued runs", () => {
+  const AUTO: RunRequest = { tab: "translate", label: "Writing regional versions", script: "translate",
+    args: ["variants", "my_app", "--auto", "--json"], click: false, auto: true, writesProject: true, writesLocales: ["en-GB"],
+    quietWhen: () => true, log: "always" };
+
+  it("an automatic queued run leaves a running translation's bar alone", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    void s.start(AUTO);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    // Its quiet end does not take the translation's bar away either.
+    line.move("j2", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+  });
+
+  it("a run with nothing to do puts back the ended bar it replaced", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    void s.start(AUTO);
+    await flush();
+    assert.equal(s.state("run")?.id, "r2");
+    line.move("j2", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+  });
+
+  it("adds the region files' languages a translation run wrote, so the commit takes them", async () => {
+    const { s, line } = service();
+    const done = s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "done", result: { code: 0, causes: [cause("rules_written", { written: 2, run: "b", locales: "en-GB" })] } } as unknown as QueuedJob);
+    await done;
+    assert.deepEqual(s.state("run")?.wrote, ["de", "en-GB"]);
+  });
+
+  it("an automatic queued run leaves an ended translation's Undo on the bar", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    line.move("j1", { state: "done", result: { code: 0, parts: ["b1"] } } as unknown as QueuedJob);
+    await flush();
+    void s.start({ ...AUTO, quietWhen: undefined });
+    await flush();
+    line.move("j2", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    assert.ok(s.undoPlan("r1"));
+  });
+
+  it("an automatic run that fails under a running translation says so in its own card", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    void s.start({ ...AUTO, quietWhen: undefined, anchor: "regional" });
+    await flush();
+    line.move("j2", { state: "failed", result: { code: 1 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    assert.deepEqual([s.clickLine("run")?.id, s.clickLine("run")?.anchor], ["r2", "regional"]);
+  });
+
+  it("a later good automatic run takes the old failure line away", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    void s.start({ ...AUTO, quietWhen: undefined });
+    await flush();
+    line.move("j2", { state: "failed", result: { code: 1 } } as unknown as QueuedJob);
+    await flush();
+    assert.ok(s.clickLine("run"));
+    void s.start(AUTO);
+    await flush();
+    line.move("j3", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.clickLine("run"), null);
+  });
+
+  it("a queued run that takes the bar leaves the earlier one listed, and its Undo returns after a quiet run", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    void s.start({ ...TRANSLATE, args: ["run", PROJECT, "--locale", "fr"], quietWhen: () => true });
+    await flush();
+    assert.deepEqual(s.activeRuns().map((r) => r.id).sort(), ["r1", "r2"]);
+    line.move("j1", { state: "done", result: { code: 0, parts: ["b1"] } } as unknown as QueuedJob);
+    await flush();
+    line.move("j2", { state: "done", result: { code: 0 } } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    assert.ok(s.undoPlan("r1"));
+  });
+
+  it("an automatic run in this window, with no helper line, leaves the running run's Stop", async () => {
+    const { s } = service({ queue: undefined });
+    void s.start({ ...TRANSLATE });
+    await flush();
+    void s.start(AUTO);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    assert.ok(s.stop("r1"));
+  });
+
+  it("a refused Resume beside a running queued run keeps that run's bar, its own Resume, and says why", async () => {
+    const values = new Map<string, unknown>();
+    const kept = { get: (k: string) => values.get(k), set: (k: string, v: unknown) => void values.set(k, v) };
+    // A run paused earlier in a window with no helper line.
+    const first = service({ kept, queue: undefined });
+    const paused = first.s.start(TRANSLATE);
+    await flush();
+    assert.ok(first.s.pause(first.s.state("run")!.id));
+    first.spawn.last.child.err('saropa-cause: {"v":1,"code":"run_paused","written":3,"left":7}\n').close(1);
+    await paused;
+    const id = first.s.pausedState("run")!.id;
+    const { s, line } = service({ kept, newId: (() => { let n = 10; return () => `r${++n}`; })() });
+    void s.start({ ...TRANSLATE, args: ["run", PROJECT, "--locale", "fr"] });
+    await flush();
+    line.refuse = "The background helper did not take the job.";
+    await s.resume(id);
+    assert.equal(s.state("run")?.id, "r11", "the running run keeps its bar");
+    assert.equal(s.pausedState("run")?.id, id, "the paused run keeps its Resume");
+    assert.equal(s.clickLine("run")?.id, id);
+  });
+
+  it("an ended run's Undo comes back when the clicks that took its bar are removed from the line", async () => {
+    const { s, line } = service();
+    void s.start(TRANSLATE);
+    await flush();
+    void s.start({ ...TRANSLATE, args: ["run", PROJECT, "--locale", "fr"] });
+    await flush();
+    void s.start({ ...TRANSLATE, args: ["run", PROJECT, "--locale", "it"] });
+    await flush();
+    line.move("j1", { state: "done", result: { code: 0, parts: ["b1"] } } as unknown as QueuedJob);
+    await flush();
+    line.move("j2", { state: "stopped", reason: "canceled" } as unknown as QueuedJob);
+    await flush();
+    line.move("j3", { state: "stopped", reason: "canceled" } as unknown as QueuedJob);
+    await flush();
+    assert.equal(s.state("run")?.id, "r1");
+    assert.ok(s.undoPlan("r1"));
+  });
+
+  it("names the project of queued file changes", () => {
+    assert.equal(projectOfArgs("change", ["variants", "my_app", "--auto"]), "my_app");
+    assert.equal(projectOfArgs("change", ["levels", "approve", "my_app"]), "my_app");
+    assert.equal(projectOfArgs("change", ["keyscan", "remove", "my_app"]), "my_app");
+  });
+});

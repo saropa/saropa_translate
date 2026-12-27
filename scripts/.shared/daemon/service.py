@@ -30,7 +30,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -209,6 +209,12 @@ class Service:
         self.waits = waits.WaitTracker()
         # The job at the head of the line that waits, and its reason in plain words with numbers (job rows show it).
         self._row_reason: tuple[str | None, str | None] = (None, None)
+        # Whether Run Now would start each queued job, as judged at the last poll; absent means not judged.
+        self._run_now: dict[str, bool] = {}
+        # The head job while it cannot start and clicks may go ahead of it; None otherwise.
+        self._blocked_head: str | None = None
+        # Ended jobs whose agent request has been told how they ended.
+        self._settled: set[str] = set()
         # Seconds between rewrites of status.json while a job runs (tests set a small one).
         self.status_seconds = STATUS_SECONDS
         # When a wait that goes on is due another line in the logs (every minute, with the numbers so far).
@@ -258,8 +264,34 @@ class Service:
             elif row["state"] == st.QUEUED and row["job_id"] == waiting_id:
                 text = waiting_text
             row["reason_text"] = text
+        self._add_run_order(rows, now)
         return st.build(now, self.daemon_state, rows, self.alerts[-50:],
                         memory=self.tm.block if self.tm is not None else None)
+
+    def _add_run_order(self, rows: list, now) -> None:
+        """Say on each waiting row when it will really run, and whether Run Now clears its wait.
+
+        ``run_order`` is the line with only the queued places rearranged: the clicks that pass a blocked head come
+        first, jobs waiting out a back-off last. A paused row keeps its place. ``goes_ahead`` marks the passing
+        clicks. ``run_now_helps`` is False where Run Now would not start the job, None where not judged.
+        """
+        line = [r for r in rows if r["state"] not in st.FINAL_STATES and r["state"] != st.RUNNING]
+        queued = [r["job_id"] for r in line if r["state"] == st.QUEUED]
+        backing_off = self.queue.retry_waiting(now)
+        head = self._blocked_head
+        jumpers = [e.job_id for e in self._jumpers(head, backing_off)] if head in queued else []
+        ordered = jumpers + [j for j in queued if j not in jumpers and j not in backing_off] \
+            + [j for j in queued if j in backing_off and j not in jumpers]
+        slots = iter(ordered)
+        order = {}
+        for place, row in enumerate(line):
+            # A paused row holds its own place; every queued place takes the next job in run order.
+            order[next(slots) if row["state"] == st.QUEUED else row["job_id"]] = place
+        for row in rows:
+            job_id = row["job_id"]
+            row["run_order"] = order.get(job_id)
+            row["goes_ahead"] = job_id in jumpers
+            row["run_now_helps"] = self._run_now.get(job_id) if row["state"] == st.QUEUED else None
 
     def write_status(self) -> Path:
         """Rewrite ``status.json`` (plan 6.8)."""
@@ -420,6 +452,9 @@ class Service:
         """One poll; returns the daemon block."""
         with self._lock:
             self._reload()
+            # Before rotation: an ended job must settle its agent request while it is still in history.
+            job_inputs.sweep(self.hub_root, list(self.queue.entries.values()))
+            self._settle_agent_jobs()
             self._housekeeping()
             self._check_memory()
             self._agent_requests()
@@ -432,6 +467,9 @@ class Service:
             backing_off = self.queue.retry_waiting(self.clock.now())
             entry = (self.queue.next_job([j for j in self.queue.order if j not in backing_off]) if backing_off
                      else self.queue.next_job())
+            # Judged again on every poll: only the branches below that pass a blocked head set them.
+            self._blocked_head = None
+            self._judge_run_now(snap)
             if self.queue.line_held():
                 # Activity plan 5.5: after the helper stopped under a running job, nothing runs until Resume Line.
                 self.awake.update(False)
@@ -442,8 +480,16 @@ class Service:
             elif entry is not None and schema.job_kind(entry.job) in schema.CHILD_KINDS:
                 # A job a person started (a click, a terminal) runs when the line reaches it: the PC admission rules
                 # are for background jobs only (plan 5.3). One without a go-ahead waits for Allow This Run.
-                block = (self._run_child(entry) if entry.job.get("consent")
-                         else self._set(st.WAITING, "consent", {"job_id": entry.job_id}))
+                if entry.job.get("consent"):
+                    block = self._run_child(entry)
+                    # Fix: a click that waits for a held graphics card held the clicks that do not need it.
+                    if block.get("reason") == "gpu_lock":
+                        self._card_held()
+                        block = self._pass_blocked(entry, backing_off) or block
+                else:
+                    # Fix: a job waiting for Allow This Run held every click behind it.
+                    block = self._pass_blocked(entry, backing_off) \
+                        or self._set(st.WAITING, "consent", {"job_id": entry.job_id})
             elif entry is None and backing_off:
                 # Fix: a job requeued after a timeout showed an idle helper. It is waiting, with the cause and time.
                 self._clear_waits()
@@ -454,15 +500,27 @@ class Service:
                 self.awake.update(False)
                 block = self._set(st.IDLE)
             elif self.parts is None:
-                block = self._set(st.WAITING, "engine", wait=waits.wait(st.ENDS_ENGINE, "engine", entry.job_id))
+                # Fix: a click waited behind a background job that waits for an engine; it runs ahead of it.
+                block = self._pass_blocked(entry, backing_off) \
+                    or self._set(st.WAITING, "engine", wait=waits.wait(st.ENDS_ENGINE, "engine", entry.job_id))
             elif snap is None:
-                self._clear_waits()
-                block = self._set(st.WAITING, "signals",
-                                  wait=waits.wait(st.ENDS_READING, "signals", entry.job_id))
+                # Fix: the same for a head that waits for this PC's readings.
+                block = self._pass_blocked(entry, backing_off)
+                if block is None:
+                    self._clear_waits()
+                    block = self._set(st.WAITING, "signals",
+                                      wait=waits.wait(st.ENDS_READING, "signals", entry.job_id))
             else:
                 ctx = self._context(entry, False)
                 decision = adm.decide(snap, self.history, ctx, self.settings.thresholds)
+                # Fix (review): only the head job was considered, so a background job refused here (the person is using
+                # the PC) held every click behind it (Approve, Save, Remove Keys, Undo), which admission never gates.
+                passed = None
                 if not decision.admitted:
+                    passed = self._pass_blocked(entry, backing_off)
+                if passed is not None:
+                    block = passed
+                elif not decision.admitted:
                     block = self._set(st.WAITING, decision.reason, decision.params.get(decision.reason),
                                       self._judge(entry, decision, snap, ctx))
                     # One line when the wait starts and one a minute while it goes on, with the numbers.
@@ -473,8 +531,90 @@ class Service:
                     # still be taken, and that wait goes on until the lock is held (``_take_gpu``).
                     self.waits.clear()
                     block = self._run(entry)
+                    # The head waits for the graphics card: clicks that do not need it go ahead.
+                    if block.get("reason") == "gpu_lock":
+                        self._card_held()
+                        block = self._pass_blocked(entry, backing_off) or block
         self.write_status()
         return block
+
+    def _judge_run_now(self, snap: sg.Snapshot | None) -> None:
+        """Work out for every queued job whether Run Now would start it, so no card offers one that leads to a wait.
+
+        Run Now puts a job first and lifts the rules in ``RUN_NOW_EXEMPT``; a click needs no admission at all, a
+        background job needs an engine, readings and every other rule.
+        """
+        judged = {}
+        for job_id in list(self.queue.order):
+            entry = self.queue.entries.get(job_id)
+            if entry is None or entry.state != st.QUEUED:
+                continue
+            if schema.job_kind(entry.job) in schema.CHILD_KINDS:
+                judged[job_id] = bool(entry.job.get("consent"))
+            elif self.parts is None or snap is None:
+                judged[job_id] = False
+            else:
+                ctx = replace(self._context(entry, False), run_now=True)
+                judged[job_id] = adm.decide(snap, self.history, ctx, self.settings.thresholds).admitted
+        self._run_now = judged
+
+    def _card_held(self) -> None:
+        """Another program holds the graphics card: Run Now starts nothing that needs it."""
+        for job_id in list(self._run_now):
+            entry = self.queue.entries.get(job_id)
+            kind = schema.job_kind(entry.job) if entry else None
+            if kind is not None and (kind not in schema.CHILD_KINDS or kind in GPU_CHILD_KINDS):
+                self._run_now[job_id] = False
+
+    def _pass_blocked(self, head: q.JobEntry, backing_off: list) -> dict | None:
+        """Run the first click behind *head*, which cannot start now; None when no job may pass it."""
+        self._blocked_head = head.job_id
+        for entry in self._jumpers(head.job_id, backing_off):
+            kind = schema.job_kind(entry.job)
+            if kind in GPU_CHILD_KINDS:
+                # Asked before starting it: a wait noted for a passing click would replace the head's own reason and
+                # its once-a-minute log line. A click that needs a held card must not starve the ones behind it.
+                if not self._take_gpu(entry, kind):
+                    self._card_held()
+                    continue
+                self._release_gpu()
+            return self._run_child(entry)
+        return None
+
+    def _jumpers(self, head_id: str, backing_off: list) -> list:
+        """The jobs behind *head_id* that a person started and that may run while it waits, in line order.
+
+        Steps after translation stay behind a waiting translation of their project, and pass otherwise (the one they
+        follow has already run). The steps before a translation pass: a clicked Translate waits for them.
+        """
+        order = list(self.queue.order)
+        # The head can leave the line between a poll and a status request.
+        if head_id not in order:
+            return []
+        found = []
+        at = order.index(head_id)
+        # The projects with a clicked translation still waiting: their after-translation steps must not overtake it.
+        waiting = set()
+        for job_id in order[:at + 1]:
+            self._note_translation(self.queue.entries.get(job_id), waiting)
+        for job_id in order[at + 1:]:
+            entry = self.queue.entries.get(job_id)
+            if entry is None or entry.state != st.QUEUED or job_id in backing_off or not entry.job.get("consent"):
+                continue
+            kind = schema.job_kind(entry.job)
+            # An agent's consent is not a person waiting at the screen: it keeps its turn.
+            args = list((entry.job.get("command") or {}).get("args") or [])
+            follows = kind == schema.KIND_AFTER_RUN and args[-3:-1] != ["--when", "before"] \
+                and entry.job["scope"].get("project") in waiting
+            self._note_translation(entry, waiting)
+            if kind in schema.CHILD_KINDS and not follows and not schema.is_agent(entry.job.get("owner")):
+                found.append(entry)
+        return found
+
+    def _note_translation(self, entry: q.JobEntry | None, waiting: set) -> None:
+        """Add *entry*'s project to *waiting* when it is a clicked translation that has not run yet."""
+        if entry is not None and entry.state == st.QUEUED and schema.job_kind(entry.job) in GPU_CHILD_KINDS:
+            waiting.add(entry.job["scope"].get("project"))
 
     def _retry_wait(self, entry: q.JobEntry) -> dict:
         """The waiting block of a job inside its engine-failure back-off: the cause, the retry time and seconds."""
@@ -765,6 +905,8 @@ class Service:
         job = entry.job
         # It runs now: its row no longer shows a waiting reason.
         self._row_reason = (None, None)
+        # What the PC allows once this job ends is not known, so no other row is judged while it runs.
+        self._run_now = {}
         run_log = self._job_log(entry)
         log_path = None if run_log.broken else str(run_log.path)
         run_log.line(f"job {entry.job_id}: project {job['scope']['project']}, languages "
@@ -922,6 +1064,8 @@ class Service:
         block = self._set(st.WAITING, result.reason, params, wait)
         # The job row says why it is back in the line, with the numbers it gave way on.
         self._row_reason = (entry.job_id, block["reason_text"])
+        # Judged again at once, so the status written now offers no Run Now that leads back to this wait.
+        self._judge_run_now(refused[0][1] if refused else None)
         return block
 
     def _child_log(self, entry: q.JobEntry) -> log_layout.RunLog:
@@ -1030,6 +1174,21 @@ class Service:
             self.parts.end(job_id)
         except Exception as exc:  # noqa: BLE001 - an unload problem must not kill the daemon
             self.report("warning", "job_end_hook", exc, job_id=job_id)
+
+    def _settle_agent_jobs(self) -> None:
+        """Say how each newly ended job ended to the agent request that asked for it.
+
+        Fix: a translation job records no end of its own, so its request said "queued" after the job was done,
+        removed or failed, and for good once the job left history (which is why this runs before rotation).
+        """
+        ended = {j: e.state for j, e in list(self.queue.entries.items())
+                 if e.state in st.FINAL_STATES and j not in self._settled}
+        if not ended:
+            return
+        from hub.mcp import requests  # noqa: PLC0415 - loaded on use
+
+        # A record that could not be written is tried again at the next poll.
+        self._settled |= set(ended) - requests.settle_gone(self.hub_root, ended)
 
     def _housekeeping(self) -> None:
         """Daily log pruning and journal rotation, and the morning summary when an overnight window closes."""
