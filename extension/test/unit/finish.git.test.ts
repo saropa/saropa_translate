@@ -14,10 +14,13 @@ import { after, describe, it } from "node:test";
 
 import { runGit } from "../../src/checks/kinds/git";
 import { CheckContext, ProjectConfig } from "../../src/checks/types";
-import { GitFailed, classify, commitFiles, committingSince, commitLimitMinutes, indexLock, noteSlowCommit, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
-  translationPatterns, undoCommit } from "../../src/git/finishModel";
+import {
+  GitFailed, classify, commitFiles, committingSince, commitLimitMinutes, indexLock, noteSlowCommit, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
+  translationPatterns, undoCommit
+} from "../../src/git/finishModel";
 import { GitRun } from "../../src/git/gitCli";
 import { parseProcessList } from "../../src/git/gitProcesses";
+// finishRepo.ts provides the repo/fixture helpers for finish.git.test.ts; verify its scanned folder is in SCAN_FOLDERS
 import { RESOURCES, cleanRepos, git, run, tempDir, tempRepo, write } from "./finishRepo";
 
 after(cleanRepos);
@@ -46,27 +49,35 @@ describe("finish: which files are listed", () => {
 
   it("lists changed translation files and history files apart; never the source or other files", () => {
     const f = classify([{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "lib/l10n/app_en.arb", change: "modified" },
-      { path: "lib/main.dart", change: "modified" }, { path: ".saropa/translate/levels.jsonl", change: "modified" },
-      { path: "lib/l10n/app_de.arb", change: "untracked" }], RESOURCES);
+    { path: "lib/main.dart", change: "modified" }, { path: ".saropa/translate/levels.jsonl", change: "modified" },
+    { path: "lib/l10n/app_de.arb", change: "untracked" }], RESOURCES);
     assert.deepEqual(f.translation.map((x) => [x.path, x.tag]), [["lib/l10n/app_de.arb", "de"], ["lib/l10n/app_fr.arb", "fr"]]);
     assert.deepEqual(f.history.map((x) => x.path), [".saropa/translate/levels.jsonl"]);
   });
 
   it("saropa.com: each language's made-by file is listed with its language file; other TM files are not", () => {
     // The page-texts set as projconf sends it: English by a glob (no source file), one TM file per language.
-    const config = { config: { locales: ["de", "pt-BR"], resources: [{ source: "", pattern: "i18n/tm/{file_tag}.json",
-      catalogs: "i18n/catalogs/*.en.json" }] }, detected: { locales: [], resources: [] }, names: {} } as unknown as ProjectConfig;
+    const config = {
+      config: {
+        locales: ["de", "pt-BR"], resources: [{
+          source: "", pattern: "i18n/tm/{file_tag}.json",
+          catalogs: "i18n/catalogs/*.en.json"
+        }]
+      }, detected: { locales: [], resources: [] }, names: {}
+    } as unknown as ProjectConfig;
     const patterns = translationPatterns(config);
     assert.deepEqual(patterns.map((p) => p.pattern), ["i18n/tm/{file_tag}.json", "i18n/tm/{file_tag}.prov.json"]);
     const f = classify([{ path: "i18n/tm/de.json", change: "modified" }, { path: "i18n/tm/de.prov.json", change: "modified" },
-      { path: "i18n/tm/pt-BR.prov.json", change: "modified" }, { path: "i18n/tm/de.errors.json", change: "modified" },
-      { path: "i18n/tm/integrity_baseline.json", change: "modified" }, { path: "i18n/catalogs/about.en.json", change: "modified" }],
-    patterns);
+    { path: "i18n/tm/pt-BR.prov.json", change: "modified" }, { path: "i18n/tm/de.errors.json", change: "modified" },
+    { path: "i18n/tm/integrity_baseline.json", change: "modified" }, { path: "i18n/catalogs/about.en.json", change: "modified" }],
+      patterns);
     assert.deepEqual(f.translation.map((x) => [x.path, x.tag]),
       [["i18n/tm/de.json", "de"], ["i18n/tm/de.prov.json", "de"], ["i18n/tm/pt-BR.prov.json", "pt-BR"]]);
     // A set without page texts gets no made-by pattern.
-    const plain = translationPatterns({ config: { locales: ["fr"], resources: [{ source: "en.json", pattern: "{file_tag}.json" }] },
-      detected: { locales: [], resources: [] }, names: {} } as unknown as ProjectConfig);
+    const plain = translationPatterns({
+      config: { locales: ["fr"], resources: [{ source: "en.json", pattern: "{file_tag}.json" }] },
+      detected: { locales: [], resources: [] }, names: {}
+    } as unknown as ProjectConfig);
     assert.deepEqual(plain.map((p) => p.pattern), ["{file_tag}.json"]);
   });
 
@@ -80,7 +91,7 @@ describe("finish: which files are listed", () => {
     assert.equal(s.ahead, 2);
     assert.deepEqual(s.upstream, { remote: "my/remote", branch: "main" });
     assert.deepEqual(s.entries, [{ path: "lib/l10n/app_fr.arb", change: "modified" }, { path: "new name.arb", change: "renamed" },
-      { path: "lib/l10n/app_de.arb", change: "untracked" }]);
+    { path: "lib/l10n/app_de.arb", change: "untracked" }]);
     assert.deepEqual(splitUpstream("origin/feature/x", []), { remote: "origin", branch: "feature/x" });
   });
 

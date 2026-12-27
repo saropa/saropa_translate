@@ -212,7 +212,12 @@ class VsCodeRowsTests(unittest.TestCase):
             if name in state_only:
                 continue
             with self.subTest(setting=name):
-                self.assertEqual(rows[name].default, default)
+                # Include setting name and store in the assertion message to pinpoint mismatches immediately.
+                self.assertEqual(
+                    rows[name].default,
+                    default,
+                    f"catalog default for {name} ({rows[name].id}) != package.json default",
+                )
 
 
 class EffectiveTests(unittest.TestCase):
