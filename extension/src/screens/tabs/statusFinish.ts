@@ -21,7 +21,7 @@ import { CheckKind, CheckResult, ProjectCheck, ProjectConfig } from "../../check
 import { reportError, t as plainT } from "../../errorReport";
 import { defaultMessage } from "../../git/autoCommit";
 import { normalizeLineEndings } from "../../git/commitPrep";
-import { FinishFile, GitFailed, classify, commitFiles, committingSince, readGitState, translationPatterns } from "../../git/finishModel";
+import { FinishFile, GitFailed, classify, commitFiles, committingSince, commitLimitMinutes, noteSlowCommit, LONG_LIMIT_MINUTES, readGitState, translationPatterns } from "../../git/finishModel";
 import { approvalName, approvalState } from "../approval";
 import { duplicateKeysArgs } from "../duplicates";
 import { RunOutcome } from "../runService";
@@ -491,9 +491,19 @@ async function commit(ctx: TabContext, a: Attempt): Promise<void> {
       throw new Halt("failed", a.ctx.t("Another commit is running. Press Finish when it ends."));
     }
     await normalizeLineEndings(git, a.folder, mine, (line) => a.ctx.log?.(line));
-    await commitFiles(git, a.folder, mine, defaultMessage(a.ctx.t, mine, config.names));
+    // The same limit as the Commit tab's: a project with a slow commit check has the long one.
+    const minutes = commitLimitMinutes(a.ctx.kept, a.folder);
+    await commitFiles(git, a.folder, mine, defaultMessage(a.ctx.t, mine, config.names), { timeoutMs: minutes * 60_000 });
     a.ctx.requestCheck("git", "finish");
   } catch (err) {
+    // A commit ended at the limit: said with what to do, and the project gets the long limit from now on.
+    if (err instanceof GitFailed && err.result?.reason === "timeout") {
+      const longer = commitLimitMinutes(a.ctx.kept, a.folder) < LONG_LIMIT_MINUTES;
+      noteSlowCommit(a.ctx.kept, a.folder);
+      throw new Halt("failed", longer
+        ? a.ctx.t("The commit check ran past the time limit, so nothing was committed. Commits of this project now get more time: press Finish again.")
+        : a.ctx.t("The commit check ran past the time limit, so nothing was committed. Commit from Source Control, which has no limit."));
+    }
     // Git's own words say what refused (a commit check, a lock).
     throw err instanceof Halt ? err : new Halt("failed", err instanceof GitFailed ? err.line : String((err as Error)?.message || err));
   }

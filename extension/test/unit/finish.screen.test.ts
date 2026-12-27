@@ -227,8 +227,10 @@ describe("finish screen", () => {
     const busy = show(view({ settings: on, committingSince: "2026-12-04T10:00:00Z" }));
     assert.match(busy.screen.textContent, /committing now/);
     assert.equal((busy.buttons("Commit 1 Translation File")[0] as { disabled?: boolean }).disabled, true);
-    // The automatic commit has no click to stop.
-    assert.equal(busy.buttons("Stop Commit").length, 0);
+    // Fix: the automatic commit had no Stop. It has one now, beside the elapsed time.
+    assert.match(busy.screen.textContent, /so far/);
+    busy.buttons("Stop Commit")[0].click();
+    assert.equal((busy.last() as { op: string }).op, "commitStop");
   });
 
   // Fix: a commit cut off at its time limit read "refused: Git did not answer in time. Fix what Git says".
@@ -244,6 +246,29 @@ describe("finish screen", () => {
     assert.match(locked.screen.textContent, /index\.lock/);
     locked.buttons("Remove Git Lock")[0].click();
     assert.deepEqual(locked.last(), { type: "op", tab: "finish", op: "removeLock", args: null });
+  });
+
+  // Fix: a warning for a commit ended at the limit had no button with nothing ticked or no branch.
+  it("says what to do when Commit Again cannot be offered, and after the long limit", () => {
+    const none = view({ note: { code: "commit_slow", text: "10" } });
+    for (const f of none.files as { ticked: boolean }[]) {
+      f.ticked = false;
+    }
+    assert.match(show(none).screen.textContent, /Tick the files under/);
+    const detached = show(view({ note: { code: "commit_slow", text: "10" }, branch: null }));
+    assert.match(detached.screen.textContent, /No branch is checked out\. Check one out/);
+    assert.ok(detached.buttons("Open Source Control").length >= 1);
+    const long = show(view({ note: { code: "commit_slow", text: "60" } }));
+    assert.match(long.screen.textContent, /ran past 60 minutes.*Commit from Source Control/);
+    assert.equal(long.buttons("Commit Again").length, 0);
+    const busy = show(view({ note: { code: "lock_busy", text: "4242" } }));
+    assert.match(busy.screen.textContent, /process 4242/);
+    busy.buttons("Remove Git Lock")[0].click();
+    assert.equal((busy.last() as { op: string }).op, "removeLock");
+    const on = { commitAfterReview: true, pushAfterCommit: false, canSave: true };
+    const stopped = show(view({ settings: on, auto: { failed: "stopped", failedStopped: true } }));
+    assert.match(stopped.screen.textContent, /automatic commit was stopped/);
+    assert.equal(stopped.buttons("Commit Again").length, 1);
   });
 
   it("offers Check Before Every Commit, shows the lines in its question, and Check Again when unreadable", () => {

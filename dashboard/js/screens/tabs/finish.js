@@ -162,8 +162,17 @@
   function noteWords(n) {
     if (n.code === "commit_locked") { return t("finish.note.commit_locked", { file: n.text || "" }); }
     if (n.code === "undo_refused") { return t("finish.note.undo_refused." + (n.why || "moved")); }
+    // A commit ended at the limit: the words differ once the long limit was not enough either.
+    if (n.code === "commit_slow") { return slowWords("finish.note.commit_slow", Number(n.text) || 10); }
+    if (n.code === "lock_busy") { return t("finish.note.lock_busy", { ids: n.text || "" }); }
     if (n.code === "pushed") { return t("finish.note.pushed", { target: n.text || "" }); }
     return t("finish.note." + n.code, { message: n.text || "" });
+  }
+
+  /** The minutes a project gets after a commit ran past the usual limit (finishModel.LONG_LIMIT_MINUTES). */
+  const LONG_MINUTES = 60;
+  function slowWords(key, minutes) {
+    return t(key + (minutes >= LONG_MINUTES ? "_max" : "_limit"), { minutes: minutes, longer: LONG_MINUTES });
   }
 
   /** The level of a result line: a success is green, a refusal yellow (each with its fix beside it). */
@@ -188,10 +197,21 @@
     return el("label", { class: "finish-message-label" }, [el("span", { text: t("finish.message.label") }), area]);
   }
 
+  /** Why Commit Again cannot be offered (a string id), or null when it can. */
+  function againBlocked(state) {
+    if (!state.branch) { return "finish.retry.no_branch"; }
+    if (tickedPaths(state).length) { return null; }
+    return state.files.length || state.history.length ? "finish.retry.none_ticked" : "finish.retry.no_files";
+  }
+
   /** A commit button for a line under a failed commit: the same commit as the card's own button. */
   function againButton(state, ctx) {
     const ticked = tickedPaths(state);
-    if (!ticked.length || !state.branch) { return null; }
+    // Fix: with nothing to retry with, the warning had no way on; a sentence says what to do instead.
+    const why = againBlocked(state);
+    if (why) {
+      return [el("span", { class: "kit-muted", text: t(why) }), why === "finish.retry.no_branch" ? scmButton(ctx) : null];
+    }
     return kit.button({ label: t("finish.commit.again"), kind: "secondary", icon: "git-commit", disabled: Boolean(state.busy),
       busyOnClick: true, onClick: function () { ctx.op("commit", { message: message ? message.value : state.message, paths: ticked }); } });
   }
@@ -204,8 +224,7 @@
 
   /**
    * The elapsed time of the commit under way. The project's commit checks take minutes, and Git prints nothing to
-   * measure, so the time since the start is the progress; Stop is offered for a click's commit only (the automatic
-   * one has no click to take back).
+   * measure, so the time since the start is the progress; Stop ends a click's commit and the automatic one.
    */
   let clock = null;
   function stopClock() {
@@ -222,7 +241,7 @@
         function () { return holder; }), 1000);
     }
     return el("p", { class: "finish-note", role: "status" }, [kit.status({ level: "checking", compact: true }).node, text,
-      state.busy === "commit" ? kit.button({ label: t("finish.commit.stop"), kind: "secondary", icon: "debug-stop",
+      state.committingSince ? kit.button({ label: t("finish.commit.stop"), kind: "secondary", icon: "debug-stop",
         busyOnClick: true, onClick: function () { ctx.op("commitStop"); } }) : null]);
   }
 
@@ -257,8 +276,12 @@
       return noteLine("attention", t("finish.auto.locked", { file: a.failedLock }), lockButton(state, ctx));
     }
     if (a.failed && a.failedSlow) {
-      return noteLine("attention", t("finish.auto.slow"), againButton(state, ctx));
+      // The long limit was not enough: only a commit outside the tool has no limit.
+      return noteLine("attention", slowWords("finish.auto.slow", a.failedSlow),
+        a.failedSlow >= LONG_MINUTES ? scmButton(ctx) : againButton(state, ctx));
     }
+    // Stopped is what the person asked for: neutral, with the way to commit after all.
+    if (a.failed && a.failedStopped) { return noteLine(null, t("finish.auto.stopped"), againButton(state, ctx)); }
     if (a.failed && a.failedStep) {
       // The step before the commit failed: its log and Run Now are on its card in Setup > Languages.
       return [noteLine("attention", t("finish.auto.step_failed", { message: a.failed }), languagesButton(ctx, "finish.auto.open_steps", "after")),
@@ -376,6 +399,8 @@
   /** The button that clears what the commit's result line says (style guide 7.11); null when none is needed. */
   function noteFix(n, state, ctx) {
     if (n.code === "commit_locked") { return [lockButton(state, ctx), againButton(state, ctx)]; }
+    if (n.code === "commit_slow" && Number(n.text) >= LONG_MINUTES) { return scmButton(ctx); }
+    if (n.code === "lock_busy" || n.code === "lock_unknown") { return lockButton(state, ctx); }
     if (n.code === "commit_slow" || n.code === "commit_stopped" || n.code === "lock_removed") { return againButton(state, ctx); }
     return null;
   }
@@ -402,7 +427,7 @@
         typed = null;
       } }) : null;
     const n2 = state.note;
-    const own = n2 && ["committed", "commit_failed", "commit_slow", "commit_stopped", "commit_locked", "lock_removed",
+    const own = n2 && ["committed", "commit_failed", "commit_slow", "commit_stopped", "commit_locked", "lock_removed", "lock_busy", "lock_unknown",
       "diff_failed", "stale"].indexOf(n2.code) >= 0;
     // Fix: with nothing to commit, a lone Open Source Control button sat under "No translation files to commit"
     // with nothing to say why. It is drawn only beside files that can be committed.
@@ -440,26 +465,36 @@
       onClick: function () { ctx.op("commit", { message: message ? message.value : state.message, paths: ticked }); } } : null;
     const unlock = { label: t("finish.lock.remove"), disabled: busy, onClick: function () { ctx.op("removeLock"); } };
     const commitFixes = [];
+    // The header's fix for a slow commit: the retry, what to do instead of it, or Source Control.
+    const slowFix = function (text, minutes) {
+      if (minutes >= LONG_MINUTES) {
+        return { text: text, label: t("finish.scm"), onClick: function () { ctx.command("workbench.view.scm"); } };
+      }
+      const why = againBlocked(state);
+      return why ? { text: text + " " + t(why) } : Object.assign({ text: text }, again);
+    };
     // While a commit is under way the last failure is being retried, so it is not repeated on the header.
     const autoFailed = Boolean(a && a.failed) && !committing;
     if (autoFailed && a.failedLock) {
       commitFixes.push(Object.assign({ text: t("finish.auto.locked", { file: a.failedLock }) }, unlock));
     } else if (autoFailed && a.failedSlow) {
-      commitFixes.push(Object.assign({ text: t("finish.auto.slow") }, again));
+      commitFixes.push(slowFix(slowWords("finish.auto.slow", a.failedSlow), a.failedSlow));
     } else if (autoFailed && a.failedStep) {
       commitFixes.push({ text: t("finish.auto.step_failed", { message: a.failed }), label: t("finish.auto.open_steps"),
         // Steps are run and allowed on Setup > After Translating.
         onClick: function () { ctx.command("saropaTranslate.openScreen", "after"); } });
-    } else if (autoFailed) {
+    } else if (autoFailed && !a.failedStopped) {
       commitFixes.push({ text: t("finish.auto.failed", { message: a.failed }) + " " + t("finish.auto.failed_fix") });
     }
     const failedCommit = own && n2.code === "commit_failed";
     // A refused commit says what to do; a changed list or a diff that did not open says it in its own sentence.
     if (own && noteLevel(n2.code) === "attention") {
-      commitFixes.push(Object.assign({ text: noteWords(n2) + (failedCommit ? " " + t("finish.note.commit_failed_fix") : "") },
-        n2.code === "commit_locked" ? unlock : n2.code === "commit_slow" ? again : null));
+      const words = noteWords(n2) + (failedCommit ? " " + t("finish.note.commit_failed_fix") : "");
+      const locks = ["commit_locked", "lock_busy", "lock_unknown"].indexOf(n2.code) >= 0;
+      commitFixes.push(n2.code === "commit_slow" ? slowFix(words, Number(n2.text))
+        : Object.assign({ text: words }, locks ? unlock : null));
     }
-    const refused = autoFailed || failedCommit || Boolean(own && (n2.code === "commit_slow" || n2.code === "commit_locked"));
+    const refused = (autoFailed && !a.failedStopped) || failedCommit || Boolean(own && (n2.code === "commit_slow" || n2.code === "commit_locked"));
     // With nothing to commit the header says the last result, else whether the automatic commit is on.
     const fact = committing ? t("finish.commit.busy") : refused ? t("finish.section.refused")
       : n || ticked.length ? tp("finish.section.ticked", ticked.length)

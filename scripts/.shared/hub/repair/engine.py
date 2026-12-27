@@ -348,7 +348,7 @@ def candidate(row: Row) -> fixes.Fix:
     # whose checks include this one but which only handles [[x]] tokens.
     elif (row.kind == kinds.MARKUP and "parity.whitespace_edge" in row.checks
           and row.checks & _HARD_CHECKS <= _EDGE_CHECKS):
-        fix = fixes.edge_space_fix(english, value)
+        fix = fixes.edge_space_fix(english, value, row.ctx.locale)
     # Only the echoed control token wrong among the hard checks (a soft note beside it does not matter): cut it out.
     elif row.checks & _HARD_CHECKS and row.checks & _HARD_CHECKS <= _CONTROL_TOKEN_CHECKS:
         fix = fixes.control_token_fix(english, value)

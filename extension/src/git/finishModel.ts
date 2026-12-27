@@ -20,6 +20,7 @@
  * No vscode import: tested against temporary repositories.
  */
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import { FilePattern, ProjectConfig } from "../checks/types";
@@ -383,12 +384,38 @@ async function must(run: GitRun, args: string[], folder: string, timeoutMs?: num
   return r;
 }
 
-/** Commits under way, by project folder, with their start time: the screen shows it and no second commit starts. */
-const committing = new Map<string, string>();
+/**
+ * Commits under way, by project folder: the start time (the screen shows it, no second commit starts) and the
+ * controller Stop aborts, so the automatic commit can be stopped like a click's.
+ */
+const committing = new Map<string, { since: string; stop: AbortController }>();
 
 /** When the commit now under way in this folder started (ISO), or null when none is. */
 export function committingSince(folder: string): string | null {
-  return committing.get(folder) ?? null;
+  return committing.get(folder)?.since ?? null;
+}
+
+/** Stop the commit under way in this folder, whoever started it; nothing happens when none is. */
+export function stopCommit(folder: string): void {
+  committing.get(folder)?.stop.abort();
+}
+
+/** The usual limit of a commit, and the one a project gets once its commit check ran past the usual one. */
+export const USUAL_LIMIT_MINUTES = COMMIT_TIMEOUT_MS / 60_000;
+export const LONG_LIMIT_MINUTES = 60;
+
+/** The minutes a commit of this project may take, from the extension's store. */
+export function commitLimitMinutes(kept: { get(key: string): unknown } | undefined, folder: string): number {
+  return kept?.get(keptKey("limit", folder)) === LONG_LIMIT_MINUTES ? LONG_LIMIT_MINUTES : USUAL_LIMIT_MINUTES;
+}
+
+/**
+ * A commit ran past `minutes`: the project's later commits get the long limit. Fix: a commit check slower than the
+ * usual limit ended every automatic commit, run after run. The long limit still ends a check that never returns,
+ * and Stop ends it sooner.
+ */
+export function noteSlowCommit(kept: { set(key: string, value: unknown): unknown } | undefined, folder: string): void {
+  kept?.set(keptKey("limit", folder), LONG_LIMIT_MINUTES);
 }
 
 /** The repository's own Git folder (a linked work tree has its own), or null when Git cannot say. */
@@ -449,10 +476,18 @@ export async function commitFiles(run: GitRun, folder: string, files: readonly F
   if (committing.has(folder)) {
     throw new GitFailed("A commit is already running.");
   }
-  committing.set(folder, new Date().toISOString());
+  const stop = new AbortController();
+  committing.set(folder, { since: new Date().toISOString(), stop });
+  // The caller's own signal and Stop from the screen both end the commit.
+  const forward = () => stop.abort();
+  options.signal?.addEventListener("abort", forward, { once: true });
+  if (options.signal?.aborted) {
+    stop.abort();
+  }
   try {
-    return await commitNow(run, folder, files, message, options);
+    return await commitNow(run, folder, files, message, { ...options, signal: stop.signal });
   } finally {
+    options.signal?.removeEventListener("abort", forward);
     committing.delete(folder);
   }
 }
@@ -467,11 +502,6 @@ async function commitNow(run: GitRun, folder: string, files: readonly FinishFile
   if (!message.trim()) {
     throw new GitFailed("The commit message is empty.");
   }
-  // `--only` needs every path on one command line, which Windows limits; refused before anything is staged,
-  // so a refusal changes nothing. A translation run never writes this many files, so this is a guard.
-  if (paths.join(" ").length > MAX_ARGS_CHARS) {
-    throw new GitFailed("Too many files for one commit. Commit them from Source Control.");
-  }
   // A lock already there would fail the commit with git's long advice; named here so the screen can offer its removal.
   const dir = await gitDirOf(run, folder);
   const held = dir ? path.join(dir, "index.lock") : null;
@@ -485,21 +515,35 @@ async function commitNow(run: GitRun, folder: string, files: readonly FinishFile
   }
   const before = await run(["rev-parse", "--verify", "-q", "HEAD"], folder);
   const started = Date.now();
+  // One commit holds every language of a run, so the paths can pass the Windows command-line limit: they then go
+  // to git in a file (NUL separated) instead.
+  let listDir: string | null = null;
   try {
-    const r = await run(["--literal-pathspecs", "commit", "--only", "-m", message, "--", ...paths], folder,
+    let spec = ["--", ...paths];
+    if (paths.join(" ").length > MAX_ARGS_CHARS) {
+      listDir = fs.mkdtempSync(path.join(os.tmpdir(), "saropa-commit-"));
+      const list = path.join(listDir, "paths");
+      fs.writeFileSync(list, paths.join("\0"), "utf8");
+      spec = [`--pathspec-from-file=${list}`, "--pathspec-file-nul"];
+    }
+    const r = await run(["--literal-pathspecs", "commit", "--only", "-m", message, ...spec], folder,
       { timeoutMs: options.timeoutMs ?? COMMIT_TIMEOUT_MS, signal: options.signal, tree: true });
     if (r.code !== 0) {
       let left: string | null = null;
       if (r.reason === "timeout" || r.reason === "stopped") {
         left = dir ? removeOwnLocks(dir, started) : null;
         // Git can be ended after the commit exists (a slow step after it): then it was made, and is reported so.
-        const now = await run(["log", "-1", "--format=%H%n%s"], folder);
-        const [sha, subject] = now.stdout.split("\n");
+        const now = await run(["log", "-1", "--format=%H%n%P%n%s"], folder);
+        const [sha, parents, subject] = now.stdout.split("\n");
         // Git's %s is the whole first paragraph joined by spaces. Fix: comparing the first line only called a
         // commit with a two-line message "not made" although it was.
         const wanted = message.trim().split(/\r?\n[ \t]*\r?\n/)[0].split(/\r?\n/).map((l) => l.trim()).join(" ");
-        if (now.code === 0 && sha !== before.stdout.trim() && subject.trim() === wanted) {
-          return { sha: sha.trim(), files: paths };
+        if (now.code === 0 && sha !== before.stdout.trim()) {
+          // Fix: a commit-message hook that rewrites the subject made a made commit read as not made. The new
+          // commit is also ours when it sits directly on the old one and holds every file asked for.
+          if (subject.trim() === wanted || (parents.trim() === before.stdout.trim() && await headHolds(run, folder, paths))) {
+            return { sha: sha.trim(), files: paths };
+          }
         }
       }
       throw new GitFailed(gitMessage(r), r, left ?? undefined);
@@ -512,6 +556,10 @@ async function commitNow(run: GitRun, folder: string, files: readonly FinishFile
       await run(["--literal-pathspecs", "rm", "-q", "--cached", "--", ...batch], folder);
     }
     throw err;
+  } finally {
+    if (listDir) {
+      fs.rmSync(listDir, { recursive: true, force: true });
+    }
   }
   const after = await must(run, ["rev-parse", "HEAD"], folder);
   const sha = after.stdout.trim();
@@ -522,8 +570,15 @@ async function commitNow(run: GitRun, folder: string, files: readonly FinishFile
   return { sha, files: paths };
 }
 
+/** True when the newest commit changed every one of these paths (relative to the project folder). */
+async function headHolds(run: GitRun, folder: string, paths: readonly string[]): Promise<boolean> {
+  const r = await run(["diff-tree", "--root", "--no-commit-id", "--no-renames", "--relative", "--name-only", "-r", "-z", "HEAD"], folder);
+  const held = new Set(r.stdout.split("\0"));
+  return r.code === 0 && paths.every((p) => held.has(p));
+}
+
 /** Split a path list into command lines that stay under the Windows limit. */
-function batches(paths: readonly string[]): string[][] {
+export function batches(paths: readonly string[]): string[][] {
   const out: string[][] = [];
   let current: string[] = [];
   let size = 0;
@@ -634,8 +689,8 @@ export interface LastCommit {
   /** True when the project's automatic-commit choice made it, not a click. */
   auto: boolean;
   /**
-   * Earlier checkpoint commits of the same automatic try (one per language that had nothing waiting), newest
-   * first. Undo Commit steps back one commit at a time, so after it undoes `sha` the newest of these becomes the
+   * Earlier commits of the same automatic try, newest first. Only records kept by a version that committed one
+   * language at a time have them; a run is now one commit. Undo Commit steps back one commit at a time, so after it undoes `sha` the newest of these becomes the
    * last commit and can be undone next.
    */
   earlier?: { sha: string; files: string[]; message: string }[];
@@ -644,7 +699,7 @@ export interface LastCommit {
 }
 
 /** The store key of a project's values (one key per folder, case-folded so Windows spellings agree). */
-export function keptKey(what: "settings" | "last" | "pending", folder: string): string {
+export function keptKey(what: "settings" | "last" | "pending" | "limit", folder: string): string {
   return `finish.${what}:${folder.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()}`;
 }
 

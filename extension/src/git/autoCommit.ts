@@ -10,11 +10,12 @@
  *   1. a run that wrote translation files and ended well (Translate, a Review redo, or a write from the
  *      Problems or Overview screen) marks the project "pending", with the languages it wrote;
  *   2. the changed translation files are read from Git, and only those of a written language are taken (a file
- *      the tool did not write stays for Finish); each language is committed as its own checkpoint commit, by
- *      explicit path on the current branch (the same commit as Finish's button, never the tool's history files,
- *      never anything else the person staged). Before each commit the files' CRLF line endings become LF
- *      (commitPrep.ts), and the project's regenerated lint baseline, when a before-commit step makes one, goes
- *      into the first checkpoint. A text changed later (in Review or anywhere) goes into a later commit;
+ *      the tool did not write stays for Finish); every written language goes into one commit (owner ruling, so the
+ *      project's commit check runs once), by explicit path on the current branch (the same commit as Finish's
+ *      button, never the tool's history files, never anything else the person staged). Before it the files' CRLF
+ *      line endings become LF (commitPrep.ts), and the project's regenerated lint baseline, when a before-commit
+ *      step makes one, goes into the same commit. A text changed later (in Review or anywhere) goes into a later
+ *      commit. It can be stopped from Finish, and a project whose check ran past the limit gets a longer one;
  *   3. with "Push after committing" also on, that commit is pushed.
  * The outcome (the commit, a push failure with git's message, or a commit not made) is kept for the Finish
  * tab, which shows it with Undo Commit or Push Again. A commit not made is not retried by itself: the next
@@ -30,7 +31,7 @@ import { KeptStore } from "../screens/tab";
 import { safe, t } from "../errorReport";
 import { Translate } from "../types";
 import { FinishFile, GitFailed, LastCommit, classify, translationPatterns, commitFiles, committingSince, keptKey, pushBranch, pushTarget,
-  readGitState, readLast, readSettings, sameTag } from "./finishModel";
+  readGitState, readLast, readSettings, sameTag, commitLimitMinutes, noteSlowCommit } from "./finishModel";
 import { projectKey } from "../screens/runService";
 import { GitRun } from "./gitCli";
 import { LINT_BASELINE_FILE, hasBaselineStep, normalizeLineEndings } from "./commitPrep";
@@ -50,7 +51,7 @@ export interface Pending {
    * The automatic commit was refused (git's message), or a step before it failed (`step`, with the step's result);
    * not retried until the next run or a click.
    */
-  failed?: { message: string; at: string; step?: true; slow?: true; lock?: string };
+  failed?: { message: string; at: string; step?: true; slow?: true; minutes?: number; stopped?: true; lock?: string };
 }
 
 /** The saved pending record, or null. */
@@ -290,6 +291,8 @@ export class AutoCommit {
     };
     // How this try settled, reported once in finally; null when it did not get that far.
     let settled: { outcome: "ok" | "nothing" | "failed"; why?: string } | null = null;
+    // The limit this try used, for the words of a commit ended at it.
+    let minutes = 0;
     try {
       const state = await readGitState(run, folder);
       if (state.state !== "ok") {
@@ -312,60 +315,51 @@ export class AutoCommit {
       if (!state.branch) {
         throw new GitFailed(this.deps.t("No branch is checked out (a rebase or an old commit is open), so nothing was committed."));
       }
-      // One commit per language, in file order of first appearance, so the log reads one language at a time. No
-      // language is held back for review (owner ruling: review is optional).
-      const groups = new Map<string, FinishFile[]>();
-      for (const f of files) {
-        const tag = sameTag(f.tag || "");
-        groups.set(tag, [...(groups.get(tag) ?? []), f]);
-      }
-      // The regenerated lint baseline travels with the first checkpoint: the project's own before-commit step
-      // rewrote it because of these translation files, and its commit check refuses them without it. Only when
-      // the project has such a step, so a hand edit of the file is never swept into a translation commit.
+      // The regenerated lint baseline travels in the same commit: the project's own before-commit step rewrote it
+      // because of these translation files, and its commit check refuses them without it. Only when the project
+      // has such a step, so a hand edit of the file is never swept into a translation commit.
       const baseline = hasBaselineStep(dataOf<AfterRunSteps>(this.deps.check<AfterRunSteps>("after_run")))
         ? state.entries.find((e) => e.path === LINT_BASELINE_FILE && e.change !== "deleted") : undefined;
-      const extra: FinishFile[] = baseline ? [{ ...baseline, tag: null }] : [];
-      const made: NonNullable<LastCommit["earlier"]> = [];
-      let last: LastCommit | null = null;
-      for (const group of groups.values()) {
-        const batch = [...group, ...(made.length ? [] : extra)];
-        // LF endings first, so the commit holds exactly the text the tool wrote (never fatal).
-        await normalizeLineEndings(run, folder, batch, (line) => this.deps.log(line));
-        const message = defaultMessage(this.deps.t, group, config.names);
-        // A click can start its own commit during the awaits above. Fix: commitFiles then refused with "already
-        // running", which was kept as a failure and never retried. Leave the record waiting; a later check tries.
-        if (committingSince(folder)) {
-          return;
-        }
-        const commit = commitFiles(run, folder, batch, message);
-        // Redraw now that the commit is recorded as under way, so the tab says "committing now" while the checks run.
-        this.deps.changed();
-        const done = await commit;
-        // Newest first: the commit just made leads, the ones before it follow for Undo Commit.
-        last = { sha: done.sha, files: done.files, message, at: this.deps.now().toISOString(), auto: true,
-          ...(made.length ? { earlier: [...made] } : {}) };
-        made.unshift({ sha: done.sha, files: done.files, message });
-        // Kept after each commit, so a refusal of a later one leaves the earlier commits undoable.
-        this.deps.kept.set(keptKey("last", folder), last);
-        this.deps.log(`finish: committed ${done.files.length} translation files after the run (${done.sha.slice(0, 7)})`);
+      const batch: FinishFile[] = baseline ? [...files, { ...baseline, tag: null }] : files;
+      // LF endings first, so the commit holds exactly the text the tool wrote (never fatal).
+      await normalizeLineEndings(run, folder, batch, (line) => this.deps.log(line));
+      const message = defaultMessage(this.deps.t, files, config.names);
+      // A click can start its own commit during the awaits above. Fix: commitFiles then refused with "already
+      // running", which was kept as a failure and never retried. Leave the record waiting; a later check tries.
+      if (committingSince(folder)) {
+        return;
       }
-      if (last && readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
+      // One commit for every language of the run, so the project's commit check runs once (owner ruling). No
+      // language is held back for review (review is optional).
+      minutes = commitLimitMinutes(this.deps.kept, folder);
+      const commit = commitFiles(run, folder, batch, message, { timeoutMs: minutes * 60_000 });
+      // Redraw now that the commit is recorded as under way, so the tab says "committing now" with Stop and the time.
+      this.deps.changed();
+      const done = await commit;
+      const last: LastCommit = { sha: done.sha, files: done.files, message, at: this.deps.now().toISOString(), auto: true };
+      this.deps.kept.set(keptKey("last", folder), last);
+      this.deps.log(`finish: committed ${done.files.length} translation files after the run (${done.sha.slice(0, 7)})`);
+      if (readSettings(this.deps.kept.get(keptKey("settings", folder))).pushAfterCommit) {
         // The pending record stays until the push settles: a missing record tells the steps after translation
-        // that the Git step is over (afterRunAuto.checkDone), and a push may still fail. Pushed once, after the
-        // last checkpoint, never once per language.
+        // that the Git step is over (afterRunAuto.checkDone), and a push may still fail.
         await this.push(run, folder, last);
       }
       keep(undefined);
       // A failed push is a failed Git step: the steps after it do not run (UI plan 9.6).
-      settled = last?.push?.state === "failed" ? { outcome: "failed", why: last?.push?.message } : { outcome: "ok" };
+      settled = last.push?.state === "failed" ? { outcome: "failed", why: last.push.message } : { outcome: "ok" };
     } catch (err) {
       // GitFailed carries git's own words (a hook's refusal, a locked index); kept for Finish to show.
       const message = err instanceof GitFailed ? err.line : String((err as Error)?.message || err);
       // Which kind it was decides the tab's words and button: a stopped commit is not a refusal.
       const slow = err instanceof GitFailed && err.result?.reason === "timeout";
+      const stopped = err instanceof GitFailed && err.result?.reason === "stopped";
       const lock = err instanceof GitFailed ? err.lock : undefined;
-      keep({ ...pending, failed: { message, at: this.deps.now().toISOString(), ...(slow ? { slow: true as const } : {}),
-        ...(lock ? { lock } : {}) } });
+      // A slow check gets more time from now on, so the next try is not ended the same way.
+      if (slow) {
+        noteSlowCommit(this.deps.kept, folder);
+      }
+      keep({ ...pending, failed: { message, at: this.deps.now().toISOString(), ...(slow ? { slow: true as const, minutes } : {}),
+        ...(stopped ? { stopped: true as const } : {}), ...(lock ? { lock } : {}) } });
       this.deps.log(`finish: automatic commit failed: ${message}`);
       settled = { outcome: "failed", why: message };
     } finally {

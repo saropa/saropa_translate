@@ -13,8 +13,9 @@ import { after, describe, it } from "node:test";
 import { CheckKind, CheckResult, ProjectConfig } from "../../src/checks/types";
 import { AutoCommit, defaultMessage, writtenFiles, wroteIn } from "../../src/git/autoCommit";
 import { LINT_BASELINE_FILE } from "../../src/git/commitPrep";
-import { GitData, keptKey, readGitState } from "../../src/git/finishModel";
+import { GitData, commitFiles, committingSince, keptKey, readGitState, stopCommit } from "../../src/git/finishModel";
 import { RunState } from "../../src/screens/protocol";
+import { setGitLister } from "../../src/git/gitProcesses";
 import { FinishGit, KeptStore, TabContext } from "../../src/screens/tab";
 import { FinishView, controller, saveGitSetting } from "../../src/screens/tabs/finish";
 import { publishArgs, publishStepOf, setPublishStep } from "../../src/screens/tabs/publishCheck";
@@ -395,7 +396,7 @@ describe("finish tab", () => {
 describe("automatic commit after review", () => {
   /** The automatic commit over a repository, with a Review answer the test sets. */
   async function auto(dir: string, settings: { commitAfterReview: boolean; pushAfterCommit?: boolean },
-                      extra: { writing?: () => boolean; narrowed?: (folder: string) => boolean; preparing?: (folder: string) => boolean } = {}) {
+                      extra: { writing?: () => boolean; narrowed?: (folder: string) => boolean; preparing?: (folder: string) => boolean; changed?: () => void; git?: () => typeof run } = {}) {
     const kept = store();
     kept.set(keptKey("settings", dir), settings);
     let reviewResult: CheckResult<ReviewCheck> | null = null;
@@ -515,8 +516,8 @@ describe("automatic commit after review", () => {
     }
   });
 
-  // Checkpoint commits: the ready language is committed alone while the held one waits, then it follows.
-  it("keeps the languages of earlier row writes and commits each", async () => {
+  // Owner ruling: one commit for all the languages, so the project's commit check runs once.
+  it("keeps the languages of earlier row writes and commits them together", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
     write(dir, "lib/l10n/app_de.arb", "{}\n");
@@ -524,24 +525,91 @@ describe("automatic commit after review", () => {
     x.a.runChanged({ ...ended("r1", "2026-12-04T10:00:00.000Z"), tab: "problems", wrote: ["fr"] });
     x.a.runChanged({ ...ended("r2", "2026-12-04T10:00:01.000Z"), tab: "problems", wrote: ["de"] });
     await x.a.attempt();
-    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "3", "start plus one commit per language");
+    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "2", "start plus one commit for both languages");
     assert.equal(x.kept.get(keptKey("pending", dir)), undefined);
   });
 
-  it("makes one commit per ready language, and Undo Commit promotes the earlier one", async () => {
+  it("makes one commit for every language of a run, running the commit check once, and Undo takes it back whole", async () => {
     const dir = await tempRepo();
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
     write(dir, "lib/l10n/app_de.arb", "{}\n");
+    const hooks = await git(dir, "config", "core.hooksPath");
+    // The check leaves one line per time it runs.
+    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\necho ran >> .git/check-runs\n", { mode: 0o755 });
     const x = await auto(dir, { commitAfterReview: true });
     x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
-    x.setReview(review({}), "2026-12-04T10:01:00.000Z");
     await x.a.attempt();
-    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "3", "start plus two checkpoints");
-    const last = x.kept.get(keptKey("last", dir)) as { files: string[]; earlier: { files: string[] }[] };
-    assert.equal(last.earlier.length, 1);
-    assert.notDeepEqual(last.files, last.earlier[0].files);
-    // The newest of the two files was committed last; the two commits hold one file each.
-    assert.equal((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n").length, 1);
+    // Without the settings answer nothing happens; the harness gives it, so the commit is made.
+    assert.equal(await git(dir, "rev-list", "--count", "HEAD"), "2");
+    assert.equal(fs.readFileSync(path.join(dir, ".git", "check-runs"), "utf8").trim(), "ran");
+    assert.deepEqual((await git(dir, "show", "--name-only", "--format=", "HEAD")).split("\n"),
+      ["lib/l10n/app_de.arb", "lib/l10n/app_fr.arb"]);
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "Update translations: German, French");
+    const last = x.kept.get(keptKey("last", dir)) as { files: string[]; earlier?: unknown };
+    assert.equal(last.files.length, 2);
+    assert.equal(last.earlier, undefined);
+  });
+
+  // Earlier review fix: a click's commit begun while the automatic one prepared was recorded as its failure.
+  it("leaves the run waiting when a click's commit begins while it prepares", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    write(dir, "README.md", "by hand\n");
+    let click: Promise<unknown> | null = null;
+    const clicking: typeof run = async (args, cwd, options) => {
+      // The line-ending look is the last step before the automatic commit starts.
+      if (args.includes("ls-files") && !click) {
+        click = commitFiles(run, dir, [{ path: "README.md", change: "modified", tag: null }], "by hand");
+      }
+      return run(args, cwd, options);
+    };
+    const x = await auto(dir, { commitAfterReview: true }, { git: () => clicking });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    await x.a.attempt();
+    await click;
+    const pending = x.kept.get(keptKey("pending", dir)) as { failed?: unknown };
+    assert.ok(pending && !pending.failed, "still waiting, not refused");
+  });
+
+  // A commit check slower than the limit ended every automatic commit the same way, run after run.
+  it("gives the project the long limit after a commit check ran past the usual one", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const limits: number[] = [];
+    const slow: typeof run = async (args, cwd, options) => {
+      if (!args.includes("commit")) {
+        return run(args, cwd, options);
+      }
+      limits.push(options?.timeoutMs ?? 0);
+      return { code: null, stdout: "", stderr: "", reason: "timeout" };
+    };
+    const x = await auto(dir, { commitAfterReview: true }, { git: () => slow });
+    for (const id of ["r1", "r2"]) {
+      x.a.runChanged(ended(id, "2026-12-04T10:00:00.000Z"));
+      await x.a.attempt();
+    }
+    assert.deepEqual(limits, [600_000, 3_600_000]);
+    assert.equal((x.kept.get(keptKey("pending", dir)) as { failed: { minutes: number } }).failed.minutes, 60);
+  });
+
+  // The automatic commit had no Stop: a long commit check could only be waited out.
+  it("can be stopped while its commit check runs, and is not retried by itself", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const hooks = await git(dir, "config", "core.hooksPath");
+    fs.writeFileSync(path.join(hooks, "pre-commit"), "#!/bin/sh\nsleep 30\n", { mode: 0o755 });
+    let changes = 0;
+    const x = await auto(dir, { commitAfterReview: true }, { changed: () => {
+      // The redraw after the commit is recorded as under way is where the screen offers Stop.
+      if (committingSince(dir) && changes++ === 0) {
+        setTimeout(() => stopCommit(dir), 300);
+      }
+    } });
+    x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
+    await x.a.attempt();
+    assert.equal((x.kept.get(keptKey("pending", dir)) as { failed: { stopped?: boolean } }).failed.stopped, true);
+    assert.equal(committingSince(dir), null);
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "start");
   });
 
   // CRLF to LF, only for the committed files, only where the repository does not store CRLF.
@@ -836,5 +904,33 @@ describe("finish: the publish check", () => {
     const r = rig("guard.absent", "guard.preview");
     assert.equal(r.state().publish.state, "unknown");
     assert.equal(controller.anchor!("publishInstall", null, {} as TabContext), "publish");
+  });
+});
+
+// Fix: Remove Git Lock deleted whatever lock existed, also one a running Git still held.
+describe("finish: Remove Git Lock", () => {
+  after(() => setGitLister(null));
+
+  it("refuses while a Git program stays running or cannot be checked, and removes a leftover lock", async () => {
+    const dir = await tempRepo();
+    const lock = path.join(dir, ".git", "index.lock");
+    fs.writeFileSync(lock, "");
+    const h = await harness(dir);
+    h.kept.set(keptKey("pending", dir), { endedAt: "2026-12-04T10:00:00.000Z", failed: { message: "lock", at: "x", lock } });
+    for (const [list, code] of [[[4242], "lock_busy"], [null, "lock_unknown"]] as const) {
+      setGitLister(async () => (list ? [...list] : null));
+      await h.op("removeLock");
+      assert.equal(h.state().note?.code, code);
+      assert.ok(fs.existsSync(lock), "the lock stays");
+    }
+    // A Git that was only passing by (an editor's status read) does not block.
+    let looks = 0;
+    setGitLister(async () => (looks++ === 0 ? [7] : [8]));
+    await h.op("removeLock");
+    assert.equal(h.state().note?.code, "lock_removed");
+    assert.ok(!fs.existsSync(lock));
+    // The waiting run is cleared of its refusal and the check that triggers its commit is asked for.
+    assert.equal((h.kept.get(keptKey("pending", dir)) as { failed?: unknown }).failed, undefined);
+    assert.ok(h.requested.includes("projconf"));
   });
 });

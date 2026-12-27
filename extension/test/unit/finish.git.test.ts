@@ -14,9 +14,10 @@ import { after, describe, it } from "node:test";
 
 import { runGit } from "../../src/checks/kinds/git";
 import { CheckContext, ProjectConfig } from "../../src/checks/types";
-import { GitFailed, classify, commitFiles, committingSince, indexLock, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
+import { GitFailed, classify, commitFiles, committingSince, commitLimitMinutes, indexLock, noteSlowCommit, isHistoryFile, parseStatus, patternMatcher, pushBranch, pushTarget, readGitState, splitUpstream,
   translationPatterns, undoCommit } from "../../src/git/finishModel";
 import { GitRun } from "../../src/git/gitCli";
+import { parseProcessList } from "../../src/git/gitProcesses";
 import { RESOURCES, cleanRepos, git, run, tempDir, tempRepo, write } from "./finishRepo";
 
 after(cleanRepos);
@@ -264,5 +265,63 @@ describe("finish: undo and push", () => {
   it("no remote means no push target", async () => {
     const dir = await tempRepo();
     assert.equal(pushTarget(await readGitState(run, dir)), null);
+  });
+});
+
+describe("finish: a commit ended at the limit", () => {
+  // Fix: a commit-message hook rewriting the subject made a made commit read as not made.
+  it("is reported as made when the new commit holds the files, whatever its subject", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const hooks = await git(dir, "config", "core.hooksPath");
+    fs.writeFileSync(path.join(hooks, "commit-msg"), "#!/bin/sh\necho 'PROJ-1 rewritten' > \"$1\"\n", { mode: 0o755 });
+    // Git makes the commit, then the answer says it ran out of time.
+    const late: GitRun = async (args, cwd, options) => {
+      const r = await run(args, cwd, options);
+      return args.includes("commit") ? { ...r, code: null, reason: "timeout" } : r;
+    };
+    const done = await commitFiles(late, dir, classify((await readGitState(run, dir)).entries, RESOURCES).translation, "m");
+    assert.equal(done.sha, await git(dir, "rev-parse", "HEAD"));
+    assert.equal(await git(dir, "log", "-1", "--format=%s"), "PROJ-1 rewritten");
+  });
+
+  // Earlier review fix: only the first line of a two-line message was compared with Git's subject.
+  it("is reported as made when the message has two lines", async () => {
+    const dir = await tempRepo();
+    write(dir, "lib/l10n/app_fr.arb", "{}\n");
+    const late: GitRun = async (args, cwd, options) => {
+      const r = await run(args, cwd, options);
+      return args.includes("commit") ? { ...r, code: null, reason: "timeout" } : r;
+    };
+    const done = await commitFiles(late, dir, classify((await readGitState(run, dir)).entries, RESOURCES).translation, "one\ntwo");
+    assert.equal(done.sha, await git(dir, "rev-parse", "HEAD"));
+  });
+
+  it("gives the project the long limit after a slow commit", () => {
+    const map = new Map<string, unknown>();
+    const kept = { get: (k: string) => map.get(k), set: (k: string, v: unknown) => map.set(k, v) };
+    assert.equal(commitLimitMinutes(kept, "C:/p"), 10);
+    noteSlowCommit(kept, "C:/p");
+    assert.equal(commitLimitMinutes(kept, "C:/p"), 60);
+  });
+
+  // One commit holds every language, so the paths can pass the Windows command-line limit.
+  it("commits more paths than one command line holds", async () => {
+    const dir = await tempRepo();
+    const files = Array.from({ length: 400 }, (_, i) => `lib/l10n/${"long_name_".repeat(6)}${i}.arb`);
+    for (const f of files) {
+      write(dir, f, "{}\n");
+    }
+    assert.ok(files.join(" ").length > 24_000);
+    const done = await commitFiles(run, dir, files.map((p) => ({ path: p, change: "untracked" as const, tag: "fr" })), "many");
+    assert.equal((await git(dir, "show", "--name-only", "--format=", done.sha)).split("\n").length, 400);
+  });
+});
+
+describe("finish: which processes can hold a lock", () => {
+  it("counts git itself, not its long-lived readers or other programs", () => {
+    const text = ['11 "C:\\Program Files\\Git\\cmd\\git.exe" commit -m x', "12 git cat-file --batch", "13 git fsmonitor--daemon run",
+      "14 /usr/bin/git rebase -i", "15 git-credential-manager get", "16 node server.js git"].join("\n");
+    assert.deepEqual(parseProcessList(text), [11, 14]);
   });
 });

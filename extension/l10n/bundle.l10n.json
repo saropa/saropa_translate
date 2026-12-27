@@ -1485,6 +1485,8 @@
   "The clipboard holds no answer. Copy the AI's whole answer, with its JSON block, then press Import Answers.": "The clipboard holds no answer. Copy the AI's whole answer, with its JSON block, then press Import Answers.",
   "The clipboard is empty. Copy the AI's whole answer, then use Paste Fixes again.": "The clipboard is empty. Copy the AI's whole answer, then use Paste Fixes again.",
   "The code of {names} was not checked for unused texts. Search it for each text's ID before deleting its English line.": "The code of {names} was not checked for unused texts. Search it for each text's ID before deleting its English line.",
+  "The commit check ran past the time limit, so nothing was committed. Commit from Source Control, which has no limit.": "The commit check ran past the time limit, so nothing was committed. Commit from Source Control, which has no limit.",
+  "The commit check ran past the time limit, so nothing was committed. Commits of this project now get more time: press Finish again.": "The commit check ran past the time limit, so nothing was committed. Commits of this project now get more time: press Finish again.",
   "The conflict was not resolved.": "The conflict was not resolved.",
   "The converted corrections could not be imported.": "The converted corrections could not be imported.",
   "The converted corrections were imported. The old texts are kept as a backup.": "The converted corrections were imported. The old texts are kept as a backup.",

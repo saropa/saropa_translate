@@ -179,6 +179,19 @@ class ZeroAndEdgeTests(unittest.TestCase):
         self.assertEqual(fixes.edge_space_fix("; ", ";").after, "; ")
         self.assertEqual(fixes.edge_space_fix(" ", "").after, " ")
 
+    def test_edge_space_keeps_an_end_an_unspaced_language_dropped(self):
+        """Japanese drops the space beside its own script: only the wrong end is repaired."""
+        fix = fixes.edge_space_fix(" and ", "そして  ", "ja")
+        self.assertEqual(fix.after, "そして ")
+        self.assertEqual(fixes.edge_space_fix(" and ", "  と", "zh-Hant").after, " と")
+        # Beside an ASCII word the space is still owed, as the check says.
+        self.assertEqual(fixes.edge_space_fix(" and ", "and", "ja").after, " and ")
+        # Nothing to change when both ends were rightly dropped.
+        with self.assertRaises(fixes.NoFix):
+            fixes.edge_space_fix(" and ", "そして", "ja")
+        # A spaced language gets both ends back.
+        self.assertEqual(fixes.edge_space_fix(" and ", "и", "ru").after, " и ")
+
     def test_missing_words_are_not_spacing(self):
         """An empty value for English with words is a translation's job."""
         with self.assertRaises(fixes.NoFix):

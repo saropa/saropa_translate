@@ -40,6 +40,19 @@ Published version: "version" in extension/package.json.
 
 Improves release and test log diagnostics with exact test failure details, path-grouped check summaries, and consolidated triage and release digests. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-1)
 
+### Fixed
+
+- The automatic commit has a Stop button and shows its elapsed time.
+- Remove Git Lock refuses while a Git program is still running, and says what to do.
+- The edge-space repair no longer puts back a space that Japanese, Chinese and other unspaced languages rightly dropped.
+- A commit ended at the time limit with no file ticked or no branch checked out now says what to do.
+- A commit is still reported as made when a commit-message hook rewrites its subject.
+- A commit check slower than 10 minutes no longer ends every automatic commit: the project's commits then get 60 minutes, and the Commit tab says so.
+
+### Updated
+
+- The automatic commit makes one commit for all the languages of a run, so the project's commit check runs once.
+
 ### Internal
 
 - Release and test logs (`publish.py`, `publish_flow.py`, `publish_log.py`, `cmd_check.py`) now record exact test failure lines, label untracked worktrees separately from tracked edits, group spelling hits by path, and print consolidated triage and release digests with the active log path.

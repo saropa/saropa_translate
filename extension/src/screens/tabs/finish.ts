@@ -21,7 +21,9 @@
  *   - git not found / not a repository: neutral sentences saying what to do (install Git, or Initialize
  *     Repository in Source Control) with Open Source Control;
  *   - a commit, undo or push refused: git's own message with the button that tries again beside it;
- *   - a commit ended at its time limit: what happened and the log, with Commit Again;
+ *   - a commit ended at its time limit: what happened and the log, with Commit Again (the project then gets the long
+ *     limit), or Open Source Control when the long one was not enough; with nothing ticked or no branch, what to do;
+ *   - Remove Git Lock refused while a Git program runs: what to do, with the same button;
  *   - a Git lock file in the way: its path, with Remove Git Lock and Commit Again;
  *   - the project settings not read, or unreadable: Try Again (and Open Log when one was written, or Open
  *     Settings File / Open Settings Copy for a damaged one, which opens at the failing line; saving the file checks
@@ -42,8 +44,9 @@ import { CheckResult, ProjectConfig } from "../../checks/types";
 import { Pending, dataOf, defaultMessage, readPending } from "../../git/autoCommit";
 import * as fs from "fs";
 
-import { Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, committingSince, indexLock,
+import { USUAL_LIMIT_MINUTES, commitLimitMinutes, noteSlowCommit, stopCommit, Change, FinishFile, FinishSettings, GitData, GitFailed, LastCommit, classify, commitFiles, committingSince, indexLock,
   keptKey, pushBranch, pushTarget, readLast, readSettings, translationPatterns, undoCommit, UndoRefusal } from "../../git/finishModel";
+import { runningGit } from "../../git/gitProcesses";
 import { failingPlace } from "../../settingsMarks";
 import { JobRow } from "../../types";
 import { ControlSpec, TabContext, TabController } from "../tab";
@@ -68,8 +71,9 @@ export interface FinishRow {
 /** The result line of the last click (codes the screen turns into words; `text` is git's own message). */
 export interface FinishNote {
   code: "committed" | "commit_failed" | "undone" | "undo_refused" | "undo_failed" | "pushed" | "push_failed"
-    | "diff_failed" | "stale" | "commit_slow" | "commit_stopped" | "commit_locked" | "lock_removed";
-  /** git's words, or the lock file's path for commit_locked. */
+    | "diff_failed" | "stale" | "commit_slow" | "commit_stopped" | "commit_locked" | "lock_removed"
+    | "lock_busy" | "lock_unknown";
+  /** git's words; the lock file's path (commit_locked); the minutes (commit_slow); process ids (lock_busy). */
   text?: string;
   /** The refusal's reason key for undo_refused. */
   why?: UndoRefusal;
@@ -133,7 +137,7 @@ export interface FinishView {
    * `failedStep`); null when nothing failed.
    */
   auto: null | { failed: string; failedStep?: true;
-    failedSlow?: true; failedLock?: string };
+    failedSlow?: number; failedStopped?: true; failedLock?: string };
   /** True while a finished run's files have not been committed yet (the automatic commit is on and will try). */
   autoPending: boolean;
   /** When the commit now under way started (a click's or the automatic one), for the elapsed time; else null. */
@@ -153,8 +157,6 @@ const BUSY = "finish.busy";
 const WAS_WRITING = "finish.wasWriting";
 const WRITING_ENDED = "finish.writingEnded";
 const ASKED = "finish.askedGit";
-/** The Stop of the commit under way. */
-const STOP = "finish.stopCommit";
 /** The helper stamps whole seconds, so a job may have ended this much after its stamp says. */
 const STAMP_SLACK_MS = 999;
 
@@ -401,7 +403,9 @@ function autoOf(pending: Pending | null, settings: FinishSettings): FinishView["
     return null;
   }
   return { failed: failed.message, ...(failed.step ? { failedStep: true as const } : {}),
-    ...(failed.slow ? { failedSlow: true as const } : {}),
+    // The minutes the ended commit had: the words differ once the long limit was not enough either.
+    ...(failed.slow ? { failedSlow: failed.minutes ?? USUAL_LIMIT_MINUTES } : {}),
+    ...(failed.stopped ? { failedStopped: true as const } : {}),
     // A lock removed since (here or by hand) is no longer in the way, so its button goes with it.
     ...(failed.lock && fs.existsSync(failed.lock) ? { failedLock: failed.lock } : {}) };
 }
@@ -412,14 +416,14 @@ function words(err: unknown): string {
 }
 
 /** The result line of a commit that was not made: ended at the limit, stopped, blocked by a lock, or refused. */
-function commitNote(err: unknown): FinishNote {
+function commitNote(err: unknown, minutes: number): FinishNote {
   if (err instanceof GitFailed) {
     // The lock comes first: whatever ended the commit, the file is what the person has to clear.
     if (err.lock) {
       return { code: "commit_locked", text: err.lock };
     }
     if (err.result?.reason === "timeout") {
-      return { code: "commit_slow" };
+      return { code: "commit_slow", text: String(minutes) };
     }
     if (err.result?.reason === "stopped") {
       return { code: "commit_stopped" };
@@ -568,10 +572,9 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         return;
       }
       await busyDo(ctx, "commit", async () => {
-        const stop = new AbortController();
-        ctx.memory[STOP] = stop;
+        const minutes = commitLimitMinutes(ctx.kept, folder);
         try {
-          const commit = commitFiles(git.run, folder, files, message, { signal: stop.signal });
+          const commit = commitFiles(git.run, folder, files, message, { timeoutMs: minutes * 60_000 });
           // Redraw with the commit's start time, so the card counts the time the checks take.
           ctx.refresh();
           const done = await commit;
@@ -582,16 +585,18 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
           ctx.memory[TICKS] = {};
           return { code: "committed" };
         } catch (err) {
-          return commitNote(err);
-        } finally {
-          ctx.memory[STOP] = undefined;
+          // A slow check gets more time from now on (the card says so).
+          if (err instanceof GitFailed && err.result?.reason === "timeout") {
+            noteSlowCommit(ctx.kept, folder);
+          }
+          return commitNote(err, minutes);
         }
       });
       return;
     }
     case "commitStop": {
-      // No commit left to stop (it just ended): the redraw shows its result.
-      (ctx.memory[STOP] as AbortController | undefined)?.abort();
+      // Stops a click's commit or the automatic one; none left to stop (it just ended) shows its result.
+      stopCommit(folder);
       ctx.refresh();
       return;
     }
@@ -601,6 +606,18 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
         const lock = committingSince(folder) ? null : await indexLock(git.run, folder);
         if (!lock) {
           return { code: "stale" };
+        }
+        // Fix: the lock of a Git still at work was deleted (Windows allows it for some programs).
+        const running = await runningGit();
+        // The look takes seconds: a commit of this window may have begun meanwhile, and the lock is then its own.
+        if (committingSince(folder)) {
+          return { code: "stale" };
+        }
+        if (running === null) {
+          return { code: "lock_unknown" };
+        }
+        if (running.length) {
+          return { code: "lock_busy", text: running.join(", ") };
         }
         try {
           fs.rmSync(lock);

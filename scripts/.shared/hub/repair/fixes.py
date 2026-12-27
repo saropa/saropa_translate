@@ -935,14 +935,15 @@ def repeat_fix(english: str, value: str, ctx: ValidateContext) -> Fix:
     return fix if fix.after == collapsed else Fix(REPEAT_COLLAPSE, collapsed, (), (), False)
 
 
-def edge_space_fix(english: str, value: str) -> Fix:
+def edge_space_fix(english: str, value: str, locale: str = "") -> Fix:
     """*value* with the English leading and trailing whitespace (``restore_edge_space``).
 
     Why: a joiner such as " and " stored as "e" glues the words around it
     ("XeY") and nothing repaired it, so it stayed blocking the commit check.
     Mechanical: no word changes, only the space at the two ends, which the
-    check requires byte for byte. Languages that write no space there are not
-    flagged (``parity._unspaced_edge``), so they never reach this.
+    check requires byte for byte. A language that writes no space keeps an end
+    it rightly dropped: a row flagged for the other end reaches this, and
+    copying both ends put the space back.
     """
     core = value.strip()
     # English that is only space (a sentence joiner " ") is the whole text; an empty value takes it as it is.
@@ -954,6 +955,13 @@ def edge_space_fix(english: str, value: str) -> Fix:
     else:
         lead = english[:len(english) - len(english.lstrip())]
         trail = english[len(english.rstrip()):]
+        # The check's own rule (parity._unspaced_edge): an end with no space, beside a character of the
+        # language's own script or punctuation, is right in Japanese, Chinese and the other unspaced languages.
+        if is_unspaced(locale):
+            if not lead.strip(" ") and value == value.lstrip() and not core[0].isascii():
+                lead = ""
+            if not trail.strip(" ") and value == value.rstrip() and not core[-1].isascii():
+                trail = ""
         after = lead + core + trail
     # Nothing to change means the finding is about something this cannot reach.
     if after == value:

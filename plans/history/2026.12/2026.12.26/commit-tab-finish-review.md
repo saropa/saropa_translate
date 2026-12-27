@@ -32,3 +32,31 @@ Three screen tests failed on the merged result (failed-click line beside the run
 - A commit-message hook that rewrites the subject makes a commit ended at the limit read as not made.
 - The edge-space repair copies both ends from English, including an end an unspaced language had rightly dropped.
 - A warning for a commit ended at the limit has no Commit Again button when no file is ticked or no branch is checked out.
+
+## Finish Report (2026-12-27): hardening and one commit per run
+
+The six hardening items and the three fixes of the earlier report are covered by tests, and the automatic commit makes one commit for all languages of a run.
+
+### Changed
+
+- Stop and elapsed time for the automatic commit (`finishModel.stopCommit`); a stopped commit is neutral, with Commit Again.
+- Remove Git Lock looks for running Git programs twice, 2 seconds apart, and refuses while one stays or the list cannot be read.
+- `edge_space_fix` takes the locale and leaves an end an unspaced language dropped.
+- A commit ended at the limit counts as made when the new commit sits on the old one and holds every file.
+- After a commit ends at the usual 10 minutes the project's commits get 60; past that the card sends the person to Source Control.
+- One automatic commit per run; a path list over the Windows limit goes to Git through `--pathspec-from-file`.
+
+### Verification
+
+- Extension test files finish.checks, finish.controller, finish.git, finish.screen, afterRun, after.tab, status.finish, status.screen: all passed. strings.keys, errorWords.guards, sectionLinks.guards, markers.guards, dashboard.errors, contract: all passed (contract needs NODE_PATH to a global typescript).
+- Python: test_repair_fixes, cli, fullwidth, markup_revert, repeats, rules: all passed.
+- `tsc`: errors only in the three files that need `typescript` or `@vscode/test-electron`, which the worktree cannot resolve.
+- The real Windows process listing found a running git alias and nothing when none ran.
+- Not run: the extension inside VS Code.
+
+### Known limits
+
+- Any Git program on the computer that stays running blocks Remove Git Lock, also one in another repository.
+- The translate-time edge repair (`edge_repair.repair_output`) takes no locale and still restores English edge spaces in unspaced languages.
+- A `git add` that times out is worded as a slow commit check.
+- The Status page's Finish button uses the same limit; its slow-commit message has no test, and the commit itself is stopped only from the Commit tab.

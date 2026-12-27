@@ -12,7 +12,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { AfterRunSteps } from "../checks/types";
-import { FinishFile, safePath } from "./finishModel";
+import { FinishFile, batches, safePath } from "./finishModel";
 import { GitRun } from "./gitCli";
 
 /** The one place the lint baseline's file name lives (project root, as Saropa Contacts keeps it). */
@@ -40,13 +40,18 @@ function isTextFile(file: string): boolean {
  */
 async function crlfPaths(run: GitRun, folder: string, paths: readonly string[]): Promise<Set<string>> {
   const keep = new Set<string>();
-  const r = await run(["--literal-pathspecs", "ls-files", "--eol", "--", ...paths], folder);
-  // A failed read must not rewrite anything on a guess: every path is kept as it is.
-  if (r.code !== 0) {
-    paths.forEach((p) => keep.add(p));
-    return keep;
+  // In batches: one commit of every language can pass the command-line limit.
+  let listed = "";
+  for (const batch of batches(paths)) {
+    const r = await run(["--literal-pathspecs", "ls-files", "--eol", "--", ...batch], folder);
+    // A failed read must not rewrite anything on a guess: every path is kept as it is.
+    if (r.code !== 0) {
+      paths.forEach((p) => keep.add(p));
+      return keep;
+    }
+    listed += r.stdout;
   }
-  for (const line of r.stdout.split("\n")) {
+  for (const line of listed.split("\n")) {
     const match = /^i\/(\S+)\s+w\/\S+\s+attr\/\S*\s+(.*)$/.exec(line.replace(/\r$/, ""));
     // "i/crlf" and "i/mixed": the repository stores CRLF in that file.
     if (match && (match[1] === "crlf" || match[1] === "mixed")) {
