@@ -74,6 +74,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import sys
 from datetime import datetime
@@ -226,8 +227,16 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
         if releasing:
             return flow.package_problems(plan)
         return []
+    def _reload_shared_helpers() -> None:
+        """Hot-reload .shared modules on Retry while keeping the open publish log session attached."""
+        active_log = publish_log.active()
+        for mod in (publish_log, console, node_deps, test_select, flow):
+            importlib.reload(mod)
+        # Restore the open log handle on the freshly reloaded publish_log module.
+        publish_log._active = active_log
+
     passed = run.step(name, action, fix=f"fix what build.py {mode} reported, then press R",
-                      ignore_effect=ignore_effect)
+                      ignore_effect=ignore_effect, on_retry=_reload_shared_helpers)
     # Only a release package step that passed unlocks the steps that publish, commit and tag.
     if releasing:
         plan.packaged = passed
