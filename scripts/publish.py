@@ -227,16 +227,32 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
         if releasing:
             return flow.package_problems(plan)
         return []
-    def _reload_shared_helpers() -> None:
-        """Hot-reload .shared modules on Retry while keeping the open publish log session attached."""
+
+    def _self_heal_on_retry() -> None:
+        """Reload .shared modules and refresh publish.py functions from disk while keeping the active log open."""
         active_log = publish_log.active()
-        for mod in (publish_log, console, node_deps, test_select, flow):
-            importlib.reload(mod)
-        # Restore the open log handle on the freshly reloaded publish_log module.
-        publish_log._active = active_log
+        try:
+            for mod in (publish_log, console, node_deps, test_select, flow):
+                importlib.reload(mod)
+        except Exception as exc:  # noqa: BLE001 - keep running if a live edit has a temporary syntax error
+            console.say("warn", f"reload skipped ({type(exc).__name__}: {exc})")
+        finally:
+            # Always re-attach the active publish log session after reloading publish_log.
+            publish_log._active = active_log
+        # Refresh publish.py functions from disk so edits to publish.py also apply on Retry.
+        try:
+            source_path = Path(__file__).resolve()
+            compiled = compile(source_path.read_text(encoding="utf-8"), str(source_path), "exec")
+            fresh_ns: dict[str, object] = {"__name__": "publish_reloaded", "__file__": str(source_path)}
+            exec(compiled, fresh_ns)
+            for key, value in fresh_ns.items():
+                if callable(value) and key in globals() and key != "main":
+                    globals()[key] = value
+        except Exception as exc:  # noqa: BLE001 - keep current functions if publish.py has a syntax error
+            console.say("warn", f"publish.py refresh skipped ({type(exc).__name__}: {exc})")
 
     passed = run.step(name, action, fix=f"fix what build.py {mode} reported, then press R",
-                      ignore_effect=ignore_effect, on_retry=_reload_shared_helpers)
+                      ignore_effect=ignore_effect, on_retry=_self_heal_on_retry)
     # Only a release package step that passed unlocks the steps that publish, commit and tag.
     if releasing:
         plan.packaged = passed

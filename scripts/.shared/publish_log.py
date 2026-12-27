@@ -604,8 +604,10 @@ class BuildView:
                     for name, code in tally.broke:
                         lines.append(("red", f"  {name}: exit {code} without a failed test; last output:"))
                         lines += [("", f"    {text}") for text in tally.broke_tails.get(name, self.tail)]
-                # Read failure_details safely so older in-memory instances never fail in finish().
-                for item in getattr(tally, "failure_details", ()):
+                # Print captured failure details on both the terminal and the log up to FAILED_SHOWN.
+                for item in getattr(tally, "failure_details", ())[:FAILED_SHOWN]:
+                    lines.append(("red", f"  detail: {item}"))
+                for item in getattr(tally, "failure_details", ())[FAILED_SHOWN:]:
                     self.log.line(f"  detail: {item}")
                 lines.append(("", f"  full log: {self.log.path}"))
             for color, text in lines:
