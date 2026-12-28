@@ -247,7 +247,7 @@ describe("Try {count} Texts: the card", () => {
     const frame = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "frame.json"), "utf8"));
     const s = show("translate", { ...state, tryTexts: VIEW });
     const tryButton = () => s.screen.findAll((e) => e.tagName === "button" && e.textContent === "Try 10 Texts")[0];
-    assert.ok(tryButton(), "try button rendered before run");
+    assert.ok(tryButton());
     const run = { id: "r1", tab: "translate", label: "Trying", phase: "running", startedAt: "2026-12-22T14:00:00Z" };
     s.send({ type: "frame", frame: { ...frame, tabs: [], run } });
     assert.equal(tryButton().disabled, true);
