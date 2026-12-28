@@ -400,7 +400,7 @@
             "%config.problemsPanel.level.warnings%",
             "%config.problemsPanel.level.everything%"
           ],
-          "default": "off",
+          "default": "warnings",
           "markdownDescription": "%config.problemsPanel.level%"
         },
         "saropaTranslate.problemsPanel.unused": {

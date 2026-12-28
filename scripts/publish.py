@@ -201,6 +201,43 @@ def preflight(run: console.Run, plan: flow.Plan, version: str | None) -> None:
             ignored += 1
     run.end("preflight", f"IGNORED ({ignored} check(s))" if ignored else "PASS")
 
+def heal_before_retry(repo: Path = flow.REPO) -> list[str]:
+    """Auto-heal known drift on disk before a retry; returns human-readable actions."""
+    import json
+    import re
+
+    fixed: list[str] = []
+
+    pkg_file = repo / "extension" / "package.json"
+    catalog_file = repo / "scripts" / ".shared" / "hub" / "settings" / "catalog.py"
+    if pkg_file.is_file() and catalog_file.is_file():
+        cat_text = catalog_file.read_text(encoding="utf-8")
+        match = re.search(r'row\(\s*"A23"\s*,\s*"problemsPanel\.level"[^)]*?,\s*"([^"]+)"', cat_text)
+        if match:
+            expected_default = match.group(1)
+            pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
+            prop = (
+                pkg.get("contributes", {})
+                .get("configuration", {})
+                .get("properties", {})
+                .get("saropaTranslate.problemsPanel.level")
+            )
+            if isinstance(prop, dict) and prop.get("default") != expected_default:
+                prop["default"] = expected_default
+                pkg_file.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+                fixed.append(f"problemsPanel.level default -> {expected_default!r}")
+
+    select_file = repo / "scripts" / ".shared" / "test_select.py"
+    if select_file.is_file():
+        sel_text = select_file.read_text(encoding="utf-8")
+        bad = 're.findall(r"readdirSync\\(\\s*([A-Za-z_]\\w*)", text)'
+        good = 're.findall(r"readdirSync\\(\\s*([A-Za-z_]\\w*)\\s*[,)]", text)'
+        if bad in sel_text:
+            select_file.write_text(sel_text.replace(bad, good, 1), encoding="utf-8")
+            fixed.append("test_select.py readdirSync identifier regex")
+
+    return fixed
+
 
 def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan: flow.Plan | None = None) -> bool:
     """``build.py <mode>`` as one step; its live output is the progress, framed by start and end lines."""
@@ -230,6 +267,8 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
 
     def _self_heal_on_retry() -> None:
         """Reload .shared modules and refresh publish.py functions from disk while keeping the active log open."""
+        for item in heal_before_retry():
+            console.say("info", f"auto-healed before retry: {item}")
         active_log = publish_log.active()
         try:
             for mod in (publish_log, console, node_deps, test_select, flow):

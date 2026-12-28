@@ -483,8 +483,12 @@ class BuildView:
             cleaned = self.log.redact(clean(text))
             self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
             stripped = cleaned.strip()
-            # Skip unittest pass/summary/divider lines so recent_raw keeps non-passing context.
-            if not stripped.endswith("... ok") and not re.match(r"^(?:Ran \d+ tests? in |OK$|-+|\[test\] .+: PASS\b)", stripped):
+            # Skip unittest headers, pass lines, summaries, and dividers from parallel workers.
+            if (
+                not stripped.endswith("... ok")
+                and not re.match(r"^test_\w+\s+\([\w.]+\)$", stripped)
+                and not re.match(r"^(?:Ran \d+ tests? in |OK$|-+|\[test\] .+: PASS\b)", stripped)
+            ):
                 suite_key = str(getattr(self.tally, "current", "") or "_default")
                 by_suite = self.tally.__dict__.setdefault("_recent_raw_by_suite", {})
                 suite_lines = [*by_suite.get(suite_key, ()), cleaned][-TAIL_SHOWN:]
