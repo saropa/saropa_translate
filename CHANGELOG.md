@@ -35,7 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
-## [0.16.1] - Unreleased
+## [0.16.1] - 2026-12-27
 
 Improves release and test log diagnostics with exact test failure details, path-grouped check summaries, and consolidated triage and release digests. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-1)
 

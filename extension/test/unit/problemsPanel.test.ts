@@ -12,8 +12,10 @@ import { describe, it } from "node:test";
 
 import { CheckResult, ProjectCheck } from "../../src/checks/types";
 import { RULE_FILE_ROLLUP, ruleOfKind, ruleOfNote } from "../../src/diagnosticCodes";
-import { DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PER_FILE_CAP, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
-  ageWords, byFile, heldEntry, pageLinkUri, panelEntries, readChoices } from "../../src/problemsPanel";
+import {
+  DEFAULT_CHOICES, FINDING_LINK, PAGE_LINK, PER_FILE_CAP, PanelChoices, PanelController, PanelEntry, PanelLevel, REMAINDER_CODE,
+  ageWords, byFile, heldEntry, pageLinkUri, panelEntries, readChoices
+} from "../../src/problemsPanel";
 import { buildRows, listedProblems } from "../../src/screens/tabs/problemsModel";
 import { FIXTURES, t } from "./helpers";
 
@@ -117,8 +119,10 @@ describe("problems panel: cap and remainder", () => {
   it("never lists more than the contract cap of one severity", () => {
     const d = doc();
     // Distinct files and keys: identical rows are one entry now (dedupe), and one file lists at most PER_FILE_CAP.
-    const many = Array.from({ length: 620 }, (_, i) => ({ ...d.problems[0], id: `p-${String(i).padStart(16, "0")}`,
-      key: `key${i}`, file: `lib/l10n/app_${i}.arb` }));
+    const many = Array.from({ length: 620 }, (_, i) => ({
+      ...d.problems[0], id: `p-${String(i).padStart(16, "0")}`,
+      key: `key${i}`, file: `lib/l10n/app_${i}.arb`
+    }));
     const entries = panelEntries({ ...d, problems: many }, choices("broken", { unused: false, settings: false }), FOLDER, t);
     assert.equal(entries.length, 500);
   });
@@ -127,7 +131,8 @@ describe("problems panel: cap and remainder", () => {
 describe("problems panel: flood control per file", () => {
   /** n distinct broken rows of one file (as a validator that misjudges a whole language produces them). */
   const flood = (n: number, file = "lib/l10n/app_el.arb") => Array.from({ length: n }, (_, i) => ({
-    ...doc().problems[0], id: `p-${String(i).padStart(16, "0")}`, key: `key${i}`, line: i + 1, file }));
+    ...doc().problems[0], id: `p-${String(i).padStart(16, "0")}`, key: `key${i}`, line: i + 1, file
+  }));
   const only = choices("broken", { unused: false, settings: false });
 
   it("one file lists at most the per-file cap, the rest is one roll-up entry naming the cause and where to fix", () => {
@@ -388,9 +393,9 @@ describe("Problems panel: off unless turned on", () => {
     assert.equal(DEFAULT_CHOICES.level, "off");
     assert.equal(panelEntries(doc(), DEFAULT_CHOICES, FOLDER, t).length, 0);
     assert.ok(panelEntries(doc(), ON, FOLDER, t).length > 0);
-    // The contributed default agrees: VS Code hands out this value when nothing was saved.
+    // The contributed default agrees with catalog row A23: VS Code hands out this value when nothing was saved.
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "package.json"), "utf8"));
     const sections = ([] as { properties: Record<string, { default: unknown }> }[]).concat(pkg.contributes.configuration);
-    assert.equal(sections.map((x) => x.properties["saropaTranslate.problemsPanel.level"]).find(Boolean)!.default, "off");
+    assert.equal(sections.map((x) => x.properties["saropaTranslate.problemsPanel.level"]).find(Boolean)!.default, "warnings");
   });
 });

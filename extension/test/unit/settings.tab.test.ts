@@ -45,15 +45,20 @@ function checkContext(answers: Record<string, unknown>, calls: string[][] = []):
 
 /** The catalog rows `settings set` reaches, as the tool sends them (pinned to the catalog by a Python test). */
 const catalogRows = (): CatalogRow[] => fixture("settings.ok.json").catalog.rows;
-const settingsData = () => ({ view: fixture("settings.ok.json"), history: fixture("settings-history.ok.json"),
-  projects: fixture("projects-list.ok.json").projects });
-const pcData = (setup = "setup-check.items.json") => ({ profile: fixture("pc-profile.ok.json").profile,
+const settingsData = () => ({
+  view: fixture("settings.ok.json"), history: fixture("settings-history.ok.json"),
+  projects: fixture("projects-list.ok.json").projects
+});
+const pcData = (setup = "setup-check.items.json") => ({
+  profile: fixture("pc-profile.ok.json").profile,
   live: fixture("pc-profile.live.json").live, setup: fixture(setup), helper: fixture("daemon-status.running.json"),
-  signals: { on_ac: true } });
+  signals: { on_ac: true }
+});
 const good = (kind: CheckKind, data: unknown): CheckResult => ({ kind, at: "2026-11-30T18:00:00Z", ok: true, data, lastGood: null });
 
 /** A tab context that records runs, confirmations and requested checks. */
-function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, CheckResult>>; outcome?: Partial<RunOutcome>;
+function rig(options: {
+  dev?: boolean; results?: Partial<Record<CheckKind, CheckResult>>; outcome?: Partial<RunOutcome>;
   /** VS Code's settings as the host reads them (settings UI plan step 6); absent: an older host. */
   vscode?: Record<string, unknown>; vscodeFails?: boolean; picked?: string | null;
   /** The open project (C8-C11 rows); absent: no folder open. */
@@ -63,7 +68,8 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   /** What the status poll says about the helper; stopped unless a test says otherwise. */
   helperState?: HelperState;
   /** Idle runs' state and fix (plan 9.2); absent: an older host. */
-  idleRuns?: IdleRunsControl } = {}) {
+  idleRuns?: IdleRunsControl
+} = {}) {
   const results = { settings: good("settings", settingsData()), pc: good("pc", pcData()), ...options.results };
   // What the tab wrote into VS Code's settings, in order; undefined means "back to the default".
   const written: [string, unknown][] = [];
@@ -77,8 +83,10 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
   const busyKeys = new Set<string>();
   // The monitor as the host provides it; "stopped" calls are counted.
   const live = { stops: 0, polls: 0 };
-  const helperStatus: HelperStatus = { state: () => options.helperState ?? "stopped", doc: () => null,
-    stopped: () => { live.stops += 1; }, poll: () => { live.polls += 1; } };
+  const helperStatus: HelperStatus = {
+    state: () => options.helperState ?? "stopped", doc: () => null,
+    stopped: () => { live.stops += 1; }, poll: () => { live.polls += 1; }
+  };
   const ctx = {
     helperStatus,
     t, tab: "settings", helper: options.helper, idleRuns: options.idleRuns, project: options.project ?? null, dev: !!options.dev, translation: true, option: () => false,
@@ -119,8 +127,10 @@ function rig(options: { dev?: boolean; results?: Partial<Record<CheckKind, Check
     data = null;
   };
   const state = () => controller.state(ctx) as Any;
-  return { ctx, live, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
-    op: (op: string, args?: unknown) => controller.handle(op, args, ctx) };
+  return {
+    ctx, live, runs, asked, requested, click, clickOneClick, state, staleKeys, busyKeys, written, picks,
+    op: (op: string, args?: unknown) => controller.handle(op, args, ctx)
+  };
 }
 
 describe("settings: the background helper's one line", () => {
@@ -193,8 +203,10 @@ describe("settings checks", () => {
 
   it("saves the PC description before the setup check reads it", async () => {
     const calls: string[][] = [];
-    const data = await runPc(checkContext({ "pc_profile --write": fixture("pc-profile.ok.json"),
-      "setup check": fixture("setup-check.items.json") }, calls));
+    const data = await runPc(checkContext({
+      "pc_profile --write": fixture("pc-profile.ok.json"),
+      "setup check": fixture("setup-check.items.json")
+    }, calls));
     assert.equal(data.setup?.length, 3);
     assert.equal(data.helper, null);
     assert.deepEqual(calls[0], ["pc_profile", "--write", "--json"]);
@@ -376,8 +388,12 @@ describe("settings controller", () => {
 
   it("a failed fix says why in its row, with the log, and is written to the extension log", async () => {
     // What the owner got: the click was refused, and only a run bar off screen said anything.
-    const r = rig({ outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
-      message: "Not applied. The click was refused." } });
+    const r = rig({
+      outcome: {
+        ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
+        message: "Not applied. The click was refused."
+      }
+    });
     const lines: string[] = [];
     (r.ctx as Any).log = (line: string) => lines.push(line);
     const id = "models.missing:qwen3.5:9b";
@@ -438,8 +454,12 @@ describe("settings controller", () => {
     assert.equal(r.asked.length, 1);
     assert.equal(r.state().fixing, id);
     assert.match(r.state().fixResult.line, /^A fix is already running/);
-    const drawn = screen(r.state(), { run: { id: "run1", tab: "settings", label: "x", phase: "running",
-      startedAt: "2026-11-30T18:00:00Z" } });
+    const drawn = screen(r.state(), {
+      run: {
+        id: "run1", tab: "settings", label: "x", phase: "running",
+        startedAt: "2026-11-30T18:00:00Z"
+      }
+    });
     assert.ok(drawn.buttons("Download Model, 6.6 GB").every((b) => b.disabled));
     const running = drawn.root.findAll((e) => e.classList.contains("set-running"));
     running[0].findAll((e) => e.tagName === "button")[0].click();
@@ -577,8 +597,10 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
   root.setAttribute("id", "screen");
   doc.body.appendChild(root);
   const posted: Any[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
-    setState: () => undefined });
+  win.acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
+    setState: () => undefined
+  });
   // The fake document ignores listeners; the host's "which control was clicked" one is kept so press() can run it.
   const clickWatchers: ((event: unknown) => void)[] = [];
   (doc as unknown as { addEventListener(type: string, fn: (event: unknown) => void): void }).addEventListener = (type, fn) => {
@@ -592,10 +614,12 @@ function screen(state: unknown, frame: Record<string, unknown> = {}, folds: Reco
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
   // folds: the open, closed and ticked choices the extension kept from an earlier visit.
   // W11: PC Settings and Background Helper are on the "pc" screen, Project Settings on "setup".
-  send({ type: "init", section: tab === "projectSettings" ? "setup" : "pc", active: tab, strings, features: {}, dev: true, folds,
+  send({
+    type: "init", section: tab === "projectSettings" ? "setup" : "pc", active: tab, strings, features: {}, dev: true, folds,
     tabs: [{ id: "engines", label: "Engines", count: null }, { id: tab, label: "Settings", count: null },
-      ...extra.map((id) => ({ id, label: id, count: null }))],
-    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [], ...frame } });
+    ...extra.map((id) => ({ id, label: id, count: null }))],
+    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [], ...frame }
+  });
   if (state) {
     send({ type: "tab", tab, version: 1, state });
   }
@@ -694,9 +718,11 @@ describe("settings screen", () => {
 
   it("a leftover model folder naming a project says to remove the setting, never to move the folder", () => {
     // The item the tool sends for a stale Machine variable (build/bugfix): administrator-only instructions.
-    const item = { item_id: "env.ollama_models", state: "instructions", detail: "setup.env.models_in_project_unused",
+    const item = {
+      item_id: "env.ollama_models", state: "instructions", detail: "setup.env.models_in_project_unused",
       params: { path: "D:\\work\\app", scope: "machine" }, needs_admin: true, preview: [],
-      instructions: ["Remove only the variable."] };
+      instructions: ["Remove only the variable."]
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
     const drawn = screen(r.state());
     const words = drawn.root.textContent;
@@ -718,14 +744,18 @@ describe("settings screen", () => {
       { text: "If this warning is still here after Re-check, set the same value in NVIDIA Control Panel (the \"Without NVIDIA App\" step) if it is installed, then press Re-check again.", copy: null },
     ];
     const pasteable = [
-      { text: "Run: setx OLLAMA_MODELS \"F:\Ollama\" /M", copy: "setx OLLAMA_MODELS \"F:\Ollama\" /M" },
-      { text: "F:\Ollama", copy: "F:\Ollama" },
+      { text: "Run: setx OLLAMA_MODELS \"F:\\Ollama\" /M", copy: "setx OLLAMA_MODELS \"F:\\Ollama\" /M" },
+      { text: "F:\\Ollama", copy: "F:\\Ollama" },
     ];
-    const item = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
-      params: {}, needs_admin: false, preview: [], instructions: steps.map((x) => x.text), steps };
-    const folder = { item_id: "env.ollama_models", state: "instructions", detail: "setup.gap.other",
+    const item = {
+      item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
+      params: {}, needs_admin: false, preview: [], instructions: steps.map((x) => x.text), steps
+    };
+    const folder = {
+      item_id: "env.ollama_models", state: "instructions", detail: "setup.gap.other",
       params: { detail: "The model folder variable differs." }, needs_admin: true, preview: [],
-      instructions: pasteable.map((x) => x.text), steps: pasteable };
+      instructions: pasteable.map((x) => x.text), steps: pasteable
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item, folder] }) } });
     const drawn = screen(r.state());
     // Two pasteable steps add two Copy buttons; the prose steps are still on the screen as plain text.
@@ -738,13 +768,17 @@ describe("settings screen", () => {
 
   it("the driver memory card shows the value read; an unread setting is a plain note, counted nowhere", () => {
     const fact = "Read from the driver, Global Settings: Prefer system memory fallback.";
-    const warning = { item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
-      params: {}, needs_admin: false, preview: [], instructions: ["Set the value."], facts: [fact] };
+    const warning = {
+      item_id: "gpu.sysmem_fallback", state: "instructions", detail: "setup.gpu.sysmem_fallback",
+      params: {}, needs_admin: false, preview: [], instructions: ["Set the value."], facts: [fact]
+    };
     const open = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [warning] }) } }).state());
     // The read value appears exactly once on the screen.
     assert.equal(open.root.textContent.split(fact).length - 1, 1);
-    const unread = { item_id: "gpu.sysmem_fallback", state: "ok", detail: "setup.gpu.sysmem_unread", neutral: true,
-      params: {}, needs_admin: false, preview: [], instructions: [] };
+    const unread = {
+      item_id: "gpu.sysmem_fallback", state: "ok", detail: "setup.gpu.sysmem_unread", neutral: true,
+      params: {}, needs_admin: false, preview: [], instructions: []
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [unread] }) } });
     const state = r.state();
     assert.equal(state.pc!.setup!.open.length, 0);
@@ -765,9 +799,11 @@ describe("settings screen", () => {
     ];
     const preview = ["Set the user variable OLLAMA_MODELS to S:\\store (now: unset).",
       "Quit Ollama from its tray icon, then start it again so it reads the change."];
-    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+    const item = {
+      item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
       params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
-      instructions: steps.map((x) => x.text), steps, fix_kind: "set_user_env" };
+      instructions: steps.map((x) => x.text), steps, fix_kind: "set_user_env"
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
     const before = screen(r.state());
     // The act is named on the button, the advice stays beside it, and nothing has run yet.
@@ -792,9 +828,11 @@ describe("settings screen", () => {
     // Only the old app's settings.json names the other folder: the tool sends the file update as the card's fix.
     const preview = ["In Ollama's old settings file C:\\Users\\u\\AppData\\Roaming\\Ollama\\settings.json, change modelLocation from D:\\Ollama\\models to F:\\Ollama.",
       "A copy of the file is kept first as C:\\Users\\u\\AppData\\Roaming\\Ollama\\settings.json.bak. No model or model folder is moved or deleted."];
-    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+    const item = {
+      item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
       params: { detail: "2 model folders hold models." }, needs_admin: false, preview,
-      instructions: [], steps: [], fix_kind: "update_legacy_settings" };
+      instructions: [], steps: [], fix_kind: "update_legacy_settings"
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
     const before = screen(r.state());
     assert.equal(before.buttons("Update Old Ollama Settings").length, 1);
@@ -812,11 +850,15 @@ describe("settings screen", () => {
 
   it("a refused Set Model Folder says so in the row, with Open Log", async () => {
     const preview = ["Set the user variable OLLAMA_MODELS to S:\\store (now: unset)."];
-    const item = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+    const item = {
+      item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
       params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview,
-      instructions: [], steps: [], fix_kind: "set_user_env" };
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) },
-      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "Not applied. Registry refused." } });
+      instructions: [], steps: [], fix_kind: "set_user_env"
+    };
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [item] }) },
+      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "Not applied. Registry refused." }
+    });
     await r.op("fix", { id: "ollama.store_conflict" });
     await r.click();
     const s = r.state();
@@ -828,9 +870,11 @@ describe("settings screen", () => {
   });
 
   // The Start Ollama card as the setup check sends it while the server is down.
-  const startItem = { item_id: "ollama.running", state: "fixable", detail: "setup.ollama.not_running", params: {},
+  const startItem = {
+    item_id: "ollama.running", state: "fixable", detail: "setup.ollama.not_running", params: {},
     needs_admin: false, preview: ["Start the Ollama server: \"D:\\Ollama\\ollama app.exe\""], instructions: [], steps: [],
-    fix_kind: "start_ollama" };
+    fix_kind: "start_ollama"
+  };
   /** An engine check that began after the PC check (18:00) and found Ollama running or not. */
   const engines = (running: boolean, at = "2026-11-30T19:00:00Z") =>
     ({ kind: "engines" as CheckKind, at, startedAt: at, ok: true, data: { ollama: { running } }, lastGood: null });
@@ -845,8 +889,10 @@ describe("settings screen", () => {
   });
 
   it("a Start Ollama click after Ollama started shows the tool's sentence as done", async () => {
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [startItem] }) },
-      outcome: { json: { follow_up: { state: "already", level: "ok", text: "Nothing to do. The Ollama server is running." } } } });
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [startItem] }) },
+      outcome: { json: { follow_up: { state: "already", level: "ok", text: "Nothing to do. The Ollama server is running." } } }
+    });
     await r.op("fix", { id: "ollama.running" });
     await r.click();
     const done = r.state().fixResult;
@@ -857,10 +903,12 @@ describe("settings screen", () => {
   const restartPreview = ["Quit Ollama: ollama app.exe and ollama.exe.",
     "Start the Ollama server: \"C:\\Ollama\\ollama.exe\" serve",
     "Any translation or model download Ollama is doing right now stops."];
-  const restartItem = { item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
+  const restartItem = {
+    item_id: "ollama.store_conflict", state: "fixable", detail: "setup.gap.other",
     params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false,
     preview: restartPreview, instructions: ["Ollama reads this setting only when it starts."],
-    steps: [{ text: "Ollama reads this setting only when it starts.", copy: null }], fix_kind: "restart_ollama" };
+    steps: [{ text: "Ollama reads this setting only when it starts.", copy: null }], fix_kind: "restart_ollama"
+  };
 
   it("Restart Ollama: one button in the card, confirm says work stops, the run hands on the go-ahead, Done line follows", async () => {
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) } });
@@ -890,8 +938,10 @@ describe("settings screen", () => {
     ({ follow_up: { state, level, text, folder: "F:\\Ollama", expected: "F:\\Ollama", since: "abc123", ...extra } });
 
   it("Restart Ollama match: one success line in the card names the folder the new Ollama uses", async () => {
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
-      outcome: { json: proof("match", "ok", "Ollama was quit and started again. It now uses F:\\Ollama.") } });
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: { json: proof("match", "ok", "Ollama was quit and started again. It now uses F:\\Ollama.") }
+    });
     await r.op("fix", { id: "ollama.store_conflict" });
     await r.click();
     const done = r.state().fixResult;
@@ -903,8 +953,10 @@ describe("settings screen", () => {
 
   it("Restart Ollama mismatch: a warning line that names the fix, in the same row as the button", async () => {
     const text = "Ollama was started again, but it uses D:\\Old, not F:\\Ollama. Open Ollama's Settings, set Model location to F:\\Ollama, then restart Ollama again.";
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
-      outcome: { json: proof("mismatch", "attention", text, { folder: "D:\\Old" }) } });
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: { json: proof("mismatch", "attention", text, { folder: "D:\\Old" }) }
+    });
     await r.op("fix", { id: "ollama.store_conflict" });
     await r.click();
     const s = r.state();
@@ -954,9 +1006,13 @@ describe("settings screen", () => {
   });
 
   it("Restart Ollama refused while a job runs says why in the card, with Open Log", async () => {
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
-      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
-        message: "Not applied: a translation job is running, and restarting Ollama would stop it. Wait for the job to finish, then try again." } });
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [restartItem] }) },
+      outcome: {
+        ok: false, code: 1, log: "L.log", summary: "The run did not finish.",
+        message: "Not applied: a translation job is running, and restarting Ollama would stop it. Wait for the job to finish, then try again."
+      }
+    });
     await r.op("fix", { id: "ollama.store_conflict" });
     await r.click();
     const s = r.state();
@@ -969,10 +1025,12 @@ describe("settings screen", () => {
   });
 
   it("without the restart fix the card keeps the tray-icon sentence and draws no Restart Ollama button", () => {
-    const item = { item_id: "ollama.store_conflict", state: "instructions", detail: "setup.gap.other",
+    const item = {
+      item_id: "ollama.store_conflict", state: "instructions", detail: "setup.gap.other",
       params: { detail: "The Ollama app and server use different model folders." }, needs_admin: false, preview: [],
       instructions: ["Quit Ollama from its tray icon, then start it again so it reads the change."],
-      steps: [{ text: "Quit Ollama from its tray icon, then start it again so it reads the change.", copy: null }] };
+      steps: [{ text: "Quit Ollama from its tray icon, then start it again so it reads the change.", copy: null }]
+    };
     const drawn = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } }).state());
     assert.equal(drawn.buttons("Restart Ollama").length, 0);
     assert.ok(drawn.root.textContent.includes("tray icon"));
@@ -980,8 +1038,10 @@ describe("settings screen", () => {
 
   it("an item from a tool without step markers shows its lines as prose, with no Copy", () => {
     // Older tool output carries only `instructions`: no Copy is safer than a Copy on a sentence.
-    const item = { item_id: "ram.low", state: "instructions", detail: "setup.gap.other",
-      params: { detail: "8 GiB of RAM." }, needs_admin: false, preview: [], instructions: ["Add memory."] };
+    const item = {
+      item_id: "ram.low", state: "instructions", detail: "setup.gap.other",
+      params: { detail: "8 GiB of RAM." }, needs_admin: false, preview: [], instructions: ["Add memory."]
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
     const drawn = screen(r.state());
     const base = screen(rig({ results: { pc: good("pc", { ...pcData(), setup: [] }) } }).state()).buttons("Copy").length;
@@ -991,8 +1051,10 @@ describe("settings screen", () => {
 
   it("no model selected offers Choose a Model, which opens Engines, and never a scripts/ command", () => {
     // The item the tool sends on a fresh setup; its instructions name a checkout-only path.
-    const item = { item_id: "models.selected", state: "instructions", detail: "setup.models.none_selected", params: {},
-      preview: [], instructions: ["Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose."] };
+    const item = {
+      item_id: "models.selected", state: "instructions", detail: "setup.models.none_selected", params: {},
+      preview: [], instructions: ["Choose a model: python scripts/translate.py models table, then python scripts/translate.py models choose."]
+    };
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [item] }) } });
     const drawn = screen(r.state());
     assert.ok(!drawn.root.textContent.includes("scripts/translate.py"), drawn.root.textContent);
@@ -1003,8 +1065,10 @@ describe("settings screen", () => {
   });
 
   /** The neutral note the tool sends when the model comes from the automatic pick. */
-  const automaticNote = { item_id: "models.automatic", state: "ok", neutral: true, detail: "setup.models.automatic",
-    params: { tag: "qwen3.5:9b" }, preview: [], instructions: [], needs_admin: false, download_bytes: null, fix_kind: "make_default" };
+  const automaticNote = {
+    item_id: "models.automatic", state: "ok", neutral: true, detail: "setup.models.automatic",
+    params: { tag: "qwen3.5:9b" }, preview: [], instructions: [], needs_admin: false, download_bytes: null, fix_kind: "make_default"
+  };
 
   it("the automatic pick is neutral info with Make Default, which stores it with one click and offers Undo", async () => {
     const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) } });
@@ -1075,8 +1139,10 @@ describe("settings screen", () => {
   });
 
   it("a failed Make Default says why, with the log, in the note's own card", async () => {
-    const r = rig({ results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) },
-      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "The model table could not be written." } });
+    const r = rig({
+      results: { pc: good("pc", { ...pcData(), setup: [automaticNote] }) },
+      outcome: { ok: false, code: 1, log: "L.log", summary: "The run did not finish.", message: "The model table could not be written." }
+    });
     await r.op("makeDefault", { id: "models.automatic" });
     const s = r.state();
     // The failure survives although the note is not an open item.
@@ -1113,9 +1179,11 @@ describe("settings screen", () => {
 });
 
 describe("create all missing folders", () => {
-  const folder = (name: string) => ({ item_id: `folders.${name}`, state: "fixable", detail: "setup.folder.missing",
+  const folder = (name: string) => ({
+    item_id: `folders.${name}`, state: "fixable", detail: "setup.folder.missing",
     params: { path: `T:\\hub\\${name}` }, preview: [`Create folder T:\\hub\\${name}.`], instructions: [], needs_admin: false,
-    download_bytes: null, fix_kind: "create_folder" });
+    download_bytes: null, fix_kind: "create_folder"
+  });
   const three = () => [folder("settings"), folder("logs"), folder("cache")];
   const folderRig = (items: Any[] = three()) => rig({ results: { pc: good("pc", { ...pcData(), setup: items }) } });
 
@@ -1319,8 +1387,10 @@ describe("settings catalog groups", () => {
 
   it("a row replaced by a PC variable names it and its fix", () => {
     const data = settingsData();
-    data.view.overrides.push({ id: "G2", name: "SAROPA_TRANSLATE_LOCALE", value: "de", hidden: false, settings: ["B29"],
-      beats: true, level: "attention", fix: "Remove it." });
+    data.view.overrides.push({
+      id: "G2", name: "SAROPA_TRANSLATE_LOCALE", value: "de", hidden: false, settings: ["B29"],
+      beats: true, level: "attention", fix: "Remove it."
+    });
     const row = rowOf(rig({ results: { settings: good("settings", data) } }).state(), "B29");
     assert.deepEqual(row.override, { name: "SAROPA_TRANSLATE_LOCALE", fix: "Remove it." });
   });
@@ -1384,8 +1454,10 @@ describe("settings switches (one click)", () => {
   it("a switch that widens what the tool may do asks in its row, saves only from the click, and shows the tool's refusal", async () => {
     // Settings UI plan 4.7 item 4: confirm-marked switches open their inline bar first.
     const data = withRow("B29", { confirm: "The PC may then translate on battery." });
-    const r = rig({ results: { settings: good("settings", data) },
-      outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L2" } });
+    const r = rig({
+      results: { settings: good("settings", data) },
+      outcome: { ok: false, code: 1, reason: "exit", message: "Refused in an agent session.", log: "L2" }
+    });
     // Off is not the default (on), so it widens: a question first.
     await r.op("toggle", { id: "B29", on: false });
     assert.equal(r.asked.length, 1);
@@ -1630,15 +1702,21 @@ describe("VS Code settings on the tab (settings UI plan step 6)", () => {
 describe("settings: idle runs state and fix (plan 9.2)", () => {
   /** A fake idle-runs service with a fixed view; retry calls are counted. */
   const idleWith = (view: Partial<IdleRunsView>) => {
-    const fake = { retries: 0, view: (): IdleRunsView => ({ on: true, phase: "ready", why: "", waiting: 0, skipped: [], problems: [],
-      busy: false, ...view }), retry: async () => { fake.retries += 1; } };
+    const fake = {
+      retries: 0, view: (): IdleRunsView => ({
+        on: true, phase: "ready", why: "", waiting: 0, skipped: [], problems: [],
+        busy: false, ...view
+      }), retry: async () => { fake.retries += 1; }
+    };
     return fake;
   };
   /** This window's own helper (or not), with an optional log file. */
-  const helperOf = (mine: boolean, log: string | null = null): HelperControl => ({ owned: () => mine, logFile: () => log,
+  const helperOf = (mine: boolean, log: string | null = null): HelperControl => ({
+    owned: () => mine, logFile: () => log,
     start: () => Promise.resolve({ ok: true, why: "" }), stop: () => Promise.resolve({ ok: true, why: "" }),
     stopElsewhere: () => Promise.resolve({ ok: true, why: "" }),
-    restartRefused: () => Promise.resolve({ result: "restarted" as const, running: 0 }) });
+    restartRefused: () => Promise.resolve({ result: "restarted" as const, running: 0 })
+  });
   const cardOf = (l: ReturnType<typeof screen>) =>
     l.root.findAll((e) => e.tagName === "details" && e.getAttribute("data-section") === "background")[0];
   const buttons = (l: ReturnType<typeof screen>, label: string) =>
@@ -1739,8 +1817,10 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
   });
 
   it("a refusal shows no raw error, only plain words, Try Again and the log", () => {
-    const refused = { phase: "blocked" as const, why: "refused" as const, problems: ["body is not JSON"],
-      request: "POST http://127.0.0.1:1/api/action (jobs.queue_idle)", logFolder: "D:\\hub\\reports" };
+    const refused = {
+      phase: "blocked" as const, why: "refused" as const, problems: ["body is not JSON"],
+      request: "POST http://127.0.0.1:1/api/action (jobs.queue_idle)", logFolder: "D:\\hub\\reports"
+    };
     const own = draw(refused, "running", true, "D:\\hub\\helper.log");
     const text = cardOf(own).textContent;
     assert.ok(!text.includes("body is not JSON") && !text.includes("127.0.0.1"), text);
@@ -1779,8 +1859,10 @@ describe("settings: idle runs state and fix (plan 9.2)", () => {
       assert.equal(buttons(l, "Restart Background Helper"), 1);
     }
     // Without the refusal the switch off stays the plain, neutral "running".
-    const calm = rig({ vscode: vscodeDefaults(), idleRuns: idleWith({ on: false, phase: "off", why: "" }), helperState: "running",
-      helper: helperOf(true) }).state() as Any;
+    const calm = rig({
+      vscode: vscodeDefaults(), idleRuns: idleWith({ on: false, phase: "off", why: "" }), helperState: "running",
+      helper: helperOf(true)
+    }).state() as Any;
     assert.equal(calm.settings.idleSwitch.level, null);
   });
 
@@ -2255,13 +2337,17 @@ describe("protected folders (ruling O-S5)", () => {
     const data = withEffective({ B60: ["D:\\private", "D:\\src\\saropa_lints\\extra"] });
     // The variable is split on this OS's list separator (";" on Windows, ":" elsewhere), so its folders are this OS's own.
     const pc = process.platform === "win32" ? ["E:\\one", "F:\\two"] : ["/media/one", "/media/two"];
-    data.view.overrides.push({ id: "G4", name: "SAROPA_TRANSLATE_PROTECTED", value: pc.join(path.delimiter),
-      hidden: false, settings: [], beats: false, level: "ok", fix: null });
+    data.view.overrides.push({
+      id: "G4", name: "SAROPA_TRANSLATE_PROTECTED", value: pc.join(path.delimiter),
+      hidden: false, settings: [], beats: false, level: "ok", fix: null
+    });
     const r = rig({ results: { settings: good("settings", data) } });
     const row = rowOf(r.state(), "B60");
     assert.equal(row.kind, "protected");
-    assert.deepEqual(row.protect, { builtIn: "saropa_lints", env: pc,
-      saved: [{ folder: "D:\\private", removable: true }, { folder: "D:\\src\\saropa_lints\\extra", removable: false }] });
+    assert.deepEqual(row.protect, {
+      builtIn: "saropa_lints", env: pc,
+      saved: [{ folder: "D:\\private", removable: true }, { folder: "D:\\src\\saropa_lints\\extra", removable: false }]
+    });
     const l = screen(r.state());
     const b60 = l.root.findAll((e) => e.getAttribute("data-row") === "B60")[0];
     assert.ok(b60.textContent.includes("saropa_lints (always protected)"));
@@ -2514,7 +2600,8 @@ describe("settings inventory (plan step 10)", () => {
     // One set variable per "Set on this PC" row; the key row's value is hidden, as the tool sends it.
     data.view.overrides = owned.filter((r: Any) => r.group === "this_pc").map((r: Any) => ({
       id: r.id, name: String(r.path).replace("<SERVICE>", "DEEPL"), value: r.id === "G5" ? null : "x",
-      hidden: r.id === "G5", settings: [], beats: false, level: "ok", fix: null }));
+      hidden: r.id === "G5", settings: [], beats: false, level: "ok", fix: null
+    }));
     data.view.projects.find((p: Any) => p.name === "my_app").settings.agents = { access: "unattended" };
     const vscode = { ...vscodeDefaults(), "corruption.pauseAutomaticActions": true };
     const r = rig({ dev: true, project: MY_APP, vscode, results: { settings: good("settings", data) } });
@@ -2812,8 +2899,10 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     attention(l, true);
     const slot = () => l.root.findAll((e) => e.classList.contains("run-slot") && e.getAttribute("data-anchor") === "speed")[0];
     assert.equal(seen(slot()), false);
-    const run = { id: "r1", tab: "settings", anchor: "speed", phase: "running", label: "Testing drive speed",
-      startedAt: "2026-11-30T18:00:00Z" };
+    const run = {
+      id: "r1", tab: "settings", anchor: "speed", phase: "running", label: "Testing drive speed",
+      startedAt: "2026-11-30T18:00:00Z"
+    };
     l.send({ type: "frame", frame: { project: null, checkedAt: null, rechecking: null, run, tabs: [] } });
     const bar = () => l.root.findAll((e) => e.classList.contains("run-bar"))[0];
     assert.ok(slot().contains(bar()));
@@ -2827,8 +2916,10 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
   });
 
   it("clearing the box or the search with a question open leaves the question in view", () => {
-    const state = { ...rig().state(), confirm: { id: "c1", text: "Sure?", action: "Turn On" }, confirmAt: "notifications",
-      confirmItem: null };
+    const state = {
+      ...rig().state(), confirm: { id: "c1", text: "Sure?", action: "Turn On" }, confirmAt: "notifications",
+      confirmItem: null
+    };
     const l = screen(state);
     const bar = () => l.root.findAll((e) => e.classList.contains("kit-confirm"))[0];
     attention(l, true);
@@ -2912,8 +3003,10 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
   });
 
   it("a failed settings check is not counted as a section holding a fix", () => {
-    const failed = { kind: "settings" as const, at: "a", ok: false, data: null,
-      lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" } } as Any;
+    const failed = {
+      kind: "settings" as const, at: "a", ok: false, data: null,
+      lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" }
+    } as Any;
     const onlyFailed = screen(rig({ results: { settings: failed, pc: noSetup() } }).state());
     const words = head(appwide(onlyFailed)).textContent;
     assert.ok(words.includes("This check failed. It runs again by itself."), words);
@@ -3102,8 +3195,10 @@ describe("settings: density limit", () => {
 
 describe("settings screen: backups card", () => {
   it("draws the button, runs the clean-up on a click, and shows the verdict and the file left in place", async () => {
-    const doc = { schema: "backups.v1", kept: 5, removed: 2, freed_bytes: 3_000_000, skipped: [{ run: "r", path: "D:\\x\\locked.txt", reason: "in use" }],
-      projects: [] };
+    const doc = {
+      schema: "backups.v1", kept: 5, removed: 2, freed_bytes: 3_000_000, skipped: [{ run: "r", path: "D:\\x\\locked.txt", reason: "in use" }],
+      projects: []
+    };
     const r = rig({ outcome: { json: doc } });
     const before = screen(r.state());
     assert.equal(before.buttons("Clean Up Old Backups").length, 1, "the button sits in the Backups row");

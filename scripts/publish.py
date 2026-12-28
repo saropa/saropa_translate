@@ -212,19 +212,20 @@ def heal_before_retry(repo: Path = flow.REPO) -> list[str]:
     catalog_file = repo / "scripts" / ".shared" / "hub" / "settings" / "catalog.py"
     if pkg_file.is_file() and catalog_file.is_file():
         cat_text = catalog_file.read_text(encoding="utf-8")
-        row_match = re.search(r'row\(\s*"A23"\s*,\s*"problemsPanel\.level"\s*,(.*?)\)\s*,', cat_text, re.DOTALL)
-        if row_match:
-            tail_args = [arg.strip() for arg in row_match.group(1).split(",")]
-            # row(id, name, group, control, default, ...) -> default is index 2 of tail_args.
-            if len(tail_args) >= 3:
-                try:
-                    expected_default = json.loads(tail_args[2].replace("'", '"'))
-                except ValueError:
-                    expected_default = None
-            else:
+        # row("A23", "problemsPanel.level", "problems_panel", "segments", "warnings", choices=...)
+        m = re.search(
+            r'row\(\s*"A23"\s*,\s*"problemsPanel\.level"\s*,\s*"[^"]+"\s*,\s*[^,]+,\s*("[^"]*"|\'[^\']*\')',
+            cat_text,
+        )
+        expected_default = None
+        if m:
+            raw_default = m.group(1).strip()
+            if raw_default.startswith("'") and raw_default.endswith("'"):
+                raw_default = '"' + raw_default[1:-1].replace('"', '\\"') + '"'
+            try:
+                expected_default = json.loads(raw_default)
+            except ValueError:
                 expected_default = None
-        else:
-            expected_default = None
         if expected_default is not None:
             pkg = json.loads(pkg_file.read_text(encoding="utf-8"))
             prop = (

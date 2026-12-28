@@ -2,7 +2,7 @@
   "name": "saropa-translate",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "publisher": "saropa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -400,7 +400,7 @@
             "%config.problemsPanel.level.warnings%",
             "%config.problemsPanel.level.everything%"
           ],
-          "default": "problems_panel",
+          "default": "warnings",
           "markdownDescription": "%config.problemsPanel.level%"
         },
         "saropaTranslate.problemsPanel.unused": {
