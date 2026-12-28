@@ -22,8 +22,10 @@ import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, t } from "./helpers";
 
 const FOLDER = "D:\\src\\my_site";
-const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
-  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+const PRE: PrereqData = {
+  state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11"
+};
 
 /** A passed check result made at a fixed time. */
 function passed<T>(kind: CheckKind, data: T): CheckResult<T> {
@@ -33,14 +35,18 @@ function passed<T>(kind: CheckKind, data: T): CheckResult<T> {
 /** The site check: three translation files, German below the bar and French above it, the articles file skipped. */
 function siteData(over: Partial<SiteData> = {}): SiteData {
   return {
-    status: { schema: "site.v1", action: "status", project: "my_site", applied: false, bar: 0.9, problems: [],
+    status: {
+      schema: "site.v1", action: "status", project: "my_site", applied: false, bar: 0.9, problems: [],
       catalogs: [{ stem: "index", in_scope: true, default_excluded: false, texts: 120, path: FOLDER + "\\catalogs\\index.json" },
-        { stem: "about", in_scope: true, default_excluded: false, texts: 40, path: FOLDER + "\\catalogs\\about.json" },
-        { stem: "articles-generated", in_scope: false, default_excluded: true, texts: 12823, path: FOLDER + "\\catalogs\\articles-generated.json" }],
+      { stem: "about", in_scope: true, default_excluded: false, texts: 40, path: FOLDER + "\\catalogs\\about.json" },
+      { stem: "articles-generated", in_scope: false, default_excluded: true, texts: 12823, path: FOLDER + "\\catalogs\\articles-generated.json" }],
       gate: [{ locale: "de", started: true, percent: 62, ships: false, short_by_words: 410, message: "German is 62% translated; 410 more words reach the 90% bar. Translate the rest of German." },
-        { locale: "fr", started: true, percent: 97, ships: true, short_by_words: 0, message: "French ships." }] },
-    scope: { schema: "site.v1", action: "scope", project: "my_site", resource: "pages", skipped: ["articles-generated"], default_skipped: ["articles-generated"],
-      catalogs: [{ stem: "index", skipped: false }, { stem: "about", skipped: false }, { stem: "articles-generated", skipped: true }], written: false },
+      { locale: "fr", started: true, percent: 97, ships: true, short_by_words: 0, message: "French ships." }]
+    },
+    scope: {
+      schema: "site.v1", action: "scope", project: "my_site", resource: "pages", skipped: ["articles-generated"], default_skipped: ["articles-generated"],
+      catalogs: [{ stem: "index", skipped: false }, { stem: "about", skipped: false }, { stem: "articles-generated", skipped: true }], written: false
+    },
     scopeRefused: null, notApplicable: null, ...over,
   };
 }
@@ -99,10 +105,12 @@ function doc(action: string, over: Record<string, unknown> = {}): Record<string,
 
 /** The plan document of the German test: three texts. */
 function planDoc(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return doc("test_run", { locale: "de", stem: "index", never_started: true, missing_total: 52, keys: ["k1", "k2", "k3"],
+  return doc("test_run", {
+    locale: "de", stem: "index", never_started: true, missing_total: 52, keys: ["k1", "k2", "k3"],
     command: "$env:SAROPA_TRANSLATE_OWNER_GO='run-it'; & 'py' 'translate.py' run my_site --locale de",
     run_args: ["run", "my_site", "--locale", "de", "--key", "k1", "--key", "k2", "--key", "k3", "--limit", "3"],
-    samples: [{ key: "k1", english: "Welcome" }, { key: "k2", english: "Contact us" }, { key: "k3", english: "Read more" }], ...over });
+    samples: [{ key: "k1", english: "Welcome" }, { key: "k2", english: "Contact us" }, { key: "k3", english: "Read more" }], ...over
+  });
 }
 
 describe("website: the arguments of each action", () => {
@@ -148,7 +156,7 @@ describe("website: the arguments of each action", () => {
 
   it("every warning has a fix sentence: the tool's own, else the generic step", () => {
     const notes = notesOf([{ text: "Page about.html has no title.", path: "D:\\a\\about.html", fix: "Add a title to the page." },
-      { text: "A text is long.", path: null }], t, true);
+    { text: "A text is long.", path: null }], t, true);
     assert.deepEqual(notes.map((n) => n.fix), ["Add a title to the page.", "Fix this as the sentence says, then preview again."]);
     // A problem's sentence already holds what to do, so it carries no second fix.
     assert.equal(notesOf([{ text: "Cannot read.", path: "p" }], t, false)[0].fix, "");
@@ -171,8 +179,10 @@ describe("website: the view model", () => {
   });
 
   it("shows a failed read as its sentence with the log, and keeps the last good data", () => {
-    const failed: CheckResult<SiteData> = { kind: "site", at: "x", ok: false, data: null, lastGood: null,
-      error: { line: "The project's settings have no usable site block. Open config.yaml and fix it.", log: "D:\\logs\\site.log" } };
+    const failed: CheckResult<SiteData> = {
+      kind: "site", at: "x", ok: false, data: null, lastGood: null,
+      error: { line: "The project's settings have no usable site block. Open config.yaml and fix it.", log: "D:\\logs\\site.log" }
+    };
     const s = websiteState(fakeCtx({ ...results(true, null), site: failed }).ctx);
     assert.equal(s.read.state, "failed");
     assert.match(s.read.line || "", /no usable site block/);
@@ -207,9 +217,11 @@ describe("website: the view model", () => {
 });
 
 /** The preview of a texts extraction: two files, one changed. */
-const EXTRACT = doc("extract", { scope: ["index", "about"], written: [], catalogs: [
-  { stem: "index", path: FOLDER + "\\catalogs\\index.json", texts: 120, added: 4, removed: 1, changed: true, written: false, skipped_empty: false },
-  { stem: "about", path: FOLDER + "\\catalogs\\about.json", texts: 40, added: 0, removed: 0, changed: false, written: false, skipped_empty: false }] });
+const EXTRACT = doc("extract", {
+  scope: ["index", "about"], written: [], catalogs: [
+    { stem: "index", path: FOLDER + "\\catalogs\\index.json", texts: 120, added: 4, removed: 1, changed: true, written: false, skipped_empty: false },
+    { stem: "about", path: FOLDER + "\\catalogs\\about.json", texts: 40, added: 0, removed: 0, changed: false, written: false, skipped_empty: false }]
+});
 
 describe("website: previews and writes", () => {
   it("a preview runs the command read-only, says nothing was written and lists what a write would change", async () => {
@@ -285,10 +297,12 @@ describe("website: previews and writes", () => {
   });
 
   it("a build result shows the languages, what stayed in English, held languages with their step, and warnings with fixes", async () => {
-    const built = doc("build", { built: ["fr"], published: ["fr"], written: [], would_write: [FOLDER + "\\fr\\index.html"], unchanged: 3,
+    const built = doc("build", {
+      built: ["fr"], published: ["fr"], written: [], would_write: [FOLDER + "\\fr\\index.html"], unchanged: 3,
       skipped: [{ locale: "de", started: true, percent: 62, ships: false, short_by_words: 410, message: "German is below the bar." }],
       by_locale: { fr: { written: 0, unchanged: 3, would_write: 1, kept_english: 7, missing: 2 } },
-      warnings: [{ text: "A link in about.html has no target.", path: FOLDER + "\\about.html" }], problems: [] });
+      warnings: [{ text: "A link in about.html has no target.", path: FOLDER + "\\about.html" }], problems: []
+    });
     const { ctx } = fakeCtx(results(), { answers: [{ json: built }] });
     await controller.handle("preview", { card: "build" }, ctx);
     const r = websiteState(ctx).results.build!;
@@ -300,8 +314,10 @@ describe("website: previews and writes", () => {
   });
 
   it("a generator result counts pages and the texts kept in English per language", async () => {
-    const made = doc("generate", { generator: "articles", locales: ["fr"], per_locale: { fr: 40 }, kept_english: { fr: 5 }, written: [],
-      would_write: [FOLDER + "\\fr\\a.html"], unchanged: 0, warnings: [], problems: [] });
+    const made = doc("generate", {
+      generator: "articles", locales: ["fr"], per_locale: { fr: 40 }, kept_english: { fr: 5 }, written: [],
+      would_write: [FOLDER + "\\fr\\a.html"], unchanged: 0, warnings: [], problems: []
+    });
     const { ctx } = fakeCtx(results(), { answers: [{ json: made }] });
     await controller.handle("preview", { card: "articles" }, ctx);
     const r = websiteState(ctx).results.articles!;
@@ -320,8 +336,10 @@ describe("website: previews and writes", () => {
 
   it("a refusal shows the document's sentence in the card, with the log, and a failure with no document shows the run's own line", async () => {
     const sentence = "Changes to my_site are not allowed. Press Allow Changes, then try again.";
-    const { ctx } = fakeCtx(results(), { answers: [{ ok: false, code: 1, json: { schema: "site.v1", action: "extract", project: "my_site", refused: sentence } },
-      { ok: false, code: 1, json: null, message: "The step stopped early.", log: "D:\\logs\\run.log" }] });
+    const { ctx } = fakeCtx(results(), {
+      answers: [{ ok: false, code: 1, json: { schema: "site.v1", action: "extract", project: "my_site", refused: sentence } },
+      { ok: false, code: 1, json: null, message: "The step stopped early.", log: "D:\\logs\\run.log" }]
+    });
     await controller.handle("preview", { card: "texts" }, ctx);
     assert.equal(websiteState(ctx).results.texts!.refused, sentence);
     await controller.handle("preview", { card: "sitemap" }, ctx);
@@ -365,7 +383,7 @@ describe("website: previews and writes", () => {
 
 describe("website: scope switches", () => {
   it("a switch sends the whole list of skipped files and says the choice is saved to the project's settings", async () => {
-    const { ctx, rec } = fakeCtx(results(), { answers: [{ json: doc("scope", { written: true, skipped: ["about", "articles-generated"]  }) }] });
+    const { ctx, rec } = fakeCtx(results(), { answers: [{ json: doc("scope", { written: true, skipped: ["about", "articles-generated"] }) }] });
     await controller.handle("scopeSet", { stem: "about", skip: true }, ctx);
     assert.deepEqual(rec.runs[0].args, ["site", FOLDER, "scope", "--set", "about", "--set", "articles-generated", "--json"]);
     assert.equal(rec.runs[0].writesProject, true);
@@ -472,8 +490,14 @@ describe("website: the German test run", () => {
     const asked = fakeCtx(results(), { memory });
     await controller.handle("runTest", null, asked.ctx);
     // A new plan with other texts replaces the one the question was about.
-    const replan = fakeCtx(results(), { memory, answers: [{ json: planDoc({ keys: ["k9"], samples: [{ key: "k9", english: "New" }],
-      run_args: ["run", "my_site", "--locale", "de", "--key", "k9", "--limit", "1"] }) }] });
+    const replan = fakeCtx(results(), {
+      memory, answers: [{
+        json: planDoc({
+          keys: ["k9"], samples: [{ key: "k9", english: "New" }],
+          run_args: ["run", "my_site", "--locale", "de", "--key", "k9", "--limit", "1"]
+        })
+      }]
+    });
     await controller.handle("planTest", { stem: "index", count: 1 }, replan.ctx);
     const { ctx, rec } = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data });
     await controller.confirm!("c1", ctx);
@@ -506,11 +530,15 @@ describe("website: the German test run", () => {
     const { memory } = await planned();
     const asked = fakeCtx(results(), { memory });
     await controller.handle("runTest", null, asked.ctx);
-    const failed = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data,
-      answers: [{ ok: false, code: 1, message: "Ollama is not running. Start it on This PC > Engine, then run the test again.", log: "D:\\logs\\t.log" }] });
+    const failed = fakeCtx(results(), {
+      memory, clicked: true, confirmData: asked.rec.confirms[0].data,
+      answers: [{ ok: false, code: 1, message: "Ollama is not running. Start it on This PC > Engine, then run the test again.", log: "D:\\logs\\t.log" }]
+    });
     await controller.confirm!("c1", failed.ctx);
-    assert.deepEqual(websiteState(failed.ctx).test.ended, { ok: false, line: "Ollama is not running. Start it on This PC > Engine, then run the test again.",
-      logRef: "ref:D:\\logs\\t.log", paused: false });
+    assert.deepEqual(websiteState(failed.ctx).test.ended, {
+      ok: false, line: "Ollama is not running. Start it on This PC > Engine, then run the test again.",
+      logRef: "ref:D:\\logs\\t.log", paused: false
+    });
     const paused = fakeCtx(results(), { memory, clicked: true, confirmData: asked.rec.confirms[0].data, answers: [{ ok: false, reason: "paused" }] });
     await controller.confirm!("c1", paused.ctx);
     assert.match(websiteState(paused.ctx).test.ended?.line || "", /Resume it on \[Activity\]\(tab:activity\)/);
@@ -518,10 +546,14 @@ describe("website: the German test run", () => {
 
   it("Check Result names the planned texts and shows pass or fail per text with each reason", async () => {
     const { memory } = await planned();
-    const verdict = doc("test_run", { locale: "de", stem: "index", never_started: true, verdict: { passed: false, checks: [
-      { key: "k1", english: "Welcome", value: "Willkommen", passed: true, reason: null },
-      { key: "k2", english: "Contact us", value: "Contact us", passed: false, reason: "The translation is the English text unchanged. Redo this text in Review, then check again." },
-      { key: "k3", english: "Read more", value: null, passed: false, reason: "The run wrote no translation for this text. Open the run's log, then run the test again." }] } });
+    const verdict = doc("test_run", {
+      locale: "de", stem: "index", never_started: true, verdict: {
+        passed: false, checks: [
+          { key: "k1", english: "Welcome", value: "Willkommen", passed: true, reason: null },
+          { key: "k2", english: "Contact us", value: "Contact us", passed: false, reason: "The translation is the English text unchanged. Redo this text in Review, then check again." },
+          { key: "k3", english: "Read more", value: null, passed: false, reason: "The run wrote no translation for this text. Open the run's log, then run the test again." }]
+      }
+    });
     const { ctx, rec } = fakeCtx(results(), { memory, answers: [{ json: verdict }] });
     await controller.handle("verifyTest", null, ctx);
     assert.deepEqual(rec.runs[0].args, ["site", FOLDER, "test_run", "--verify", "--catalog", "index", "--locale", "de", "--key", "k1", "--key", "k2", "--key", "k3", "--json"]);
@@ -555,10 +587,12 @@ describe("website: the check, the registry and the inventory", () => {
   /** A check context whose CLI answers each call in turn. */
   function checkCtx(answers: Partial<CliResult>[]): { ctx: CheckContext; calls: string[][] } {
     const calls: string[][] = [];
-    const ctx = { project: { name: "my_site", folder: FOLDER }, cli: async (args: string[]) => {
-      calls.push(args);
-      return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...(answers[calls.length - 1] || {}) } as CliResult;
-    } } as unknown as CheckContext;
+    const ctx = {
+      project: { name: "my_site", folder: FOLDER }, cli: async (args: string[]) => {
+        calls.push(args);
+        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit", ...(answers[calls.length - 1] || {}) } as CliResult;
+      }
+    } as unknown as CheckContext;
     return { ctx, calls };
   }
 
@@ -582,8 +616,12 @@ describe("website: the check, the registry and the inventory", () => {
 
   it("a project with no website is not applicable: one status call, no scope call, the tool's sentence kept", async () => {
     const message = "This project has no website, so there is nothing to check here. Add site.site_base, site.catalog_dir, site.tm_dir and site.pages.";
-    const { ctx, calls } = checkCtx([{ code: 0, json: { schema: "site.v1", action: "status", project: "app", applied: false, status: "not_applicable", message,
-      catalogs: [], gate: [], problems: [] } }]);
+    const { ctx, calls } = checkCtx([{
+      code: 0, json: {
+        schema: "site.v1", action: "status", project: "app", applied: false, status: "not_applicable", message,
+        catalogs: [], gate: [], problems: []
+      }
+    }]);
     const got = await runSite(ctx);
     // The scope read would only be refused, so it is never asked.
     assert.deepEqual(calls, [["site", FOLDER, "status", "--json"]]);
@@ -597,7 +635,7 @@ describe("website: the check, the registry and the inventory", () => {
   });
 
   it("the tab is registered on the Translate screen after Commit, with a control for every site function", () => {
-    assert.deepEqual([...SECTION_TABS.run], ["translate", "activity", "review", "finish", "website"]);
+    assert.deepEqual([...SECTION_TABS.run], ["status", "translate", "activity", "review", "finish", "website"]);
     assert.equal(controller.section, "run");
     const fns = controller.controls.map((c) => c.fn).sort();
     assert.deepEqual(fns, ["projects.approve", "run.real", "site.build", "site.extract", "site.gate", "site.generate", "site.scope",
@@ -622,17 +660,21 @@ function screen(state: unknown) {
   root.setAttribute("id", "screen");
   doc2.body.appendChild(root);
   const posted: Record<string, unknown>[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
-    setState: () => undefined });
+  win.acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => posted.push(JSON.parse(JSON.stringify(m))), getState: () => undefined,
+    setState: () => undefined
+  });
   const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
   const strings = Object.assign({}, ...["kit", "website", "overview"].map((a) =>
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  send({ type: "init", section: "run", active: "website", strings, features: {}, dev: false, folds: {},
+  send({
+    type: "init", section: "run", active: "website", strings, features: {}, dev: false, folds: {},
     tabs: [{ id: "translate", label: "Translate", count: null }, { id: "website", label: "Website", count: null }],
-    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }
+  });
   send({ type: "tab", tab: "website", version: 1, state });
   const buttons = (label: string): FakeElement[] => root.findAll((e) => e.tagName === "button" && e.textContent === label);
   // A later state for the same mounted tab (the host's answer to a click), with its deferred work run.
@@ -647,8 +689,10 @@ describe("website screen", () => {
   it("a read-only project's lines are neutral: no mark, the reason on the sentence, a link to the setting", () => {
     const st = stateFor();
     const line = "Saropa Translate never changes this project.";
-    const s = screen({ ...st, approval: { ...st.approval, state: "read_only", switch: null, note: { text: line, logRef: null } },
-      readOnlyWhy: { why: "A reason.", link: "[Folder Settings](tab:settings#folders)" } });
+    const s = screen({
+      ...st, approval: { ...st.approval, state: "read_only", switch: null, note: { text: line, logRef: null } },
+      readOnlyWhy: { why: "A reason.", link: "[Folder Settings](tab:settings#folders)" }
+    });
     for (const note of s.root.findAll((e) => e.classList.contains("lang-note") && e.textContent.includes(line))) {
       assert.equal(note.findAll((e) => e.classList.contains("kit-status")).length, 0);
     }
@@ -663,8 +707,10 @@ describe("website screen", () => {
 
   it("an added folder gets Remove protection, and the outcome with Undo is drawn in the clicked section", () => {
     const st = stateFor();
-    const state = { ...st, approval: { ...st.approval, state: "read_only", switch: null },
-      readOnlyWhy: { why: "A reason.", remove: "Remove protection" } };
+    const state = {
+      ...st, approval: { ...st.approval, state: "read_only", switch: null },
+      readOnlyWhy: { why: "A reason.", remove: "Remove protection" }
+    };
     const s = screen(state);
     s.buttons("Remove protection")[0].click();
     assert.ok(s.posted.some((m) => (m as { op?: string }).op === "unprotectFolder"), "the click is sent");
@@ -718,9 +764,19 @@ describe("website screen", () => {
   });
 
   it("every preview button sends its preview op, and its label says nothing is written in the result", () => {
-    const withResult = websiteState(fakeCtx(results(), { memory: { site: { results: { texts: { card: "texts", preview: true, at: "2026-12-14T14:00:00Z", refused: null,
-      logRef: null, files: [], catalogs: [{ stem: "index", path: "p", texts: 120, added: 4, removed: 1, changed: true, written: false, skippedEmpty: false }],
-      languages: [], published: [], held: [], unchanged: 0, sitemap: null, warnings: [], problems: [] } } } } }).ctx);
+    const withResult = websiteState(fakeCtx(results(), {
+      memory: {
+        site: {
+          results: {
+            texts: {
+              card: "texts", preview: true, at: "2026-12-14T14:00:00Z", refused: null,
+              logRef: null, files: [], catalogs: [{ stem: "index", path: "p", texts: 120, added: 4, removed: 1, changed: true, written: false, skippedEmpty: false }],
+              languages: [], published: [], held: [], unchanged: 0, sitemap: null, warnings: [], problems: []
+            }
+          }
+        }
+      }
+    }).ctx);
     const s = screen({ ...withResult, confirm: null });
     assert.ok(s.root.textContent.includes("Preview, nothing written."));
     assert.ok(s.root.textContent.includes("120 texts, 4 added, 1 removed"));
@@ -767,8 +823,10 @@ describe("website screen", () => {
   });
 
   it("an error shows in its card with the tool's sentence and an Open Log button, never as a banner", () => {
-    const failedPreview = { card: "build", preview: true, at: "2026-12-14T14:00:00Z", refused: "The build could not start. The site's sitemap setting is empty. Add it to config.yaml, then try again.",
-      logRef: "ref:L", files: [], catalogs: [], languages: [], published: [], held: [], unchanged: 0, sitemap: null, warnings: [], problems: [] };
+    const failedPreview = {
+      card: "build", preview: true, at: "2026-12-14T14:00:00Z", refused: "The build could not start. The site's sitemap setting is empty. Add it to config.yaml, then try again.",
+      logRef: "ref:L", files: [], catalogs: [], languages: [], published: [], held: [], unchanged: 0, sitemap: null, warnings: [], problems: []
+    };
     const s = screen({ ...stateFor(), results: { build: failedPreview } });
     assert.ok(s.root.textContent.includes("The build could not start."));
     assert.ok(s.buttons("Open Log").length >= 1);
@@ -810,9 +868,13 @@ describe("website screen", () => {
     const memory: Record<string, unknown> = {};
     const planner = fakeCtx(results(), { memory, answers: [{ json: planDoc() }] });
     await controller.handle("planTest", { stem: "index", count: 3 }, planner.ctx);
-    const verdict = doc("test_run", { verdict: { passed: false, checks: [
-      { key: "k1", english: "Welcome", value: "Willkommen", passed: true, reason: null },
-      { key: "k2", english: "Contact us", value: "Contact us", passed: false, reason: "The translation is the English text unchanged. Redo this text in Review, then check again." }] } });
+    const verdict = doc("test_run", {
+      verdict: {
+        passed: false, checks: [
+          { key: "k1", english: "Welcome", value: "Willkommen", passed: true, reason: null },
+          { key: "k2", english: "Contact us", value: "Contact us", passed: false, reason: "The translation is the English text unchanged. Redo this text in Review, then check again." }]
+      }
+    });
     const checker = fakeCtx(results(), { memory, answers: [{ json: verdict }] });
     await controller.handle("verifyTest", null, checker.ctx);
     const s = screen({ ...websiteState(checker.ctx), confirm: null });
@@ -824,8 +886,10 @@ describe("website screen", () => {
   });
 
   it("a failed read shows its failure with Check Again and the log, and no card that would only fail the same way", () => {
-    const failed: CheckResult<SiteData> = { kind: "site", at: "x", ok: false, data: null, lastGood: null,
-      error: { line: "The project's settings have no usable site block. Open config.yaml and fix it.", log: "D:\\logs\\site.log" } };
+    const failed: CheckResult<SiteData> = {
+      kind: "site", at: "x", ok: false, data: null, lastGood: null,
+      error: { line: "The project's settings have no usable site block. Open config.yaml and fix it.", log: "D:\\logs\\site.log" }
+    };
     const s = screen(stateFor({ ...results(true, null), site: failed }));
     assert.ok(s.root.textContent.includes("no usable site block"));
     assert.equal(s.buttons("Check Again").length, 1);

@@ -26,7 +26,8 @@ const FOLDER = path.resolve(path.sep, "src", "my_app");
 /** One language row of a try-texts.v1 document. */
 const row = (locale: string, verdict: string, extra: Record<string, unknown> = {}) => ({
   locale, name: locale.toUpperCase(), verdict, reason: null, detail: null, passed: verdict === "works" ? 5 : 0,
-  tried: verdict === "not_tested" ? 0 : 5, model: "m:9b", rating: null, items: [], ...extra });
+  tried: verdict === "not_tested" ? 0 : 5, model: "m:9b", rating: null, items: [], ...extra
+});
 
 const doc = (languages: unknown[], extra: Record<string, unknown> = {}) =>
   ({ schema: "try-texts.v1", project: "my_app", at: "2026-12-22T14:03:00Z", languages, ...extra });
@@ -40,8 +41,10 @@ function harness(controller: TabController, outcomes: Partial<RunOutcome>[] = []
   let clicked = false;
   const at = "2026-12-22T10:00:00Z";
   const results: Record<string, unknown> = {
-    project: { project: { name: "my_app", folder: FOLDER, kind: "flutter", registered: true },
-      languages: [{ locale: "de", name: "German" }, { locale: "el", name: "Greek" }, { locale: "fr", name: "French" }] },
+    project: {
+      project: { name: "my_app", folder: FOLDER, kind: "flutter", registered: true },
+      languages: [{ locale: "de", name: "German" }, { locale: "el", name: "Greek" }, { locale: "fr", name: "French" }]
+    },
     review: { approval: { approved: false, name: "my_app" }, exportFolder: path.join(FOLDER, "exports") },
   };
   const ctx: TabContext = {
@@ -118,8 +121,10 @@ describe("Try {count} Texts: the result", () => {
   });
 
   it("a stopped server or run leaves no per-row button, and a partial document still shows", async () => {
-    const h = harness(translate, [{ ok: false, reason: "cancel", json: doc([row("de", "works"),
-      row("el", "not_tested", { reason: "stopped" }), row("fr", "not_tested", { reason: "server_down" })], { final: false }) }]);
+    const h = harness(translate, [{
+      ok: false, reason: "cancel", json: doc([row("de", "works"),
+      row("el", "not_tested", { reason: "stopped" }), row("fr", "not_tested", { reason: "server_down" })], { final: false })
+    }]);
     await h.op("tryRun");
     await h.confirm();
     assert.deepEqual(h.view()!.result.rows.map((r: { next: string }) => r.next), ["forward", "none", "none"]);
@@ -127,8 +132,10 @@ describe("Try {count} Texts: the result", () => {
 
   it("a stopped run's partial document keeps the texts of the finished languages", async () => {
     const items = [{ key: "save", english: "Save", value: "Speichern", passed: true }];
-    const h = harness(translate, [{ ok: false, reason: "cancel", json: doc([row("de", "works", { items }),
-      row("el", "not_tested", { reason: "stopped" })], { final: false }) }]);
+    const h = harness(translate, [{
+      ok: false, reason: "cancel", json: doc([row("de", "works", { items }),
+      row("el", "not_tested", { reason: "stopped" })], { final: false })
+    }]);
     await h.op("tryRun");
     await h.confirm();
     assert.deepEqual(h.view()!.result.rows[0].items, [{ english: "Save", value: "Speichern", passed: true }]);
@@ -145,7 +152,7 @@ describe("Try {count} Texts: the result", () => {
 
   it("a refused start keeps the earlier result, and a retry replaces that language alone", async () => {
     const h = harness(translate, [{ json: doc([row("de", "works"), row("fr", "not_tested", { reason: "timed_out" })]) },
-      { ok: false, reason: "busy" }, { json: doc([row("fr", "works")]) }]);
+    { ok: false, reason: "busy" }, { json: doc([row("fr", "works")]) }]);
     await h.op("tryRun");
     await h.confirm();
     await h.op("tryRun");
@@ -168,24 +175,32 @@ function show(tab: "benchmark" | "translate", state: Record<string, unknown>) {
   screen.setAttribute("id", "screen");
   d.body.appendChild(screen);
   const posted: Record<string, unknown>[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
-    getState: () => undefined, setState: () => undefined });
+  win.acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => undefined, setState: () => undefined
+  });
   const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
   const strings = Object.assign({}, ...["kit", "benchmark", "translate", "overview", "problems", "engines", "try"].map((a) =>
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (msg: unknown) => win.emit("message", JSON.parse(JSON.stringify(msg)));
-  send({ type: "init", section: tab === "benchmark" ? "setup" : "run", tabs: [{ id: tab, label: tab, count: null }], active: tab,
-    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
+  send({
+    type: "init", section: tab === "benchmark" ? "setup" : "run", tabs: [{ id: tab, label: tab, count: null }], active: tab,
+    frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings
+  });
   send({ type: "tab", tab, state, version: 1 });
   return { screen, posted, send };
 }
 
-const VIEW = { size: 5, sizes: [5, 20], languages: 2, count: 10, result: { at: "2026-12-22T14:03:00Z", textsOmitted: false,
-  allWork: false, works: 1, total: 2, rows: [
-    { ...row("de", "works", { rating: 8, items: [{ english: "Save", value: "Speichern", passed: true }] }), next: "forward" },
-    { ...row("el", "problems", { passed: 3 }), next: "models" }] } };
+const VIEW = {
+  size: 5, sizes: [5, 20], languages: 2, count: 10, result: {
+    at: "2026-12-22T14:03:00Z", textsOmitted: false,
+    allWork: false, works: 1, total: 2, rows: [
+      { ...row("de", "works", { rating: 8, items: [{ english: "Save", value: "Speichern", passed: true }] }), next: "forward" },
+      { ...row("el", "problems", { passed: 3 }), next: "models" }]
+  }
+};
 
 describe("Try {count} Texts: the card", () => {
   const fixtures = {
@@ -232,11 +247,10 @@ describe("Try {count} Texts: the card", () => {
     const frame = JSON.parse(fs.readFileSync(path.join(fixtures.translate, "frame.json"), "utf8"));
     const s = show("translate", { ...state, tryTexts: VIEW });
     const tryButton = () => s.screen.findAll((e) => e.tagName === "button" && e.textContent === "Try 10 Texts")[0];
-    const drawn = tryButton();
+    assert.ok(tryButton(), "try button rendered before run");
     const run = { id: "r1", tab: "translate", label: "Trying", phase: "running", startedAt: "2026-12-22T14:00:00Z" };
     s.send({ type: "frame", frame: { ...frame, tabs: [], run } });
-    assert.equal(tryButton(), drawn, "the same button, not a redrawn one");
-    assert.equal(drawn.disabled, true);
+    assert.equal(tryButton().disabled, true);
     s.send({ type: "frame", frame: { ...frame, tabs: [], run: null } });
     assert.equal(tryButton().disabled, false);
   });

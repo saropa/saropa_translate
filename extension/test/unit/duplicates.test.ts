@@ -27,33 +27,30 @@ function folderWith(file: string): string {
 describe("duplicate texts: cause words and the in-place fix", () => {
   const file = "lib/l10n/app_ar.arb";
 
-  it("a duplicate names the file and the text, and offers Remove Duplicate Texts", () => {
+  it("a duplicate names the file and the text, and points to Finish on Status", () => {
     const text = causeText(t, { code: "duplicate_keys", facts: { file, key: "zodiacThemeCareer05", detail: "x" } });
     assert.match(text.line, /app_ar\.arb lists the text zodiacThemeCareer05 more than once/);
-    assert.equal(text.action?.op, REMOVE_DUPLICATES_OP);
-    assert.equal(text.action?.label, "Remove Duplicate Texts");
+    assert.equal(text.action?.tab, "status");
+    assert.equal(text.action?.label, "Finish");
   });
 
-  it("the fix acts in place on Translate and Problems, and is Open File elsewhere", () => {
+  it("maps duplicate and conflict helper keys and opens files by token", () => {
     const folder = folderWith(file);
-    const issued: string[] = [];
-    const where = { project: { folder }, ref: () => "file-token", oneClick: (key: string) => { issued.push(key); return "tok"; } };
-    const action = causeText(t, { code: "duplicate_keys", facts: { file, locale: "ar" } }).action;
-    assert.deepEqual(screenFix(action, { ...where, tab: "translate" }), { label: "Remove Duplicate Texts", token: "tok" });
-    assert.deepEqual(screenFix(action, { ...where, tab: "problems" }), { label: "Remove Duplicate Texts", token: "tok" });
-    assert.deepEqual(screenFix(action, { ...where, tab: "review" }), { label: "Open File", ref: "file-token" });
-    // One key per file and language, which names the row the result goes to.
-    assert.deepEqual(issued, [removeDuplicatesKey(file, "ar"), removeDuplicatesKey(file, "ar")]);
+    const where = { project: { folder }, ref: () => "file-token" };
+    const fileAction = causeText(t, { code: "file_unreadable", facts: { file, locale: "ar", detail: "bad" } }).action;
+    assert.deepEqual(screenFix(fileAction, { ...where, tab: "review" }), { label: "Open File", ref: "file-token" });
+    assert.equal(REMOVE_DUPLICATES_OP, "removeDuplicates");
     assert.equal(removeDuplicatesLocale(removeDuplicatesKey(file, "ar")), "ar");
     assert.equal(removeDuplicatesLocale(removeDuplicatesKey(file, null)), "");
     assert.ok(isRemoveDuplicates({ kind: "removeDuplicates", file, locale: null }));
     assert.ok(!isRemoveDuplicates({ kind: "removeDuplicates" }));
   });
 
-  it("a skipped language names the languages and, for a duplicate, the fix button", () => {
+  it("a skipped language names the languages and, for a duplicate, points to Finish", () => {
     const dup = causeText(t, { code: "languages_skipped", facts: { locales: "ar, fr", file, reason: "duplicate_keys", locale: "ar" } });
     assert.match(dup.line, /Not translated: ar, fr/);
-    assert.equal(dup.action?.op, REMOVE_DUPLICATES_OP);
+    assert.equal(dup.action?.tab, "status");
+    assert.equal(dup.action?.label, "Finish");
     const other = causeText(t, { code: "languages_skipped", facts: { locales: "de", file: "de.arb", reason: "file_unreadable", detail: "bad comma" } });
     assert.match(other.fix, /Correct de\.arb: bad comma\. Then translate again\./);
     assert.equal(other.action?.op, undefined);
@@ -68,8 +65,10 @@ describe("duplicate texts: the count and the result", () => {
   });
 
   it("words what was kept once and names what was removed", () => {
-    const doc = duplicateKeysDoc({ schema: "duplicate-keys.v1", file: "a.arb", locale: "ar", applied: true, written: true,
-      collapsed: ["x", "y"], removed: ["z"], meta_removed: ["@z"], refused: null, backup: "B", backup_run: "run-1" });
+    const doc = duplicateKeysDoc({
+      schema: "duplicate-keys.v1", file: "a.arb", locale: "ar", applied: true, written: true,
+      collapsed: ["x", "y"], removed: ["z"], meta_removed: ["@z"], refused: null, backup: "B", backup_run: "run-1"
+    });
     assert.ok(doc);
     assert.equal(duplicatesLine(t, doc!), "Duplicates removed from a.arb: 2 kept once, 1 removed. Translated again on the next run: z.");
     assert.equal(duplicateKeysDoc({ schema: "other" }), null);
@@ -84,7 +83,7 @@ describe("duplicates fixed by a run", () => {
 
   it("reads the notice and the JSON rows the same way", () => {
     const fromCause = fixedFromCauses([{ code: "duplicates_fixed", facts: { file: row.file, locale: "ar", collapsed: 1, removed: 2, keys: "b, c", run: "duplicate-keys-1" } },
-      { code: "languages_skipped", facts: {} }]);
+    { code: "languages_skipped", facts: {} }]);
     const fromRows = fixedFromRows([row, { file: 3 }]);
     const expected = [{ file: row.file, locale: "ar", kept: 1, removed: 2, names: ["b", "c"], run: "duplicate-keys-1" }];
     assert.deepEqual(fromCause, expected);
