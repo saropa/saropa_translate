@@ -213,8 +213,10 @@ function problemsContext(ctx: TabContext, check: CheckResult<ProjectCheck> | nul
   const own = (memory(ctx).finishProblems ??= {});
   Object.defineProperty(derived, "memory", { enumerable: true, get: () => own });
   if (check) {
-    Object.defineProperty(derived, "check", { enumerable: true,
-      value: <T,>(kind: CheckKind): CheckResult<T> | null => (kind === "project" ? check as CheckResult<unknown> as CheckResult<T> : ctx.check<T>(kind)) });
+    Object.defineProperty(derived, "check", {
+      enumerable: true,
+      value: <T,>(kind: CheckKind): CheckResult<T> | null => (kind === "project" ? check as CheckResult<unknown> as CheckResult<T> : ctx.check<T>(kind))
+    });
   }
   return derived;
 }
@@ -267,8 +269,10 @@ function stoppedCheck(a: Attempt): void {
 
 /** Step 1, and the check inside step 6: `health` reads the project and saves its count, which every screen shows. */
 async function checkProject(ctx: TabContext, a: Attempt): Promise<ProjectCheck> {
-  const outcome = await ctx.run({ label: a.ctx.t("Checking the project"), script: "translate", args: healthArgs(a.folder),
-    log: "onFailure", resultInTab: true });
+  const outcome = await ctx.run({
+    label: a.ctx.t("Checking the project"), script: "translate", args: healthArgs(a.folder),
+    log: "onFailure", resultInTab: true
+  });
   const doc = outcome.json as ProjectCheck | null;
   if (!doc || doc.schema !== "project-check.v1" || doc.state === "failed") {
     throw failed(a, a.ctx.t("The project check gave no result."));
@@ -284,9 +288,11 @@ async function checkProject(ctx: TabContext, a: Attempt): Promise<ProjectCheck> 
 /** Step 2: regional English and other regional versions by rules. No model. */
 async function regional(ctx: TabContext, a: Attempt): Promise<void> {
   const only = a.saved.locale;
-  const outcome = await ctx.run({ label: a.ctx.t("Making regional English"), script: "translate",
+  const outcome = await ctx.run({
+    label: a.ctx.t("Making regional English"), script: "translate",
     args: ["variants", a.project, ...(only ? ["--locale", only] : []), "--json"], log: "onFailure", resultInTab: true,
-    writesProject: true, writesLocales: only ? [only] : "all" });
+    writesProject: true, writesLocales: only ? [only] : "all"
+  });
   // Exit 2 for one language: the tool has no regional rules for that tag, so this step has nothing to do.
   if (only && outcome.code === 2) {
     a.bad = null;
@@ -299,13 +305,16 @@ async function regional(ctx: TabContext, a: Attempt): Promise<void> {
   }
   const backup = backupRunOf(outcome.json);
   if (backup) {
-    offerUndo(a.ctx, "finishRegional", { run: backup, project: a.project, text: a.ctx.t("Regional English was written. A backup is kept."),
-      done: a.ctx.t("Undone: the regional texts are back as they were."), recheck: ["project", "status"], locales: "all" });
+    offerUndo(a.ctx, "finishRegional", {
+      run: backup, project: a.project, text: a.ctx.t("Regional English was written. A backup is kept."),
+      done: a.ctx.t("Undone: the regional texts are back as they were."), recheck: ["project", "status"], locales: "all"
+    });
   }
 }
 
 /** Steps 3 and 6: everything Problems' Fix N Problems does (rule fixes, unused texts, bad saved translations, files). */
 async function fixByRule(ctx: TabContext, a: Attempt): Promise<void> {
+  ctx = stepped(ctx);
   // Both run before the rules: a file with duplicate texts is left out of every list until it is fixed.
   await removeDuplicateTexts(ctx, a);
   await fixPluralTexts(ctx, a);
@@ -330,17 +339,22 @@ async function fixByRule(ctx: TabContext, a: Attempt): Promise<void> {
  * read; one that lists a text twice is fixed by `duplicate_keys`, with a backup and Undo. No model: a dry count.
  */
 async function removeDuplicateTexts(ctx: TabContext, a: Attempt): Promise<void> {
+  ctx = stepped(ctx);
   const only = a.saved.locale ? [a.saved.locale] : [];
-  const count = await ctx.run({ label: a.ctx.t("Looking for duplicate texts"), script: "translate",
-    args: [...runArgs(a.project, only, { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true });
+  const count = await ctx.run({
+    label: a.ctx.t("Looking for duplicate texts"), script: "translate",
+    args: [...runArgs(a.project, only, { keys: [] }), "--dry-run", "--json", "--summary"], log: "onFailure", resultInTab: true
+  });
   const rows = (count.json as { unreadable?: { code?: string; file?: string; locale?: string }[] } | null)?.unreadable ?? [];
   const runs: string[] = [];
   try {
     for (const row of rows.filter((r) => r.code === "duplicate_keys" && r.file)) {
       stoppedCheck(a);
-      const outcome = await ctx.run({ label: a.ctx.t("Removing duplicate texts"), script: "translate",
+      const outcome = await ctx.run({
+        label: a.ctx.t("Removing duplicate texts"), script: "translate",
         args: duplicateKeysArgs(a.project, row.file!), log: "onFailure", resultInTab: true, writesProject: true,
-        writesLocales: row.locale ? [row.locale] : "all" });
+        writesLocales: row.locale ? [row.locale] : "all"
+      });
       const doc = outcome.json as { schema?: string; refused?: string | null; backup_run?: string | null } | null;
       // A refusal or no answer stops here with the reason: the language would silently stay untranslated.
       if (doc?.schema !== "duplicate-keys.v1" || doc.refused) {
@@ -354,8 +368,10 @@ async function removeDuplicateTexts(ctx: TabContext, a: Attempt): Promise<void> 
   } finally {
     // Also after a failure part-way: what was written can be taken back.
     for (const run of runs) {
-      offerUndo(a.ctx, "finishDuplicates", { run, project: a.project, text: a.ctx.t("Duplicate texts were removed. A backup is kept."),
-        done: a.ctx.t("Undone: the files are back as they were, duplicates included."), recheck: ["project", "status"], locales: "all" });
+      offerUndo(a.ctx, "finishDuplicates", {
+        run, project: a.project, text: a.ctx.t("Duplicate texts were removed. A backup is kept."),
+        done: a.ctx.t("Undone: the files are back as they were, duplicates included."), recheck: ["project", "status"], locales: "all"
+      });
     }
   }
 }
@@ -365,18 +381,22 @@ async function fixPluralTexts(ctx: TabContext, a: Attempt): Promise<void> {
   stoppedCheck(a);
   const only = a.saved.locale;
   const args = pluralApplyArgs(a.project);
-  const outcome = await ctx.run({ label: a.ctx.t("Fixing plural texts"), script: "translate",
+  const outcome = await ctx.run({
+    label: a.ctx.t("Fixing plural texts"), script: "translate",
     // Before the "--" of the project name, which ends the options.
     args: only ? [args[0], "--locale", only, ...args.slice(1)] : args, log: "onFailure", resultInTab: true,
-    writesProject: true, writesLocales: only ? [only] : "all" });
+    writesProject: true, writesLocales: only ? [only] : "all"
+  });
   stoppedCheck(a);
   const result = pluralApplyResult(outcome.json);
   if (!result || result.refused) {
     throw result?.refused ? new Halt("failed", result.refused, outcome.log ?? null) : failed(a, a.ctx.t("The plural texts were not fixed."));
   }
   if (result.backupRun) {
-    offerUndo(a.ctx, "finishPlurals", { run: result.backupRun, project: a.project, text: a.ctx.t("Plural texts were fixed. A backup is kept."),
-      done: a.ctx.t("Undone: the plural texts are back as they were."), recheck: ["project", "status"], locales: "all" });
+    offerUndo(a.ctx, "finishPlurals", {
+      run: result.backupRun, project: a.project, text: a.ctx.t("Plural texts were fixed. A backup is kept."),
+      done: a.ctx.t("Undone: the plural texts are back as they were."), recheck: ["project", "status"], locales: "all"
+    });
   }
   // A file that was not written keeps its texts: said with the file and what to do, never passed over.
   if (result.failed.length) {
@@ -441,8 +461,10 @@ async function redoBroken(ctx: TabContext, a: Attempt): Promise<void> {
 
 /** The project's translation settings, for the file patterns and language names. */
 async function projectConfig(ctx: TabContext, a: Attempt): Promise<ProjectConfig> {
-  const outcome = await ctx.run({ label: a.ctx.t("Reading the project settings"), script: "translate",
-    args: ["projconf", a.folder, "show", "--json"], log: "onFailure", resultInTab: true });
+  const outcome = await ctx.run({
+    label: a.ctx.t("Reading the project settings"), script: "translate",
+    args: ["projconf", a.folder, "show", "--json"], log: "onFailure", resultInTab: true
+  });
   try {
     return parseConfig(outcome.json, outcome.code, "");
   } catch {
@@ -511,8 +533,10 @@ async function commit(ctx: TabContext, a: Attempt): Promise<void> {
 
 /** Steps 8 and 9: the file for an AI and the report for a person, from one read of the project. */
 async function handOver(ctx: TabContext, a: Attempt): Promise<void> {
-  const outcome = await ctx.run({ label: a.ctx.t("Writing the files for an AI and a person"), script: "translate",
-    args: ["failed_report", a.project, "--left", ...(a.saved.locale ? ["--locale", a.saved.locale] : []), "--json"], log: "onFailure", resultInTab: true });
+  const outcome = await ctx.run({
+    label: a.ctx.t("Writing the files for an AI and a person"), script: "translate",
+    args: ["failed_report", a.project, "--left", ...(a.saved.locale ? ["--locale", a.saved.locale] : []), "--json"], log: "onFailure", resultInTab: true
+  });
   const doc = outcome.json as { schema?: string; items?: number; ai?: string | null; report?: string | null } | null;
   if (!outcome.ok || doc?.schema !== "finish-left.v1") {
     throw failed(a, a.ctx.t("The files for an AI and a person could not be written."));
@@ -623,13 +647,15 @@ export async function runFinish(ctx: TabContext, name: string, saved?: Saved, lo
   const a: Attempt = { ctx, folder: ctx.project.folder, flow, saved: state, bad: null, check: null, project: name };
   const inner = watched(ctx, flow);
   const recorded = Object.create(inner) as TabContext;
-  Object.defineProperty(recorded, "run", { enumerable: true, value: async (request: TabRunRequest): Promise<RunOutcome> => {
-    const outcome = await inner.run(request);
-    if (!outcome.ok && outcome.reason !== "cancel" && outcome.reason !== "paused") {
-      a.bad = outcome;
+  Object.defineProperty(recorded, "run", {
+    enumerable: true, value: async (request: TabRunRequest): Promise<RunOutcome> => {
+      const outcome = await inner.run(request);
+      if (!outcome.ok && outcome.reason !== "cancel" && outcome.reason !== "paused") {
+        a.bad = outcome;
+      }
+      return outcome;
     }
-    return outcome;
-  } });
+  });
   try {
     await chain(recorded, a, name);
   } catch (err) {
@@ -664,8 +690,10 @@ export function stopFinish(ctx: TabContext): void {
 
 /** Allow Changes: the one permission Finish needs before it can write. */
 export async function allowFinish(ctx: TabContext, name: string): Promise<void> {
-  const outcome = await ctx.run({ label: ctx.t("Allowing changes to this project"), script: "translate",
-    args: approveProjectArgs(approvalName(ctx) ?? name), log: "onFailure", resultInTab: true });
+  const outcome = await ctx.run({
+    label: ctx.t("Allowing changes to this project"), script: "translate",
+    args: approveProjectArgs(approvalName(ctx) ?? name), log: "onFailure", resultInTab: true
+  });
   if (outcome.ok) {
     // The screen flips at once; the next Review check is the authority (approval.ts).
     ctx.memory.approvalOverride = { allowed: true, basis: ctx.check("review") };
@@ -734,8 +762,10 @@ export async function importFinish(ctx: TabContext, name: string): Promise<void>
       const now = await changedFiles(probe, await projectConfig(ctx, probe));
       state.baseline = now ? Object.fromEntries(now.map((f) => [f.file.path, f.hash])) : null;
     }
-    outcome = await ctx.run({ label: ctx.t("Importing the answers"), script: "translate",
-      args: importArgs(name, file, false, "ai", false, runId), log: "always", resultInTab: true, writesProject: true, writesLocales: "all" });
+    outcome = await ctx.run({
+      label: ctx.t("Importing the answers"), script: "translate",
+      args: importArgs(name, file, false, "ai", false, runId), log: "always", resultInTab: true, writesProject: true, writesLocales: "all"
+    });
   } catch (err) {
     reportError("status finish import", err, { what: plainT("The answers were not imported."), quiet: true });
     say("bad", ctx.t("The answers were not imported: {why} Press Import Answers again.", { why: String((err as Error).message || err) }));
@@ -754,8 +784,10 @@ export async function importFinish(ctx: TabContext, name: string): Promise<void>
     say("neutral", ctx.t("No answer passed the checks, so nothing changed. Press Copy for AI and ask again."));
     return;
   }
-  offerUndo(ctx, "finishImport", { run: runId, project: name, text: ctx.t("The answers were imported. A backup is kept."),
-    done: ctx.t("Undone: the imported texts are taken out."), recheck: ["project", "status"], locales: "all" });
+  offerUndo(ctx, "finishImport", {
+    run: runId, project: name, text: ctx.t("The answers were imported. A backup is kept."),
+    done: ctx.t("Undone: the imported texts are taken out."), recheck: ["project", "status"], locales: "all"
+  });
   const refused = doc.problems?.length ?? 0;
   await runFinish(ctx, name, { ...state, next: 6, end: null });
   say("ok", ctx.t("Imported: {written}. Refused by the checks: {refused}.", { written, refused }));

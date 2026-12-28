@@ -108,17 +108,21 @@ describe("the child environment of every process this window starts", () => {
     const spawn = new FakeSpawn();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "st-ready-test-"));
     let n = 0;
-    const s = new RunService({ t, repo: () => "T", python: () => ["py"], logRoot: () => dir, env: () => BAD_ENV, now: () => new Date(),
+    const s = new RunService({
+      t, repo: () => "T", python: () => ["py"], logRoot: () => dir, env: () => BAD_ENV, now: () => new Date(),
       suspendWatch: () => ({ dispose: () => undefined }), requestCheck: () => undefined, onChange: () => undefined, spawn: spawn.spawn,
-      newId: () => `r${++n}`, writeLog: () => "L", pauseDir: () => dir, ...over });
+      newId: () => `r${++n}`, writeLog: () => "L", pauseDir: () => dir, ...over
+    });
     return { s, spawn };
   }
 
   it("a clicked Translate, download and Compare Models run in this window spawn marker-free with the go-ahead for that child only", async () => {
     for (const name of ["translate", "download", "compare", "speed"]) {
       const { s, spawn } = service();
-      const request = { tab: "translate", label: name, script: "translate", args: COMMANDS[name], ownerGo: true, click: true,
-        writesProject: false } as unknown as RunInput & { tab: "translate"; click: boolean };
+      const request = {
+        tab: "translate", label: name, script: "translate", args: COMMANDS[name], ownerGo: true, click: true,
+        writesProject: false
+      } as unknown as RunInput & { tab: "translate"; click: boolean };
       void s.start(request as never);
       await flush();
       const env = spawn.last.options.env as Record<string, string>;
@@ -143,8 +147,10 @@ describe("the child environment of every process this window starts", () => {
   it("the background helper starts, stops and restarts without any marker", async () => {
     const spawn = new FakeSpawn();
     const killed: unknown[] = [];
-    const helper = new HelperService({ repo: () => path.resolve("T"), python: () => ["py", "-3"], spawn: spawn.spawn, settleMs: 0, env: () => BAD_ENV,
-      kill: (child) => { killed.push(child); setImmediate(() => child.emit("exit", 0)); } });
+    const helper = new HelperService({
+      repo: () => path.resolve("T"), python: () => ["py", "-3"], spawn: spawn.spawn, settleMs: 0, env: () => BAD_ENV,
+      kill: (child) => { killed.push(child); setImmediate(() => child.emit("exit", 0)); }
+    });
     const first = helper.start();
     spawn.last.child.emit("spawn");
     await first;
@@ -172,7 +178,7 @@ describe("the child environment of every process this window starts", () => {
     // Files that start no Python/hub child: git, the log-file rule script, the PowerShell process list and the "open"
     // helper of the Reports screen (an OS program, not the tool). checks/scheduler.ts runs a check child with the env
     // its caller gives it: extension.ts checkContext builds that env with childEnvFor (the marker-free matrix above).
-    const allowed = new Set(["git/gitCli.ts", "logFile.ts", "services/processes.ts", "screens/tabs/reports.ts", "checks/scheduler.ts",
+    const allowed = new Set(["git/gitCli.ts", "git/gitProcesses.ts", "logFile.ts", "services/processes.ts", "screens/tabs/reports.ts", "checks/scheduler.ts",
       // safeSpawn runs the env its caller gives it; its only own spawn is taskkill /pid <number> /T /F, which reads no environment.
       "safeSpawn.ts",
       // processTree starts only fixed OS programs (taskkill, powershell) with numeric arguments to end a child's tree; no tool env involved.
@@ -191,9 +197,11 @@ describe("the child environment of every process this window starts", () => {
 describe("a stale helper that carries a marker", () => {
   /** A status whose helper refuses as an agent session, with the given job states. */
   function stale(...states: string[]): StatusDoc {
-    return { schema: "jobs.v2", generated_at: "t", daemon: {} as StatusDoc["daemon"], alerts: [],
+    return {
+      schema: "jobs.v2", generated_at: "t", daemon: {} as StatusDoc["daemon"], alerts: [],
       idle_check: { instance: "i", running: false, finished: 0, result: null, refused: REFUSED_AGENT_SESSION },
-      jobs: states.map((state, k) => ({ job_id: `j${k}`, project: "p", locales: [], state, done: 0, failed: 0, total: 1 })) };
+      jobs: states.map((state, k) => ({ job_id: `j${k}`, project: "p", locales: [], state, done: 0, failed: 0, total: 1 }))
+    };
   }
 
   it("is replaced once by itself when no job runs, and never again in the window", async () => {
@@ -246,7 +254,7 @@ describe("project names reach the helper as a name its validator accepts, or as 
   it("a translation, a redo and the steps after translation name the project in the shape the helper accepts or null", () => {
     for (const shape of SHAPES) {
       const cases: [string, string[]][] = [["translate", ["run", shape, "--locale", "de"]], ["redo", ["redo", "run", shape]],
-        ["after_run", ["after_run", shape, "run-auto"]]];
+      ["after_run", ["after_run", shape, "run-auto"]]];
       for (const [kind, args] of cases) {
         const got = projectOfArgs(kind as never, args);
         // Either null (tool-wide, which the helper takes for every kind) or exactly the shape, and then a valid name.
@@ -268,9 +276,11 @@ describe("project names reach the helper as a name its validator accepts, or as 
 
 /** Inputs for the model: everything green, tool 0.9.1 and extension 0.9.1. */
 function inputs(over: Partial<ReadyInputs> = {}): ReadyInputs {
-  const doc: ReadinessDoc = { schema: "readiness.v1", guard: { ok: true, markers: [] },
+  const doc: ReadinessDoc = {
+    schema: "readiness.v1", guard: { ok: true, markers: [] },
     scope: { arg: "D:\\src\\contacts", state: "ok", name: "contacts", registered: true, queue_name_ok: true, approved: true, detail: null },
-    locks: { gpu: { state: "free", label: "", pid: 0 } }, versions: { tool: "0.9.1", extension: "0.9.1", compatible: true } };
+    locks: { gpu: { state: "free", label: "", pid: 0 } }, versions: { tool: "0.9.1", extension: "0.9.1", compatible: true }
+  };
   return { doc, failed: false, helper: "running", helperDoc: null, engineBlock: null, engineChecking: false, restartNote: "", ...over };
 }
 
@@ -346,9 +356,13 @@ describe("the readiness line", () => {
 
   it("every warning or problem has its fix button or says what to do (no warning without its fix)", () => {
     const base = inputs();
-    const worst = readinessView({ doc: { ...base.doc!, guard: { ok: false, markers: ["CLAUDECODE"] }, locks: { gpu: { state: "held", label: "x", pid: 1 } },
-      scope: { ...base.doc!.scope, state: "not_registered" }, versions: { tool: "0.9.1", extension: "0.10.0", compatible: false } },
-    failed: false, helper: "no_answer", helperDoc: null, engineBlock: { id: "not_running" }, engineChecking: false, restartNote: "busy" });
+    const worst = readinessView({
+      doc: {
+        ...base.doc!, guard: { ok: false, markers: ["CLAUDECODE"] }, locks: { gpu: { state: "held", label: "x", pid: 1 } },
+        scope: { ...base.doc!.scope, state: "not_registered" }, versions: { tool: "0.9.1", extension: "0.10.0", compatible: false }
+      },
+      failed: false, helper: "no_answer", helperDoc: null, engineBlock: { id: "not_running" }, engineChecking: false, restartNote: "busy"
+    });
     for (const i of worst.items) {
       if (i.level === "attention" || i.level === "problem") {
         // The held graphics card is the one sentence-only item: nothing here can end another program's run.
@@ -363,10 +377,12 @@ describe("the readiness check", () => {
   /** A context whose cli answers with *json*. */
   function context(json: unknown, extra: Partial<CheckContext> = {}): { ctx: CheckContext; calls: string[][] } {
     const calls: string[][] = [];
-    const ctx = { project: { name: "contacts", folder: "D:\\src\\contacts" }, cli: (args: string[]): Promise<CliResult> => {
-      calls.push(args);
-      return Promise.resolve({ code: 0, stdout: "", stderr: "", json, reason: "exit" });
-    }, ...extra } as unknown as CheckContext;
+    const ctx = {
+      project: { name: "contacts", folder: "D:\\src\\contacts" }, cli: (args: string[]): Promise<CliResult> => {
+        calls.push(args);
+        return Promise.resolve({ code: 0, stdout: "", stderr: "", json, reason: "exit" });
+      }, ...extra
+    } as unknown as CheckContext;
     return { ctx, calls };
   }
   const doc = inputs().doc!;
