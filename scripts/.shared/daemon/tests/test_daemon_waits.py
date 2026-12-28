@@ -217,11 +217,17 @@ class ConditionalCancel(unittest.TestCase):
         """A service on fake signals reading *values*, with one queued job and one poll done."""
         clock = env.fake_clock()
         root = env.temp_dir(self)
+        proj_dir = root / "proj"
+        proj_dir.mkdir(parents=True, exist_ok=True)
         parts = service.RunParts(translate=None, commit=None, items=lambda job: [], model_vram_bytes=20 * GB)
         fake = sg.FakeSignals(clock, **values)
         daemon = service.Service(root, clock=clock, nightly=root / "nightly", parts=parts, signals=fake)
         self.addCleanup(daemon.log.prune)
-        job = env.job(clock.now())
+        job = env.job(clock.now(), project="proj")
+        if hasattr(daemon, "projects") and hasattr(daemon.projects, "add"):
+            daemon.projects.add("proj", proj_dir)
+        elif hasattr(daemon, "registry") and hasattr(daemon.registry, "add"):
+            daemon.registry.add("proj", proj_dir)
         daemon.queue.add(job)
         daemon.tick()
         return daemon, job["job_id"], clock, fake
