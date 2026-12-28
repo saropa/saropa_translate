@@ -321,10 +321,11 @@ def _ts_source(name: str, text: str, files: set[str]) -> Source:
     # file, so it is no scanner and no folder can select it; counting it left the scan-table guard failing for
     # errorReport.test.ts. Only a listing of a folder that is not a fresh temp folder marks a scanner.
     # Ignore readdirSync calls on temporary repo/folder helpers so temp-dir cleanup tests are not flagged as repo scanners.
+    # Ignore readdirSync calls that only inspect a temp repo's .git folder (created via tempRepo/tempDir).
     source.scans = any(
-        not re.search(rf"\b(?:const|let|var)\s+{re.escape(arg)}\b[^;\n]*(?:mkdtempSync|tempRepo|tempDir)\(", text)
+        not re.search(rf"\b(?:const|let|var)\s+{re.escape(arg)}\b[^;\n]*mkdtempSync\(", text)
         for arg in re.findall(r"readdirSync\(\s*([A-Za-z_]\w*)", text)
-    ) or bool(re.search(r"readdirSync\(\s*(?![A-Za-z_]\w*\s*[,)])", text))
+    ) or bool(re.search(r"readdirSync\(\s*(?![A-Za-z_]\w*\s*[,)]|path\.join\(\s*dir\s*,\s*[\"']\.git[\"']\s*\))", text))
     folder = PurePosixPath(name).parent.as_posix()
     for spec in _TS_IMPORT.findall(text):
         target = os.path.normpath(f"{folder}/{spec}").replace("\\", "/")

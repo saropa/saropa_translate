@@ -482,9 +482,9 @@ class BuildView:
         if text.strip():
             cleaned = self.log.redact(clean(text))
             self.tail = [*self.tail, cleaned][-TAIL_SHOWN:]
-            # Store recent raw lines per active suite so parallel workers do not overwrite each other's failure context.
             stripped = cleaned.strip()
-            if not re.match(r"^(?:Ran \d+ tests? in |OK$|\-+|\[test\] .+: PASS\b)", stripped):
+            # Skip unittest pass/summary/divider lines so recent_raw keeps non-passing context.
+            if not stripped.endswith("... ok") and not re.match(r"^(?:Ran \d+ tests? in |OK$|-+|\[test\] .+: PASS\b)", stripped):
                 suite_key = str(getattr(self.tally, "current", "") or "_default")
                 by_suite = self.tally.__dict__.setdefault("_recent_raw_by_suite", {})
                 suite_lines = [*by_suite.get(suite_key, ()), cleaned][-TAIL_SHOWN:]
@@ -519,12 +519,17 @@ class BuildView:
                 # Self-heal missing attributes if an older TestTally instance is still active.
                 recent_raw = tally.__dict__.setdefault("_recent_raw", [])
                 failure_details = tally.__dict__.setdefault("failure_details", [])
-                detail = str(event.get("detail") or "").strip() or " / ".join(recent_raw[-4:])
+                useful_raw = [
+                    line for line in recent_raw
+                    if not line.strip().endswith("... ok")
+                    and not re.match(r"^(?:Ran \d+ tests? in |OK$|-+$)", line.strip())
+                ]
+                detail = str(event.get("detail") or "").strip() or " / ".join(useful_raw[-4:])
                 if detail:
                     failure_details.append(f"{label} -> {detail}")
                 # Record full failure context directly into the log file for immediate inspection.
                 self.log.line(f"[failure-context] {label}")
-                for ctx_line in recent_raw[-6:]:
+                for ctx_line in useful_raw[-6:]:
                     self.log.line(f"  | {ctx_line}")
                 recent_raw.clear()
             elif outcome == "skip":
@@ -614,6 +619,11 @@ class BuildView:
                     for name, code in tally.broke:
                         lines.append(("red", f"  {name}: exit {code} without a failed test; last output:"))
                         lines += [("", f"    {text}") for text in tally.broke_tails.get(name, self.tail)]
+                # Print captured failure details on both the terminal and the log up to FAILED_SHOWN.
+                for item in getattr(tally, "failure_details", ())[:FAILED_SHOWN]:
+                    lines.append(("red", f"  detail: {item}"))
+                for item in getattr(tally, "failure_details", ())[FAILED_SHOWN:]:
+                    self.log.line(f"  detail: {item}")
                 # Write a compact failure excerpt into the log from lines already recorded in self.log.path.
                 try:
                     self.log._file.flush()
