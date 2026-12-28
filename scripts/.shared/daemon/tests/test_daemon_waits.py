@@ -293,31 +293,34 @@ class ConditionalCancel(unittest.TestCase):
         self.assertEqual(len(done), 1)
 
     def test_a_run_names_its_job_in_the_status_block(self):
-        daemon, job_id, _, fake = self.daemon(on_ac=False)
+        # Set up service and queued job; items() runs before _set(..., current=...), so capture in end().
+        daemon, job_id, _, _ = self.daemon(on_ac=False)
+        entry = daemon.queue.get(job_id)
         seen = []
 
-        def items(job):
-            return []
+        def on_end(_finished_id):
+            # Capture daemon status after `current` is set during the run so `current["job_id"]` is populated.
+            seen.append(daemon.status())
 
-        daemon.parts = service.RunParts(translate=None, commit=None, items=items,
-                                        end=lambda job_id: seen.append(daemon.status()))
-        daemon._run(daemon.queue.get(job_id))
-        # Fail with a clear message if no status snapshot was captured before asserting job_id.
+        daemon.parts = service.RunParts(translate=None, commit=None, items=lambda _job: [], end=on_end)
+        daemon._run(entry)
         self.assertTrue(seen, "expected at least one status block with current job")
-        # Ensure a status snapshot was captured before reading seen[0] so missing callbacks fail clearly.
-        self.assertGreater(len(seen), 0, "expected at least one status block naming the active job")
+        self.assertIsNotNone(seen[0]["daemon"]["current"])
         self.assertEqual(seen[0]["daemon"]["current"]["job_id"], job_id)
         self.assertEqual(st.check_status(seen[0]), [])
 
     def test_a_cancel_while_the_strings_fail_to_load_keeps_the_helper_alive(self):
-        daemon, job_id, _, fake = self.daemon(on_ac=False)
+        # Cancel the queued job inside items() and raise OSError to simulate a failed string load.
+        daemon, job_id, _, _ = self.daemon(on_ac=False)
+        entry = daemon.queue.get(job_id)
 
-        def items(job):
+        def items(_job):
+            # Cancel before raising so _run_held observes the canceled state while handling OSError.
             daemon.queue.cancel(job_id)
             raise OSError("unreadable")
 
         daemon.parts = service.RunParts(translate=None, commit=None, items=items)
-        daemon._run(daemon.queue.get(job_id))
+        daemon._run(entry)
         self.assertEqual(daemon.queue.get(job_id).state, st.STOPPED)
 
     def test_a_finished_job_and_a_helper_without_the_condition_are_refused(self):
