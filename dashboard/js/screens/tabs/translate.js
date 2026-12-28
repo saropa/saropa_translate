@@ -98,8 +98,10 @@
         ? t("translate.model.build", { build: model.build, date: when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) })
         : t("translate.model.build_only", { build: model.build });
     }
-    return t("translate.model.line", { name: model.name, tag: model.tag, installed: installed,
-      size: model.size_gb === null ? t("translate.model.size_unknown") : t("translate.model.size", { size: model.size_gb }) });
+    return t("translate.model.line", {
+      name: model.name, tag: model.tag, installed: installed,
+      size: model.size_gb === null ? t("translate.model.size_unknown") : t("translate.model.size", { size: model.size_gb })
+    });
   }
 
   /**
@@ -112,15 +114,17 @@
     // Fix: a missing or null count drew no pill, so a card closed with nothing on its header; a string now
     // goes to the fact slot, a number to the count slot (0 is shown as "0").
     const isFact = typeof pill === "string";
-    return kit.fold({ id: "translate." + id, title: title, titleClass: "translate-title", level: level, word: word, open: open,
+    return kit.fold({
+      id: "translate." + id, title: title, titleClass: "translate-title", level: level, word: word, open: open,
       count: isFact ? undefined : pill, countLabel: isFact ? undefined : pillLabel, fact: isFact ? pill : undefined,
-      class: "kit-card translate-card", children: children }).node;
+      class: "kit-card translate-card", children: children
+    }).node;
   }
 
   /** "Full log: <path>" for a card about something that failed; null when no log was written. */
   function logPath(log) {
     return log ? el("p", { class: "kit-log" }, [el("span", { text: t("kit.run.log_label") }),
-      el("code", { class: "kit-path", text: log })]) : null;
+    el("code", { class: "kit-path", text: log })]) : null;
   }
 
   /** Count Again: the same refresh the header icon sends, as a button inside the card that failed. */
@@ -135,12 +139,14 @@
     // A named cause says what happened and what clears it; an unknown one shows the tool's own error line.
     const cause = error.cause || {};
     return [el("p", { text: line }), cause.line || cause.reason ? el("p", { text: cause.line || cause.reason }) : null,
-      el("p", { class: "kit-muted", text: cause.fix || t("translate.failed.part_fix") }),
-      logPath(error.log),
-      // The fix sits beside the log: Count Again is the header's refresh, so no sentence points at an icon.
-      el("div", { class: "kit-actions" }, [kit.fixButton(cause.action, ctx), countAgain(),
-        error.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
-          busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
+    el("p", { class: "kit-muted", text: cause.fix || t("translate.failed.part_fix") }),
+    logPath(error.log),
+    // The fix sits beside the log: Count Again is the header's refresh, so no sentence points at an icon.
+    el("div", { class: "kit-actions" }, [kit.fixButton(cause.action, ctx), countAgain(),
+    error.logRef ? kit.button({
+      copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
+      busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); }
+    }) : null])];
   }
 
   // ------------------------------------------------------------ the parts
@@ -159,9 +165,11 @@
       return el("p", { text: t(key, { model: m.model, need: m.need || "", free: m.free || "" }) });
     });
     const worst = largest(memory);
-    lines.push(el("p", { class: "kit-muted", text: worst.code === "vram"
-      ? freeMemoryFix("translate.memory.fix.", worst, { short: kit.number(worst.short) })
-      : t("translate.memory.fix.vram_unknown") }));
+    lines.push(el("p", {
+      class: "kit-muted", text: worst.code === "vram"
+        ? freeMemoryFix("translate.memory.fix.", worst, { short: kit.number(worst.short) })
+        : t("translate.memory.fix.vram_unknown")
+    }));
     // A smaller installed model is chosen on Setup > Engine now (one model setting, UI plan 4.8).
     // Fix (owner bug): the old line said "choose a smaller model with Change Model" and named a place without
     // linking it. It now links the Models tab, where Use This Model on a row makes the choice. The model and the
@@ -223,8 +231,10 @@
         const restart = item.fix.act === "restart_helper";
         // Fix (review): the header's Restart Background Helper stayed pressable during a run, where it ends the run; it is
         // disabled then, with the reason as its tooltip. The header is redrawn on every state, so this stays live.
-        return { text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix),
-          busyOnClick: item.fix.act === "recheck", disabled: restart && busy(), title: restart && busy() ? t("translate.ready.fix.restart_busy") : null };
+        return {
+          text: readyText(item), label: t("translate.ready.fix." + item.fix.act), onClick: readyFixClick(item.fix),
+          busyOnClick: item.fix.act === "recheck", disabled: restart && busy(), title: restart && busy() ? t("translate.ready.fix.restart_busy") : null
+        };
       });
     // Sentences without a button (a held graphics card) still say what to do, in the header.
     // Fix (review): only an attention line was listed, so a problem with no fix button drew a red mark on the closed
@@ -244,8 +254,10 @@
     view.readyList.replaceChildren(el("ul", { class: "translate-ready-list", "aria-label": t("translate.ready.title") }, rows));
     // Closed when everything is green; open while something needs attention, so the reason and fix are never hidden.
     view.readyFold.defaultOpen(r.level === "problem" || r.level === "attention");
-    view.readyFold.update({ title: t("translate.ready.title"), count: r.items.length, countLabel: kit.tp("translate.ready.count", r.items.length),
-      level: r.level, word: t("translate.ready.summary." + r.summary), fixes: fixes });
+    view.readyFold.update({
+      title: t("translate.ready.title"), count: r.items.length, countLabel: kit.tp("translate.ready.count", r.items.length),
+      level: r.level, word: t("translate.ready.summary." + r.summary), fixes: fixes
+    });
   }
 
   /**
@@ -287,8 +299,10 @@
     const label = stepFixLabel(fix);
     // A one-click token (Start Ollama, Use, Download, Allow Changes): sent as a confirm from a person's click only.
     if (fix.token) {
-      const node = kit.button({ label: label, kind: kind, busyOnClick: true, disabled: Boolean(fix.busy),
-        onClick: function (event) { kit.tokenClick(event, fix.token, ctx.confirm); } });
+      const node = kit.button({
+        label: label, kind: kind, busyOnClick: true, disabled: Boolean(fix.busy),
+        onClick: function (event) { kit.tokenClick(event, fix.token, ctx.confirm); }
+      });
       // Named on the node, so the run bar can tell this card already shows the same button (frame.hideTwin).
       node.dataset.token = fix.token;
       view.stepButtons.push({ node: node, off: Boolean(fix.busy) });
@@ -444,10 +458,12 @@
     // the hand-over, so the note is never a state without its fix.
     view.focusNote.replaceChildren();
     // Kept for pickPrimary: once the handed-over language is done, this button is the tab's next step.
-    view.allButton = focus ? kit.button({ label: t("translate.lang.all"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.op("allLanguages"); } }) : null;
+    view.allButton = focus ? kit.button({
+      label: t("translate.lang.all"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.op("allLanguages"); }
+    }) : null;
     kit.append(view.focusNote, focus ? [el("span", { text: t("translate.lang.focus_note", { language: focus.name }) }),
-      view.allButton] : []);
+    view.allButton] : []);
     if (!focus || focus.seq <= view.focusSeq) { return; }
     // Applied once per request: a redraw (a frame, a check) must not pull the page back to the row.
     view.focusSeq = focus.seq;
@@ -479,9 +495,11 @@
     if (table && table.state === "failed") {
       const error = table.error || {};
       view.tableFailure.appendChild(kit.failure(Object.assign(
-        kit.causeProps(error, ctx, { line: error.line || t("overview.failed.line"), fix: t("overview.failed.fix") }), { log: error.log,
+        kit.causeProps(error, ctx, { line: error.line || t("overview.failed.line"), fix: t("overview.failed.fix") }), {
+          log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
-        retry: { label: t("overview.failed.retry"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
+        retry: { label: t("overview.failed.retry"), onClick: function () { ctx.send({ type: "refresh" }); } }
+      })));
     }
     const shown = tableShown();
     if (shown) {
@@ -508,8 +526,10 @@
     const rows = table.languages;
     const worst = rows.some(function (r) { return r.level === "problem"; }) ? "problem"
       : rows.some(function (r) { return r.level === "attention"; }) ? "attention" : "ok";
-    view.langFold.update({ count: rows.length, level: worst,
-      note: worst === "ok" ? "" : t("translate.lang.fold_note") });
+    view.langFold.update({
+      count: rows.length, level: worst,
+      note: worst === "ok" ? "" : t("translate.lang.fold_note")
+    });
     // A row's own feedback (open question, result with Undo, run bar, refusal note) forces the section open once
     // when it appears; a reader who then closes it stays in charge until the next new feedback.
     const only = table.only || {};
@@ -571,8 +591,10 @@
         el("span", { class: "translate-grow", text: t(state.background ? "translate.summary.background_on" : "translate.summary.background_off") }),
         // Fix: Projects is a tab of the Setup screen, and a screen drops another screen's switchTab, so the
         // button did nothing. The openScreen command opens it, as every other cross-screen link does.
-        kit.button({ label: t("translate.summary.change_background"), kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "projects"); } })]));
+        kit.button({
+          label: t("translate.summary.change_background"), kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", "projects"); }
+        })]));
     }
     // Fix: after a failed count the rows still showed their old numbers as if current; they are now named
     // as the last good check.
@@ -609,8 +631,10 @@
       kit.status({ level: "attention", compact: true }).node,
       el("span", { class: "translate-grow", text: kit.tp("translate.stricter.line", count) }),
       // Only opens another tab (style guide 5.2): a link with the arrow, never the tab's blue button.
-      kit.button({ label: t("translate.stricter.review"), icon: "arrow-right", kind: "link", busyOnClick: false,
-        onClick: function () { ctx.op("reviewStricter"); } })]));
+      kit.button({
+        label: t("translate.stricter.review"), icon: "arrow-right", kind: "link", busyOnClick: false,
+        onClick: function () { ctx.op("reviewStricter"); }
+      })]));
   }
 
   /** True while the project may not be written, so no button that writes it is shown. */
@@ -638,13 +662,15 @@
     const readOnly = state.approval === "read_only";
     const error = state.approvalError
       ? el("p", { class: "translate-approval-error", role: "status" }, [readOnly ? null : kit.status({ level: "problem", compact: true }).node,
-        el("span", { class: "translate-grow", text: state.approvalError }),
-        // A failed approval change keeps its log reachable (the run bar is gone by now).
-        state.approvalLogRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
-          onClick: function () { ctx.openRef(state.approvalLogRef); } }) : null])
+      el("span", { class: "translate-grow", text: state.approvalError }),
+      // A failed approval change keeps its log reachable (the run bar is gone by now).
+      state.approvalLogRef ? kit.button({
+        copyPath: true, label: t("kit.run.open_log"), kind: inStep ? "link" : "secondary", busyOnClick: false,
+        onClick: function () { ctx.openRef(state.approvalLogRef); }
+      }) : null])
       : state.approvalDone
         ? el("p", { class: "translate-approval-error", role: "status" }, [kit.status({ level: "ok", compact: true }).node,
-          el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
+        el("span", { class: "translate-grow", text: state.approvalDone })]) : null;
     // An outdated click on an allowed project: no warning or success icon, since nothing happened or needs doing.
     const note = state.approvalNote ? el("p", { class: "kit-muted", role: "status", text: state.approvalNote }) : null;
     // The slot shows the approval change's progress or failure beside the button that was clicked.
@@ -657,9 +683,11 @@
     // W3: while the steps hold the approval, Allow Changes is one numbered step there, never a second button here.
     if (approvalInSteps()) { return null; }
     // The switch's click sends its one-click token as a confirm: one click allows or disallows.
-    const line = kit.approvalLine({ state: state.approval, primary: true,
+    const line = kit.approvalLine({
+      state: state.approval, primary: true,
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
-      onAllow: function () { ctx.op("approveProject"); } });
+      onAllow: function () { ctx.op("approveProject"); }
+    });
     // Only Allow Changes is the tab's chosen button; Disallow Changes never takes the focus first.
     if (line && !(state.approvalSwitch && state.approvalSwitch.allowed)) {
       view.approvalButton = line.querySelectorAll("button")[0] || null;
@@ -676,9 +704,11 @@
    * work; it is the gray secondary button now, and blue only as the first unmet step of the Translate steps.
    */
   function cardAllow() {
-    const button = kit.allowButton({ state: state.approval, primary: false,
+    const button = kit.allowButton({
+      state: state.approval, primary: false,
       switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
-      onAllow: function () { ctx.op("approveProject"); } });
+      onAllow: function () { ctx.op("approveProject"); }
+    });
     if (button) { button.classList.add("btn-secondary"); }
     return button ? el("div", { class: "kit-actions" }, button) : null;
   }
@@ -862,8 +892,10 @@
     if (state.preview.open) {
       const rows = state.preview.rows.map(function (r) {
         // A box per text: ticked texts are the only ones the next run translates (in every ticked language).
-        const box = el("input", { type: "checkbox", class: "translate-pick",
-          "aria-label": t("translate.preview.pick", { text: r.english || r.text }) });
+        const box = el("input", {
+          type: "checkbox", class: "translate-pick",
+          "aria-label": t("translate.preview.pick", { text: r.english || r.text })
+        });
         box.checked = Boolean(r.picked);
         kit.listen(box, "change", "translate drawPreview: box change", function () {
           // Fix: a refused pick left the box ticked or cleared against what the tool holds; the revert redraws its value.
@@ -890,13 +922,26 @@
    * "Try {count} Texts" beside Preview Texts. Redrawn only when its data or the lock changed, so an open list of
    * texts and the keyboard's place survive the frame's progress updates.
    */
+  /** Lock or unlock the Try card's controls in place without redrawing the card. */
+  function syncTryLock() {
+    if (!view || !view.tryTexts) { return; }
+    const locked = busy();
+    view.tryTexts.querySelectorAll(".try-lock").forEach(function (node) {
+      node.disabled = locked;
+    });
+  }
+
   function drawTry() {
     const signature = JSON.stringify([state.tryTexts]);
-    if (view.trySignature === signature) { return; }
+    if (view.trySignature === signature) {
+      syncTryLock();
+      return;
+    }
     view.trySignature = signature;
-    const card = root.SaropaTryTexts.card(state.tryTexts, ctx, false, "translate");
+    const card = root.SaropaTryTexts.card(state.tryTexts, ctx, busy(), "translate");
     view.tryTexts.replaceChildren();
     if (card) { view.tryTexts.appendChild(card); }
+    syncTryLock();
   }
 
   /** The sentence of a finished run. */
@@ -951,8 +996,10 @@
 
   /** Check Again for a graphics memory fix: the header's refresh, beside the sentence it re-reads. */
   function checkMemoryAgain() {
-    return kit.button({ label: t("translate.memory.again"), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.send({ type: "refresh" }); } });
+    return kit.button({
+      label: t("translate.memory.again"), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "refresh" }); }
+    });
   }
 
   /**
@@ -1020,15 +1067,19 @@
     if (held) {
       // Held back means the checks refused the text: Problems lists it. Never a prompt to review, and never the
       // tab's primary (review is optional, owner ruling).
-      view.held = kit.button({ label: kit.tp("translate.result.review", held), kind: "secondary", busyOnClick: false,
-        onClick: function () { ctx.send({ type: "switchTab", tab: "problems" }); } });
+      view.held = kit.button({
+        label: kit.tp("translate.result.review", held), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.send({ type: "switchTab", tab: "problems" }); }
+      });
     }
     // Work item 14: a translation run that wrote something leads on to Translate > Finish, where the changed
     // files are compared and committed. Gray until pickPrimary finds no earlier step (nothing left to
     // translate): then it is the tab's primary.
     const files = finishFiles();
-    const finish = files ? kit.button({ label: kit.tp("translate.result.finish", files), kind: "secondary", busyOnClick: false,
-      onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); } }) : null;
+    const finish = files ? kit.button({
+      label: kit.tp("translate.result.finish", files), kind: "secondary", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "finish" }); }
+    }) : null;
     view.finish = finish;
     // Every warning names its fix in this card (UI style guide 7.11): held back has Problems, an uncounted
     // result has Count Again; a stopped or failed run gets one plain sentence saying what to do.
@@ -1062,7 +1113,7 @@
     // Open Log sits in this card beside the result; the status badge is the one signal, so no frame.
     view.result.appendChild(el("section", { class: "kit-card translate-card", role: "status" }, [
       el("div", { class: "translate-card-head" }, [el("p", { class: "translate-grow translate-title", text: resultText(r) }),
-        kit.status({ level: r.level }).node]),
+      kit.status({ level: r.level }).node]),
       own ? endedLine() : null,
       r.phase === "failed" && r.line ? el("p", { text: r.line }) : null,
       // A run that did not finish names its log path here.
@@ -1073,8 +1124,10 @@
       retryHint,
       view.held || finish || r.logRef || recount || download || measure || whyButton ? el("div", { class: "kit-actions" }, [whyButton, view.held,
         finish, recount, download, measure,
-        r.logRef ? kit.button({ copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
-          busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); } }) : null]) : null,
+        r.logRef ? kit.button({
+          copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+          busyOnClick: false, onClick: function () { ctx.openRef(r.logRef); }
+        }) : null]) : null,
       view.undoInResult ? kit.undoLine(state.panel.undo, ctx) : null
     ]));
   }
@@ -1134,8 +1187,10 @@
     if (!note) { return null; }
     return el("div", { role: "status" }, [
       el("p", { class: note.level === "problem" ? "" : "kit-muted", text: note.line }),
-      note.logRef ? el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
-        busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); } })) : null
+      note.logRef ? el("div", { class: "kit-actions" }, kit.button({
+        copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(note.logRef); }
+      })) : null
     ]);
   }
 
@@ -1151,18 +1206,24 @@
     const id = "translate.regional.preview." + folder;
     // The reason it cannot be shown, with what to do, as the card's own sentence.
     if (p.note) {
-      return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
+      return kit.fold({
+        id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
         fact: t("translate.regional.preview_none"), children: el("div", { class: "kit-stack" }, [
           el("p", { class: "kit-muted", text: p.note }),
           // A failed dry run links its log, so the cause can be read without any command text in the sentence.
-          p.logRef ? kit.button({ copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
-            busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null]) }).node;
+          p.logRef ? kit.button({
+            copyPath: true, label: t("translate.result.log_open"), icon: "go-to-file", kind: "secondary",
+            busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); }
+          }) : null])
+      }).node;
     }
-    return kit.fold({ id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
+    return kit.fold({
+      id: id, title: t("translate.regional.folder_preview"), class: "translate-details",
       count: p.lines.length, countLabel: kit.tp("translate.regional.preview_lines", p.lines.length, { count: kit.number(p.lines.length) }),
       children: el("div", { class: "kit-stack" }, [
         p.pinned ? el("p", { class: "kit-muted", text: p.pinned }) : null,
-        el("pre", { class: "translate-preview-lines", tabindex: "0", text: p.lines.join("\n") })]) }).node;
+        el("pre", { class: "translate-preview-lines", tabindex: "0", text: p.lines.join("\n") })])
+    }).node;
   }
 
   /** Regional English: its state, a before-and-after, and the button. */
@@ -1199,8 +1260,10 @@
           : el("code", { class: "kit-path", text: folder })),
         // The change before the click, read-only: the settings lines Set Up This Folder would add (closed until opened).
         folderPreview(r, folder),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.set_up"), kind: "secondary",
-          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); } }))
+        el("div", { class: "kit-actions" }, kit.button({
+          label: t("translate.regional.set_up"), kind: "secondary",
+          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalSetUpFolder", { folder: folder === "." ? "" : folder }); }
+        }))
       ]);
     });
     if (!r.locales.length && r.found && r.found.length) {
@@ -1213,12 +1276,16 @@
       view.regional.appendChild(card("regional", t("translate.regional.title"), "attention", t("translate.regional.word_found"), [
         el("p", { class: "kit-muted", text: t("translate.regional.about") }),
         covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
-        covered.length ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add_found"), kind: "secondary",
-          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); } })) : null
+        covered.length ? el("div", { class: "kit-actions" }, kit.button({
+          label: t("translate.regional.add_found"), kind: "secondary",
+          busyOnClick: false, disabled: Boolean(r.foundBusy), onClick: function () { ctx.op("regionalAddFound"); }
+        })) : null
       ].concat(looseBlocks, [
         loose.length ? el("p", { class: "kit-muted", text: t("translate.regional.found_loose_fix") }) : null,
-        loose.length && note && note.level === "problem" ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.open_languages"), busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); } })) : null,
+        loose.length && note && note.level === "problem" ? el("div", { class: "kit-actions" }, kit.button({
+          label: t("translate.regional.open_languages"), busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); }
+        })) : null,
         // How the last add ended: a problem names what failed, why and what to do; a log opens from its button.
         foundNoteNodes(note),
         // Undo of the last Set Up This Folder, or how the Undo ended (shared kit.undoLine).
@@ -1233,8 +1300,10 @@
       // named like the card they become once a regional language exists.
       view.regional.appendChild(card("regional", t("translate.regional.title"), "neutral", t("translate.regional.word_none"), [
         el("p", { class: "kit-muted", text: t("translate.regional.none") }),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("translate.regional.add"), busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); } }))], false, t("translate.regional.word_none")));
+        el("div", { class: "kit-actions" }, kit.button({
+          label: t("translate.regional.add"), busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["languages", { section: "languages" }]); }
+        }))], false, t("translate.regional.word_none")));
       return;
     }
     const waiting = r.writes > 0 || r.create.length > 0;
@@ -1250,14 +1319,18 @@
       // Fix: a frame update re-enabled the button from the run bar alone; the other two reasons are kept for it.
       view.regionalOffNow = !ticked.length || Boolean(write && write.busy);
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      view.regionalButton = kit.button({ label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "secondary",
+      view.regionalButton = kit.button({
+        label: other ? t("translate.variety.button") : t("translate.regional.button"), kind: "secondary",
         disabled: view.regionalOffNow,
-        onClick: write ? function (event) { kit.tokenClick(event, write.token, ctx.confirm); } : function () { ctx.op("regional"); } });
+        onClick: write ? function (event) { kit.tokenClick(event, write.token, ctx.confirm); } : function () { ctx.op("regional"); }
+      });
     }
     // One tick per regional language, only when there is a choice to make.
     const picks = r.locales.length > 1 ? el("ul", { class: "translate-checks" }, r.locales.map(function (l) {
-      const box = el("input", { type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0,
-        "aria-label": t("translate.regional.pick", { language: regionalNames([l]) }) });
+      const box = el("input", {
+        type: "checkbox", class: "translate-tick", checked: off.indexOf(l) < 0,
+        "aria-label": t("translate.regional.pick", { language: regionalNames([l]) })
+      });
       kit.listen(box, "change", "translate drawRegional: box change", function () {
         // Fix: a refused tick must not stay ticked or cleared (see drawPreview).
         kit.optimistic(box, function () { box.checked = off.indexOf(l) < 0; });
@@ -1288,11 +1361,13 @@
     view.regional.appendChild(card("regional", other ? t("translate.variety.title") : t("translate.regional.title"), level,
       level === "neutral" ? t("translate.read_only_word") : undefined, [
       el("p", { class: "kit-muted", text: other ? t("translate.variety.about") : t("translate.regional.about") }),
-      el("p", { text: !waiting ? (other ? t("translate.variety.current") : t("translate.regional.current"))
-        : r.locales.length > 1
-        // With more than one language the ticks below (and the rows above) already name them.
-        ? kit.tp("translate.regional.waiting_count", r.writes, { count: kit.number(r.writes) })
-        : kit.tp("translate.regional.waiting", r.writes, { languages: regionalNames(r.locales) }) }),
+      el("p", {
+        text: !waiting ? (other ? t("translate.variety.current") : t("translate.regional.current"))
+          : r.locales.length > 1
+            // With more than one language the ticks below (and the rows above) already name them.
+            ? kit.tp("translate.regional.waiting_count", r.writes, { count: kit.number(r.writes) })
+            : kit.tp("translate.regional.waiting", r.writes, { languages: regionalNames(r.locales) })
+      }),
       picks,
       !ticked.length ? el("p", { class: "kit-muted", text: t("translate.regional.none_ticked") }) : null,
       r.create.length ? el("p", { text: t("translate.regional.create", { languages: regionalNames(r.create) }) }) : null,
@@ -1300,8 +1375,10 @@
       // Create Regional English is hidden until writes are allowed, so the card offers Allow Changes itself.
       // Also for a note whose own fix waits for it: its "Press Allow Changes below" needs the button in this card.
       (waiting || varietyNotes.allowFirst) && state.approval === "needed" ? cardAllow() : null,
-      changes.length ? kit.fold({ id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
-        class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes) }).node : null,
+      changes.length ? kit.fold({
+        id: "translate.regional.changes", title: t("translate.regional.preview"), count: changes.length,
+        class: "translate-details", children: el("ul", { class: "translate-preview-list" }, changes)
+      }).node : null,
       varietyNotes.node,
       varietyRefusal(),
       view.regionalButton || adapt ? el("div", { class: "kit-actions" }, [view.regionalButton, adapt]) : null,
@@ -1362,9 +1439,11 @@
       const buttons = n.fixes.map(function (f) {
         if (f.fix === "adapt") { offersAdapt = true; }
         // Remake and Replace With Rules carry a one-click token (plan 9.8: they run on the click, with Undo).
-        return kit.button({ label: fixLabel(f, lang), kind: "secondary", busyOnClick: !f.token,
+        return kit.button({
+          label: fixLabel(f, lang), kind: "secondary", busyOnClick: !f.token,
           onClick: f.token ? function (event) { kit.tokenClick(event, f.token, ctx.confirm); }
-            : function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); } });
+            : function () { ctx.op("varietyFix", { fix: f.fix, locale: lang.locale, tag: f.tag || (tag ? tag.tag : "") }); }
+        });
       });
       return el("li", { class: n.level === "neutral" ? "kit-muted translate-variety-note" : "translate-variety-note" }, [
         n.level === "attention" ? kit.icon("warning", { tone: "attention" }) : null,
@@ -1385,12 +1464,16 @@
       });
       if (!items.length) { return null; }
       return el("div", { class: "translate-variety", role: "group", "aria-label": lang.name }, [
-        el("p", { class: "set-label" }, [kit.flag(lang.locale, { name: lang.name }), el("span", { text: lang.baseName
-          ? t("translate.variety.language", { language: lang.name, base: lang.baseName }) : lang.name })]),
+        el("p", { class: "set-label" }, [kit.flag(lang.locale, { name: lang.name }), el("span", {
+          text: lang.baseName
+            ? t("translate.variety.language", { language: lang.name, base: lang.baseName }) : lang.name
+        })]),
         el("ul", { class: "translate-checks" }, items)]);
     }).filter(Boolean);
-    return { node: blocks.length ? el("div", { class: "translate-varieties" }, blocks) : null, attention: attention, adapt: offersAdapt,
-      allowFirst: allowFirst };
+    return {
+      node: blocks.length ? el("div", { class: "translate-varieties" }, blocks) : null, attention: attention, adapt: offersAdapt,
+      allowFirst: allowFirst
+    };
   }
 
   /** One side of a preview row: the words, the changed ones struck (base) or underlined (variety), never by color alone. */
@@ -1427,15 +1510,19 @@
       // The failed part keeps its own line, path and Open Log; the other parts still show.
       view.differences.appendChild(card("differences", title, "problem", undefined, [
         el("p", { text: t("translate.diff.failed") }), el("p", { class: "kit-muted", text: t("translate.failed.part_fix") }), logPath(p.log),
-        el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
-          busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); } }) : null])], false, t("translate.fact.failed")));
+        el("div", { class: "kit-actions" }, [countAgain(), p.logRef ? kit.button({
+          copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
+          busyOnClick: false, onClick: function () { ctx.openRef(p.logRef); }
+        }) : null])], false, t("translate.fact.failed")));
       return;
     }
     const picked = p.tags.filter(function (x) { return x.tag === p.picked; })[0] || p.tags[0];
     const total = p.tags.reduce(function (sum, x) { return sum + x.total; }, 0);
-    const picks = p.tags.length > 1 ? kit.chips({ label: t("translate.diff.pick"), items: p.tags.map(function (x) {
-      return { id: x.tag, label: x.name + " (" + x.tag + ")", count: x.total };
-    }), selected: picked ? picked.tag : null, onSelect: function (id) { ctx.op("varietyPick", { tag: id }); } }).node : null;
+    const picks = p.tags.length > 1 ? kit.chips({
+      label: t("translate.diff.pick"), items: p.tags.map(function (x) {
+        return { id: x.tag, label: x.name + " (" + x.tag + ")", count: x.total };
+      }), selected: picked ? picked.tag : null, onSelect: function (id) { ctx.op("varietyPick", { tag: id }); }
+    }).node : null;
     const body = [el("p", { class: "kit-muted", text: t("translate.diff.about") }), picks];
     if (!total && !p.tags.some(function (x) { return x.copies; })) {
       body.push(el("p", {}, [kit.icon("pass", { tone: "ok" }), el("span", { text: t("translate.diff.none") })]));
@@ -1465,8 +1552,10 @@
       });
       body.push(head, el("ul", { class: "translate-diff-list" }, rows));
       if (picked.more) {
-        body.push(kit.button({ label: p.loading ? t("translate.diff.loading") : t("translate.diff.more"), kind: "link", busyOnClick: true, disabled: p.loading,
-          onClick: function () { ctx.op("varietyMore", { tag: picked.tag }); } }));
+        body.push(kit.button({
+          label: p.loading ? t("translate.diff.loading") : t("translate.diff.more"), kind: "link", busyOnClick: true, disabled: p.loading,
+          onClick: function () { ctx.op("varietyMore", { tag: picked.tag }); }
+        }));
       }
     }
     body.push(kit.runSlot("differences"));
@@ -1482,15 +1571,19 @@
   function missingEnglish(error) {
     const canPick = Boolean(state.manifestPlace && state.manifestPlace.canPick);
     return [el("p", { text: t("translate.list.failed") }),
-      el("p", {}, [el("span", { text: t("translate.list.missing") + " " }), el("code", { class: "kit-path", text: error.missing })]),
-      el("p", { class: "kit-muted", text: t(canPick ? "translate.list.missing_fix" : "translate.list.missing_restore") }),
-      logPath(error.log),
-      el("div", { class: "kit-actions" }, [
-        canPick ? kit.button({ label: t("translate.list.choose_english"), kind: "secondary",
-          onClick: function () { ctx.op("manifestTemplate"); } }) : null,
-        countAgain(),
-        error.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
-          busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); } }) : null])];
+    el("p", {}, [el("span", { text: t("translate.list.missing") + " " }), el("code", { class: "kit-path", text: error.missing })]),
+    el("p", { class: "kit-muted", text: t(canPick ? "translate.list.missing_fix" : "translate.list.missing_restore") }),
+    logPath(error.log),
+    el("div", { class: "kit-actions" }, [
+      canPick ? kit.button({
+        label: t("translate.list.choose_english"), kind: "secondary",
+        onClick: function () { ctx.op("manifestTemplate"); }
+      }) : null,
+      countAgain(),
+      error.logRef ? kit.button({
+        copyPath: true, label: t("kit.run.open_log"), icon: "go-to-file",
+        busyOnClick: false, onClick: function () { ctx.openRef(error.logRef); }
+      }) : null])];
   }
 
   /** The Flutter text list: up to date, or what differs and Update. */
@@ -1521,8 +1614,10 @@
       // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
       view.listOffNow = Boolean(update && update.busy);
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
-      view.listButton = kit.button({ label: t("translate.list.button"), kind: "secondary", disabled: view.listOffNow,
-        onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); } });
+      view.listButton = kit.button({
+        label: t("translate.list.button"), kind: "secondary", disabled: view.listOffNow,
+        onClick: update ? function (event) { kit.tokenClick(event, update.token, ctx.confirm); } : function () { ctx.op("manifest"); }
+      });
     }
     // Fix (UI plan 4.4c, item 21): the rows said "Found automatically" where the path belongs, behind a closed
     // "Choose the files by hand" fold. Each row now shows the path (chosen, else found) with "(found
@@ -1532,15 +1627,17 @@
     const placeRow = function (label, value, auto, op, change) {
       const shown = value || auto;
       return el("p", { class: "set-row translate-place" }, [el("span", { text: label }),
-        shown ? el("code", { class: "kit-path", text: shown }) : null,
-        !value ? el("span", { class: "kit-muted", text: t(shown ? "translate.list.place.found" : "translate.list.place.auto") }) : null,
-        place.canPick ? kit.button({ label: t(change), kind: "secondary", onClick: function () { ctx.op(op); } }) : null]);
+      shown ? el("code", { class: "kit-path", text: shown }) : null,
+      !value ? el("span", { class: "kit-muted", text: t(shown ? "translate.list.place.found" : "translate.list.place.auto") }) : null,
+      place.canPick ? kit.button({ label: t(change), kind: "secondary", onClick: function () { ctx.op(op); } }) : null]);
     };
     const choose = el("div", { class: "translate-places" }, [
       placeRow(t("translate.list.place.folder"), place.folder, found.folder, "manifestFolder", "translate.list.place.change_folder"),
       placeRow(t("translate.list.place.template"), place.template, found.template, "manifestTemplate", "translate.list.place.change_file"),
-      chosen ? el("div", { class: "kit-actions" }, kit.button({ label: t("translate.list.place.reset"), kind: "secondary",
-        onClick: function () { ctx.op("manifestReset"); } })) : null]);
+      chosen ? el("div", { class: "kit-actions" }, kit.button({
+        label: t("translate.list.place.reset"), kind: "secondary",
+        onClick: function () { ctx.op("manifestReset"); }
+      })) : null]);
     // The list is the next step only when nothing waits to be translated or written to regional files.
     const regionalWaits = Boolean(state.regional && (state.regional.writes > 0 || state.regional.create.length));
     // Out of date is attention only while Update can clear it; read-only has no fix, so it is neutral.
@@ -1548,20 +1645,20 @@
     // The card's word is the list's own state, also for a read-only project's neutral mark.
     view.textList.appendChild(card("list", t("translate.list.title"), listLevel,
       t(m.stale ? "translate.list.stale" : "translate.list.current"), [
-        // Fix: nothing on the card said what the "Flutter text list" is or who reads it.
-        el("p", { class: "kit-muted", text: t("translate.list.about") }),
-        m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
-          return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
-        })) : null,
-        // Update is hidden until writes are allowed, so the card offers Allow Changes itself.
-        m.stale && state.approval === "needed" ? cardAllow() : null,
-        choose,
-        view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
-        // Undo of the last update, or how the Undo ended, in this same card (shared kit.undoLine).
-        kit.undoLine(state.listUndo || null, ctx),
-        // Progress and failure of Update Flutter Text List and of its Undo appear here, under its button.
-        kit.runSlot("list")
-      ], m.stale && state.total === 0 && !regionalWaits, m.differences.length, kit.tp("translate.count.differences", m.differences.length)));
+      // Fix: nothing on the card said what the "Flutter text list" is or who reads it.
+      el("p", { class: "kit-muted", text: t("translate.list.about") }),
+      m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
+        return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
+      })) : null,
+      // Update is hidden until writes are allowed, so the card offers Allow Changes itself.
+      m.stale && state.approval === "needed" ? cardAllow() : null,
+      choose,
+      view.listButton ? el("div", { class: "kit-actions" }, view.listButton) : null,
+      // Undo of the last update, or how the Undo ended, in this same card (shared kit.undoLine).
+      kit.undoLine(state.listUndo || null, ctx),
+      // Progress and failure of Update Flutter Text List and of its Undo appear here, under its button.
+      kit.runSlot("list")
+    ], m.stale && state.total === 0 && !regionalWaits, m.differences.length, kit.tp("translate.count.differences", m.differences.length)));
   }
 
   // ------------------------------------------------------------ texts waiting to be saved
@@ -1569,8 +1666,10 @@
   /** One of the holding card's two buttons: its click sends the one-click token; it waits while any run goes. */
   function holdingButton(spec, key) {
     const off = Boolean(spec.busy);
-    const button = kit.button({ label: t(key), kind: "secondary", disabled: off,
-      onClick: function (event) { kit.tokenClick(event, spec.token, ctx.confirm); } });
+    const button = kit.button({
+      label: t(key), kind: "secondary", disabled: off,
+      onClick: function (event) { kit.tokenClick(event, spec.token, ctx.confirm); }
+    });
     // Kept for frame updates, so a run bar change never re-enables a click still being acted on.
     view.holdingButtons.push({ node: button, off: off });
     return el("div", { class: "kit-actions" }, button);
@@ -1620,8 +1719,10 @@
         el("span", { text: h.line.text })]));
       const logRef = h.line.logRef;
       if (logRef) {
-        parts.push(el("div", { class: "kit-actions" }, kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary",
-          icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(logRef); } })));
+        parts.push(el("div", { class: "kit-actions" }, kit.button({
+          copyPath: true, label: t("kit.run.open_log"), kind: "secondary",
+          icon: "go-to-file", busyOnClick: false, onClick: function () { ctx.openRef(logRef); }
+        })));
       }
     }
     parts.push(kit.undoLine((h && h.undo) || null, ctx), kit.runSlot("holding"));
@@ -1652,8 +1753,10 @@
     /** A save's outcome in its row: saving, saved, or the tool's refusal with Open Log. */
     function settingOutcome(o) {
       // One shared borderless note (kit.saveNote): icon plus words, no box, fades when it is a plain success.
-      return kit.saveNote(o, { saving: t("translate.settings.saving"), openLog: t("kit.run.open_log"),
-        onOpenLog: function (ref) { ctx.openRef(ref); } });
+      return kit.saveNote(o, {
+        saving: t("translate.settings.saving"), openLog: t("kit.run.open_log"),
+        onOpenLog: function (ref) { ctx.openRef(ref); }
+      });
     }
 
     /**
@@ -1669,12 +1772,14 @@
         name.about, body || null,
         // A row the tool will not save yet says why, in plain words (changes are not allowed yet).
         s.off ? el("p", { class: "set-off" }, [kit.icon("circle-slash"), el("span", { text: t("translate.settings.reason." + s.off) }),
-          // Fix (UI guide 7.11): "not_allowed" was an instruction pointing at a switch elsewhere, with no button.
-          // The row now holds Allow Changes itself; the click is the same one-click act as the Changes switch
-          // (allowing is reversible there, so no confirm card).
-          s.off === "not_allowed" ? kit.allowButton({ state: state.approval, primary: false, disabled: Boolean(state.busy),
-            switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
-            onAllow: function () { ctx.op("approveProject"); } }) : null]) : null,
+        // Fix (UI guide 7.11): "not_allowed" was an instruction pointing at a switch elsewhere, with no button.
+        // The row now holds Allow Changes itself; the click is the same one-click act as the Changes switch
+        // (allowing is reversible there, so no confirm card).
+        s.off === "not_allowed" ? kit.allowButton({
+          state: state.approval, primary: false, disabled: Boolean(state.busy),
+          switch: state.approvalSwitch || null, onSwitch: function (token) { ctx.confirm(token); },
+          onAllow: function () { ctx.op("approveProject"); }
+        }) : null]) : null,
         extra || null]);
     }
 
@@ -1707,8 +1812,10 @@
 
     /** A labeled pick; choices are [value, words]. */
     function settingPick(id, locale, name, choices, value, disabled, valueKey) {
-      const select = el("select", { class: "set-select", dataset: { focus: "translate-" + id + "-" + locale },
-        "aria-label": t("translate.settings.pick_for", { language: name }) }, choices.map(function (c) {
+      const select = el("select", {
+        class: "set-select", dataset: { focus: "translate-" + id + "-" + locale },
+        "aria-label": t("translate.settings.pick_for", { language: name })
+      }, choices.map(function (c) {
         return el("option", { value: c[0], text: c[1] });
       }));
       select.value = value;
@@ -1728,8 +1835,10 @@
      * picks under it are the exceptions. While a save runs the list waits, like the per-language ones.
      */
     function toneAll(s, tones) {
-      const select = el("select", { class: "set-select", dataset: { focus: "translate-" + s.id + "-all" },
-        "aria-label": t("translate.settings.tone.all") }, tones.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
+      const select = el("select", {
+        class: "set-select", dataset: { focus: "translate-" + s.id + "-all" },
+        "aria-label": t("translate.settings.tone.all")
+      }, tones.map(function (c) { return el("option", { value: c[0], text: c[1] }); }));
       select.value = s.all || "";
       select.disabled = Boolean(s.outcome && s.outcome.phase === "saving");
       kit.listen(select, "change", "translate toneAll: select change", function () {
@@ -1761,19 +1870,25 @@
       if (s.maxTone > 0) { choices.push(["custom", t("translate.settings.tone.custom")]); }
       // A shared hand-written rule stays in force without a pick of its own, so "none" would change nothing.
       if (!(i.hand && !i.own)) { choices.push(["", unsetWords]); }
-      const select = el("select", { class: "set-select", dataset: { focus: "translate-" + s.id + "-" + i.locale },
-        "aria-label": t("translate.settings.pick_for", { language: i.name }) }, choices.map(function (c) {
+      const select = el("select", {
+        class: "set-select", dataset: { focus: "translate-" + s.id + "-" + i.locale },
+        "aria-label": t("translate.settings.pick_for", { language: i.name })
+      }, choices.map(function (c) {
         return el("option", { value: c[0], text: c[1] });
       }));
       select.value = i.value;
       select.disabled = saving;
-      const box = el("input", { type: "text", class: "set-input translate-tone-text", maxlength: String(s.maxTone || 0),
-        dataset: { focus: "translate-tone-text-" + i.locale }, "aria-label": t("translate.settings.tone.custom_for", { language: i.name }) });
+      const box = el("input", {
+        type: "text", class: "set-input translate-tone-text", maxlength: String(s.maxTone || 0),
+        dataset: { focus: "translate-tone-text-" + i.locale }, "aria-label": t("translate.settings.tone.custom_for", { language: i.name })
+      });
       box.value = i.value === "custom" ? (i.own || i.text || "") : "";
       box.disabled = saving;
-      const save = kit.button({ label: t("translate.settings.tone.save"), kind: "secondary", busyOnClick: false, onClick: function () {
-        ctx.op("projectSetting", { id: s.id, locale: i.locale, value: "custom", text: box.value });
-      } });
+      const save = kit.button({
+        label: t("translate.settings.tone.save"), kind: "secondary", busyOnClick: false, onClick: function () {
+          ctx.op("projectSetting", { id: s.id, locale: i.locale, value: "custom", text: box.value });
+        }
+      });
       const custom = el("div", { class: "set-row translate-tone-custom", hidden: i.value !== "custom" }, [box, save]);
       // Enter saves, as the button does.
       kit.listen(box, "keydown", "translate tonePick: box keydown", function (e) { if (e.key === "Enter") { save.click(); } });
@@ -1806,17 +1921,21 @@
       if (!s.missing) { return null; }
       return el("div", { class: "set-row translate-tone-missing" }, [
         el("span", { class: "kit-muted", text: kit.tp("translate.settings.tone.missing", s.missing) }),
-        kit.button({ label: kit.tp("translate.settings.tone.fill", s.missing), kind: "secondary", icon: "wand",
+        kit.button({
+          label: kit.tp("translate.settings.tone.fill", s.missing), kind: "secondary", icon: "wand",
           disabled: Boolean(s.outcome && s.outcome.phase === "saving"),
-          onClick: function () { ctx.op("projectSetting", { id: s.id, act: "fill" }); } })]);
+          onClick: function () { ctx.op("projectSetting", { id: s.id, act: "fill" }); }
+        })]);
     }
 
     /** Two to four buttons, one pressed (the plan's "segments"); a click on another saves it. */
     function segments(s, items) {
       return el("div", { class: "translate-segments", role: "group", "aria-label": s.label }, items.map(function (item) {
         const pressed = item[0] === s.value;
-        const button = el("button", { type: "button", class: "pick translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
-          text: item[1] });
+        const button = el("button", {
+          type: "button", class: "pick translate-segment" + (pressed ? " is-on" : ""), "aria-pressed": String(pressed),
+          text: item[1]
+        });
         button.disabled = Boolean(s.off) || Boolean(s.outcome && s.outcome.phase === "saving");
         kit.listen(button, "click", "translate segments: button click", function () {
           // The pressed one is already in use: nothing to save, and nothing is sent.
@@ -1846,8 +1965,10 @@
       }
       const saving = Boolean(s.outcome && s.outcome.phase === "saving");
       const box = function (key, value, max, label, rows) {
-        const node = el("textarea", { class: "set-input translate-app-box", rows: String(rows), maxlength: String(max),
-          dataset: { focus: "translate-" + s.id + "-" + key }, "aria-label": label, spellcheck: "true" });
+        const node = el("textarea", {
+          class: "set-input translate-app-box", rows: String(rows), maxlength: String(max),
+          dataset: { focus: "translate-" + s.id + "-" + key }, "aria-label": label, spellcheck: "true"
+        });
         node.value = appDraft[key] !== null ? appDraft[key] : value;
         node.disabled = saving;
         kit.listen(node, "input", "translate appRow: node input", function () { appDraft[key] = node.value; });
@@ -1855,8 +1976,10 @@
       };
       const description = box("description", s.description || (s.suggestion ? s.suggestion.text : ""), s.maxDescription, s.label, 3);
       const audience = box("audience", s.audience, s.maxAudience, s.audienceText.label, 1);
-      const save = kit.button({ label: t("translate.settings.app.save"), kind: "secondary", busyOnClick: true, disabled: saving,
-        onClick: function () { ctx.op("projectSetting", { id: s.id, description: description.value, audience: audience.value }); } });
+      const save = kit.button({
+        label: t("translate.settings.app.save"), kind: "secondary", busyOnClick: true, disabled: saving,
+        onClick: function () { ctx.op("projectSetting", { id: s.id, description: description.value, audience: audience.value }); }
+      });
       // The suggestion is named with its file, so a person knows it was read from the project and is not saved yet.
       const note = s.suggestion ? t("translate.settings.app.suggested", { file: s.suggestion.source })
         : !s.description ? t("translate.settings.app.empty") : null;
@@ -1883,7 +2006,7 @@
     /** The project choices' content, from state.settings. */
     function settingsContent(s) {
       const tones = [["formal", t("translate.settings.tone.formal")], ["informal", t("translate.settings.tone.informal")],
-        ["", t("translate.settings.not_set")]];
+      ["", t("translate.settings.not_set")]];
       const reuse = [["exact", t("translate.settings.reuse.exact")], ["off", t("translate.settings.reuse.off")]];
       const perLanguage = [["same", t("translate.settings.reuse.same")]].concat(reuse);
       return [
@@ -1905,12 +2028,14 @@
           s.cloud.widens ? el("p", { class: "kit-muted", text: s.cloud.widens }) : null, settingConfirm(s.cloud)])) : null,
         s.reuse ? choiceRow(s.reuse, null, segments(s.reuse, reuse)) : null,
         // The per-language choice is background to the one above, so it sits in a closed disclosure.
-        s.reuseLocales ? kit.fold({ id: "translate.settings.reuse_locales", title: s.reuseLocales.label, class: "translate-details",
+        s.reuseLocales ? kit.fold({
+          id: "translate.settings.reuse_locales", title: s.reuseLocales.label, class: "translate-details",
           count: s.reuseLocales.items.length, countLabel: kit.tp("translate.count.languages", s.reuseLocales.items.length),
           children: choiceRow(s.reuseLocales, null, el("div", { class: "translate-setting-picks" }, s.reuseLocales.items.map(function (i) {
             return settingPick(s.reuseLocales.id, i.locale, i.name, perLanguage, i.value,
               s.reuseLocales.off || (s.reuseLocales.outcome && s.reuseLocales.outcome.phase === "saving"));
-          }))) }).node : null,
+          })))
+        }).node : null,
         s.active ? choiceRow(s.active, settingSwitch(s.active, false), null) : null
       ];
     }
@@ -1994,9 +2119,11 @@
       // Get Python is a link: a webview opens a page only from a link, and nothing runs in the extension. Check Again
       // reads the setup again (the prerequisite check also runs by itself when VS Code gets focus back).
       actions = [el("a", { class: "btn btn-primary tr-link-button", href: PYTHON_URL, title: PYTHON_URL }, [kit.icon("link-external"),
-        el("span", { class: "btn-label", text: t("translate.unavailable.get_python") })]),
-        kit.button({ label: t("translate.unavailable.check_again"), icon: "refresh", busyOnClick: true,
-          onClick: function () { ctx.send({ type: "refresh" }); } })];
+      el("span", { class: "btn-label", text: t("translate.unavailable.get_python") })]),
+      kit.button({
+        label: t("translate.unavailable.check_again"), icon: "refresh", busyOnClick: true,
+        onClick: function () { ctx.send({ type: "refresh" }); }
+      })];
     } else if (id === "no_tool") {
       // VS Code's folder picker; the extension checks the folder holds the tool before it keeps the choice.
       actions = [kit.primary(t("translate.unavailable.choose_tool"), run("saropaTranslate.chooseRepoFolder"), { icon: "folder-opened", busyOnClick: false })];
@@ -2011,8 +2138,10 @@
       // Translate button returns here.
       actions = [kit.primary(t("translate.unavailable.choose_languages"), run("saropaTranslate.openScreen", ["languages", { section: "languages" }]), { busyOnClick: false })];
     }
-    return kit.unavailable({ title: t("translate.unavailable." + id + ".title"), why: t("translate.unavailable." + id + ".why"),
-      actions: actions });
+    return kit.unavailable({
+      title: t("translate.unavailable." + id + ".title"), why: t("translate.unavailable." + id + ".why"),
+      actions: actions
+    });
   }
 
   /** Draw the whole state into the kept boxes. */
@@ -2033,9 +2162,11 @@
     if (state.status === "failed") {
       const error = state.error || {};
       view.failure.appendChild(kit.failure(Object.assign(
-        kit.causeProps(error, ctx, { line: t("translate.failed.line"), fix: t("translate.failed.fix") }), { log: error.log,
+        kit.causeProps(error, ctx, { line: t("translate.failed.line"), fix: t("translate.failed.fix") }), {
+          log: error.log,
         onOpenLog: error.logRef ? function () { ctx.openRef(error.logRef); } : null,
-        retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } } })));
+        retry: { label: t("translate.failed.again"), onClick: function () { ctx.send({ type: "refresh" }); } }
+      })));
       // The counts below are from the last count that worked; the header shows the failure, so their age is here.
       if (state.lastGoodAt) {
         view.failure.appendChild(el("p", { class: "kit-last-good-label" }, kit.relTime(state.lastGoodAt, "kit.state.last_good")));
@@ -2075,8 +2206,10 @@
     /** Build the boxes once. */
     mount: function (node, context) {
       ctx = context;
-      view = { approvalButton: null, held: null, finish: null, allButton: null, first: null,
-        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: [] };
+      view = {
+        approvalButton: null, held: null, finish: null, allButton: null, first: null,
+        regionalButton: null, regionalOffNow: false, listButton: null, listOffNow: false, stepFix: null, stepButtons: [], holdingButtons: []
+      };
       ["whole", "failure", "holding", "headline", "readiness", "steps", "summary", "stricter", "result", "engine", "preview", "tryTexts", "confirm", "regional", "differences", "textList"].forEach(function (name) {
         view[name] = el("div", { class: "translate-" + name });
       });
@@ -2089,18 +2222,22 @@
       view.tableFailure = el("div", { class: "translate-table-failure" });
       // The table sits in a closed section (its header carries the worst status); the failure card stays outside it.
       view.tableHolder = el("div", { class: "translate-table-holder" });
-      view.langFold = kit.fold({ id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title", count: 0,
-        class: "kit-card translate-card", children: view.tableHolder });
+      view.langFold = kit.fold({
+        id: "translate.languages", title: t("overview.section.languages"), titleClass: "translate-title", count: 0,
+        class: "kit-card translate-card", children: view.tableHolder
+      });
       view.langFold.node.hidden = true;
       view.languages = el("div", { class: "translate-languages" }, [view.tableFailure, view.langFold.node]);
       view.table = null;
       // W8 (UX redesign D1): with a one-click token the click starts the run (sent as a confirm, only from a person's
       // click: tokenClick); without one (the gear option "Ask before every file change", a paused run, an older host)
       // the op opens the inline question as before.
-      view.go = kit.button({ label: t("translate.go.none"), kind: "primary", onClick: function (event) {
-        const start = state && state.translateStart;
-        if (start && start.token) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
-      } });
+      view.go = kit.button({
+        label: t("translate.go.none"), kind: "primary", onClick: function (event) {
+          const start = state && state.translateStart;
+          if (start && start.token) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
+        }
+      });
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
       view.engineFix = el("span", { class: "translate-engine-fix" });
@@ -2108,8 +2245,10 @@
       view.readyFixKey = "";
       // Translation readiness: a fold whose header is the one status line (see drawReadiness); built once, filled by each state.
       view.readyList = el("div", { class: "translate-ready-body" });
-      view.readyFold = kit.fold({ id: "translate.readiness", title: t("translate.ready.title"), titleClass: "translate-title",
-        count: 0, class: "kit-card translate-card", children: view.readyList });
+      view.readyFold = kit.fold({
+        id: "translate.readiness", title: t("translate.ready.title"), titleClass: "translate-title",
+        count: 0, class: "kit-card translate-card", children: view.readyList
+      });
       view.readiness.appendChild(view.readyFold.node);
       // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.
       view.actions = el("div", { class: "translate-actions" }, [
@@ -2117,9 +2256,11 @@
       // Preview Texts moved into "This run": it shows what the run would translate, so it belongs with the run's settings.
       // The run's pill is its key fact (a form-like section: languages, model, engine), set by drawSummary; until the
       // first draw it says the count is still being made, so the header never shows without a pill.
-      view.runFold = kit.fold({ id: "translate.run", title: t("translate.summary.title"), titleClass: "translate-title",
+      view.runFold = kit.fold({
+        id: "translate.run", title: t("translate.summary.title"), titleClass: "translate-title",
         fact: t("translate.fact.counting"),
-        class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.tryTexts, view.engine] });
+        class: "kit-card translate-card", children: [view.summary, el("div", { class: "kit-actions" }, view.previewButton), view.tryTexts, view.engine]
+      });
       // The translation's run bar (progress, Stop, failure) and its question open here, under Translate. Fix:
       // the slot sat inside the actions box, which is hidden with nothing counted, hiding the run with it.
       view.runSlot = kit.runSlot("translate");
@@ -2128,8 +2269,10 @@
       // Open Last Log follow it.
       view.panelUndo = el("div", { class: "translate-panel-undo", hidden: true });
       view.panelLog = el("div", { class: "kit-actions translate-panel-log", hidden: true }, [
-        kit.button({ copyPath: true, label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openLastLog"); } })]);
+        kit.button({
+          copyPath: true, label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openLastLog"); }
+        })]);
       view.panel = el("section", { class: "translate-panel", "aria-label": t("translate.panel.label") }, [
         kit.runSlot("panel"), view.result, view.panelUndo, view.panelLog]);
       // The button and its question come before the long lists, in view at 1280 x 800. The preview opens directly
@@ -2143,7 +2286,7 @@
       // A stable name: Remove protection draws its outcome back into the box that was clicked.
       view.headline.setAttribute("data-anchor", "translate-headline");
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.readiness, view.steps, view.actions, view.runSlot,
-        view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
+      view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);
@@ -2179,6 +2322,7 @@
       // W3: a step's fix waits while any run of this screen goes, and keeps waiting while its own click is acted on.
       view.stepButtons.forEach(function (b) { b.node.disabled = b.off; });
       view.holdingButtons.forEach(function (b) { b.node.disabled = b.off; });
+      syncTryLock();
       // A run paused or resumed while the question is open changes what the question must say.
       drawConfirm();
       pickPrimary();
