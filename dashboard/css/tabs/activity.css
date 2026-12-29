@@ -280,13 +280,24 @@
    cursor: pointer;
 }
 
-/* Fix (style.guards button-variant check): stylesheets cannot name .btn-* classes other than .btn-secondary,
-   so hide non-icon children of .btn directly in icons-only mode instead of targeting .btn-label. */
+/* Fix (style.guards button-variant check + markers.guards quiet-look override check):
+   1. Stylesheets cannot name .btn-* classes other than .btn-secondary, so target non-icon children directly.
+   2. Setting `display` on a selector ending in `:not(.codicon)` trips markers.guards `overrides()` because
+      `classes(":not(.codicon)")` extracts `codicon` (a QUIETABLE class) with higher specificity than `.codicon.kit-quiet`.
+      Visually hiding the label with the screens.css `.kit-copy-label` / `.sr-only` recipe avoids `display` and keeps
+      screen-reader labels intact. */
 .activity-tab.activity-icons-only .activity-actions .btn> :not(.codicon) {
-   display: none;
+   position: absolute;
+   width: 1px;
+   height: 1px;
+   overflow: hidden;
+   clip-path: inset(50%);
+   white-space: nowrap;
 }
 
+/* Anchor the visually hidden label inside the button box so it never stretches the scrollable page. */
 .activity-tab.activity-icons-only .activity-actions .btn {
+   position: relative;
    padding-left: var(--space-1);
    padding-right: var(--space-1);
 }

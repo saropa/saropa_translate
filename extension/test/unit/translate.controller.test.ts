@@ -38,16 +38,20 @@ function runCommand(args: string[]): string[] {
 }
 
 const FOLDER = path.resolve("proj");
-const PRE: PrereqData = { state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
-  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11" };
+const PRE: PrereqData = {
+  state: "ok", python: { found: true, version: "3.14.0", path: "py", ok: true, command: ["py"] },
+  tool: { found: true, folder: "T" }, folder: { open: true, path: FOLDER }, minimum: "3.11"
+};
 
 /** An engine that is ready (or not), with one listed model. */
 function engines(over: Partial<EnginesStatus["ollama"]> = {}, installed = true, state: "current" | "old" = "current"): EnginesStatus {
   return {
     schema: "engines-status.v1", ollama: { installed: true, running: true, version: "0.40", ...over }, gpu: { vram_gb: 8 },
     default: { model: "qwen3:8b", state, replaced_by: state === "old" ? "qwen3.5:9b" : null, evidence: [] },
-    models: [{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed, fits: true, vram_need_gb: 6.7, need_source: "measured",
-      license: "Apache 2.0", quality: null, in_use: true, state: "current" }],
+    models: [{
+      tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed, fits: true, vram_need_gb: 6.7, need_source: "measured",
+      license: "Apache 2.0", quality: null, in_use: true, state: "current"
+    }],
     list_date: "2026-11-29", list_age_days: 0, online: null, redo_count: 0,
   };
 }
@@ -55,7 +59,7 @@ function engines(over: Partial<EnginesStatus["ollama"]> = {}, installed = true, 
 const PROJECT = {
   state: "ok",
   languages: [{ locale: "de", name: "German" }, { locale: "ja", name: "Japanese" }, { locale: "fr", name: "French" },
-    { locale: "en-GB", name: "English (UK)" }],
+  { locale: "en-GB", name: "English (UK)" }],
   problems: [{ resource: "l/app_de.arb", key: "hello", locale: "de", english: "Hello" }],
 } as unknown as ProjectCheck;
 
@@ -69,9 +73,11 @@ function dry(spec: [string, string, number][]) {
 
 /** The check data the tab shows. */
 function facts(spec: [string, string, number][], over: Partial<TranslateFacts> = {}): TranslateFacts {
-  return { project: "proj", languages: languagePlans(dry(spec)), planError: null,
+  return {
+    project: "proj", languages: languagePlans(dry(spec)), planError: null,
     regional: { locales: ["en-GB"], writes: 2, create: [], changes: [{ locale: "en-GB", previous: "Color", value: "Colour" }], errors: 0 },
-    regionalError: null, flutter: true, manifest: { stale: true, differences: ["templateKeys", "de"] }, manifestError: null, ...over };
+    regionalError: null, flutter: true, manifest: { stale: true, differences: ["templateKeys", "de"] }, manifestError: null, ...over
+  };
 }
 
 /** A Review check result: whether writes are allowed, and whether the tool says it never writes the project. */
@@ -81,12 +87,17 @@ function reviewOf(approved: boolean | null, readOnly = false) {
 
 /** The project's step list (after-run-steps.v1) with the given steps; none by default. */
 function noSteps(steps: unknown[] = []): unknown {
-  return { list: { schema: "after-run-steps.v1", project: "proj", error: null, approved: true, log_folder: "L", steps, applied: false,
-    refused: [] }, presets: [] };
+  return {
+    list: {
+      schema: "after-run-steps.v1", project: "proj", error: null, approved: true, log_folder: "L", steps, applied: false,
+      refused: []
+    }, presets: []
+  };
 }
 
 /** A host over fakes, with the real translate controller. */
-async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts | Promise<TranslateFacts>; translation?: boolean;
+async function rig(opts: {
+  engines?: EnginesStatus; facts?: () => TranslateFacts | Promise<TranslateFacts>; translation?: boolean;
   /** The project check (the language table); PROJECT by default. */
   project?: ProjectCheck;
   review?: () => unknown; pc?: unknown; helper?: HelperControl; pickFile?: (request: { folders?: boolean }) => Promise<string | null>;
@@ -95,7 +106,8 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   /** The engine check fails from the first read on (no earlier good result), so the tab sees it as unreadable. */
   enginesUnreadable?: true;
   /** The holding check (texts a stopped run left unsaved); absent: the check is not defined, as before it existed. */
-  holding?: () => unknown } = {}) {
+  holding?: () => unknown
+} = {}) {
   const timers = new FakeTimers();
   const spawn = new FakeSpawn();
   const posted: ToScreen[] = [];
@@ -107,8 +119,10 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   let n = 0;
   // Every check gets its own time, as two real checks never share one.
   let clock = Date.parse("2026-12-01T00:00:00Z");
-  const current = { review: opts.review || (() => reviewOf(true)), facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
-    engines: opts.engines || engines(), afterRun: (): unknown => noSteps() };
+  const current = {
+    review: opts.review || (() => reviewOf(true)), facts: opts.facts || (() => facts([["de", "missing", 3], ["de", "outdated", 1], ["ja", "failed", 2]])),
+    engines: opts.engines || engines(), afterRun: (): unknown => noSteps()
+  };
   // The tool is asked for the steps before every translation run. With none on in the list it answers at once,
   // as the real tool does; those children are kept apart so spawn.calls holds the runs a test is about.
   const befores: string[][] = [];
@@ -126,16 +140,18 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
     ({ kind, triggers: {}, needsFolder: false, run: () => Promise.resolve(data()) });
   const scheduler = new Scheduler({
     definitions: [def("prereq", () => PRE), def("project", () => opts.project ?? PROJECT),
-      // A failing read rejects the check, as a status command that printed nothing readable does.
-      opts.enginesUnreadable ? { kind: "engines", triggers: {}, needsFolder: false, run: () => Promise.reject(new Error("engines unreadable")) }
-        : def("engines", () => current.engines),
-      def("flutter", () => current.facts()), def("review", () => current.review()),
-      // The project's step list with no step (work item 18b).
-      def("after_run", () => current.afterRun()),
-      ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : []),
-      ...(opts.holding ? [def("holding", opts.holding)] : [])],
+    // A failing read rejects the check, as a status command that printed nothing readable does.
+    opts.enginesUnreadable ? { kind: "engines", triggers: {}, needsFolder: false, run: () => Promise.reject(new Error("engines unreadable")) }
+      : def("engines", () => current.engines),
+    def("flutter", () => current.facts()), def("review", () => current.review()),
+    // The project's step list with no step (work item 18b).
+    def("after_run", () => current.afterRun()),
+    ...(opts.pc !== undefined ? [def("pc", () => opts.pc)] : []),
+    ...(opts.holding ? [def("holding", opts.holding)] : [])],
     context: () => ({}) as CheckContext, cache: null, timers, now: () => new Date((clock += 1000)), folder: () => FOLDER, frozen: null,
   });
+  // Declared before `runs` so `runs` callbacks can close over `host` before `new ScreenHost(...)` is constructed.
+  // eslint-disable-next-line prefer-const
   let host: ScreenHost;
   const runs = new RunService({
     // Agent markers as an extension host can inherit them: only a clicked approval change drops them.
@@ -155,8 +171,10 @@ async function rig(opts: { engines?: EnginesStatus; facts?: () => TranslateFacts
   };
   host = new ScreenHost({
     t, factory, scheduler, runs,
-    services: new ServiceRouter({ render: { request: () => Promise.resolve(null), dispose: () => undefined },
-      lookup: { request: () => Promise.resolve(null), dispose: () => undefined } }),
+    services: new ServiceRouter({
+      render: { request: () => Promise.resolve(null), dispose: () => undefined },
+      lookup: { request: () => Promise.resolve(null), dispose: () => undefined }
+    }),
     project: () => ({ name: "proj", folder: FOLDER }), dev: () => false, translation: opts.translation ?? true,
     // The commands the host runs are recorded, so a test can see Resume focus the sidebar's run view.
     options: () => opts.options ?? {}, strings: () => ({}), lang: "en", openFile: () => undefined,
@@ -343,11 +361,16 @@ describe("translate check kind", () => {
   // summary, takes its counts from by_locale (the cut request list would undercount) and its preview from the rows.
   it("asks for the summary count and reads per-language counts from by_locale", async () => {
     const calls: string[][] = [];
-    const doc = { ...dry([["de", "missing", 2], ["fr", "failed", 1]]), requests_total: 12_003,
-      by_locale: { de: { missing: 9_000, changed: 2_000, broken: 1_000, model: "qwen3:8b" },
-        fr: { missing: 0, changed: 0, broken: 3, model: "qwen3:8b" } },
-      held: [{ resource: "l/app_de.arb", key: "h", locale: "de", model: "qwen3:8b" }], held_total: 70 };
-    const data = await runTranslateFacts(context({ run: { json: doc },
+    const doc = {
+      ...dry([["de", "missing", 2], ["fr", "failed", 1]]), requests_total: 12_003,
+      by_locale: {
+        de: { missing: 9_000, changed: 2_000, broken: 1_000, model: "qwen3:8b" },
+        fr: { missing: 0, changed: 0, broken: 3, model: "qwen3:8b" }
+      },
+      held: [{ resource: "l/app_de.arb", key: "h", locale: "de", model: "qwen3:8b" }], held_total: 70
+    };
+    const data = await runTranslateFacts(context({
+      run: { json: doc },
       variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], changes: [], errors: [] } },
     }, false, calls), () => null);
     assert.deepEqual(calls[0], ["run", FOLDER, "--dry-run", "--json", "--summary", "--all-held"]);
@@ -397,8 +420,14 @@ describe("translate check kind", () => {
     assert.deepEqual([none.manifest, none.manifestError, none.manifestMissing], [null, null, undefined]);
     // The hand-chosen place goes with the check, so choosing another file can clear the warning.
     const calls: string[][] = [];
-    const ctx = context({ manifest: { code: 2, stderr: "missing", json: { schema: "manifest-check.v1", applies: true,
-      missing_template: "lib/l10n/app_en.arb" } } }, true, calls);
+    const ctx = context({
+      manifest: {
+        code: 2, stderr: "missing", json: {
+          schema: "manifest-check.v1", applies: true,
+          missing_template: "lib/l10n/app_en.arb"
+        }
+      }
+    }, true, calls);
     ctx.manifestPlace = { folder: null, template: "a.arb" };
     const lost = await runTranslateFacts(ctx, () => null);
     assert.equal(lost.manifestMissing, "lib/l10n/app_en.arb");
@@ -425,10 +454,16 @@ describe("translate check kind", () => {
       project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
       cli: async (args: string[]) => {
         calls.push(args);
-        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit",
-          ...(args[0] === "projconf" ? { json: { schema: "project-config-change.v1", applied: false, dry_run: true, refused: [],
-            preview: { lines: ["+ resources:"], resources_pinned: [] } } }
-            : { variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } } }[args[0]]) } as CliResult;
+        return {
+          code: 0, stdout: "", stderr: "", json: null, reason: "exit",
+          ...(args[0] === "projconf" ? {
+            json: {
+              schema: "project-config-change.v1", applied: false, dry_run: true, refused: [],
+              preview: { lines: ["+ resources:"], resources_pinned: [] }
+            }
+          }
+            : { variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } } }[args[0]])
+        } as CliResult;
       },
     } as unknown as CheckContext;
     const data = await runTranslateFacts(ctx, () => null);
@@ -439,20 +474,37 @@ describe("translate check kind", () => {
 
   it("previews Set Up This Folder per uncovered folder with a read-only dry run, and says why when it cannot", async () => {
     const found = [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false },
-      { locale: "en-CA", folder: "bad", covered: false }, { locale: "en-NZ", folder: "lib/l10n", covered: true }];
+    { locale: "en-CA", folder: "bad", covered: false }, { locale: "en-NZ", folder: "lib/l10n", covered: true }];
     const calls: string[][] = [];
     const answers = (args: string[]) => args[6] === "assets/words"
-      ? { json: { schema: "project-config-change.v1", applied: false, dry_run: true, refused: [], preview: {
-        lines: ["+ resources:", '+ locales: "en-GB"'], resources_pinned: [{ name: "app", locales: ["de"] }, null, { name: 5 }] } } }
-      : { code: 1, json: { schema: "project-config-change.v1", applied: false, dry_run: true,
-        refused: [{ reason_key: "projconf.refused.invalid_value", reason: "x" }] } };
+      ? {
+        json: {
+          schema: "project-config-change.v1", applied: false, dry_run: true, refused: [], preview: {
+            lines: ["+ resources:", '+ locales: "en-GB"'], resources_pinned: [{ name: "app", locales: ["de"] }, null, { name: 5 }]
+          }
+        }
+      }
+      : {
+        code: 1, json: {
+          schema: "project-config-change.v1", applied: false, dry_run: true,
+          refused: [{ reason_key: "projconf.refused.invalid_value", reason: "x" }]
+        }
+      };
     const ctx = {
       project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
       cli: async (args: string[]) => {
         calls.push(args);
-        return { code: 0, stdout: "", stderr: "", json: null, reason: "exit",
-          ...(args[0] === "projconf" ? answers(args) : { variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0,
-            would_create: [], found_on_disk: found } } }[args[0]]) } as CliResult;
+        return {
+          code: 0, stdout: "", stderr: "", json: null, reason: "exit",
+          ...(args[0] === "projconf" ? answers(args) : {
+            variants: {
+              json: {
+                schema: "variants-dry.v1", locales: [], writes: 0,
+                would_create: [], found_on_disk: found
+              }
+            }
+          }[args[0]])
+        } as CliResult;
       },
     } as unknown as CheckContext;
     const data = await runTranslateFacts(ctx, () => null);
@@ -464,11 +516,18 @@ describe("translate check kind", () => {
     }
     assert.deepEqual(data.regional!.previews, {
       "assets/words": { state: "ok", lines: ["+ resources:", '+ locales: "en-GB"'], pinned: [{ name: "app", locales: ["de"] }] },
-      bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.invalid_value" } });
+      bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.invalid_value" }
+    });
     // Nothing uncovered: no preview command runs at all.
     const quiet: string[][] = [];
-    await runTranslateFacts(context({ variants: { json: { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [],
-      found_on_disk: [{ locale: "en-GB", folder: "x", covered: true }] } } }, false, quiet), () => null);
+    await runTranslateFacts(context({
+      variants: {
+        json: {
+          schema: "variants-dry.v1", locales: [], writes: 0, would_create: [],
+          found_on_disk: [{ locale: "en-GB", folder: "x", covered: true }]
+        }
+      }
+    }, false, quiet), () => null);
     assert.ok(!quiet.some((c) => c[0] === "projconf"));
   });
 
@@ -481,16 +540,22 @@ describe("translate check kind", () => {
       failureLog: () => "R/preview.log",
       cli: async (args: string[]) => {
         if (args[0] !== "projconf") {
-          return { code: 0, stdout: "", stderr: "", reason: "exit",
-            json: args[0] === "variants" ? { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } : null } as CliResult;
+          return {
+            code: 0, stdout: "", stderr: "", reason: "exit",
+            json: args[0] === "variants" ? { schema: "variants-dry.v1", locales: [], writes: 0, would_create: [], found_on_disk: found } : null
+          } as CliResult;
         }
         seen.calls.push(args[6]);
         seen.now += 1;
         seen.peak = Math.max(seen.peak, seen.now);
         await flush(2);
         seen.now -= 1;
-        return { code: 0, stdout: "", stderr: "boom", reason: "exit", json: { schema: "project-config-change.v1", applied: false,
-          dry_run: true, refused: [], preview: { lines: [`+ ${args[6]}`], resources_pinned: [] } }, ...answer?.(args[6]) } as CliResult;
+        return {
+          code: 0, stdout: "", stderr: "boom", reason: "exit", json: {
+            schema: "project-config-change.v1", applied: false,
+            dry_run: true, refused: [], preview: { lines: [`+ ${args[6]}`], resources_pinned: [] }
+          }, ...answer?.(args[6])
+        } as CliResult;
       },
     } as unknown as CheckContext;
   }
@@ -554,8 +619,10 @@ describe("translate check kind", () => {
     const fs = await import("node:fs");
     const dryDoc = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..", "test", "fixtures", "screens", "variants-dry.ok.json"), "utf8"));
     const calls: string[][] = [];
-    const data = await runTranslateFacts(context({ run: { json: dry([["de", "missing", 1]]) }, variants: { json: dryDoc },
-      variety_preview: { code: 2, stderr: "settings broken" } }, false, calls), () => null);
+    const data = await runTranslateFacts(context({
+      run: { json: dry([["de", "missing", 1]]) }, variants: { json: dryDoc },
+      variety_preview: { code: 2, stderr: "settings broken" }
+    }, false, calls), () => null);
     assert.deepEqual(calls.find((c) => c[0] === "variety_preview"), ["variety_preview", FOLDER, "--json", "--limit", "20"]);
     assert.equal(data.varietyPreview, null);
     assert.equal(data.varietyPreviewError, "settings broken");
@@ -563,8 +630,10 @@ describe("translate check kind", () => {
     assert.ok(data.languages);
     // English only: the command is not run at all.
     const plain: string[][] = [];
-    await runTranslateFacts(context({ run: { json: dry([["de", "missing", 1]]) },
-      variants: { json: { schema: "variants-dry.v1", locales: ["en-GB"], writes: 0, would_create: [], changes: [], errors: [] } } }, false, plain), () => null);
+    await runTranslateFacts(context({
+      run: { json: dry([["de", "missing", 1]]) },
+      variants: { json: { schema: "variants-dry.v1", locales: ["en-GB"], writes: 0, would_create: [], changes: [], errors: [] } }
+    }, false, plain), () => null);
     assert.ok(!plain.some((c) => c[0] === "variety_preview"));
   });
 });
@@ -573,15 +642,19 @@ describe("translate with no model chosen (fresh setup)", () => {
   /** A run-dry.v1 document as the tool writes it when no model is chosen: model null, no_model named. */
   function unassigned(spec: [string, string, number][]) {
     const doc = dry(spec);
-    return { ...doc, estimate: { locales: {} }, requests: doc.requests.map((r) => ({ ...r, model: null })),
-      no_model: [...new Set(spec.map(([l]) => l))] };
+    return {
+      ...doc, estimate: { locales: {} }, requests: doc.requests.map((r) => ({ ...r, model: null })),
+      no_model: [...new Set(spec.map(([l]) => l))]
+    };
   }
 
   it("the check keeps the counts and names the languages without a model", async () => {
     const data = await runTranslateFacts({
       project: { name: "proj", folder: FOLDER }, data: "D", exists: () => false,
-      cli: async (args: string[]) => ({ code: 0, stdout: "", stderr: "", reason: "exit",
-        json: args[0] === "run" ? unassigned([["de", "missing", 2]]) : null }) as CliResult,
+      cli: async (args: string[]) => ({
+        code: 0, stdout: "", stderr: "", reason: "exit",
+        json: args[0] === "run" ? unassigned([["de", "missing", 2]]) : null
+      }) as CliResult,
     } as unknown as CheckContext, () => null);
     assert.equal(data.planError, null);
     assert.deepEqual(data.noModel, ["de"]);
@@ -589,8 +662,10 @@ describe("translate with no model chosen (fresh setup)", () => {
   });
 
   it("asks for a model (no_model in the checklist) instead of saying the texts could not be counted", async () => {
-    const r = await rig({ facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 3]])), noModel: ["de"] }),
-      engines: { ...engines(), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus });
+    const r = await rig({
+      facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 3]])), noModel: ["de"] }),
+      engines: { ...engines(), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus
+    });
     const s = r.state();
     assert.equal(s.status, "ready");
     assert.equal(s.error, null);
@@ -600,8 +675,10 @@ describe("translate with no model chosen (fresh setup)", () => {
   });
 
   it("also asks for a model while the engine is not installed", async () => {
-    const r = await rig({ facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 1]])), noModel: ["de"] }),
-      engines: { ...engines({ installed: false, running: false }), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus });
+    const r = await rig({
+      facts: () => ({ ...facts([]), languages: languagePlans(unassigned([["de", "missing", 1]])), noModel: ["de"] }),
+      engines: { ...engines({ installed: false, running: false }), default: { model: null, state: "current", replaced_by: null, evidence: [] } } as unknown as EnginesStatus
+    });
     assert.deepEqual(r.state().engine.items.map((i) => i.id), ["not_installed", "no_model"]);
   });
 });
@@ -741,8 +818,10 @@ describe("translate tab view model", () => {
   // UX redesign W6: one model run at a time in the window; a second is refused with Show It, never queued.
   it("Translate while another screen's model run goes is refused in the result card with Show It, and runs nothing", async () => {
     const r = await rig();
-    const other = r.runs.start({ tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
-      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always" });
+    const other = r.runs.start({
+      tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always"
+    });
     const child = r.spawn.last.child;
     const before = r.befores.length;
     await r.op("translate");
@@ -786,8 +865,12 @@ describe("translate tab view model", () => {
 
   it("gives each failed part of the tab its own Start Ollama slot", async () => {
     const cause = { code: "ollama_not_running", facts: {} };
-    const r = await rig({ facts: () => facts([["de", "missing", 1]], { planError: "x", planCause: cause, regionalError: "x",
-      regionalCause: cause, manifestError: "x", manifestCause: cause }) });
+    const r = await rig({
+      facts: () => facts([["de", "missing", 1]], {
+        planError: "x", planCause: cause, regionalError: "x",
+        regionalCause: cause, manifestError: "x", manifestCause: cause
+      })
+    });
     const state = r.state();
     const parts = [state.error, state.regionalError, state.manifestError].map((p) => p!.cause!.action!);
     assert.deepEqual(parts.map((a) => a.slot), ["cause:count", "cause:regional", "cause:manifest"]);
@@ -928,8 +1011,10 @@ describe("translate tab runs", () => {
     await r.op("translate");
     await r.confirm();
     const call = r.spawn.last;
-    call.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
-      need_bytes: 7087696462, free_bytes: 7029653504, card: "NVIDIA GeForce RTX 3070" })}\nModel not loaded: x\n`);
+    call.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({
+      v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504, card: "NVIDIA GeForce RTX 3070"
+    })}\nModel not loaded: x\n`);
     call.child.close(1);
     await flush(60);
     const result = r.state().result!;
@@ -955,8 +1040,10 @@ describe("translate tab runs", () => {
     await r.confirm();
     assert.equal(r.state().engine.memory, undefined);
     // The refused run says the cause in its result card, so the engine card does not say it again.
-    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
-      need_bytes: 7087696462, free_bytes: 7029653504 })}\n`);
+    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({
+      v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504
+    })}\n`);
     r.spawn.last.child.close(1);
     await flush(60);
     assert.equal(r.state().result!.causes!.length, 1);
@@ -967,8 +1054,10 @@ describe("translate tab runs", () => {
     const r = await rig();
     await r.op("translate");
     await r.confirm();
-    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({ v: 1, code: "vram", model: "qwen3:8b",
-      need_bytes: 7087696462, free_bytes: 7029653504, apps: [{ name: "Firefox", bytes: 609222656 }], apps_enough: true })}\n`);
+    r.spawn.last.child.stderr.emit("data", `saropa-refusal: ${JSON.stringify({
+      v: 1, code: "vram", model: "qwen3:8b",
+      need_bytes: 7087696462, free_bytes: 7029653504, apps: [{ name: "Firefox", bytes: 609222656 }], apps_enough: true
+    })}\n`);
     r.spawn.last.child.close(1);
     await flush(60);
     assert.deepEqual(r.state().result!.causes![0].apps, [{ name: "Firefox", mb: 581 }]);
@@ -978,8 +1067,10 @@ describe("translate tab runs", () => {
       await flush(60);
       await r.op("preview");
     };
-    await recheck([{ tag: "qwen3:8b", code: "vram", need_bytes: 7087696462, free_bytes: 6929653504,
-      apps: [{ name: "WhatsApp", bytes: 209715200 }], apps_enough: true }]);
+    await recheck([{
+      tag: "qwen3:8b", code: "vram", need_bytes: 7087696462, free_bytes: 6929653504,
+      apps: [{ name: "WhatsApp", bytes: 209715200 }], apps_enough: true
+    }]);
     assert.deepEqual(r.state().result!.causes![0].apps, [{ name: "WhatsApp", mb: 200 }]);
     await recheck([]);
     assert.equal(r.state().result!.causes![0].fits, true);
@@ -1269,14 +1360,18 @@ describe("regional English: the ticked languages only (variants --locale)", () =
   // Work item 18b fix: a regional write skipped the project's steps set to run before a translation run.
   it("a step set to run before a run goes first for a regional write too; the write starts after it", async () => {
     const r = await rig({ facts: two });
-    r.current.afterRun = () => noSteps([{ name: "Fetch", command: "python fetch.py", irreversible: false, note: null, exit_codes: {},
-      enabled: true, changed: false, auto: true, last: null, when: "before" }]);
+    r.current.afterRun = () => noSteps([{
+      name: "Fetch", command: "python fetch.py", irreversible: false, note: null, exit_codes: {},
+      enabled: true, changed: false, auto: true, last: null, when: "before"
+    }]);
     r.scheduler.request("after_run", "test");
     await flush(30);
     await r.regional();
     assert.deepEqual(r.spawn.last.args.slice(1), ["after_run", FOLDER, "run-auto", "--when", "before", "--json"]);
-    r.spawn.last.child.out(JSON.stringify({ schema: "after-run-result.v1", project: "proj", refused: [], skipped: [],
-      runs: [{ name: "Fetch", status: "done", exit_code: 0, result: "Done", started: "s", finished: "f", seconds: 1, log: "f.log" }] }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "after-run-result.v1", project: "proj", refused: [], skipped: [],
+      runs: [{ name: "Fetch", status: "done", exit_code: 0, result: "Done", started: "s", finished: "f", seconds: 1, log: "f.log" }]
+    }));
     r.spawn.last.child.close(0);
     await flush(30);
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--json"]);
@@ -1331,8 +1426,10 @@ describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
     const r = await rig();
     assert.equal(r.state().regionalUndo, null);
     await r.regional();
-    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: ["l10n/x.en-GB.json"],
-      refused: 0, backup_run: "variants-20261204T000000Z-abcd1234", summary: "Wrote 2 values." }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: ["l10n/x.en-GB.json"],
+      refused: 0, backup_run: "variants-20261204T000000Z-abcd1234", summary: "Wrote 2 values."
+    }));
     r.spawn.last.child.close(0);
     await flush(60);
     const line = r.state().regionalUndo!;
@@ -1342,8 +1439,10 @@ describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
     assert.deepEqual(call.args.slice(1), ["restore", "proj", "--run", "variants-20261204T000000Z-abcd1234", "--apply", "--json"]);
     // Fix: the Undo declared no language, so the automatic commit and the steps after translation never followed it.
     assert.deepEqual(r.runs.state("run")?.wrote, ["en-GB"]);
-    call.child.out(JSON.stringify({ schema: "restore.v1", restored: 2, skipped: 0, refused: [], verify: [], summary: "x",
-      removed_files: ["l10n/x.en-GB.json"], kept_files: [] }));
+    call.child.out(JSON.stringify({
+      schema: "restore.v1", restored: 2, skipped: 0, refused: [], verify: [], summary: "x",
+      removed_files: ["l10n/x.en-GB.json"], kept_files: []
+    }));
     call.child.close(0);
     await flush(60);
     assert.deepEqual([r.state().regionalUndo!.tone, r.state().regionalUndo!.token], ["ok", null]);
@@ -1355,8 +1454,10 @@ describe("Create Regional: Undo instead of a confirm (plan 6b and 9.8)", () => {
   it("a run that changed nothing offers no Undo", async () => {
     const r = await rig();
     await r.regional();
-    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 0, created: [], refused: 0,
-      backup_run: null, summary: "Wrote 0 values." }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "variants-run.v1", project: "proj", ok: true, written: 0, created: [], refused: 0,
+      backup_run: null, summary: "Wrote 0 values."
+    }));
     r.spawn.last.child.close(0);
     await flush(60);
     assert.equal(r.state().regionalUndo, null);
@@ -1451,8 +1552,10 @@ describe("Flutter text list: Undo instead of a confirm (plan 6b)", () => {
     const r = await rig();
     await updated(r);
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().listUndo!.token! });
-    r.spawn.last.child.out(JSON.stringify({ schema: "restore.v1", kind: "files", restored: 0, refused_reason: "changed",
-      changed: ["assets/l10n/manifest.json"], summary: "Not undone: assets/l10n/manifest.json changed after this run. To change it now, run the action again or edit the file." }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "restore.v1", kind: "files", restored: 0, refused_reason: "changed",
+      changed: ["assets/l10n/manifest.json"], summary: "Not undone: assets/l10n/manifest.json changed after this run. To change it now, run the action again or edit the file."
+    }));
     r.spawn.last.child.close(1);
     await flush(60);
     const line = r.state().listUndo!;
@@ -1558,8 +1661,12 @@ describe("translate tab: a language handed over from Problems", () => {
   // Code review fix: the count followed Review's Narrow the list; the whole list read beside it is counted instead.
   it("translations failing a newer check: counted from the whole list while Review's list is narrowed", async () => {
     const item = (key: string, locale: string) => ({ project: "", resource: `l/app_${locale}.arb`, key, locale, level: "translated" });
-    const r = await rig({ review: () => ({ ...reviewOf(true), stricter: [item("a", "de")],
-      stricterWhole: [item("a", "de"), item("b", "de"), item("a", "ja")] }) });
+    const r = await rig({
+      review: () => ({
+        ...reviewOf(true), stricter: [item("a", "de")],
+        stricterWhole: [item("a", "de"), item("b", "de"), item("a", "ja")]
+      })
+    });
     assert.equal(r.state().stricter, 3);
     // An unreadable whole list claims nothing, even though the narrowed one has rows.
     const unread = await rig({ review: () => ({ ...reviewOf(true), stricter: [item("a", "de")], stricterWhole: null }) });
@@ -1592,9 +1699,11 @@ describe("translate tab: a language handed over from Problems", () => {
 
 /** One region tag of variants-dry.v1 `varieties.locales` with every count zero unless given. */
 function tagFacts(over: Partial<VarietyTagFacts> & { locale: string; language: string }): VarietyTagFacts {
-  return { base: "pt-BR", adapt: false, writes: 0, copies: 0, removals: 0, revalidations: 0, outdate_base: 0, same_as_base: 0,
+  return {
+    base: "pt-BR", adapt: false, writes: 0, copies: 0, removals: 0, revalidations: 0, outdate_base: 0, same_as_base: 0,
     waiting_for_base: {}, outdated: 0, outdated_adapted: 0, outdated_human: 0, adapt_candidates: 0, engine_values: 0,
-    unknown_origin: 0, stale: 0, ...over };
+    unknown_origin: 0, stale: 0, ...over
+  };
 }
 
 /**
@@ -1603,17 +1712,28 @@ function tagFacts(over: Partial<VarietyTagFacts> & { locale: string; language: s
  */
 function withVarieties(tag: Partial<VarietyTagFacts> = {}, adapt = false): TranslateFacts {
   return facts([["de", "missing", 1], ["pt", "missing", 2]], {
-    regional: { locales: ["en-GB"], writes: 1, create: [], changes: [], errors: 0, varieties: {
-      tags: [tagFacts({ locale: "pt-PT", language: "pt", adapt, writes: 3, ...tag })],
-      scripts: [{ locale: "zh-TW", post_edits: 2, revalidations: 0, rules_changed: 1 }],
-      languages: { pt: { base: "pt-BR", adapt, written_in: { value: "pt-BR", result: "match" } },
-        zh: { base: "zh-CN", adapt: false, written_in: { value: "zh-CN", result: "match" } } },
-      create: ["pt-PT"], errors: 0 } },
-    varietyPreview: { tags: [{ locale: "pt-PT", base: "pt-BR", kind: "region", adaptNotPreviewed: adapt, total: 25,
-      rows: [{ key: "bus", english: "Bus", base_text: "ônibus", current: null, result: "autocarro", action: "write", made_by_now: null,
-        refusal: null, diff: [{ text: "ônibus", change: "removed" }, { text: "autocarro", change: "added" }] }] }],
-    fixLists: { variety_unknown: [{ resource: "app", key: "old", locale: "pt" }], rules_changed: [{ resource: "app", key: "k2", locale: "zh-TW" }] },
-    fixTotals: { variety_unknown: { pt: 1 }, rules_changed: { zh: 1 } } },
+    regional: {
+      locales: ["en-GB"], writes: 1, create: [], changes: [], errors: 0, varieties: {
+        tags: [tagFacts({ locale: "pt-PT", language: "pt", adapt, writes: 3, ...tag })],
+        scripts: [{ locale: "zh-TW", post_edits: 2, revalidations: 0, rules_changed: 1 }],
+        languages: {
+          pt: { base: "pt-BR", adapt, written_in: { value: "pt-BR", result: "match" } },
+          zh: { base: "zh-CN", adapt: false, written_in: { value: "zh-CN", result: "match" } }
+        },
+        create: ["pt-PT"], errors: 0
+      }
+    },
+    varietyPreview: {
+      tags: [{
+        locale: "pt-PT", base: "pt-BR", kind: "region", adaptNotPreviewed: adapt, total: 25,
+        rows: [{
+          key: "bus", english: "Bus", base_text: "ônibus", current: null, result: "autocarro", action: "write", made_by_now: null,
+          refusal: null, diff: [{ text: "ônibus", change: "removed" }, { text: "autocarro", change: "added" }]
+        }]
+      }],
+      fixLists: { variety_unknown: [{ resource: "app", key: "old", locale: "pt" }], rules_changed: [{ resource: "app", key: "k2", locale: "zh-TW" }] },
+      fixTotals: { variety_unknown: { pt: 1 }, rules_changed: { zh: 1 } }
+    },
   });
 }
 
@@ -1641,14 +1761,20 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   });
 
   it("each warning carries its own fix; texts waiting for their base are shown per cause", async () => {
-    const r = await rig({ facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4, variety_unknown: 1 },
-      outdated_adapted: 5, outdated_human: 6, stale: 7, engine_values: 8, unknown_origin: 9, same_as_base: 10 }) });
+    const r = await rig({
+      facts: () => withVarieties({
+        waiting_for_base: { base_not_translated: 4, variety_unknown: 1 },
+        outdated_adapted: 5, outdated_human: 6, stale: 7, engine_values: 8, unknown_origin: 9, same_as_base: 10
+      })
+    });
     const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
     const fixesOf = (notes: { id: string; fixes: { fix: string }[] }[]) => Object.fromEntries(notes.map((n) => [n.id, n.fixes.map((f) => f.fix)]));
     assert.deepEqual(fixesOf(pt.notes), { base_not_translated: ["translateLanguage"], base_redo: ["translateAgain"] });
     const tag = pt.tags.find((t) => t.tag === "pt-PT")!;
-    assert.deepEqual(fixesOf(tag.notes), { outdated_adapted: ["remake"], outdated_human: ["review"], stale: [], engine_values: ["keepEngine"],
-      unknown_origin: ["replaceRules"], same_as_base: [] });
+    assert.deepEqual(fixesOf(tag.notes), {
+      outdated_adapted: ["remake"], outdated_human: ["review"], stale: [], engine_values: ["keepEngine"],
+      unknown_origin: ["replaceRules"], same_as_base: []
+    });
     // Same as base is neutral information; every other note here is a warning with its fix or sentence.
     assert.equal(tag.notes.find((n) => n.id === "same_as_base")!.level, "neutral");
     // Chinese: the changed vocabulary rule of zh-TW has Translate Again.
@@ -1664,8 +1790,10 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     assert.ok(!r.state().confirm);
     assert.deepEqual(r.spawn.last.args.slice(1), ["variants", "proj", "--locale", "pt-PT", "--remake-adapted", "--json"]);
     assert.equal((r.spawn.last.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
-    r.spawn.last.child.out(JSON.stringify({ schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: [], refused: 0,
-      backup_run: "variants-r1", summary: "Wrote 2 values." }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "variants-run.v1", project: "proj", ok: true, written: 2, created: [], refused: 0,
+      backup_run: "variants-r1", summary: "Wrote 2 values."
+    }));
     r.spawn.last.child.close(0);
     await flush(60);
     // The regional card offers Undo of exactly that run.
@@ -1718,8 +1846,14 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   it("Translate Again takes one language's share and says how many stay for the next run", async () => {
     const many = Array.from({ length: FIX_LIST_MAX + 3 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
     const base = withVarieties({ waiting_for_base: { base_old_variety: FIX_LIST_MAX + 3 } });
-    const r = await rig({ facts: () => ({ ...base, varietyPreview: { ...base.varietyPreview!, fixLists: { base_old_variety: many },
-      fixTotals: { base_old_variety: { pt: FIX_LIST_MAX + 3 } } } }) });
+    const r = await rig({
+      facts: () => ({
+        ...base, varietyPreview: {
+          ...base.varietyPreview!, fixLists: { base_old_variety: many },
+          fixTotals: { base_old_variety: { pt: FIX_LIST_MAX + 3 } }
+        }
+      })
+    });
     await r.op("varietyFix", { fix: "translateAgain", locale: "pt" });
     // The click is the go-ahead, so the run starts at once with this run's share (no bar names it any more); the
     // rest stays listed in the note for the next Translate Again.
@@ -1741,8 +1875,12 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
   });
 
   it("a read-only project shows every note as neutral information with no button", async () => {
-    const r = await rig({ review: () => reviewOf(false, true), facts: () => withVarieties({ outdated_adapted: 2,
-      waiting_for_base: { base_not_translated: 1 } }) });
+    const r = await rig({
+      review: () => reviewOf(false, true), facts: () => withVarieties({
+        outdated_adapted: 2,
+        waiting_for_base: { base_not_translated: 1 }
+      })
+    });
     assert.equal(r.state().approval, "read_only");
     const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
     for (const n of [...pt.notes, ...pt.tags[0].notes]) {
@@ -1761,9 +1899,15 @@ describe("regional varieties of other languages (WS27 tasks 12 and 13)", () => {
     const call = r.spawn.last;
     assert.deepEqual(call.args.slice(1), ["variety_preview", "proj", "--json", "--locale", "pt-PT", "--limit", "20", "--offset", "1"]);
     assert.equal((call.options.env as Record<string, string>)[OWNER_GO_ENV], undefined);
-    call.child.out(JSON.stringify({ schema: "variety-preview.v1", locales: [{ locale: "pt-PT", base: "pt-BR", kind: "region", total_rows: 25,
-      rows: [{ key: "train", english: "Train", base_text: "trem", current: "trem", result: "comboio", action: "write", made_by_now: "local_model",
-        refusal: null, diff: null }] }] })).close(0);
+    call.child.out(JSON.stringify({
+      schema: "variety-preview.v1", locales: [{
+        locale: "pt-PT", base: "pt-BR", kind: "region", total_rows: 25,
+        rows: [{
+          key: "train", english: "Train", base_text: "trem", current: "trem", result: "comboio", action: "write", made_by_now: "local_model",
+          refusal: null, diff: null
+        }]
+      }]
+    })).close(0);
     await flush(60);
     const rows = r.state().varieties!.preview!.tags[0].rows;
     assert.deepEqual(rows.map((x) => x.key), ["bus", "train"]);
@@ -1792,8 +1936,10 @@ describe("variety-preview.v1 fixtures (WS27 task 13)", () => {
 
   it("caps each fix list per language, so a language listed late keeps its own texts", () => {
     const many = Array.from({ length: FIX_LIST_MAX + 2 }, (_, i) => ({ resource: "app", key: `k${i}`, locale: "pt" }));
-    const facts = varietyPreviewFacts({ fix_lists: { base_old_variety: [...many, { resource: "app", key: "k0", locale: "es" }] },
-      fix_list_totals: { base_old_variety: { pt: FIX_LIST_MAX + 2, es: 1 } } });
+    const facts = varietyPreviewFacts({
+      fix_lists: { base_old_variety: [...many, { resource: "app", key: "k0", locale: "es" }] },
+      fix_list_totals: { base_old_variety: { pt: FIX_LIST_MAX + 2, es: 1 } }
+    });
     const named = facts.fixLists.base_old_variety;
     assert.equal(named.filter((x) => x.locale === "pt").length, FIX_LIST_MAX);
     assert.deepEqual(named.filter((x) => x.locale === "es").map((x) => x.key), ["k0"]);
@@ -1817,8 +1963,10 @@ describe("translate: handover walk fixes", () => {
   });
 
   it("a regional note's Translate with the engine not ready says why and narrows nothing", async () => {
-    const r = await rig({ engines: engines({ running: false }),
-      facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4 } }) });
+    const r = await rig({
+      engines: engines({ running: false }),
+      facts: () => withVarieties({ waiting_for_base: { base_not_translated: 4 } })
+    });
     const pt = r.state().varieties!.languages.find((l) => l.locale === "pt")!;
     await r.op("varietyFix", { fix: "translateLanguage", locale: pt.locale });
     assert.ok(r.state().varietyRefusal);
@@ -1841,8 +1989,10 @@ describe("translate blocked steps", () => {
   function withModels(models: { tag: string; name: string; size_gb: number; installed: boolean; fits: boolean }[], def: string | null,
     over: Partial<EnginesStatus["ollama"]> = {}): EnginesStatus {
     const base = engines(over);
-    return { ...base, default: { model: def, state: "current", replaced_by: null, evidence: [] },
-      models: models.map((m) => ({ ...base.models[0], ...m, in_use: m.tag === def })) } as unknown as EnginesStatus;
+    return {
+      ...base, default: { model: def, state: "current", replaced_by: null, evidence: [] },
+      models: models.map((m) => ({ ...base.models[0], ...m, in_use: m.tag === def }))
+    } as unknown as EnginesStatus;
   }
 
   it("a ready engine and an allowed project have no steps: the Translate button stands", async () => {
@@ -1854,7 +2004,7 @@ describe("translate blocked steps", () => {
     const r = await rig({ engines: engines({ running: false }, false) });
     const steps = r.state().steps;
     assert.deepEqual(steps.map((s) => [s.id, s.state, s.waitsFor ?? null]), [["ollama_installed", "done", null],
-      ["ollama_running", "blocked", null], ["model_downloaded", "waiting", 2], ["languages", "done", null], ["approval", "done", null]]);
+    ["ollama_running", "blocked", null], ["model_downloaded", "waiting", 2], ["languages", "done", null], ["approval", "done", null]]);
     // The first step's fix is the shared in-place start, the token the engine card's start carries.
     assert.equal(steps[1].fix!.act, "start");
     assert.equal(steps[1].fix!.token, r.state().engine.start!.token);
@@ -1900,9 +2050,11 @@ describe("translate blocked steps", () => {
 
   it("no model chosen: Use {model} makes the model that fits the default, with no go-ahead; Other Models opens Engine", async () => {
     const plans = languagePlans({ requests: [], by_locale: { de: { missing: 2, model: null } } });
-    const r = await rig({ facts: () => ({ ...facts([]), languages: plans, noModel: ["de"] }),
+    const r = await rig({
+      facts: () => ({ ...facts([]), languages: plans, noModel: ["de"] }),
       engines: withModels([{ tag: "qwen3:8b", name: "Qwen 3 8B", size_gb: 5.2, installed: true, fits: true },
-        { tag: "qwen3.5:9b", name: "Qwen 3.5 9B", size_gb: 6.6, installed: false, fits: true }], null) });
+      { tag: "qwen3.5:9b", name: "Qwen 3.5 9B", size_gb: 6.6, installed: false, fits: true }], null)
+    });
     const step = r.state().steps.find((s) => s.id === "model_chosen")!;
     // The largest model that fits is offered (the tool named no default).
     assert.deepEqual([step.state, step.model, step.fix!.act, step.fix!.model, step.more!.act], ["blocked", "Qwen 3.5 9B", "use", "Qwen 3.5 9B", "others"]);
@@ -1914,10 +2066,12 @@ describe("translate blocked steps", () => {
   });
 
   it("a model too big for the card offers the largest smaller one that fits", async () => {
-    const r = await rig({ engines: withModels([{ tag: "big:14b", name: "Big 14B", size_gb: 9, installed: true, fits: false },
+    const r = await rig({
+      engines: withModels([{ tag: "big:14b", name: "Big 14B", size_gb: 9, installed: true, fits: false },
       { tag: "mid:9b", name: "Mid 9B", size_gb: 6.6, installed: true, fits: true },
       { tag: "small:4b", name: "Small 4B", size_gb: 3, installed: true, fits: true }], "big:14b"),
-      facts: () => ({ ...facts([["de", "missing", 2]]), languages: languagePlans({ requests: [], by_locale: { de: { missing: 2, model: "big:14b" } } }) }) });
+      facts: () => ({ ...facts([["de", "missing", 2]]), languages: languagePlans({ requests: [], by_locale: { de: { missing: 2, model: "big:14b" } } }) })
+    });
     const step = r.state().steps.find((s) => s.id === "model_fits")!;
     assert.deepEqual([step.state, step.model, step.fix!.act, step.fix!.model], ["blocked", "Big 14B", "smaller", "Mid 9B"]);
     await r.message({ type: "confirm", tab: "translate", confirmId: step.fix!.token });
@@ -2043,8 +2197,10 @@ describe("translate on one click", () => {
     r.spawn.last.child.close(0);
     await flush(60);
     assert.equal(r.state().panel.undo!.label, "Undo This Run");
-    const other = r.runs.start({ tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
-      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always" });
+    const other = r.runs.start({
+      tab: "problems", label: "Translating again", script: "translate", args: ["run", "proj", "--locale", "fr"],
+      ownerGo: true, click: true, writesProject: true, writesLocales: "args", log: "always"
+    });
     const child = r.spawn.last.child;
     const calls = r.spawn.calls.length;
     await r.message({ type: "confirm", tab: "translate", confirmId: r.state().translateStart!.token });
@@ -2115,10 +2271,12 @@ describe("translate on one click", () => {
 // run on their click, with the click's go-ahead, and the run works out its own texts.
 describe("translate without a count", () => {
   /** The project check with texts not translated yet in German and Japanese, as the language table reads it. */
-  const WAITING = { ...PROJECT, project: { registered: true, name: "proj", folder: FOLDER }, languages: [
-    { locale: "de", name: "German", total: 10, clean: 5, warnings: 0, broken: 2, missing: 3, english_fallback: 0, clean_pct: "50.0", reasons: [] },
-    { locale: "ja", name: "Japanese", total: 10, clean: 8, warnings: 0, broken: 0, missing: 2, english_fallback: 0, clean_pct: "80.0", reasons: [] },
-    { locale: "fr", name: "French", total: 10, clean: 10, warnings: 0, broken: 0, missing: 0, english_fallback: 0, clean_pct: "100.0", reasons: [] }] } as unknown as ProjectCheck;
+  const WAITING = {
+    ...PROJECT, project: { registered: true, name: "proj", folder: FOLDER }, languages: [
+      { locale: "de", name: "German", total: 10, clean: 5, warnings: 0, broken: 2, missing: 3, english_fallback: 0, clean_pct: "50.0", reasons: [] },
+      { locale: "ja", name: "Japanese", total: 10, clean: 8, warnings: 0, broken: 0, missing: 2, english_fallback: 0, clean_pct: "80.0", reasons: [] },
+      { locale: "fr", name: "French", total: 10, clean: 10, warnings: 0, broken: 0, missing: 0, english_fallback: 0, clean_pct: "100.0", reasons: [] }]
+  } as unknown as ProjectCheck;
   /** The count as it failed on contacts: the check ran, the planning command was stopped at the output cap. */
   const failed = () => facts([], { languages: null, planError: "The command printed more than 50000000 characters and was stopped." });
 
@@ -2256,7 +2414,8 @@ describe("duplicate fixes stay on their rows", () => {
   const fixed = [{ file: "l10n/ar.json", locale: "ar", collapsed: [], removed: ["b"], backup_run: "duplicate-keys-1" }];
   /** The smallest tab context these helpers read: the project's facts, memory, words and one-click tokens. */
   function fakeCtx(open: JobRow[], ended: JobRow[], kept?: Map<string, unknown>, engines: unknown = null): TabContext {
-    return { t, memory: {},
+    return {
+      t, memory: {},
       check: (kind: string) => (kind === "flutter" ? { ok: true, data: { project: "demo" } } : kind === "engines" ? engines : null),
       oneClick: (key: string) => key, refresh: () => undefined, jobs: () => open, endedJobs: () => ended,
       ...(kept ? { kept: { get: (k: string) => kept.get(k), set: (k: string, v: unknown) => (v === undefined ? kept.delete(k) : kept.set(k, v)) } } : {}),
@@ -2330,8 +2489,10 @@ describe("duplicate fixes stay on their rows", () => {
   it("says one sentence per language and cause, by the language's name", () => {
     // Review findings 4 and 5.
     const names: Record<string, string> = { ar: "Arabic", de: "German" };
-    const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "de", code: "file_unreadable" },
-      { locale: "de", code: "file_unreadable" }] }, (l) => names[l]) || "";
+    const text = jobSkipped({ t }, {
+      skipped: [{ locale: "ar", code: "duplicate_keys" }, { locale: "de", code: "file_unreadable" },
+      { locale: "de", code: "file_unreadable" }]
+    }, (l) => names[l]) || "";
     assert.equal(text, "Skipped Arabic: its translation file cannot be read. Press Finish on [Status](tab:status). "
       + "Skipped German: its translation file cannot be read. Correct it from the German row of the language table.");
   });
@@ -2341,15 +2502,18 @@ describe("duplicate fixes stay on their rows", () => {
       const text = jobSkipped({ t }, { skipped: [{ locale: "ar", code }] }) || "";
       // A duplicate's fix is Finish; any other read error is corrected from the language's row.
       assert.match(text, code === "duplicate_keys" ? /Press Finish on \[Status\]/ : /the ar row of the language table/);
-      assert.doesNotMatch(text, /(below|above)/);
+      // Use regex word-boundary escapes (\b) rather than literal 0x08 backspace control bytes.
+      assert.doesNotMatch(text, /\b(below|above)\b/);
     }
   });
 });
 
 /** The holding check's document: `waiting` texts of German, or a file that cannot be read. */
 function holdingDoc(waiting: number, error: { code: string; message: string; file: string } | null = null): unknown {
-  return { schema: "holding.v1", project: "proj", file: "D:\\hub\\holding\\proj.sqlite3", counts: {},
-    waiting: Array.from({ length: waiting }, (_, i) => ({ resource: "l10n/app_de.arb", key: `k${i}`, locale: "de" })), held: [], error };
+  return {
+    schema: "holding.v1", project: "proj", file: "D:\\hub\\holding\\proj.sqlite3", counts: {},
+    waiting: Array.from({ length: waiting }, (_, i) => ({ resource: "l10n/app_de.arb", key: `k${i}`, locale: "de" })), held: [], error
+  };
 }
 
 describe("texts a stopped run left unsaved: the holding card", () => {
@@ -2370,8 +2534,10 @@ describe("texts a stopped run left unsaved: the holding card", () => {
     await r.message({ type: "confirm", tab: "translate", confirmId: card.write!.token });
     // The write is the tool's own `holding --write`, run for the project with the languages it will write.
     assert.deepEqual(r.spawn.last.args.slice(1), ["holding", "proj", "--write", "--json"]);
-    r.spawn.last.child.out(JSON.stringify({ schema: "holding.v1", project: "proj", outcomes: [{ outcome: "written" }, { outcome: "written" },
-      { outcome: "parked" }], backup_run: "holding-20261204T000000Z-abcd1234", summary: "x" }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "holding.v1", project: "proj", outcomes: [{ outcome: "written" }, { outcome: "written" },
+      { outcome: "parked" }], backup_run: "holding-20261204T000000Z-abcd1234", summary: "x"
+    }));
     r.spawn.last.child.close(0);
     await flush(60);
     const undo = r.state().holding!.undo!;
@@ -2396,8 +2562,10 @@ describe("texts a stopped run left unsaved: the holding card", () => {
   });
 
   it("an unreadable file is a problem with its fix: Set Aside and Start Fresh, which renames and writes no project file", async () => {
-    const error = { code: "holding_damaged", message: "The file that holds translated texts until they are saved cannot be read: disk I/O error",
-      file: "D:\\hub\\holding\\proj.sqlite3" };
+    const error = {
+      code: "holding_damaged", message: "The file that holds translated texts until they are saved cannot be read: disk I/O error",
+      file: "D:\\hub\\holding\\proj.sqlite3"
+    };
     const r = await rig({ holding: () => holdingDoc(0, error) });
     r.scheduler.request("holding", "test");
     await flush(30);
@@ -2444,8 +2612,10 @@ describe("registered languages carry an Undo button", () => {
     const rows = [{ files: [{ file: "a.py", added: ["bg", "el"] }], added: ["bg", "el"], backup_run: "locale-register-2" }];
     assert.deepEqual(registeredFromRows(rows), [{ locale: "bg", languages: "bg, el", run: "locale-register-2" }]);
     assert.deepEqual(registeredFromRows([{ added: [] }, null]), []);
-    const c = { t, memory: {}, check: (k: string) => (k === "flutter" ? { ok: true, data: { project: "demo" } } : null),
-      oneClick: (key: string) => key, refresh: () => undefined, endedJobs: () => [], jobs: () => [] } as unknown as TabContext;
+    const c = {
+      t, memory: {}, check: (k: string) => (k === "flutter" ? { ok: true, data: { project: "demo" } } : null),
+      oneClick: (key: string) => key, refresh: () => undefined, endedJobs: () => [], jobs: () => []
+    } as unknown as TabContext;
     const jobs = [{ project: "demo", state: "done", registered: rows }];
     placeJobFixes(c, jobs);
     assert.equal(offeredRun(c, "lang:bg"), "locale-register-2");
@@ -2455,7 +2625,10 @@ describe("registered languages carry an Undo button", () => {
   });
 
   it("says a refused language of a job and its way out", () => {
-    assert.match(jobSkipped({ t }, { skipped: [{ locale: "bg", code: "locale_not_registered" }] }) ?? "", /language lists cannot take it/);
+    // Match the current locale_not_registered wording (refused language reason + locale_lists fix).
+    const line = jobSkipped({ t }, { skipped: [{ locale: "bg", code: "locale_not_registered" }] }) ?? "";
+    assert.match(line, /Skipped bg:.*language lists could not be matched automatically or do not list it/);
+    assert.match(line, /locale_lists/);
   });
 
   it("shows the line only when the pass kept no Undo record", () => {
@@ -2467,8 +2640,12 @@ describe("registered languages carry an Undo button", () => {
 
 describe("regional English found on disk: Set Up This Folder", () => {
   /** Regional files in a folder no file set reads, invented names; the project has no regional language yet. */
-  const loose = () => facts([["de", "missing", 1]], { regional: { locales: [], writes: 0, create: [], changes: [], errors: 0,
-    found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false }] } });
+  const loose = () => facts([["de", "missing", 1]], {
+    regional: {
+      locales: [], writes: 0, create: [], changes: [], errors: 0,
+      found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "assets/words", covered: false }]
+    }
+  });
 
   it("shows one Set Up This Folder per folder, with a link to the folder", async () => {
     const r = await rig({ facts: loose });
@@ -2478,12 +2655,20 @@ describe("regional English found on disk: Set Up This Folder", () => {
   });
 
   it("words each folder's preview for the card: the lines and the pinned sets, or why there is none", async () => {
-    const r = await rig({ facts: () => facts([["de", "missing", 1]], { regional: { locales: [], writes: 0, create: [], changes: [], errors: 0,
-      found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "gone", covered: false },
-        { locale: "en-CA", folder: "slow", covered: false }],
-      previews: { "assets/words": { state: "ok", lines: ["+ locales: \"en-GB\""], pinned: [{ name: "app", locales: ["de", "pt-BR"] }] },
-        gone: { state: "refused", lines: [], pinned: [] }, slow: { state: "failed", lines: [], pinned: [], log: "D:/r/x.log" },
-        skip: { state: "skipped", lines: [], pinned: [] }, bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.unreadable" } } } }) });
+    const r = await rig({
+      facts: () => facts([["de", "missing", 1]], {
+        regional: {
+          locales: [], writes: 0, create: [], changes: [], errors: 0,
+          found: [{ locale: "en-GB", folder: "assets/words", covered: false }, { locale: "en-AU", folder: "gone", covered: false },
+          { locale: "en-CA", folder: "slow", covered: false }],
+          previews: {
+            "assets/words": { state: "ok", lines: ["+ locales: \"en-GB\""], pinned: [{ name: "app", locales: ["de", "pt-BR"] }] },
+            gone: { state: "refused", lines: [], pinned: [] }, slow: { state: "failed", lines: [], pinned: [], log: "D:/r/x.log" },
+            skip: { state: "skipped", lines: [], pinned: [] }, bad: { state: "refused", lines: [], pinned: [], reason: "projconf.refused.unreadable" }
+          }
+        }
+      })
+    });
     const p = r.state().regional!.folderPreviews!;
     assert.deepEqual(p["assets/words"].lines, ["+ locales: \"en-GB\""]);
     assert.match(p["assets/words"].pinned, /keep the languages they have now.*app \(de, pt-BR\)/);
@@ -2504,8 +2689,10 @@ describe("regional English found on disk: Set Up This Folder", () => {
     const done = r.op("regionalSetUpFolder", { folder: "assets/words" });
     await flush(30);
     assert.deepEqual(r.spawn.last.args.slice(1), ["projconf", FOLDER, "change", "--op", "add-folder-set", "--value", "assets/words", "--json"]);
-    r.spawn.last.child.out(JSON.stringify({ schema: "project-config-change.v1", applied: true, op: "add-folder-set", value: "assets/words",
-      refused: [], needs_save: true, backup_run: "projconf-change-1", view: {} }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "project-config-change.v1", applied: true, op: "add-folder-set", value: "assets/words",
+      refused: [], needs_save: true, backup_run: "projconf-change-1", view: {}
+    }));
     r.spawn.last.child.close(0);
     await flush(30);
     assert.deepEqual(r.spawn.last.args.slice(1), ["projconf", FOLDER, "save", "--apply", "--json"]);
@@ -2524,8 +2711,10 @@ describe("regional English found on disk: Set Up This Folder", () => {
     const r = await rig({ facts: loose });
     const done = r.op("regionalSetUpFolder", { folder: "assets/words" });
     await flush(30);
-    r.spawn.last.child.out(JSON.stringify({ schema: "project-config-change.v1", applied: false, op: "add-folder-set", value: "x",
-      refused: [{ reason_key: "projconf.refused.invalid_value", reason: "That value is not valid." }], view: {} }));
+    r.spawn.last.child.out(JSON.stringify({
+      schema: "project-config-change.v1", applied: false, op: "add-folder-set", value: "x",
+      refused: [{ reason_key: "projconf.refused.invalid_value", reason: "That value is not valid." }], view: {}
+    }));
     r.spawn.last.child.close(1);
     await done;
     await flush(30);
