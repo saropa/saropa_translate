@@ -80,7 +80,7 @@ describe("activity: the lists", () => {
       runs: [run({ id: "r1", phase: "running", pausable: true, languages: 2, done: 4, total: 10 })],
       jobs: [job({ job_id: "b", position: 1 }), job({ job_id: "a", position: 0 }), job({ job_id: "c", state: "paused", position: 2 })],
       ended: [job({ job_id: "old", state: "done", updated_at: "2026-12-01T10:00:00Z" }),
-        job({ job_id: "d", state: "failed", cause: "Ollama is not running", updated_at: "2026-12-13T11:00:00Z" })],
+      job({ job_id: "d", state: "failed", cause: "Ollama is not running", updated_at: "2026-12-13T11:00:00Z" })],
     });
     const v = r.view();
     assert.deepEqual(v.now.map((i) => i.id), ["run:r1"]);
@@ -120,15 +120,23 @@ describe("activity: the lists", () => {
   });
 
   it("keeps Run Next, not Run Now, on a later row that could not start yet", () => {
-    const v = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", kind: "strings", window: "idle", position: 1,
-      run_now_helps: false })] }).view();
+    const v = rig({
+      jobs: [job({ job_id: "a", position: 0 }), job({
+        job_id: "b", kind: "strings", window: "idle", position: 1,
+        run_now_helps: false
+      })]
+    }).view();
     assert.deepEqual(v.waiting[1].actions, ["runNext", "up", "remove"]);
     assert.equal(v.waiting[1].moveTo?.front, 0);
   });
 
   it("lists waiting jobs in run order: a click passing a blocked job stands above it, and no move pretends to swap them", async () => {
-    const r = rig({ jobs: [job({ job_id: "bg", kind: "strings", window: "idle", position: 0, run_order: 1, reason_text: "the PC is in use",
-      run_now_helps: true }), job({ job_id: "click", position: 1, run_order: 0, goes_ahead: true })] });
+    const r = rig({
+      jobs: [job({
+        job_id: "bg", kind: "strings", window: "idle", position: 0, run_order: 1, reason_text: "the PC is in use",
+        run_now_helps: true
+      }), job({ job_id: "click", position: 1, run_order: 0, goes_ahead: true })]
+    });
     const v = r.view();
     assert.deepEqual(v.waiting.map((i) => i.id), ["job:click", "job:bg"]);
     assert.deepEqual([v.waiting[0].why, v.waiting[0].behind], ["ahead", null]);
@@ -137,16 +145,20 @@ describe("activity: the lists", () => {
   });
 
   it("moves past a neighbor to its place in the line, over a passing click in between", async () => {
-    const r = rig({ jobs: [job({ job_id: "a", position: 0, run_order: 1 }), job({ job_id: "c", position: 1, run_order: 0, goes_ahead: true }),
-      job({ job_id: "b", position: 2, run_order: 2 })] });
+    const r = rig({
+      jobs: [job({ job_id: "a", position: 0, run_order: 1 }), job({ job_id: "c", position: 1, run_order: 0, goes_ahead: true }),
+      job({ job_id: "b", position: 2, run_order: 2 })]
+    });
     await r.op("job", { id: "job:a", control: "down" });
     await r.op("job", { id: "job:b", control: "up" });
     assert.deepEqual(r.actions, [["jobs.reorder", "a", { position: 2 }], ["jobs.reorder", "b", { position: 0 }]]);
   });
 
   it("offers no way to start a job behind a held line or without a go-ahead", () => {
-    const v = rig({ jobs: [job({ job_id: "h", state: "paused", reason: "helper_closed", position: 0 }),
-      job({ job_id: "a", position: 1 }), job({ job_id: "n", position: 2, consent: null })] }).view();
+    const v = rig({
+      jobs: [job({ job_id: "h", state: "paused", reason: "helper_closed", position: 0 }),
+      job({ job_id: "a", position: 1 }), job({ job_id: "n", position: 2, consent: null })]
+    }).view();
     assert.deepEqual(v.waiting.map((i) => i.why), ["held", "line_held", "consent"]);
     for (const row of v.waiting.slice(1)) {
       assert.ok(!row.actions.includes("runNext") && !row.actions.includes("runNow"), row.id);
@@ -162,8 +174,10 @@ describe("activity: the lists", () => {
 
   // A queued row names the project that runs now and how many jobs are ahead (the run bar's count, jobBehind.ts).
   it("tells a queued row which project runs now and how many jobs are ahead", () => {
-    const r = rig({ jobs: [job({ job_id: "run", state: "running", project: "alpha", position: 0 }),
-      job({ job_id: "a", position: 1 }), job({ job_id: "b", position: 2 })] });
+    const r = rig({
+      jobs: [job({ job_id: "run", state: "running", project: "alpha", position: 0 }),
+      job({ job_id: "a", position: 1 }), job({ job_id: "b", position: 2 })]
+    });
     const v = r.view();
     assert.deepEqual(v.waiting.map((i) => [i.id, i.behind]), [["job:a", { project: "alpha", ahead: 1 }], ["job:b", { project: "alpha", ahead: 2 }]]);
     assert.equal(v.now[0].behind, null);
@@ -176,8 +190,10 @@ describe("activity: the lists", () => {
 
   // Activity plan Step 5: a translation clicked on a screen is a helper job; its window run is not listed a second time.
   it("lists a run that went into the helper's line once, as its helper job", () => {
-    const r = rig({ runs: [run({ id: "r1", phase: "running", pausable: true, jobId: "a", waiting: true })],
-      jobs: [job({ job_id: "a", position: 0 })] });
+    const r = rig({
+      runs: [run({ id: "r1", phase: "running", pausable: true, jobId: "a", waiting: true })],
+      jobs: [job({ job_id: "a", position: 0 })]
+    });
     const v = r.view();
     assert.deepEqual([...v.now, ...v.waiting].map((i) => i.id), ["job:a"]);
   });
@@ -186,8 +202,10 @@ describe("activity: the lists", () => {
   it("leaves out a finished after-run ask that ran nothing, and keeps one that ran a step", () => {
     const none = { schema: "after-run-result.v1", runs: [], refused: [], skipped: [] };
     const ran = { ...none, runs: [{ name: "Publish", status: "done", result: "ok" }] };
-    const v = rig({ ended: [job({ job_id: "n", state: "done", kind: "after_run", result: { json: none }, updated_at: "2026-12-13T11:00:00Z" }),
-      job({ job_id: "r", state: "done", kind: "after_run", result: { json: ran }, updated_at: "2026-12-13T11:00:00Z" })] }).view();
+    const v = rig({
+      ended: [job({ job_id: "n", state: "done", kind: "after_run", result: { json: none }, updated_at: "2026-12-13T11:00:00Z" }),
+      job({ job_id: "r", state: "done", kind: "after_run", result: { json: ran }, updated_at: "2026-12-13T11:00:00Z" })]
+    }).view();
     assert.deepEqual(v.finished.map((i) => i.id), ["job:r"]);
   });
 
@@ -226,8 +244,12 @@ describe("activity: the lists", () => {
   it("has no pace while measuring, then words a minute and an expected end from the helper's pace", () => {
     const measuring = rig({ jobs: [job({ state: "running", progress: { done: 1, total: 9, item: null, pace: null } })] }).view();
     assert.equal(measuring.now[0].pace, null);
-    const paced = rig({ jobs: [job({ state: "running",
-      progress: { done: 5, total: 9, item: { key: "appTitle", text: "German" }, pace: { per_minute: 12.4, ends_at: "2026-12-13T12:30:00Z" } } })] }).view();
+    const paced = rig({
+      jobs: [job({
+        state: "running",
+        progress: { done: 5, total: 9, item: { key: "appTitle", text: "German" }, pace: { per_minute: 12.4, ends_at: "2026-12-13T12:30:00Z" } }
+      })]
+    }).view();
     assert.deepEqual(paced.now[0].pace, { perMinute: 12, unit: "texts", endsAt: "2026-12-13T12:30:00Z" });
     assert.equal(paced.now[0].item, "German: appTitle");
   });
@@ -261,15 +283,17 @@ describe("activity: force stop", () => {
 
 describe("activity: controls", () => {
   it("sends a helper row's controls with their extra fields; a row that left changes nothing and says so", async () => {
-    const r = rig({ jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", position: 1 }),
-      job({ job_id: "c", state: "running", position: 0 })] });
+    const r = rig({
+      jobs: [job({ job_id: "a", position: 0 }), job({ job_id: "b", position: 1 }),
+      job({ job_id: "c", state: "running", position: 0 })]
+    });
     await r.op("job", { id: "job:b", control: "up" });
     await r.op("job", { id: "job:a", control: "down" });
     await r.op("job", { id: "job:b", control: "runNext" });
     await r.op("job", { id: "job:c", control: "pauseAfter" });
     await r.op("job", { id: "job:c", control: "cancel" });
     assert.deepEqual(r.actions, [["jobs.reorder", "b", { position: 0 }], ["jobs.reorder", "a", { position: 1 }], ["jobs.run_now", "b", undefined],
-      ["jobs.pause", "c", { after_language: true }], ["jobs.cancel", "c", undefined]]);
+    ["jobs.pause", "c", { after_language: true }], ["jobs.cancel", "c", undefined]]);
     // A control the row does not offer, an unknown row and a path are refused.
     for (const args of [{ id: "job:a", control: "pauseAfter" }, { id: "job:zz", control: "cancel" }, { id: "../x", control: "cancel" }, null]) {
       await r.op("job", args);
@@ -307,8 +331,12 @@ describe("activity: the log beside the list", () => {
   it("shows the running row's log by default, a chosen row's log on select, and follows new lines with tail", async () => {
     const runFile = logFile("run line\n");
     const jobFile = logFile("job line\n");
-    const r = rig({ runs: [run({ id: "r1" })], runLog: runFile, ended: [job({ job_id: "d", state: "done", log: jobFile,
-      updated_at: "2026-12-13T11:00:00Z" })] });
+    const r = rig({
+      runs: [run({ id: "r1" })], runLog: runFile, ended: [job({
+        job_id: "d", state: "done", log: jobFile,
+        updated_at: "2026-12-13T11:00:00Z"
+      })]
+    });
     let v = r.view();
     assert.equal(v.log!.id, "run:r1");
     assert.equal(v.log!.text, "run line\n");
@@ -347,17 +375,21 @@ function screen(state: ActivityView) {
   root.setAttribute("id", "screen");
   doc.body.appendChild(root);
   const posted: Record<string, unknown>[] = [];
-  win.acquireVsCodeApi = () => ({ postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
-    getState: () => undefined, setState: () => undefined });
+  win.acquireVsCodeApi = () => ({
+    postMessage: (m: unknown) => { posted.push(JSON.parse(JSON.stringify(m))); },
+    getState: () => undefined, setState: () => undefined
+  });
   const html = fs.readFileSync(path.join(DASHBOARD, "screens.html"), "utf8");
   runScripts(win, Array.from(html.matchAll(/<script src="([^"]+)"><\/script>/g)).map((m) => path.join(DASHBOARD, m[1])));
   win.advance(0);
   const strings = Object.assign({}, ...["kit", "activity"].map((a) =>
     JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", `${a}.en.json`), "utf8"))));
   const send = (m: Record<string, unknown>) => win.emit("message", JSON.parse(JSON.stringify(m)));
-  send({ type: "init", section: "run", active: "activity", dev: false, features: {}, strings,
+  send({
+    type: "init", section: "run", active: "activity", dev: false, features: {}, strings,
     tabs: [{ id: "translate", label: "Translate", count: null }, { id: "activity", label: "Activity", count: null }],
-    frame: { project: { name: "my_app", folder: path.resolve("my_app") }, checkedAt: null, rechecking: null, run: null, tabs: [] } });
+    frame: { project: { name: "my_app", folder: path.resolve("my_app") }, checkedAt: null, rechecking: null, run: null, tabs: [] }
+  });
   let version = 1;
   const update = (s: ActivityView) => {
     send({ type: "tab", tab: "activity", state: s, version: version++ });
@@ -370,9 +402,11 @@ function screen(state: ActivityView) {
     }
     return true;
   };
-  return { win, root, posted, update,
+  return {
+    win, root, posted, update,
     rows: () => root.findAll((n) => n.tagName === "li" && (n.getAttribute("class") || "").includes("activity-row")),
-    button: (label: string) => root.findAll((n) => n.tagName === "button" && visible(n)).find((b) => b.textContent === label) };
+    button: (label: string) => root.findAll((n) => n.tagName === "button" && visible(n)).find((b) => b.textContent === label)
+  };
 }
 
 /** A view model from the controller over the given runs and jobs. */
@@ -393,8 +427,10 @@ describe("activity: a log that is gone", () => {
 
   it("offers no Open Log on an ended run or job whose file is gone, and lists the logs that remain", () => {
     const folder = reports();
-    const v = rig({ runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing, logFolders: [folder],
-      ended: [job({ job_id: "g", state: "done", log: missing, updated_at: "2026-12-13T11:00:00Z" })] }).view();
+    const v = rig({
+      runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing, logFolders: [folder],
+      ended: [job({ job_id: "g", state: "done", log: missing, updated_at: "2026-12-13T11:00:00Z" })]
+    }).view();
     for (const row of v.finished) {
       assert.equal(row.logGone, true, row.id);
       assert.ok(!row.actions.includes("openLog"), row.id);
@@ -425,10 +461,12 @@ describe("activity: a log that is gone", () => {
     const s = screen(viewOf({ runs: [run({ id: "r9", phase: "failed", endedAt: "2026-12-13T11:00:00Z" })], runLog: missing, logFolders: [folder] }));
     assert.ok(s.root.textContent.includes("Log removed or moved"));
     assert.equal(s.button("Open Log"), undefined);
-    const pill = s.root.findAll((n) => (n.getAttribute("class") || "").includes("kit-pill"))[0];
+    // Fix (collapsible Waiting/Finished folds): Waiting and Finished headers now carry their own .kit-pill counts,
+    // so read the remaining-logs count pill from logsFold rather than the first .kit-pill in s.root.
+    const logsFold = s.root.findAll((n) => n.tagName === "details" && (n.getAttribute("data-fold") || "").startsWith("activity-logs-left"))[0];
+    const pill = logsFold.findAll((n) => (n.getAttribute("class") || "").includes("kit-pill"))[0];
     assert.equal(pill.getAttribute("aria-label"), "1 log");
     // Opening a listed log goes by its token, never a path, with no switch of screen.
-    const logsFold = s.root.findAll((n) => n.tagName === "details" && (n.getAttribute("data-fold") || "").startsWith("activity-logs-left"))[0];
     const entry = logsFold.findAll((n) => n.tagName === "button")[0];
     entry.click();
     assert.match(String(s.posted.at(-1)!.ref), /^ref:/);
@@ -528,9 +566,11 @@ describe("activity: logs and settings files", () => {
     const r = rig({ logFolders: [path.join(data, "reports")] });
     const shown: string[] = [];
     const copied: string[] = [];
-    Object.assign(r.ctx, { logPlaces: () => ({ data, legacy: [] }),
+    Object.assign(r.ctx, {
+      logPlaces: () => ({ data, legacy: [] }),
       revealFolder: async (folder: string) => { shown.push(folder); return true; },
-      copyText: async (text: string) => { copied.push(text); return true; } });
+      copyText: async (text: string) => { copied.push(text); return true; }
+    });
     return { ...r, data, shown, copied };
   }
 
@@ -573,8 +613,12 @@ describe("activity: logs and settings files", () => {
     // This test's own process id, so the log reads as still being written.
     fs.writeFileSync(path.join(day, "20261213_090000_helper.log"),
       `# saropa-translate log\nwhat: Background helper\npid: ${process.pid}\nstarted: 2026-12-13T09:00:00Z\n--- output ---\n`, "utf8");
-    Object.assign(p.ctx, { processes: async () => [{ pid: process.pid, ppid: 0, name: "python.exe", start: "2026-12-13T08:59:59Z",
-      cmd: "python translate.py daemon serve" }] });
+    Object.assign(p.ctx, {
+      processes: async () => [{
+        pid: process.pid, ppid: 0, name: "python.exe", start: "2026-12-13T08:59:59Z",
+        cmd: "python translate.py daemon serve"
+      }]
+    });
     await p.op("processes", null);
     assert.equal(p.view().others!.rows[0].logRef, "ref:20261213_090000_helper.log");
   });

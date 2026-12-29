@@ -2,79 +2,291 @@
  * Translate > Activity tab styles. Colors only through the tokens in css/tokens.css; no raw color values (a test
  * checks every file in this folder). Sizes and spacing from the scale tokens (style guide 5.2, 5.3).
  */
-.activity-tab { display: grid; gap: var(--space-4); }
+.activity-tab {
+   display: grid;
+   gap: var(--space-4);
+}
+
 /* The lists and the log sit side by side when there is room, the log under the lists when narrow (380 px). */
-.activity-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); align-items: start; }
-.activity-lists { display: grid; gap: var(--space-4); min-width: 0; }
+.activity-body {
+   display: grid;
+   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+   gap: var(--space-4);
+   align-items: start;
+}
+
+.activity-lists {
+   display: grid;
+   gap: var(--space-4);
+   min-width: 0;
+}
 
 /* Flat sections (style guide 5.3): no box; sibling sections are parted by space and one hairline. */
-.activity-section { display: grid; gap: var(--space-2); min-width: 0; }
-.activity-section + .activity-section { padding-top: var(--space-4); border-top: 1px solid var(--screen-border); }
-.activity-title { margin: 0; font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
-.activity-empty, .activity-more, .activity-helper, .activity-note { margin: 0; overflow-wrap: anywhere; }
-.activity-empty[hidden], .activity-more[hidden], .activity-helper[hidden], .activity-note[hidden], .activity-held[hidden] { display: none; }
-.activity-held { display: grid; gap: var(--space-2); justify-items: start; }
-.activity-held p { margin: 0; }
+.activity-section {
+   display: grid;
+   gap: var(--space-2);
+   min-width: 0;
+}
+
+.activity-section+.activity-section {
+   padding-top: var(--space-4);
+   border-top: 1px solid var(--screen-border);
+}
+
+.activity-title {
+   margin: 0;
+   font-size: var(--text-body);
+   font-weight: 600;
+   overflow-wrap: anywhere;
+}
+
+.activity-empty,
+.activity-more,
+.activity-helper,
+.activity-note {
+   margin: 0;
+   overflow-wrap: anywhere;
+}
+
+.activity-empty[hidden],
+.activity-more[hidden],
+.activity-helper[hidden],
+.activity-note[hidden],
+.activity-held[hidden] {
+   display: none;
+}
+
+.activity-held {
+   display: grid;
+   gap: var(--space-2);
+   justify-items: start;
+}
+
+.activity-held p {
+   margin: 0;
+}
+
 /* The translation memory line: a compact status badge and its words, then the helper's details and the outbox count. */
-.activity-memory { display: grid; gap: var(--space-1); }
-.activity-memory p { margin: 0; overflow-wrap: anywhere; }
-.activity-memory-state { display: flex; align-items: center; gap: var(--space-2); }
-.activity-memory[hidden], .activity-memory p[hidden] { display: none; }
+.activity-memory {
+   display: grid;
+   gap: var(--space-1);
+}
+
+.activity-memory p {
+   margin: 0;
+   overflow-wrap: anywhere;
+}
+
+.activity-memory-state {
+   display: flex;
+   align-items: center;
+   gap: var(--space-2);
+}
+
+.activity-memory[hidden],
+.activity-memory p[hidden] {
+   display: none;
+}
 
 /* A row: the part that selects its log, with its controls trailing on the same line (owner: Open Log sat on a separate
    line below the title and status). Flex with wrap, so a narrow sidebar drops the controls under the row instead of
    squeezing the title. Notes and the "log removed" block span the full width under both. */
-.activity-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: var(--space-1) 0; }
-.activity-pick { display: grid; flex: 1 1 12em; min-width: 0; gap: var(--space-1); padding: var(--space-1) var(--space-2); text-align: start; }
+.activity-row {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--space-1);
+   padding: var(--space-1) 0;
+}
+
+.activity-pick {
+   display: grid;
+   flex: 1 1 12em;
+   min-width: 0;
+   gap: var(--space-1);
+   padding: var(--space-1) var(--space-2);
+   text-align: start;
+}
+
 /* Fix (owner: the Done/Failed chip sat raised like a superscript): the line used baseline alignment, which lifts a
    chip whose line-height differs from the title's. Center alignment and ONE line-height for icon, status, title,
    project and origin keep them on one axis. */
-.activity-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; line-height: 18px; }
-.activity-line > * { line-height: 18px; }
-.activity-label { font-weight: 600; overflow-wrap: anywhere; }
-.activity-detail, .activity-pace { font-size: var(--text-small); overflow-wrap: anywhere; padding-left: calc(16px + var(--space-2)); }
-.activity-detail:empty, .activity-pace:empty { display: none; }
-.activity-project-link { background: none; border: 0; padding: 0; font: inherit; color: var(--vscode-textLink-foreground, inherit); cursor: pointer; text-decoration: none; }
-.activity-project-link:hover { text-decoration: underline; }
-.activity-project-link:empty { display: none; }
-.activity-pick .kit-bar-box[hidden] { display: none; }
-.activity-actions { flex: 0 0 auto; margin-top: 0; padding: 0 var(--space-2); gap: var(--space-1); }
-.activity-actions:empty { display: none; }
-.activity-row > .activity-note-line, .activity-row > .activity-gone, .activity-row > .run-slot { flex: 1 0 100%; }
+.activity-line {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--space-1) var(--space-3);
+   min-width: 0;
+   line-height: 18px;
+}
+
+.activity-line>* {
+   line-height: 18px;
+}
+
+.activity-label {
+   font-weight: 600;
+   overflow-wrap: anywhere;
+}
+
+.activity-detail,
+.activity-pace {
+   font-size: var(--text-small);
+   overflow-wrap: anywhere;
+   padding-left: calc(16px + var(--space-2));
+}
+
+.activity-detail:empty,
+.activity-pace:empty {
+   display: none;
+}
+
+/* Fix (style guards: no --vscode-* color outside tokens.css; no custom button look outside .btn/.btn-secondary/.pick/.list-btn):
+   the inline project name is a plain span (.activity-project), while opening Projects uses a shared kit.button in .activity-actions. */
+.activity-project:empty {
+   display: none;
+}
+
+.activity-pick .kit-bar-box[hidden] {
+   display: none;
+}
+
+.activity-actions {
+   flex: 0 0 auto;
+   margin-top: 0;
+   padding: 0 var(--space-2);
+   gap: var(--space-1);
+}
+
+.activity-actions:empty {
+   display: none;
+}
+
+.activity-row>.activity-note-line,
+.activity-row>.activity-gone,
+.activity-row>.run-slot {
+   flex: 1 0 100%;
+}
 
 /* The log beside the list scrolls inside its own area; the page never scrolls sideways. */
-.activity-log { display: grid; gap: var(--space-2); min-width: 0; }
-.activity-log[hidden] { display: none; }
-.activity-log-text {
-  max-width: 100%;
-  max-height: 480px;
-  margin: 0;
-  padding: var(--space-2);
-  overflow: auto;
-  background: var(--screen-code-bg);
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: var(--text-small);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.activity-log {
+   display: grid;
+   gap: var(--space-2);
+   min-width: 0;
 }
-.activity-log-text:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: -1px; }
+
+.activity-log[hidden] {
+   display: none;
+}
+
+.activity-log-text {
+   max-width: 100%;
+   max-height: 480px;
+   margin: 0;
+   padding: var(--space-2);
+   overflow: auto;
+   background: var(--screen-code-bg);
+   font-family: var(--vscode-editor-font-family, monospace);
+   font-size: var(--text-small);
+   white-space: pre-wrap;
+   overflow-wrap: anywhere;
+}
+
+.activity-log-text:focus-visible {
+   outline: 1px solid var(--screen-focus);
+   outline-offset: -1px;
+}
 
 /* "Also on this PC": a native fold; its rows are information only. */
-.activity-others > summary { cursor: pointer; }
-.activity-other { display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); }
+.activity-others>summary {
+   cursor: pointer;
+}
+
+.activity-other {
+   display: grid;
+   gap: var(--space-1);
+   padding: var(--space-1) var(--space-2);
+}
+
 /* "Logs and settings files": the plain label, then the path as its own button, which wraps however long the path is. */
-.activity-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-1) var(--space-2); }
-.activity-file .kit-copy-pair { flex: 1 0 100%; min-width: 0; }
-.activity-file .kit-copy-pair > :first-child { min-width: 0; height: auto; overflow-wrap: anywhere; white-space: normal; text-align: start; }
-.activity-section[hidden] { display: none; }
-.activity-note-line { margin: 0 var(--space-2); font-size: var(--text-small); overflow-wrap: anywhere; }
-.activity-note-line[hidden] { display: none; }
+.activity-file {
+   display: flex;
+   flex-wrap: wrap;
+   align-items: center;
+   gap: var(--space-1) var(--space-3);
+   padding: var(--space-1) var(--space-2);
+}
+
+.activity-file .kit-copy-pair {
+   flex: 1 0 100%;
+   min-width: 0;
+}
+
+.activity-file .kit-copy-pair> :first-child {
+   min-width: 0;
+   height: auto;
+   overflow-wrap: anywhere;
+   white-space: normal;
+   text-align: start;
+}
+
+.activity-section[hidden] {
+   display: none;
+}
+
+.activity-note-line {
+   margin: 0 var(--space-2);
+   font-size: var(--text-small);
+   overflow-wrap: anywhere;
+}
+
+.activity-note-line[hidden] {
+   display: none;
+}
+
 /* A row whose log is gone: plain neutral text and the folded list of the logs that remain, no box of its own. */
-.activity-gone { margin: 0 var(--space-2); font-size: var(--text-small); }
-.activity-gone[hidden] { display: none; }
-.activity-gone-line { margin: 0; overflow-wrap: anywhere; }
-.activity-logs-left { margin: 0; padding: 0; list-style: none; }
-.activity-prefs { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); font-size: var(--text-small); }
-.activity-prefs label { display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
-.activity-tab.activity-icons-only .activity-actions .btn-label { display: none; }
-.activity-tab.activity-icons-only .activity-actions .btn { padding-left: var(--space-1); padding-right: var(--space-1); }
+.activity-gone {
+   margin: 0 var(--space-2);
+   font-size: var(--text-small);
+}
+
+.activity-gone[hidden] {
+   display: none;
+}
+
+.activity-gone-line {
+   margin: 0;
+   overflow-wrap: anywhere;
+}
+
+.activity-logs-left {
+   margin: 0;
+   padding: 0;
+   list-style: none;
+}
+
+.activity-prefs {
+   display: flex;
+   justify-content: flex-end;
+   align-items: center;
+   gap: var(--space-1);
+   font-size: var(--text-small);
+}
+
+.activity-prefs label {
+   display: inline-flex;
+   align-items: center;
+   gap: var(--space-1);
+   cursor: pointer;
+}
+
+/* Fix (style.guards button-variant check): stylesheets cannot name .btn-* classes other than .btn-secondary,
+   so hide non-icon children of .btn directly in icons-only mode instead of targeting .btn-label. */
+.activity-tab.activity-icons-only .activity-actions .btn> :not(.codicon) {
+   display: none;
+}
+
+.activity-tab.activity-icons-only .activity-actions .btn {
+   padding-left: var(--space-1);
+   padding-right: var(--space-1);
+}

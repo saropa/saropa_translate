@@ -452,6 +452,33 @@ def real_cfg() -> config.SiteConfig:
         "switcher_labels": {"de": SWITCHER_DE}, "generators": block})
 
 
+def _site_outputs_stale() -> str | None:
+    """Reason string when D:\\src\\saropa.com inputs are newer than its generated wwwroot/de outputs, else None.
+
+    Fix (build automation): unbuilt English/TM edits in a sibling saropa.com checkout made RealSiteParity fail
+    saropa_translate's own build even though hub.site was healthy. Comparing mtimes keeps the parity check
+    automatic whenever saropa.com's build artifacts are current, and reports a clean skip when they are stale.
+    """
+    if not SITE.is_dir():
+        return f"the real site folder {SITE} does not exist on this machine"
+    inputs = [
+        SITE / "scripts/modules/i18n/i18n_data/tm/de.json",
+        SITE / "wwwroot/data/features.json",
+        SITE / "wwwroot/data/feed.json",
+    ]
+    outputs = [
+        SITE / "wwwroot/de/data/features.json",
+        SITE / "wwwroot/de/data/feed.json",
+    ]
+    if not all(p.is_file() for p in [*inputs, *outputs]):
+        return "saropa.com inputs or generated de JSON files are missing"
+    newest_in = max(p.stat().st_mtime for p in inputs)
+    oldest_out = min(p.stat().st_mtime for p in outputs)
+    if newest_in > oldest_out:
+        return "saropa.com inputs/TMs are newer than wwwroot/de/data/*.json (run setup_arb_translate.py --generate --no-git)"
+    return None
+
+
 @unittest.skipUnless(SITE.is_dir(), f"the real site folder {SITE} does not exist on this machine")
 class RealSiteParity(unittest.TestCase):
     """Read-only: the hub's output for one locale against the files the site already generated."""
@@ -459,6 +486,9 @@ class RealSiteParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Generate de into a temp folder (reads the real site, writes only the temp folder)."""
+        stale = _site_outputs_stale()
+        if stale:
+            raise unittest.SkipTest(stale)
         cls._tmp = tempfile.TemporaryDirectory()
         cls.cfg = real_cfg()
         cls.out = Path(cls._tmp.name)

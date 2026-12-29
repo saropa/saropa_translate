@@ -709,6 +709,27 @@ def strip_post_passes(text: str) -> str:
     return _STYLE_BLOCK.sub("<style/>", _NAV_BLOCK.sub("<nav/>", text))
 
 
+def _site_pages_stale(cfg: config.SiteConfig, pages: tuple[str, ...], locales: tuple[str, ...]) -> str | None:
+    """Reason string when D:/src/saropa.com source HTML or TM files are newer than its generated localized pages.
+
+    Fix (build automation): skip disk parity cleanly with a named reason when saropa.com has unbuilt HTML/TM
+    changes on disk, rather than failing saropa_translate's build on sibling-repo working-tree state.
+    """
+    for tag in locales:
+        tm_path = SITE / cfg.tm_dir / f"{tag}.json"
+        if not tm_path.is_file():
+            return f"missing TM {tm_path}"
+        tm_mtime = tm_path.stat().st_mtime
+        for stem in pages:
+            src = seo.source_file(SITE, cfg, stem)
+            out = seo.output_file(SITE, cfg, tag, stem)
+            if not src.is_file() or not out.is_file():
+                return f"missing page {src} or {out}"
+            if max(src.stat().st_mtime, tm_mtime) > out.stat().st_mtime:
+                return f"saropa.com {stem}/{tag} output is older than its English page or TM (run setup_arb_translate.py --generate --no-git)"
+    return None
+
+
 @unittest.skipUnless(SITE_I18N.is_file() and (SITE / "wwwroot" / "de" / "about.html").is_file(),
                      "the saropa.com checkout with generated pages is not at D:/src/saropa.com")
 class SiteParityTests(unittest.TestCase):
@@ -721,6 +742,9 @@ class SiteParityTests(unittest.TestCase):
         """Same English page, same TM, same published set: the markup must be identical after line-ending normalizing."""
         tables = _site_tables()
         cfg = _real_config(tables)
+        stale = _site_pages_stale(cfg, self.PAGES, self.LOCALES)
+        if stale:
+            self.skipTest(stale)
         pb = page_config.parse(cfg)
         diffs = []
         for stem in self.PAGES:

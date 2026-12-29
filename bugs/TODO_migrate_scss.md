@@ -1,0 +1,1 @@
+e.g. for D:\src\saropa_translate\dashboard\css\tabs\activity.css we should have activity.scss

@@ -85,18 +85,27 @@
 
   /** The label of one control. */
   function controlLabel(control) {
+    // Fix (shared button base-class guard): openProject moved from a nested inline button to a standard row control
+    // while reusing the existing activity.tab.open_project string key.
+    if (control === "openProject") { return t("activity.tab.open_project"); }
     return t("activity.tab.control." + control);
   }
 
   // The icon of each control (style guide 5.2: a quiet row button carries its icon, the at-rest cue that it is an action).
-  const CONTROL_ICONS = { pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
+  // Fix (shared button base-class guard): openProject joins the row action icons using a bundled codicon (folder-opened).
+  const CONTROL_ICONS = {
+    pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
     cancel: "close", remove: "close", resume: "debug-continue", runNow: "debug-start", runNext: "arrow-up", up: "chevron-up",
-    down: "chevron-down", openLog: "go-to-file", copyJson: "json", gpuLimitConfig: "gear" };
+    down: "chevron-down", openLog: "go-to-file", openProject: "folder-opened", copyJson: "json", gpuLimitConfig: "gear"
+  };
+
   // The controls whose effect the label alone does not say: a tooltip says it before the click (there is no Undo for
   // Remove: a removed job has ended and the helper has no action that brings it back).
-  const CONTROL_HINTS = { forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
+  const CONTROL_HINTS = {
+    forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
     remove: "activity.tab.control.remove.hint", copyJson: "activity.tab.control.copyJson.hint",
-    gpuLimitConfig: "activity.tab.control.gpuLimitConfig.hint" };
+    gpuLimitConfig: "activity.tab.control.gpuLimitConfig.hint"
+  };
 
   // User preference: show text labels on Activity row buttons, or icons only (icons only by default).
   const PREF_LABELS_KEY = "saropa.activity.showButtonLabels";
@@ -137,6 +146,11 @@
 
   /** What one control does when clicked: a window run's message, or the helper job op. */
   function act(item, control, ctx, btn) {
+    // Fix (shared button base-class guard): route the row's Open Projects button to the Projects tab without a nested <button>.
+    if (control === "openProject") {
+      ctx.send({ type: "switchTab", tab: "projects" });
+      return;
+    }
     if (control === "copyJson") {
       copyJobJson(item, btn);
       return;
@@ -145,6 +159,7 @@
       ctx.send({ type: "switchTab", tab: "settings" });
       return;
     }
+
     if (control === "openLog") {
       if (item.logRef) { ctx.openRef(item.logRef); } else { ctx.send({ type: "openLog", runId: item.ref }); }
       return;
@@ -167,12 +182,10 @@
   function makeRow(ctx) {
     const label = el("span", { class: "activity-label" });
     const mark = kit.status({ level: "neutral" });
-    const project = el("button", { type: "button", class: "activity-project-link activity-project",
-      title: t("activity.tab.open_project") || "Open Projects" });
-    kit.listen(project, "click", "activity makeRow: project click", function (event) {
-      if (event && typeof event.stopPropagation === "function") { event.stopPropagation(); }
-      ctx.send({ type: "switchTab", tab: "projects" });
-    });
+    // Fix (HTML validity & button base-class guard): pick is already a <button class="list-btn activity-pick">, so the
+    // inline project label must be a plain <span> rather than a nested <button> without a shared base class.
+    const project = el("span", { class: "kit-muted activity-project" });
+
     const by = el("span", { class: "kit-muted activity-by" });
     const progress = kit.bar();
     const detail = el("span", { class: "activity-detail" });
@@ -227,14 +240,18 @@
         return el("li", { class: "kit-row" }, [
           // Fix (links-vs-quiet-buttons rule 4): several adjacent open-file links read as one phrase, so each is a
           // quiet row button (the row rule draws it) with the go-to-file icon; opening a log shows no busy state.
-          kit.button({ copyPath: true, label: l.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); } }),
+          kit.button({
+            copyPath: true, label: l.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
+            title: t("activity.tab.logs_left.open", { name: l.label }), onClick: function () { ctx.openRef(l.ref); }
+          }),
           when ? el("span", { class: "kit-muted", text: when }) : null
         ]);
       }));
       // The shared fold and count pill (style guide 7.14); closed until the person opens it, remembered by row.
-      goneFold = kit.fold({ id: "activity-logs-left:" + next.id, title: t("activity.tab.logs_left.title"),
-        count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length), children: [list] });
+      goneFold = kit.fold({
+        id: "activity-logs-left:" + next.id, title: t("activity.tab.logs_left.title"),
+        count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length), children: [list]
+      });
       goneFold.update({ count: left.length, countLabel: kit.tp("activity.tab.logs_left.count", left.length) });
       gone.appendChild(goneFold.node);
     }
@@ -263,15 +280,27 @@
         drawGone(next);
         failedFix.hidden = !(next.state === "failed" && !next.logGone && next.actions.indexOf("openLog") < 0);
         const rowActions = next.actions.slice();
-        if (isGpuLimitWait(next)) {
-          if (rowActions.indexOf("runNow") < 0) {
-            rowActions.unshift("runNow");
+        // Fix ('Log removed or moved' plain-info rule): a row whose log is gone renders as plain neutral info with the
+        // remaining-logs fold and no extra row action buttons injected into .activity-actions.
+        if (!next.logGone) {
+          // Offer immediate Run Now and Settings shortcuts when the row is held by the daily GPU-hours cap.
+          if (isGpuLimitWait(next)) {
+            if (rowActions.indexOf("runNow") < 0) {
+              rowActions.unshift("runNow");
+            }
+            if (rowActions.indexOf("gpuLimitConfig") < 0) {
+              rowActions.unshift("gpuLimitConfig");
+            }
           }
-          if (rowActions.indexOf("gpuLimitConfig") < 0) {
-            rowActions.unshift("gpuLimitConfig");
+          // Fix (shared button base-class guard): expose project navigation as a standard kit.button in .activity-actions.
+          if (next.project && rowActions.indexOf("openProject") < 0) {
+            rowActions.push("openProject");
+          }
+          // Fix (empty-actions parity): append Copy JSON only on rows that carry actions so plain-info rows stay button-free.
+          if (rowActions.length > 0 && rowActions.indexOf("copyJson") < 0) {
+            rowActions.push("copyJson");
           }
         }
-        rowActions.push("copyJson");
         const key = rowActions.join(",");
         if (key !== controlsKey) {
           controlsKey = key;
@@ -283,13 +312,18 @@
             // Run Now is the row's one go button, so it alone is primary.
             const labelText = controlLabel(control);
             let btn = null;
-            btn = kit.button({ label: labelText, kind: control === "runNow" ? "primary" : "secondary",
-              icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog" && control !== "copyJson" && control !== "gpuLimitConfig",
+            btn = kit.button({
+              label: labelText, kind: control === "runNow" ? "primary" : "secondary",
+              icon: CONTROL_ICONS[control],
+              // Fix (7.9 busy state): tab-switching and local clipboard/file openers complete synchronously without a host reply,
+              // so openProject joins openLog, copyJson and gpuLimitConfig in skipping the busy spinner.
+              busyOnClick: control !== "openLog" && control !== "openProject" && control !== "copyJson" && control !== "gpuLimitConfig",
               // Open Log on a row gets its Copy Path twin (the run's log path); the row's other controls do not.
               copyPath: control === "openLog",
               ariaLabel: labelText,
               title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : labelText,
-              onClick: function () { act(item, control, ctx, btn); } });
+              onClick: function () { act(item, control, ctx, btn); }
+            });
             return btn;
           }));
         }
@@ -353,8 +387,10 @@
   const MEMORY_LEVELS = { ready: "ok", starting: "checking", refused: "problem", failed: "problem", writes_stopped: "attention" };
 
   // The memory states whose line is a warning: each needs a next step in the same card (style guide 7.11).
-  const MEMORY_FIX_KEYS = { refused: "activity.tab.memory.fix.refused", writes_stopped: "activity.tab.memory.fix.writes_stopped",
-    failed: "activity.tab.memory.fix.failed" };
+  const MEMORY_FIX_KEYS = {
+    refused: "activity.tab.memory.fix.refused", writes_stopped: "activity.tab.memory.fix.writes_stopped",
+    failed: "activity.tab.memory.fix.failed"
+  };
 
   /** The translation memory line: its node, and update(line) that changes its words in place (null hides it). */
   function memorySection(ctx) {
@@ -366,8 +402,10 @@
     // Fix (style guide 7.11): the red and amber memory lines named a state and nothing to do about it. The sentence says
     // what clears the state, and Open Background Helper is the button to the screen where the helper restarts the service.
     const fixWords = el("span", {});
-    const fixButton = kit.button({ label: t("projects.idle.open_settings"), icon: "arrow-right", busyOnClick: false,
-      onClick: function () { ctx.send({ type: "switchTab", tab: "helper" }); } });
+    const fixButton = kit.button({
+      label: t("projects.idle.open_settings"), icon: "arrow-right", busyOnClick: false,
+      onClick: function () { ctx.send({ type: "switchTab", tab: "helper" }); }
+    });
     const fix = el("p", { class: "kit-muted" }, [fixWords, fixButton]);
     fix.hidden = true;
     const node = el("div", { class: "activity-memory", role: "status" }, [state, reason, queued, fix]);
@@ -411,8 +449,10 @@
     if (parts.logRef !== log.ref) {
       parts.logRef = log.ref;
       parts.logTitle.textContent = log.label;
-      parts.logActions.replaceChildren(kit.button({ copyPath: true, label: t("activity.tab.open_log"), kind: "secondary", busyOnClick: false,
-        onClick: function () { ctx.openRef(log.ref); } }));
+      parts.logActions.replaceChildren(kit.button({
+        copyPath: true, label: t("activity.tab.open_log"), kind: "secondary", busyOnClick: false,
+        onClick: function () { ctx.openRef(log.ref); }
+      }));
     }
     parts.logCut.hidden = !log.cut;
     text.setAttribute("aria-label", t("activity.tab.log_label", { name: log.label }));
@@ -430,8 +470,10 @@
     const list = el("ul", { class: "kit-rows activity-rows" });
     const empty = el("p", { class: "kit-muted activity-empty", text: t("activity.tab.empty." + name) });
     if (name === "waiting" || name === "finished") {
-      const fold = kit.fold({ id: "activity-" + name, title: t("activity.tab.title." + name),
-        class: "activity-section", count: 0, countLabel: "0", children: [list, empty] });
+      const fold = kit.fold({
+        id: "activity-" + name, title: t("activity.tab.title." + name),
+        class: "activity-section", count: 0, countLabel: "0", children: [list, empty]
+      });
       return { node: fold.node, list: list, empty: empty, fold: fold };
     }
     const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title." + name) },
@@ -449,9 +491,11 @@
     const again = kit.button({ label: t("activity.tab.others_again"), kind: "secondary", onClick: function () { ctx.op("processes"); } });
     // The shared fold (style guide 7.17: every collapsible header shows a pill): the pill counts the processes read, "0" until
     // the first opening reads them. The old CSS class stays so the summary's pointer style and the section spacing still apply.
-    const fold = kit.fold({ id: "activity-others", title: t("activity.tab.title.others"), class: "activity-section activity-others",
+    const fold = kit.fold({
+      id: "activity-others", title: t("activity.tab.title.others"), class: "activity-section activity-others",
       count: 0, countLabel: kit.tp("activity.tab.others.count", 0),
-      children: [el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again] });
+      children: [el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again]
+    });
     const node = fold.node;
     let asked = false;
     kit.listen(node, "toggle", "activity othersSection: node toggle", function () {
@@ -484,9 +528,11 @@
             ]),
             r.detail ? el("span", { class: "kit-muted activity-detail", text: r.detail }) : null,
             // A process that writes a log offers it with the same button and Copy Path as a job row.
-            r.logRef ? el("div", { class: "kit-actions activity-actions" }, [kit.button({ label: controlLabel("openLog"),
+            r.logRef ? el("div", { class: "kit-actions activity-actions" }, [kit.button({
+              label: controlLabel("openLog"),
               kind: "secondary", icon: CONTROL_ICONS.openLog, busyOnClick: false, copyPath: true,
-              onClick: function () { ctx.openRef(r.logRef); } })]) : null
+              onClick: function () { ctx.openRef(r.logRef); }
+            })]) : null
           ]);
         }));
       }
@@ -501,18 +547,22 @@
   function filesSection(ctx) {
     const list = el("ul", { class: "kit-rows activity-rows" });
     const note = el("p", { class: "kit-muted activity-empty", role: "status" });
-    const fold = kit.fold({ id: "activity-files", title: t("activity.tab.title.files"),
-      class: "activity-section", count: 0, countLabel: "0", children: [list, note] });
+    const fold = kit.fold({
+      id: "activity-files", title: t("activity.tab.title.files"),
+      class: "activity-section", count: 0, countLabel: "0", children: [list, note]
+    });
     const node = fold.node;
     let shown = null;
     /** The opener of one row: an existing file opens by its token; anything else goes through the tab's ops. */
     function opener(row) {
       const file = !!row.ref;
-      return kit.button({ label: row.path, kind: "secondary", icon: file ? "go-to-file" : "folder-opened", busyOnClick: false,
+      return kit.button({
+        label: row.path, kind: "secondary", icon: file ? "go-to-file" : "folder-opened", busyOnClick: false,
         title: file ? t("activity.tab.files.open_file") : t("activity.tab.files.open_folder"),
         ariaLabel: t("activity.tab.files." + row.what),
         copyPath: file ? true : function () { ctx.op("fileCopy", { id: row.id }); },
-        onClick: function () { if (file) { ctx.openRef(row.ref); } else { ctx.op("fileReveal", { id: row.id }); } } });
+        onClick: function () { if (file) { ctx.openRef(row.ref); } else { ctx.op("fileReveal", { id: row.id }); } }
+      });
     }
     return {
       node: node,
@@ -577,10 +627,12 @@
       // the person to the Logs tab). They are drawn like any other finished row, so Open Log and selection work.
       parts.finishedRest = { list: el("ul", { class: "kit-rows activity-rows" }), empty: el("p", { hidden: true }) };
       rows.finishedRest = new Map();
-      parts.moreFold = kit.fold({ id: "activity-finished-more", title: t("activity.tab.finished_more.title"),
+      parts.moreFold = kit.fold({
+        id: "activity-finished-more", title: t("activity.tab.finished_more.title"),
         // 0 until update() counts the rows (the fold is hidden while 0), so the header never exists without its pill.
         count: 0, countLabel: kit.tp("activity.tab.finished_more.count", 0),
-        children: [parts.finishedRest.list] });
+        children: [parts.finishedRest.list]
+      });
       parts.moreFold.node.hidden = true;
       parts.finished.node.appendChild(parts.moreFold.node);
       parts.logTitle = el("h3", { class: "activity-title" });
@@ -597,7 +649,7 @@
       // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
       // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [prefsBar, kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
+        [prefsBar, kit.runSlot("jobs"), parts.held, parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
