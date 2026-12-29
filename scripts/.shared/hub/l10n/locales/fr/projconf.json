@@ -19,7 +19,8 @@
       "op": "ce qu'il faut changer",
       "preview": "montrer ce qui changerait ; écrire rien",
       "value": "la langue, le mot, le texte ou le fichier ; TAG=NOM pour set-language-name, TAG=formel|informel pour set-register, activer, désactiver ou add-keep:PATTERN pour english-variants, un objet JSON pour add-parity-exception, add-identical-allowed et add-glossary ops",
-      "backup_root": "dossier pour la sauvegarde d'une sauvegarde ou d'un changement annulable (par défaut dans LOCALAPPDATA, où Restore recherche)"
+      "backup_root": "dossier pour la sauvegarde d'une sauvegarde ou d'un changement annulable (par défaut dans LOCALAPPDATA, où Restore recherche)",
+      "dry_run": "afficher ce que le changement ajouterait sans écrire quoi que ce soit (pas de sauvegarde, pas de copie, pas d'enregistrement)"
     },
     "refused": {
       "changed": "Les fichiers du paquet ont changé depuis l'aperçu. Reprévisualisez avant d'écrire.",
@@ -28,7 +29,8 @@
       "not_approved": "L'écriture dans ce projet n'est pas encore approuvée.",
       "protected": "Ce dossier est protégé contre les modifications.",
       "unreadable": "Le fichier de paramètres du projet ne peut pas être lu.",
-      "no_backup": "Rien n'a été modifié : aucune sauvegarde des paramètres n'a pu être conservée, de sorte que le changement ne pouvait pas être annulé. Vérifiez que le dossier de sauvegarde est accessible en écriture, puis réessayez."
+      "no_backup": "Rien n'a été modifié : aucune sauvegarde des paramètres n'a pu être conservée, de sorte que le changement ne pouvait pas être annulé. Vérifiez que le dossier de sauvegarde est accessible en écriture, puis réessayez.",
+      "lists_unclear": "Les nouveaux langages ne peuvent pas être ajoutés automatiquement aux listes de langues ({file} : {why}). Ouvrez ce fichier et ajoutez vous-même chaque nouveau langage à sa liste."
     },
     "save": {
       "help": "écrire les paramètres dans le projet, après une prévisualisation",

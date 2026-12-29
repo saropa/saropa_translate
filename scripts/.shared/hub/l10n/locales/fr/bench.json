@@ -5,7 +5,76 @@
       "load": "Préparation du premier modèle",
       "read": "Lecture des résultats",
       "write": "Écriture des fichiers",
-      "speed": "Calibrer les paramètres"
+      "speed": "Calibrer les paramètres",
+      "wait_loaded": "En attente de la carte graphique : un autre programme a {models} chargés dans Ollama. Il démarre une fois ce modèle déchargé.",
+      "wait_lock": "En attente de la carte graphique : un autre outil Saropa l'utilise. Il démarre une fois cet outil terminé.",
+      "wait_lock_held": "En attente de la carte graphique : bloqué par {holder}. Il démarre une fois cet outil terminé ou libéré.",
+      "wait_other": "En attente de la carte graphique : {reason}",
+      "wait_vram": "En attente de la carte graphique : {free} GB libre, nécessite {need} GB. Fermez les programmes qui utilisent la carte graphique pour démarrer plus rapidement.",
+      "wait_vram_held": "En attente de la carte graphique : {free} GB libre, nécessite {need} GB (occupé par {apps}). Fermez-les pour commencer plus tôt."
+    },
+    "blind": {
+      "blank": "Rien à juger : toutes les réponses {blank} dans cette comparaison sont revenues vides. Exécutez à nouveau la comparaison sur [Ce PC > Modèles](tab:benchmark), puis recréez les feuilles d'évaluation.",
+      "none": "Rien à juger pour l'instant : cette comparaison n'a pas de réponses définitives. Exécutez la comparaison jusqu'au bout sur [Ce PC > Modèles](tab:benchmark), puis recréez les fiches d'évaluation.",
+      "set_mismatch": "Les feuilles d'évaluation ne contiendraient aucun texte en anglais : cette comparaison a été effectuée avec un ensemble de tests différent de celui fourni. Sélectionnez l'ensemble de tests propre à la comparaison sur [Ce PC > Modèles](tab:benchmark) et recréez les feuilles."
+    },
+    "quant": {
+      "bad_syntax": "Valeur --quant invalide {value}. ID attendu = SIZE, par exemple Q4=UD-IQ1_S.",
+      "not_in_run": "--quant {cid} ne s'applique pas : {cid} n'est pas l'un des candidats de cet exécution.",
+      "not_split": "--quant {cid} ne s'applique pas : {cid} ne s'exécute pas sur le serveur llama.cpp, il n'a donc pas de tailles.",
+      "report_heading": "Tailles fixées pour ce lancement (les paramètres du moteur n'ont pas été modifiés)",
+      "run_line": "{cid} : {model}, taille {quant}, téléchargement {gb} GB",
+      "several_split": "--quant ne peut pas être utilisé lorsque plusieurs candidats s'exécutent sur le serveur llama.cpp ({ids}) : une seule taille s'appliquerait à tous. Exécutez-les un par un, chacun avec son propre --quant.",
+      "unknown": "{cid} ne possède aucune taille nommée {quant}. Tailles dans la liste du modèle : {known}."
+    },
+    "rating": {
+      "all_languages": "Toutes les langues",
+      "braces": "{where} : accolades imbriquées déséquilibrées dans {count} des {total} chaînes.",
+      "clean": "{where} : toutes les {total} chaînes ont réussi chaque vérification.",
+      "cut_off": "{where} : réponse tronquée avant la fin dans {count} sur {total} chaînes.",
+      "default_row": "{model} est la valeur par défaut actuelle, il s'agit donc de la référence pour la comparaison.",
+      "edge_spaces": "{where} : les espaces au début ou à la fin ont été modifiés dans {count} sur {total} chaînes.",
+      "empty": "{where} : réponse vide dans {count} sur {total} chaînes.",
+      "fixed": "{where} : espaces ou sauts de ligne corrigés automatiquement avant la vérification dans {count} sur {total} chaînes.",
+      "garbled": "{where} : caractères corrompus dans {count} sur {total} chaînes.",
+      "help_default": "Modèle avec lequel les autres sont comparés (par défaut : le paramètre par défaut actuel, A)",
+      "icu_broken": "{where} : structure plurielle ou de choix rompue dans {count} sur {total} chaînes.",
+      "instructions_repeated": "{where} : instructions répétées, commentaires ajoutés ou texte répété dans {count} sur {total} chaînes.",
+      "legacy_gate_note": "Les limites absolues du plan 5.7 ci-dessous sont fournies à titre indicatif uniquement. Le seuil correspond à la comparaison par paire avec la valeur par défaut dans la section suivante.",
+      "line_breaks": "{where} : nombre de sauts de ligne modifiés dans {count} sur {total} chaînes.",
+      "next_fail": "Conservez {default} comme valeur par défaut. {model} a perdu plus de chaînes qu'il n'en a gagnées.",
+      "next_not_tested": "Exécutez la comparaison sur davantage de chaînes, au moins {minimum} par langue, afin de comparer {model} avec {default}.",
+      "next_pass": "{model} peut remplacer {default}. Lisez d'abord un échantillon de son expression, car le score ne mesure pas la naturalité.",
+      "no_default": "Aucune comparaison : l'exécution n'affiche aucun résultat pour la valeur par défaut actuelle ({default}).",
+      "not_tested": "{where} : non testé. Au moins {minimum} chaînes sont nécessaires et {count} ont été vérifiées.",
+      "other": "{where} : une vérification sans nom plus explicite a échoué sur {count} des {total} chaînes.",
+      "placeholders": "{where} : espaces réservés, balises ou éléments protégés manquants, ajoutés ou modifiés dans {count} sur {total} chaînes.",
+      "plural_missing": "{where} : la forme plurielle \"{category}\" requise par la langue manque dans {count} des {total} chaînes.",
+      "protected_words": "{where} : mots de marque ou protégés modifiés dans {count} sur {total} chaînes.",
+      "report_cldr": "Formes plurielles requises en hébreu : {categories}. Vérifié par rapport aux données CLDR intégrées à Node.js sur ce PC ({checked}).",
+      "report_heading": "Évaluations sur 10 et comparaison avec la valeur par défaut",
+      "report_rule": "Note = 10 x (chaînes qui passent chaque vérification après les corrections automatiques) / (chaînes testées), avec une décimale. Chaque modèle est noté sur son propre meilleur système, celui que le rapport utilise pour l'ensemble complet. Lignes : {rows} chaînes ({per_language} par langue), les mêmes chaînes pour chaque modèle. Moins de {minimum} chaînes dans une langue : non testé.",
+      "scope": "Le score mesure que les espaces réservés, les formes plurielles et la structure sont conservés, et non le degré de naturalité de la formulation.",
+      "stray_marker": "{where} : marqueurs errants ou points d'interrogation laissés à la place du texte dans {count} sur {total} chaînes.",
+      "tag_order": "{where} : balises appariées échangées dans {count} sur {total} chaînes.",
+      "too_long": "{where} : texte bien plus long que l'anglais dans {count} sur {total} chaînes.",
+      "unreadable": "{where} : réponse sous une forme qui n'a pas pu être lue dans {count} sur {total} chaînes.",
+      "verdict_even": "{model} et {default} ont donné le même résultat pour chaque chaîne de caractères comparée.",
+      "verdict_fail": "{model} est pire que {default} : sur {differ} chaînes où les deux diffèrent, il a réussi {wins} que {default} a échouées et a échoué {losses} que {default} a réussies.",
+      "verdict_not_tested": "{model} n'est pas comparé : moins de {minimum} chaînes ont été traitées par les deux modèles ({count}).",
+      "verdict_pass": "{model} n'est pas pire que {default} : sur {differ} chaînes où les deux diffèrent, il a réussi {wins} que {default} a échouées et a échoué {losses} que {default} a réussies.",
+      "verdict_worse_in": "{model} est moins performant que {default} dans : {languages}.",
+      "wrong_letters": "{where} : lettres provenant du mauvais système d'écriture dans {count} sur {total} chaînes."
+    },
+    "run": {
+      "cannot_load_fix": "Fermez les applications qui utilisent la carte graphique, ou choisissez une taille plus petite dans [Ce PC > Modèles](tab:benchmark), ou décochez le modèle à cet endroit, puis exécutez à nouveau la comparaison.",
+      "cannot_run": "Rien n'a été envoyé : ces modèles ne peuvent pas s'exécuter sur ce PC pour le moment.",
+      "cannot_run_fix": "Téléchargez un modèle manquant ou choisissez une taille plus petite dans [Ce PC > Modèles](tab:benchmark), ou décochez le modèle à cet endroit, puis exécutez à nouveau la comparaison.",
+      "skipped": "La comparaison n'est pas complète : ces modèles ont été exclus."
+    },
+    "wait": {
+      "detail": "[attendu {waited} sur {limit} ; abandonne à {until} ; se termine lorsque {ends}]",
+      "ends_default": "l'autre outil se termine"
     }
   }
 }

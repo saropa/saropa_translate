@@ -90,5 +90,13 @@
   "walkthrough.review.title": "Прегледайте резултатите",
   "walkthrough.title": "Започнете с Saropa Translate",
   "walkthrough.translate.description": "Изберете езици, след което щракнете върху бутона „Преведи“.\n[Отворете „Превод“](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
-  "walkthrough.translate.title": "Превод на липсващи текстове"
+  "walkthrough.translate.title": "Превод на липсващи текстове",
+  "command.copyLogsPath": "Копирай пътя към папката с логове",
+  "command.copyToolLogsPath": "Копирай пътя към папката с логове",
+  "command.prepareRun": "Подгответе изпълнение на превод",
+  "command.runOptions": "Преведи опции",
+  "command.translateNow": "Преведи текстовете за чакане",
+  "view.audit": "Провери",
+  "view.run": "Преведи",
+  "view.setup": "Настройка"
 }

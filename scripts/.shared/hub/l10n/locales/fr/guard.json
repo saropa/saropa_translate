@@ -6,14 +6,20 @@
     },
     "help": "Ajouter, supprimer ou afficher la vérification qui s'exécute avant chaque engagement",
     "hook": {
-      "no_tool": "Saropa Translate : la mise en œuvre a été arrêtée. L'emplacement de l'outil n'est pas enregistré sur cet ordinateur ; ouvrez le projet avec l'extension Saropa Translate une fois.",
-      "tool_gone": "Saropa Translate : l'engagement a été arrêté. L'outil enregistré ou Python n'existe plus ; ouvrez le projet avec l'extension Saropa Translate une fois."
+      "no_tool": "Saropa Translate : la mise en œuvre a été arrêtée. L'emplacement de PC n'est pas enregistré sur cet ordinateur ; ouvrez le projet avec l'extension Saropa Translate une fois.",
+      "tool_gone": "Saropa Translate : l'engagement a été arrêté. L'outil enregistré ou Python n'existe plus ; ouvrez le projet avec l'extension Saropa Translate une fois.",
+      "approve": "Si la commande indique que l'écriture dans ce projet n'est pas approuvée, cliquez d'abord sur Autoriser les modifications sur le projet dans VS Code.",
+      "not_covered": "Saropa Translate : publication arrêtée. Ce projet n'est pas dans la vérification de transaction ; ajoutez à nouveau la vérification de transaction.",
+      "record": "Fichier d'enregistrement de l'outil :",
+      "repair": "Pour réparer, ouvrez ce projet dans VS Code avec l'extension Saropa Translate, ou exécutez ceci (dans PowerShell sous Windows) :"
     },
     "opt": {
       "action": "statut, installer ou supprimer",
       "folder": "dossier du projet",
       "json": "imprimer le résultat en JSON",
-      "preview": "montrer ce qui changerait ; écrire rien"
+      "preview": "montrer ce qui changerait ; écrire rien",
+      "step": "avec --target publish : l'étape à modifier (son fichier, ou package.json#<script>) ; par défaut, la première trouvée",
+      "target": "commettre (par défaut), fusionner ou publier : quelle étape exécute la vérification"
     },
     "refused": {
       "foreign_hook": "La vérification de la transaction existante ne peut pas être étendue en toute sécurité.",
@@ -21,15 +27,31 @@
       "no_tool_file": "L'emplacement de l'outil n'est pas encore enregistré.",
       "not_approved": "L'écriture dans ce projet n'est pas encore approuvée.",
       "not_git": "Ce dossier n'est pas sous contrôle de version.",
-      "protected": "Ce dossier est protégé contre les modifications."
+      "protected": "Ce dossier est protégé contre les modifications.",
+      "merge_uses_it": "La vérification de fusion exécute ce script de vérification. Supprimez d'abord la vérification de fusion.",
+      "no_commit_check": "Ajoutez d'abord la vérification des commits. La vérification de publication exécute le même script de vérification.",
+      "no_step": "Ce projet ne comporte aucune étape de publication, de mise en version ou de déploiement à laquelle ajouter la vérification.",
+      "publish_uses_it": "Une étape de publication exécute cette vérification. Supprimez d'abord la vérification de publication.",
+      "unsupported_step": "Cette étape de publication ne peut pas être modifiée en toute sécurité. Ajoutez manuellement la ligne indiquée."
     },
     "state": {
       "off": "Aucun exécution de vérification avant un engagement de ce projet ({file}).",
-      "on": "La vérification s'exécute avant chaque engagement ({file})."
+      "on": "La vérification s'exécute avant chaque engagement ({file}).",
+      "merge_off": "Aucune vérification n'est exécutée avant qu'une fusion ne soit commise dans ce dépôt ({file}).",
+      "merge_on": "La vérification s'exécute avant que la fusion ne soit commitée ({file}).",
+      "publish_off": "Aucune vérification n'est exécutée dans cette étape de publication ({file}).",
+      "publish_on": "La vérification s'exécute avant cette étape de publication ({file})."
     },
     "would": {
       "install": "Ajouterait à {file} :",
-      "remove": "Voulez-vous supprimer de {file} :"
+      "remove": "Voulez-vous supprimer de {file} :",
+      "by_hand": "Ajoutez manuellement cette ligne dans {file} :"
+    },
+    "refreshed": "La vérification des transactions obsolète a été réécrite.",
+    "stale": {
+      "dead_record": "La vérification des transactions ne parvient pas à trouver l'outil Saropa Translate sur ce PC, elle arrête donc chaque transaction.",
+      "fix": "Pour le réparer, exécutez : translate.py guard \"{folder}\" install",
+      "outdated": "La vérification des transactions dans ce projet est ancienne, elle peut donc bloquer les transactions sans raison."
     }
   }
 }

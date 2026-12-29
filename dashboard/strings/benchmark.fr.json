@@ -7,7 +7,17 @@
       "run": "Exécuter la comparaison",
       "send": "Envoyer les résultats aux moteurs",
       "sheets": "Créer des feuilles de jugement",
-      "use_default": "Utiliser {model} par défaut"
+      "use_default": "Utiliser {model} par défaut",
+      "check_again": "Vérifier à nouveau",
+      "compare": "Comparer les modèles",
+      "download": "Télécharger",
+      "install_llama": "Installer llama.cpp",
+      "rate": "Évaluer les modèles dans toutes les langues",
+      "ratings": "Ajouter des résultats aux modèles",
+      "try": "Comparer avec {current}",
+      "try_unnamed": "Comparer avec le modèle en cours d'utilisation",
+      "update_llama": "Mettre à jour llama.cpp",
+      "use": "Utiliser ce modèle"
     },
     "chart": {
       "aria": "Textes brisés et bon sens pour chaque modèle",
@@ -28,7 +38,8 @@
       "showPrompts": "Exemples de requêtes dans l'aperçu",
       "slots": "Demandes en même temps",
       "title": "Choix du développeur",
-      "waitGpu": "Minutes d'attente pour une carte graphique occupée"
+      "waitGpu": "Minutes d'attente pour une carte graphique occupée",
+      "standard": "Standard"
     },
     "failed": {
       "fix": "Appuyez sur Actualiser pour relire les détails."
@@ -37,14 +48,35 @@
       "install": "Installer dans les moteurs",
       "installed": "Installé",
       "not_installed": "Non installé",
-      "size": "{size} Go"
+      "size": "{size} Go",
+      "compare": "Comparer",
+      "failed_fix": "Appuyez sur le bouton de cette ligne pour réessayer.",
+      "in_use": "En cours d'utilisation",
+      "memory": "Fermez d'abord les autres applications : nécessite {need} GB de mémoire libre, {free} GB sont libres actuellement.",
+      "memory_plain": "Fermez d'abord les autres applications : il a besoin de plus de mémoire libre que celle disponible actuellement.",
+      "needs_program": "llama.cpp est nécessaire pour exécuter ce modèle.",
+      "no_disk": "Espace disque libre insuffisant. Libérez de l'espace, ou choisissez un autre dossier sur [Ce PC > Moteur](tab:engines).",
+      "no_fit": "Trop volumineux pour ce PC.",
+      "older": "{name} (plus ancien)",
+      "older_why": "Plus ancien signifie une version antérieure de cette famille de modèles, conservée à titre de référence afin que les modèles plus récents puissent être comparés à elle. C'est son nom exact sur ce PC.",
+      "program_first": "Nécessite d'abord llama.cpp.",
+      "quant_why": "Une autre version du même modèle. Une version plus légère offre une qualité inférieure, s'exécute plus rapidement et nécessite moins de mémoire.",
+      "size_unknown": "Taille inconnue",
+      "tag_why": "Le nom exact du modèle que ce PC télécharge et exécute.",
+      "too_big": "Trop volumineux pour la carte graphique de ce PC : nécessite {need} GB, la carte dispose de {card} GB. Choisissez un autre modèle.",
+      "too_big_plain": "Trop volumineux pour la carte graphique de ce PC. Choisissez un autre modèle."
     },
     "models": {
       "change": "Modifier les modèles",
       "chosen": "Modèles : {models}",
       "details": "Détails du modèle",
       "title": "Modèles",
-      "unlisted": "La liste des modèles n'a pas pu être lue. Les modèles habituels sont comparés."
+      "unlisted": "La liste des modèles n'a pas pu être lue. Les modèles habituels sont comparés.",
+      "checking": "Vérification des modèles téléchargés.",
+      "not_checked": "Il n'a pas été possible de vérifier quels modèles ont été téléchargés.",
+      "not_checked_fix": "Appuyez sur Vérifier à nouveau.",
+      "tick_above": "Cochez Comparer dans la ligne d'un modèle dans la liste ci-dessus, puis appuyez sur Comparer les modèles.",
+      "unknown_fix": "Il n'a pas été possible de vérifier si ceux-ci ont été téléchargés. Lancez Ollama sur [Ce PC > Engine](tab:engines), puis appuyez sur Vérifier à nouveau."
     },
     "next": {
       "fill": "Remplissez la feuille de jugement, puis rédigez le rapport.",
@@ -65,12 +97,21 @@
       "sent": "Les moteurs affichent désormais ces scores mesurés.",
       "sheets": "Les feuilles de jugement sont prêtes. Remplissez-les, puis rédigez le rapport.",
       "step_failed": "Il n'a pas terminé. {reason} Appuyez à nouveau sur le même bouton pour réessayer.",
-      "default": "{model} est désormais le modèle par défaut. Paramètres > Moteur peut le remettre en place."
+      "default": "{model} est désormais le modèle par défaut. Paramètres > Moteur peut le remettre en place.",
+      "already_used": "{model} est déjà le modèle en cours d'utilisation.",
+      "cannot_use": "Ce modèle ne peut pas être utilisé actuellement, donc rien n'a été modifié. Ouvrez le moteur pour voir pourquoi.",
+      "download_refused": "{model} n'a pas été téléchargé. {reason} Cliquez sur Télécharger dans cette ligne pour réessayer.",
+      "rate_changed": "Les choix ont changé. Appuyez à nouveau sur « Taux de modèles dans toutes les langues ».",
+      "rate_failed": "L'évaluation n'a pas été terminée. {reason} Appuyez sur Modèles d'évaluation dans toutes les langues pour réessayer.",
+      "ratings_present": "Ces résultats se trouvent déjà sur la [page des modèles](tab:benchmark).",
+      "tool_failed": "Les fichiers n'ont pas été écrits. {reason} Appuyez sur le même bouton pour réessayer."
     },
     "off": "Cette copie de Saropa Translate a les fonctionnalités de traduction désactivées, donc les comparaisons ne sont pas disponibles ici.",
     "open": {
       "report": "Ouvrir le rapport",
-      "sheet": "Ouvrir la feuille de jugement"
+      "sheet": "Ouvrir la feuille de jugement",
+      "engine": "Ouvrir le moteur",
+      "languages": "Langues ouvertes"
     },
     "reason": {
       "broken": "Textes cassés après une deuxième tentative : {value}",
@@ -102,7 +143,9 @@
       "title": "Derniers résultats",
       "unreadable": "Ces résultats ne pouvaient pas être lus.",
       "unreadable_fix": "Choisissez d'autres résultats ou lancez une nouvelle comparaison.",
-      "is_default": "{model} s'est le mieux comporté et est déjà le modèle par défaut."
+      "is_default": "{model} s'est le mieux comporté et est déjà le modèle par défaut.",
+      "in_sections": "Les traductions de chaque modèle se trouvent dans sa section ci-dessus.",
+      "none_project": "Aucune traduction à afficher pour l'instant. Appuyez sur [Comparer les modèles](here:bench-compare)."
     },
     "run": {
       "full": "{date}, complet",
@@ -120,7 +163,49 @@
     "size": {
       "full": "Complet : chaque texte de test et langue",
       "small": "Petit : Allemand, 40 textes pour chaque modèle",
-      "title": "Taille"
+      "title": "Taille",
+      "code": "{quant} ({level})",
+      "code_why": "Le nom exact de la taille, tel que le l'écrit la liste du modèle.",
+      "download": "Téléchargement de {size} GB",
+      "download_smaller": "Télécharger une taille plus petite ({size}, {gb} GB) : elle correspond à la mémoire gratuite",
+      "heading": "Tailles de ce modèle",
+      "level": {
+        "best": "Meilleur",
+        "high": "Élevé",
+        "low": "Réduire",
+        "lowest": "Le plus bas",
+        "medium": "Moyen"
+      },
+      "memory_pill": "{need} mémoire GB",
+      "no_smaller": "Aucune taille plus petite sur ce PC ne correspond à la mémoire libre. Fermez d'autres applications pour libérer de la mémoire, ou téléchargez une taille plus petite ci-dessous.",
+      "sample_only": "Les tailles sont comparées sur les textes d'exemple. Sélectionnez [les textes d'exemple](here:bench-setup) pour les cocher.",
+      "slow_tip": "S'exécute plus lentement maintenant : nécessite {need} GB de mémoire libre, {free} GB est libre.",
+      "slow_tip_plain": "S'exécute plus lentement maintenant : il a besoin de plus de mémoire libre que celle disponible.",
+      "slower": "S'exécute plus lentement maintenant : nécessite {need} GB de mémoire libre, {free} GB est libre. Fermer d'autres applications libère de la mémoire.",
+      "slower_plain": "S'exécute plus lentement maintenant : il a besoin de plus de mémoire libre que celle disponible. Fermer d'autres applications libère de la mémoire.",
+      "smaller": "Utiliser une taille plus petite ({size})",
+      "state": {
+        "chosen": "Sélectionné",
+        "chosen_missing": "Sélectionné, pas sur ce PC",
+        "not_pc": "Non téléchargé",
+        "on_pc": "Sur ce PC"
+      },
+      "too_big": "Trop grand pour ce PC.",
+      "too_big_count": {
+        "one": "1 taille",
+        "other": "{count} tailles"
+      },
+      "too_big_title": "Trop grand pour ce PC",
+      "use": "Utiliser cette taille",
+      "use_pc": "Utiliser la taille sur ce PC ({size})",
+      "why": "Une taille du modèle. Une taille plus petite offre une qualité inférieure, s'exécute plus rapidement et nécessite moins de mémoire.",
+      "word": {
+        "best": "meilleure taille",
+        "high": "taille de haute qualité",
+        "low": "taille plus petite",
+        "lowest": "plus petite taille",
+        "medium": "taille moyenne"
+      }
     },
     "table": {
       "broken": "Textes cassés",
@@ -128,10 +213,13 @@
       "model": "Modèle",
       "sample": "Textes",
       "title": "Comme un tableau",
-      "verdict": "Résultat"
+      "verdict": "Résultat",
+      "quality": "Contrôles de qualité"
     },
     "tools": {
-      "title": "Jugez le sens et partagez"
+      "title": "Jugez le sens et partagez",
+      "add_above": "Après avoir rédigé le rapport, cliquez sur Ajouter des résultats aux modèles dans la section Résultats.",
+      "intro": "Une feuille de jugement est un tableau dans lequel une personne évalue si chaque traduction conserve son sens. Le rapport compte ces évaluations."
     },
     "unavailable": {
       "no_python": "Python est requis. Installez Python 3.11 ou une version plus récente ; cet écran se met à jour automatiquement.",
@@ -154,7 +242,8 @@
     "verdict": {
       "fail": "Non validé",
       "incomplete": "Pas complet",
-      "pass": "Réussi"
+      "pass": "Réussi",
+      "no_next": "Essayez un autre modèle, ou ouvrez les détails ci-dessous pour voir ce qui n'a pas fonctionné."
     },
     "speed": {
       "action": {
@@ -162,7 +251,8 @@
         "speedPreview": "Prévisualisation Test de Vitesse",
         "speedReport": "Écrire le rapport",
         "speedRun": "Exécuter le test de vitesse",
-        "speedSheets": "Créer des feuilles de jugement"
+        "speedSheets": "Créer des feuilles de jugement",
+        "speedCheck": "Réessayer"
       },
       "batches": "Textes par demande",
       "best": {
@@ -191,7 +281,9 @@
         "no_count": "Le nombre de requêtes n'a pas pu être lu. Rien n'a été envoyé. Appuyez sur Prévisualiser le test de vitesse pour réessayer.",
         "no_results": "Il n'y a pas encore de test de vitesse. Appuyez sur Exécuter le test de vitesse en premier.",
         "pick": "Cochez au moins un nombre dans chaque ligne.",
-        "slots": "Rien n'a été envoyé. Pour {slots} requêtes en même temps, définissez la variable Windows OLLAMA_NUM_PARALLEL à {slots}, quittez Ollama depuis la barre des tâches, relancez-le, puis appuyez sur Exécuter le test de vitesse."
+        "slots": "Rien n'a été envoyé. Pour {slots} requêtes en même temps, définissez la variable Windows OLLAMA_NUM_PARALLEL à {slots}, quittez Ollama depuis la barre des tâches, relancez-le, puis appuyez sur Exécuter le test de vitesse.",
+        "failed": "Le chronométrage n'est pas terminé. {reason} Appuyez sur Paramètres de temps pour réessayer.",
+        "nothing_run": "Rien n'a été exécuté : les détails de chronométrage n'ont pas encore été lus. Ils sont en cours de nouvelle lecture ; appuyez ensuite sur le même bouton."
       },
       "of": "{part} sur {total}",
       "partial": "Ce test s'est arrêté prématurément, donc certains résultats font défaut.",
@@ -202,7 +294,14 @@
       "title": "Paramètres de vitesse",
       "unrated": "Non noté",
       "unreadable": "Ces résultats de vitesse ne pouvaient pas être lus.",
-      "unreadable_fix": "Appuyez sur Exécuter le test de vitesse pour obtenir de nouveaux résultats."
+      "unreadable_fix": "Appuyez sur Exécuter le test de vitesse pour obtenir de nouveaux résultats.",
+      "checking": "Lecture du dernier chronométrage.",
+      "choices": "Options de chronométrage",
+      "choices_note": "demandes en même temps, textes par demande, langue, textes à tester, durées de chaque exécution",
+      "details": "Détails des résultats et feuilles d'évaluation",
+      "details_note": "tableau de chaque paramètre, feuilles d'évaluation, rapport",
+      "not_read": "Le dernier chronométrage n'a pas pu être lu.",
+      "not_read_fix": "Cliquez sur Réessayer."
     },
     "trial": {
       "default_mark": "{model} (par défaut)",
@@ -236,7 +335,10 @@
         "held": "Retenu : il n'a pas passé les contrôles.",
         "none_ok": "Aucune de ces traductions n'a passé les contrôles, il n'y a donc rien à utiliser. Essayez un autre modèle.",
         "stopped": "La prévisualisation s'est arrêtée prématurément. Les textes ci-dessous sont ceux qui ont été répondus ; appuyez sur Essayer sur les Textes de ce projet pour prévisualiser à nouveau.",
-        "summary": "{ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet."
+        "summary": "{ok} prêt à l'emploi, {held} retenu. Rien n'a été écrit dans le projet.",
+        "failed": "Ce modèle n'a traduit aucun texte.",
+        "failed_fix": "Appuyez sur Comparer les modèles pour réessayer, ou décochez ce modèle.",
+        "undo_first": "Pour utiliser ceux-ci, appuyez d'abord sur Annuler sous {model}."
       },
       "project": {
         "action": "Essayez les textes de ce projet",
@@ -253,6 +355,169 @@
         "title": "Sur 20 textes d'échantillon"
       },
       "title": "Essayez un modèle"
+    },
+    "advanced": {
+      "full": "Traduit chaque texte d'exemple dans chaque langue et attribue à chaque modèle coché une note sur 10.",
+      "numbers": "Tous les nombres",
+      "size": "Test en taille réelle",
+      "size_sample_only": "Le test en taille réelle est destiné aux textes d'exemple. Sélectionnez-les en haut.",
+      "variant_needs": "{variant} : téléchargez d'abord {model} dans [la liste des modèles](here:part-models-list).",
+      "variants": "Autres paramètres"
+    },
+    "cand": {
+      "repaired": {
+        "one": "{count} réponse avait des espaces ou des sauts de ligne corrigés automatiquement avant le contrôle.",
+        "other": "{count} réponses avaient des espaces ou des sauts de ligne corrigés automatiquement avant le contrôle."
+      },
+      "repaired_none": "Aucune réponse requise, espaces et sauts de ligne corrigés.",
+      "repaired_unknown": "Corrections automatiques : inconnues. Ce lancement ne les a pas prises en compte.",
+      "window": "Fenêtre de mémoire : {count} jetons.",
+      "window_differs": "Fenêtre de mémoire : {count} jetons, et non les {asked} demandés par l'exécution.",
+      "window_unknown": "Fenêtre de mémoire : inconnue. Ce parcours ne l'a pas enregistrée."
+    },
+    "kind": {
+      "general": "Général",
+      "general_why": "Général : un modèle de chat qui peut également traduire, afin qu'il puisse suivre les instructions concernant le ton et le format.",
+      "translation": "Traduction uniquement",
+      "translation_why": "Traduction uniquement : conçu pour traduire et rien d'autre ; il ne suit pas les instructions générales."
+    },
+    "language": "Langue",
+    "paired": {
+      "by_language": "Comparaison par langue",
+      "language": "Langue",
+      "losses": "Échec là où {default} a réussi",
+      "rows": {
+        "one": "ligne {count}",
+        "other": "{count} lignes"
+      },
+      "same": "Même résultat",
+      "title": "Comparé à {default}",
+      "unpaired": "Les chaînes pour lesquelles un seul modèle a répondu ne sont pas prises en compte. Elles ne constituent pas d'égalités.",
+      "wins": "A réussi là où {default} a échoué"
+    },
+    "quality": {
+      "fail_next": "Comparez un autre modèle avant d'utiliser celui-ci.",
+      "fail_next_inuse": "Le modèle utilisé n'a pas non plus respecté ces limites, il n'y a donc aucune raison de changer. La [comparaison](here:bench-results) tranche.",
+      "fail_next_self": "C'est le modèle en cours d'utilisation. Continuez à l'utiliser sauf si un modèle dans [la comparaison](here:bench-results) obtient de meilleurs résultats.",
+      "incomplete_next": "Terminez les contrôles sous Advanced avant de vous y fier."
+    },
+    "quick": {
+      "intro": "Les deux modèles traduisent les mêmes textes d'exemple, et les textes qui passent tous les contrôles sont comptabilisés. Rien n'est enregistré dans aucun projet.",
+      "languages": "Langues",
+      "languages_count": {
+        "one": "langue {count}",
+        "other": "{count} langues"
+      },
+      "memory": "Fermez d'abord les autres applications : {model} a besoin de {need} GB de mémoire libre, {free} GB est libre actuellement.",
+      "memory_plain": "Fermez d'abord les autres applications : {model} a besoin de plus de mémoire libre que celle disponible actuellement.",
+      "model": "Autre modèle",
+      "no_language": "Cochez au moins une langue.",
+      "none": "Aucun autre modèle n'est téléchargé. Téléchargez-en un dans [la liste des modèles](here:part-models-list).",
+      "none_too_big": "Aucun autre modèle téléchargé ne convient à cette carte graphique.",
+      "none_unchecked": "Les autres modèles sur ce PC ne sont pas encore vérifiés.",
+      "result": "{model} a validé {new} sur {total} textes ; {current} a validé {old} sur {total}.",
+      "size": "Textes d'exemple"
+    },
+    "rating": {
+      "counts": "{passed} sur {tested} chaînes",
+      "details": "Évaluations par langue",
+      "findings": {
+        "one": "{count} détail",
+        "other": "{count} détails"
+      },
+      "info_none": "Aucune évaluation pour l'instant : ce modèle n'a pas été comparé sur l'ensemble complet des contrôles.",
+      "label": "Vérification de la sortie défaillante",
+      "line": "{value}/10 ({passed} sur {tested} textes)",
+      "line_clean": "{value}/10, aucune sortie incorrecte ({passed} sur {tested} textes)",
+      "measured": "Mesuré {date}.",
+      "value": "{value}/10"
+    },
+    "ratings": {
+      "add_intro": "Ajoute ces évaluations et scores mesurés à la [page Modèles](tab:benchmark). Une prévisualisation s'affiche en premier, et Annuler les restaure.",
+      "basis": "Chaque modèle a été évalué sur les mêmes {rows} chaînes. {default} est le modèle avec lequel les autres sont comparés.",
+      "basis_uneven": "Les modèles n'ont pas tous répondu aux mêmes chaînes, donc seules les chaînes auxquelles tous ont répondu sont comparées à {default}.",
+      "none": "Cette exécution ne comporte aucune évaluation. Pour les obtenir, cliquez sur Évaluer les modèles dans toutes les langues sous Advanced.",
+      "plural_checked": "{language} nécessite ces formes plurielles : {forms}. Une copie des données de pluriel Unicode (CLDR {version}) sur ce PC est conforme.",
+      "plural_rule": "{language} nécessite ces formes plurielles : {forms}.",
+      "plural_title": "Formes plurielles par langue"
+    },
+    "reference": {
+      "models": {
+        "one": "modèle {count}",
+        "other": "{count} modèles"
+      },
+      "note": "Ces limites fixes sont conservées à titre de référence. La [comparaison avec la valeur par défaut](here:bench-results) tranche.",
+      "title": "Limites corrigées précédemment"
+    },
+    "section": {
+      "in_use": "En cours d'utilisation",
+      "result": "Résultat de la comparaison"
+    },
+    "sizes_verdict": {
+      "best": "Meilleur score",
+      "better": "{subject} est meilleur que {other} sur {count} textes.",
+      "coded": "{name} {quant}",
+      "incomplete": {
+        "stopped": "La comparaison n'est pas terminée, donc il n'y a pas de verdict. Appuyez sur Comparer les modèles pour la relancer.",
+        "unscored": "Les scores n'ont pas pu être lus pour tous les modèles, il n'y a donc pas de verdict. Appuyez sur Comparer les modèles pour le relancer."
+      },
+      "next": {
+        "keep_other": "{name} a obtenu le meilleur score, donc la taille testée ne vaut pas la peine d'être adoptée. Utilisez-la, ou conservez le modèle actuel.",
+        "use_size": "{name} a obtenu la meilleure note. Utilisez-le pour traduire à cette taille."
+      },
+      "same": "{subject} est à peu près égal à {other} sur {count} textes.",
+      "sized": "{name} {size}",
+      "title": "Résultat pour les tailles comparées",
+      "worse": "{subject} est pire que {other} sur {count} textes."
+    },
+    "status": {
+      "bad": "Échec de la vérification",
+      "broken": "Certains résultats incorrects",
+      "clean": "Aucun résultat incorrect",
+      "download": "Nécessite un téléchargement",
+      "failed": "Échec du téléchargement",
+      "good": "Bien",
+      "memory": "Mémoire libre insuffisante",
+      "no_fit": "Ne correspond pas à ce PC",
+      "program": "Nécessite llama.cpp",
+      "unknown": "Non vérifié",
+      "warnings": "Vérifier les avertissements"
+    },
+    "testing": {
+      "has_results": "Comporte des résultats",
+      "not_run": "Non exécuté",
+      "running": "En cours d'exécution",
+      "title": "Tester la sortie défectueuse"
+    },
+    "texts": {
+      "project_named": "Textes de {name}",
+      "sample": "40 textes d'exemple",
+      "title": "Textes"
+    },
+    "tie": {
+      "line": "Aucune différence trouvée. Ce test ne détecte que des sorties incorrectes, il ne peut donc pas indiquer quel modèle traduit mieux.",
+      "numbers": "Chiffres",
+      "open": "Évaluer la signification à l'aide de fiches d'évaluation"
+    },
+    "using": {
+      "change": "Changer de modèle",
+      "checking": "Traduction avec : vérification en cours...",
+      "choose": "Choisir un modèle",
+      "download": "Télécharger {model}",
+      "get_first": "Rien ne peut être traduit tant qu'un modèle n'a pas été téléchargé.",
+      "missing": "{model} n'est pas téléchargé, donc rien ne peut être traduit.",
+      "no_default": "aucun modèle",
+      "none": "Traduction avec : aucun modèle choisi",
+      "pick_first": "Rien ne peut être traduit tant qu'un modèle n'a pas été choisi. Sélectionnez-en un dans Modifier le modèle.",
+      "project_all": "{project} utilise ce modèle pour ses langues, et non le modèle par défaut ({model}).",
+      "project_some": "{project} utilise d'autres modèles pour : {languages}.",
+      "show": "Afficher ce modèle",
+      "title": "Traduction avec : {model}"
+    },
+    "why": {
+      "blocked": "Aucun modèle téléchargé ne peut encore s'exécuter. Chaque modèle de la liste indique ce qu'il faut faire.",
+      "none_downloaded": "Télécharger un modèle pour comparer.",
+      "tick": "Cochez au moins un modèle à comparer."
     }
   }
 }

@@ -2,7 +2,8 @@
   "redo": {
     "attention": {
       "help": "Listez les traductions nécessitant une révision et pourquoi : un problème, un anglais modifié, un ancien moteur ou une refonte non encore décidée (lecture seule).",
-      "title": "{project} : {count} traductions nécessitent un examen."
+      "title": "{project} : {count} traductions nécessitent un examen.",
+      "row": "{resource} {string} [{locale}] ({reasons}): {value}"
     },
     "check": {
       "found": "Trouvé {count} anciens scripts de générateur qui reconstruisent les fichiers linguistiques à partir de leurs traductions sauvegardées. L'exécution d'un d'entre eux à nouveau remplace les valeurs du hub par ses valeurs sauvegardées :",
@@ -26,7 +27,8 @@
       "manual": "écrit par une personne",
       "qwen": "Qwen (ancien)",
       "rule": "règles d'orthographe",
-      "unknown": "non enregistré"
+      "unknown": "non enregistré",
+      "nllb": "NLLB"
     },
     "error": {
       "journal": "Le journal de réexécution ne peut pas être lu : {detail}",
@@ -41,7 +43,9 @@
       "caches": "Anciennes traductions sauvegardées lues depuis {count} dossiers (lecture seule).",
       "help": "Listez chaque traduction expédiée avec le moteur qui l'a créée (lecture seule).",
       "no_caches": "Aucune ancienne traduction sauvegardée trouvée.",
-      "title": "{project} : {total} traductions avec le moteur derrière chacune."
+      "title": "{project} : {total} traductions avec le moteur derrière chacune.",
+      "engine_row": "  {engine}: {count}",
+      "row": "{resource} {string} [{locale}]: {engine} {model} ({source}): {value}"
     },
     "help": "Trouvez les traductions effectuées par des moteurs plus anciens, remettez-les à jour sur place et comparez les anciennes aux nouvelles.",
     "keep": {
@@ -91,14 +95,16 @@
       "english_changed": "Anglais modifié",
       "problem": "présente un problème",
       "qwen": "ancien Qwen",
-      "redone": "refait, non décidé"
+      "redone": "refait, non décidé",
+      "nllb": "NLLB"
     },
     "restore": {
       "changed": "Non restauré : {number}. {string} [{locale}] modifié à nouveau depuis le rétablissement.",
       "done": "Restauré la valeur ancienne de {count} chaînes.",
       "help": "Remettez les anciennes valeurs des chaînes réexécutées (après une prévisualisation).",
       "preview_title": "{count} chaînes récupéreraient leur ancienne valeur :",
-      "refused": "Non restauré : {number}. {string} [{locale}] : {reason}"
+      "refused": "Non restauré : {number}. {string} [{locale}] : {reason}",
+      "preview_row": "{number}. {resource} {string} [{locale}]: {new} -> {old}"
     },
     "review": {
       "empty": "{project} : aucune chaîne à revoir.",
@@ -106,7 +112,8 @@
       "help": "Afficher les anciennes et nouvelles valeurs des chaînes réexécutées côte à côte.",
       "new": "Nouveau ({model}) : {value}",
       "old": "Ancien ({engine}) : {value}",
-      "title": "{project} : {count} chaînes de caractères révisées."
+      "title": "{project} : {count} chaînes de caractères révisées.",
+      "entry": "{number}. {resource} {string} [{locale}] ({decision})"
     },
     "run": {
       "help": "Traduisez à nouveau les chaînes sélectionnées ; chaque valeur ancienne reste en place jusqu'à ce que sa nouvelle valeur passe les contrôles.",

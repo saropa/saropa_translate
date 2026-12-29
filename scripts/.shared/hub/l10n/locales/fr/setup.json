@@ -14,7 +14,10 @@
       "not_confirmed": "Non appliqué.",
       "preview_header": "La correction pour {item_id} sera :",
       "settings_error": "Les paramètres du hub ne pouvaient pas être lus : {error}",
-      "summary": "{ok} OK, {fixable} peut être corrigé, {instructions} nécessitent une action, {unknown} non vérifié."
+      "summary": "{ok} OK, {fixable} peut être corrigé, {instructions} nécessitent une action, {unknown} non vérifié.",
+      "already_ok": "Rien à faire. {detail}",
+      "by_hand": "Cela ne peut pas être fait depuis ici. {steps}",
+      "ollama_no_answer": "Ollama n'a pas répondu, il n'a donc pas été redémarré. Quittez Ollama depuis son icône dans la zone de notification, ouvrez-le depuis le menu Démarrer, puis appuyez sur Vérifier à nouveau."
     },
     "env": {
       "models_differ": "OLLAMA_MODELS diffère entre les domaines : {values}.",
@@ -135,7 +138,8 @@
       "user_env": {
         "remove": "Exécuter dans une invite de commande normale : reg delete \"{regkey}\" /v {name} /f",
         "set": "Exécuter dans une invite de commande normale : setx {name} \"{value}\""
-      }
+      },
+      "from_profile": "{fix}"
     },
     "keys": {
       "absent": "Aucune clé API pour {engine} n'est stockée.",
@@ -148,7 +152,11 @@
       "installed": "Le modèle sélectionné {tag} est installé.",
       "missing": "Le modèle sélectionné {tag} n'est pas installé ({size}).",
       "none_selected": "Aucun modèle de traduction n'est sélectionné.",
-      "unknown": "La vérification de l'installation de {tag} n'a pas pu être effectuée."
+      "unknown": "La vérification de l'installation de {tag} n'a pas pu être effectuée.",
+      "automatic": "Utilisation de la sélection automatique : {tag}",
+      "automatic_card": "Utilisation du choix automatique : {tag}. Choisi car la carte graphique dispose de {card} GB et ce modèle nécessite {need} GB.",
+      "automatic_no_card": "Utilisation du choix automatique : {tag}. Carte graphique non détectée ; c'est la valeur par défaut pour les ordinateurs qui n'en possèdent pas.",
+      "automatic_small": "Utilisation du choix automatique : {tag}, le modèle le plus petit. La carte graphique dispose de {card} GB, soit moins que les {need} GB nécessaires à ce modèle."
     },
     "nvidia_smi": {
       "missing": "nvidia-smi n'est pas dans le PATH, donc la VRAM libre ne peut être lue avant un chargement.",
@@ -180,7 +188,8 @@
       "start_local": "Il continue de s'exécuter après cette commande et écoute uniquement sur 127.0.0.1, sauf si ses propres paramètres indiquent le contraire.",
       "user_env": "Définir la variable utilisateur {name} à {value} (maintenant : {old}).",
       "winget_agreements": "Ceci accepte les accords de source et de package winget pour cette installation unique.",
-      "winget_download": "winget télécharge l'installateur depuis sa source officielle et affiche la progression ici."
+      "winget_download": "winget télécharge l'installateur depuis sa source officielle et affiche la progression ici.",
+      "legacy_location": "Dans le fichier de paramètres ancien d'Ollama {file}, modifiez modelLocation de {old} en {value}."
     },
     "probe_failed": "La vérification de la section {section} a échoué : {error}",
     "python": {
@@ -224,6 +233,9 @@
         "unknown": "une valeur que cette version ne connaît pas ({number})"
       },
       "unset": "(non défini)"
+    },
+    "gap": {
+      "other": "{detail}"
     }
   }
 }

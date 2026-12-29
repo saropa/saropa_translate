@@ -8,7 +8,15 @@
       "fs": "FS",
       "random": "Rand4K p50 मिलीसेकंड",
       "root": "रूट",
-      "total": "कुल GiB"
+      "total": "कुल GiB",
+      "bus": "बस",
+      "fsync": "fsync p50 मिलीसेकंड",
+      "media": "मीडिया",
+      "note": "नोट",
+      "product": "उत्पाद",
+      "seq_read": "SeqR MB/सेकंड",
+      "seq_write": "SeqW MB/सेकंड",
+      "type": "प्रकार"
     },
     "dry_run": {
       "done": "ड्राई रन: कुछ भी लिखा नहीं है।",

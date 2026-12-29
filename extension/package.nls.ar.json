@@ -101,5 +101,7 @@
   "walkthrough.engines.description": "يتطلب الترجمة Ollama ونموذجًا على هذا PC. أما التحقق فلا يتطلب أيًا منهما.\n[فتح المحرك](command:saropaTranslate.openScreen?%5B%22engines%22%5D)",
   "walkthrough.languages.description": "المجلد المفتوح هو المشروع. تتم إضافة لغاته وإزالتها من الإعدادات > اللغات.\n[فتح اللغات](command:saropaTranslate.openScreen?%5B%22languages%22%5D)",
   "walkthrough.review.description": "وافق على الترجمة أو اطلب إعادة تنفيذها.\n[فتح المراجعة](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
-  "walkthrough.translate.description": "اختر اللغات، ثم انقر على زر الترجمة.\n[فتح الترجمة](command:saropaTranslate.openScreen?%5B%22translate%22%5D)"
+  "walkthrough.translate.description": "اختر اللغات، ثم انقر على زر الترجمة.\n[فتح الترجمة](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
+  "command.copyLogsPath": "انسخ مسار مجلد السجلات",
+  "command.copyToolLogsPath": "انسخ مسار مجلد السجلات"
 }

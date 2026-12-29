@@ -39,7 +39,8 @@
         "template_key_no_metadata": "في ملف القالب ARB المسمى، أضف إدخالًا @key لكل مفتاح.",
         "template_placeholder_unused": "في ملف ARB القالب واسم السطر المحدد، احذف كل اسم مدرج من متغيرات المفتاح، أو استخدمها مرة أخرى في النص الإنجليزي؛ ثم قم بتحديث الكود الذي يستدعي النص.",
         "template_plural_overlap": "في ملف القالب ARB والسطر المحدد، احذف الصيغة الصفريّة أو الأولى أو الثانية، واحفظ الصيغة =0 أو =1 أو =2.",
-        "untranslated_messages_unset": "في ملف l10n.yaml، أضف untranslated-messages-file حتى تُكتب الترجمات الناقصة إلى ملف."
+        "untranslated_messages_unset": "في ملف l10n.yaml، أضف untranslated-messages-file حتى تُكتب الترجمات الناقصة إلى ملف.",
+        "crlf_line_endings": "افتح كل ملف ARB المدرج واحفظه باستخدام نهايات أسطر LF؛ كما أن عملية كتابة الترجمة التالية إلى ملف تقوم أيضًا بإصلاحه."
       },
       "ci": {
         "l10n_check_unwired": "دعّل السكريبت المسمى من سير عمل CI، أو قوس Git، أو سكريبت النشر، أو سكريبت ملف package.json، حتى يعمل دون تشغيله يدويًا.",
@@ -224,7 +225,8 @@
         "template_key_no_metadata": "لا تحتوي النصوص الإنجليزية على إدخال تفاصيل @",
         "template_placeholder_unused": "تعلن بعض النصوص الإنجليزية عن قيم لم تعد تظهر",
         "template_plural_overlap": "بعض الأشكال الإنجليزية المتعددة تحل محل بعضها البعض",
-        "untranslated_messages_unset": "لا يتم كتابة الترجمات الناقصة إلى ملف"
+        "untranslated_messages_unset": "لا يتم كتابة الترجمات الناقصة إلى ملف",
+        "crlf_line_endings": "ملفات ARB تستخدم نهايات أسطر CRLF"
       },
       "ci": {
         "l10n_check_unwired": "لا يتم تشغيل فحص الترجمة تلقائيًا أبدًا",

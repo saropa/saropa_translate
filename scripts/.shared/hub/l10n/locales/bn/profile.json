@@ -46,7 +46,8 @@
       },
       "not_installed": {
         "detail": "Ollama ইনস্টল করা নেই, তাই কোনো স্থানীয় মডেল চালানো যাবে না।",
-        "fix_windows": "Windows-এর জন্য Ollama-কে ollama.com/download থেকে ইনস্টল করুন, তারপর এই পরীক্ষাটি আবার চালান।"
+        "fix_windows": "Windows-এর জন্য Ollama-কে ollama.com/download থেকে ইনস্টল করুন, তারপর এই পরীক্ষাটি আবার চালান।",
+        "fix_macos": "macOS-এর জন্য Ollama কে ollama.com/download থেকে ইনস্টল করুন ( Ollama.app কে Applications-এ ড্র্যাগ করুন), তারপর এই পরীক্ষাটি আবার চালান।"
       },
       "nvidia_smi": {
         "detail": "nvidia-smi PATH-এ নেই, তাই লোড করার আগে অব্যবহৃত VRAM পড়া যায় না।",

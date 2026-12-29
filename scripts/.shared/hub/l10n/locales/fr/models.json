@@ -52,11 +52,15 @@
       "wide": "ne tronquez pas les cellules",
       "locale_json": "imprimez le résultat en JSON, avec l'ID de défaire du changement",
       "locale_undo": "Prendre en compte une modification de modèle par langue, sauf si cette langue a changé depuis",
-      "undo_id": "l'undo_id le changement imprimé avec --json"
+      "undo_id": "l'undo_id le changement imprimé avec --json",
+      "quality_added": "écrire les enregistrements que cette importation a ajoutés à FILE, que quality-undo restaure",
+      "quality_import_json": "Afficher un seul document JSON pour une écran : le résultat, ou la raison pour laquelle le fichier a été refusé",
+      "quality_undo": "Annuler une importation : supprimer les enregistrements de ces fichiers qui sont encore stockés sans modification"
     },
     "key": {
       "present": "présenter",
-      "unknown": "inconnu"
+      "unknown": "inconnu",
+      "absent": "absent"
     },
     "learn": {
       "cannot_read": "ne peut pas lire {path} (manquant, ou plus de {limit} octets)",
@@ -89,7 +93,13 @@
       "none": "{model} : non testé.",
       "not_tested": "non testé",
       "row": "[{source}] {test} {date} {tag} locale {locale} : {metric} {figure}{approx} ; domaine : {domain} ; juge : {judge}",
-      "vendor_only": "fournisseur uniquement, non testé"
+      "vendor_only": "fournisseur uniquement, non testé",
+      "import_not_written": "Rien n'a été enregistré : {error}",
+      "more_tests": " +{count} test(s)",
+      "undo_already": "Ces résultats avaient déjà été annulés, donc Annuler n'a pas été effectué.",
+      "undo_changed": "Les résultats stockés pour ces graphiques ont été remplacés après l'importation, donc Annuler n'a pas été effectué. Rien n'a été supprimé.",
+      "undo_done": "Annulé : {removed} enregistrement(s) supprimés des résultats stockés.",
+      "undo_unreadable": "Le fichier des résultats n'a pas pu être lu ou n'est plus valide ({count} problème(s)), donc Annuler n'a pas été effectué."
     },
     "selection": {
       "none": "Aucun modèle sélectionné. Utilisez : translate.py modèles choisir <model> --version <tag>"
@@ -114,7 +124,8 @@
       "verification": "Vérification",
       "why": "Pourquoi chaque niveau :",
       "commercial": "Commerciale",
-      "installed": "Installé"
+      "installed": "Installé",
+      "version": "Version"
     },
     "unknown_model": "ID de modèle inconnu {model} ; consultez le tableau des modèles dans translate.py",
     "value": {

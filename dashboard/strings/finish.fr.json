@@ -11,7 +11,17 @@
       "waiting": {
         "one": "Le commit automatique attend la revue : 1 texte dans {languages}.",
         "other": "Le commit automatique attend la revue : {count} textes dans {languages}."
-      }
+      },
+      "idle": "Engager les fichiers de traduction après chaque exécution : Activé.",
+      "idle_files": "Engager les fichiers de traduction après chaque exécution : Activé. Aucune exécution n'est en attente, donc engagez-les avec le bouton.",
+      "locked": "L'engagement automatique n'a pas été effectué. Un fichier de verrouillage Git fait obstacle : {file} Fermez d'abord les autres outils Git.",
+      "off": "Engager les fichiers de traduction après chaque exécution : Désactivé.",
+      "push_off": "Pousser après l'engagement : Désactivé",
+      "push_on": "Pousser après l'engagement : Activé",
+      "queued": "Valider les fichiers de traduction après chaque exécution : Activé. La validation est effectuée lorsque le travail en cours se termine.",
+      "slow_limit": "L'engagement automatique n'a pas été effectué. Le contrôle des engagements a duré plus de {minutes} minutes, Git a donc été arrêté. Les engagements de ce projet durent désormais jusqu'à {longer} minutes. Consultez [le journal](log:last).",
+      "slow_max": "L'engagement automatique n'a pas été effectué. Le contrôle d'engagement a duré plus de {minutes} minutes, Git a donc été arrêté. Engagez depuis le contrôle source, qui ne comporte aucune limite de temps. Voir [le journal](log:last).",
+      "stopped": "L'engagement automatique a été interrompu. Rien n'a été engagé."
     },
     "change": {
       "added": "nouveau",
@@ -28,7 +38,11 @@
         "other": "Engager la traduction de {count} fichiers"
       },
       "none_ticked": "Cochez au moins un fichier à engager.",
-      "where": "Seuls les fichiers cochés sont commités sur la branche actuelle. Tout le reste mis en attente reste tel quel."
+      "where": "Seuls les fichiers cochés sont commités sur la branche actuelle. Tout le reste mis en attente reste tel quel.",
+      "again": "Soumettre à nouveau",
+      "running": "Git effectue les engagements et exécute les vérifications d'engagement du projet. {time} à ce jour.",
+      "stop": "Arrêter l'engagement",
+      "title": "Valider"
     },
     "failed": {
       "fix": "Fermez tout autre outil Git travaillant sur ce dossier, puis réessayez.",
@@ -66,7 +80,12 @@
       "removes": "Ces lignes sont supprimées de {file} :",
       "title": "Vérifier avant chaque engagement",
       "unknown_body": "La vérification de la transaction ne peut pas être lue.",
-      "failed_fix": "Clarifiez ce qu'il dit, puis essayez à nouveau le changement."
+      "failed_fix": "Clarifiez ce qu'il dit, puis essayez à nouveau le changement.",
+      "approve_failed": "Les modifications n'ont pas pu être autorisées. Cliquez sur Autoriser les modifications pour réessayer.",
+      "failed_log_fix": "Ouvrez [le journal](log:last) pour la cause, puis réessayez.",
+      "repair": "Réparer la vérification des commits",
+      "repaired": "La vérification de la transaction a été réparée.",
+      "without": "Sans la vérification des transactions, Git accepte des transactions contenant des textes traduits incorrectement ou encore non traduits."
     },
     "history": {
       "body": "Enregistrements des approbations et de l'engine ayant traité chaque texte. Ils sont exclus du commit sauf si cochés.",
@@ -87,7 +106,8 @@
     },
     "no_git": {
       "body": "Installez Git depuis git-scm.com, puis rechargerez VS Code. Les fichiers de traduction peuvent toujours être sauvegardés sans cela.",
-      "title": "Git n'est pas installé"
+      "title": "Git n'est pas installé",
+      "get": "Obtenir Git"
     },
     "no_host": {
       "title": "Git n'est pas disponible ici",
@@ -112,7 +132,14 @@
         "pushed": "Ce commit est déjà sur le distant, il ne peut donc pas être annulé ici."
       },
       "undone": "Le commit a été annulé. Les fichiers conservent leur nouveau texte.",
-      "undo_failed_fix": "Corrigez ce que Git indique, puis choisissez Annuler le commit à nouveau, ou utilisez le Contrôle de source."
+      "undo_failed_fix": "Corrigez ce que Git indique, puis choisissez Annuler le commit à nouveau, ou utilisez le Contrôle de source.",
+      "commit_locked": "Rien n'a été engagé. Un fichier de verrouillage Git fait obstacle : {file} Fermez d'abord les autres outils Git.",
+      "commit_slow_limit": "Aucun élément n'a été engagé. Le contrôle des engagements a duré plus de {minutes} minutes, Git a donc été arrêté. Les engagements de ce projet peuvent désormais durer jusqu'à {longer} minutes. Voir [le journal](log:last).",
+      "commit_slow_max": "Rien n'a été engagé. Le contrôle des engagements a duré plus de {minutes} minutes, Git a donc été arrêté. Engagez depuis le contrôle de version, qui ne comporte pas de limite de temps. Voir [le journal](log:last).",
+      "commit_stopped": "L'engagement a été interrompu. Rien n'a été engagé.",
+      "lock_busy": "Le fichier de verrouillage n'a pas été supprimé : un programme Git est toujours en cours d'exécution (processus {ids}). Attendez sa fin, fermez le programme qui l'a lancé, ou mettez-le fin dans Gestionnaire des tâches, puis appuyez sur Supprimer le verrouillage Git.",
+      "lock_removed": "Le fichier de verrouillage Git a été supprimé.",
+      "lock_unknown": "Le fichier de verrouillage n'a pas été supprimé : les programmes en cours d'exécution n'ont pas pu être vérifiés. Fermez tous les programmes Git et appuyez à nouveau sur Supprimer le verrouillage Git, ou supprimez vous-même index.lock dans le dossier .git du projet."
     },
     "push": {
       "again": "Pousser Encore",
@@ -123,7 +150,8 @@
       "waiting": {
         "one": "1 engagement sur cette branche n'est pas encore sur le distant.",
         "other": "{count} engagements sur cette branche ne sont pas encore sur le distant."
-      }
+      },
+      "title": "Commit à pousser"
     },
     "retry": "Réessayer",
     "scm": "Contrôle de la source Open",
@@ -158,7 +186,8 @@
       "none_detail": "Aucun fichier de langue n'est nommé ou trouvé, donc aucun ne peut être listé. Nommez-les dans {file}, ou consultez Paramètres > Langues.",
       "reading": "Lecture des fichiers qui sont des fichiers de traduction...",
       "unreadable_copy": "Sans cela, les fichiers de traduction modifiés ne peuvent pas être listés. Réparez la copie locale de ces paramètres du outil et enregistrez-la ; l'enregistrement vérifie à nouveau ces paramètres.",
-      "unreadable_fix": "Sans cela, les fichiers de traduction modifiés ne peuvent pas être listés. Réparez {file} et enregistrez-le ; l'enregistrement le vérifie à nouveau."
+      "unreadable_fix": "Sans cela, les fichiers de traduction modifiés ne peuvent pas être listés. Réparez {file} et enregistrez-le ; l'enregistrement le vérifie à nouveau.",
+      "open_languages": "Choisir les langues"
     },
     "writing": {
       "changed": "Une traduction est toujours en cours, ces fichiers peuvent donc changer. Un commit les conserve tels quels ; effectuez un nouveau commit une fois terminé.",
@@ -166,6 +195,92 @@
       "none_detail": "Une traduction est en cours pour ce projet. Ses fichiers apparaissent ici au fur et à mesure de leur écriture.",
       "open": "Traduire",
       "rereading": "Lecture des modifications dans Git..."
+    },
+    "checks": {
+      "count": {
+        "one": "1 vérification est activée",
+        "other": "{count} vérifications sont activées"
+      },
+      "details": "Détails"
+    },
+    "gates": {
+      "about": "Les propres vérifications du projet, exécutées ensemble : le texte saisi directement dans le code, et les adresses web publiques qui ne correspondent pas. Elles ne lisent que des fichiers.",
+      "accepted": "Accepté : {total} textes dans {files} fichiers. Les comptages sont enregistrés dans {file}.",
+      "approve": "L'acceptation des comptages écrit dans ce projet, il faut donc d'abord autoriser les modifications.",
+      "count": {
+        "one": "{count} vérification",
+        "other": "{count} vérifications"
+      },
+      "failed": "Les vérifications du projet n'ont pas pu s'exécuter.",
+      "failed_fix": "Exécutez à nouveau les vérifications du projet.",
+      "failed_log_fix": "Ouvrez [le journal](log:last) pour connaître la cause, puis exécutez à nouveau les vérifications du projet.",
+      "failed_word": {
+        "one": "{count} a échoué",
+        "other": "{count} a échoué"
+      },
+      "more": "et {count} de plus",
+      "not_run": "Pas encore exécuté",
+      "passed": "Tout est passé",
+      "read_only": "Saropa Translate ne modifie jamais ce projet, ses comptages ne peuvent donc pas être acceptés ici.",
+      "refused": "Les comptages n'ont pas pu être acceptés.",
+      "refused_fix": "Effacez le texte affiché, puis réessayez.",
+      "run": "Exécuter les vérifications du projet",
+      "running": "Exécution des vérifications du projet",
+      "title": "Vérifications de projet"
+    },
+    "lock": {
+      "remove": "Supprimer le verrou Git"
+    },
+    "merge": {
+      "failed": "La vérification de fusion n'a pas pu être modifiée.",
+      "install": "Ajouter la vérification de fusion",
+      "installed": "La vérification de fusion a été ajoutée.",
+      "off": "Vérification de fusion : désactivée. Une fusion sans conflit ne lance pas de vérification de validation, de sorte que des traductions incorrectes peuvent être intégrées sans être vérifiées. Ajoutez la vérification pour l'empêcher.",
+      "on": "Vérification de fusion : activée. Une fusion qui se termine sans conflit est interrompue lorsque des textes sont traduits incorrectement ou n'ont pas encore été traduits.",
+      "remove": "Supprimer la vérification de fusion",
+      "removed": "La vérification de fusion a été supprimée.",
+      "title": "Vérifier avant chaque fusion",
+      "unknown_body": "Impossible de lire la vérification de fusion.",
+      "without": "Sans la vérification de fusion, une fusion sans conflit accepte des textes traduits incorrectement ou pas encore traduits, dans tous les projets de ce dépôt."
+    },
+    "publish": {
+      "by_hand": "Cette étape ne peut pas être modifiée en toute sécurité. Ajoutez cette ligne à {file} manuellement :",
+      "failed": "La vérification de publication n'a pas pu être modifiée.",
+      "install": "Ajouter la vérification de publication",
+      "installed": "La vérification de publication a été ajoutée.",
+      "none": "Ce projet ne comporte aucune étape de publication, de mise en version ou de déploiement à laquelle ajouter la vérification.",
+      "off": "Désactivé. Ajoutez la vérification à {file} pour empêcher une publication avec des textes traduits incorrectement.",
+      "on": "Activé. L'étape de publication dans {file} s'arrête lorsque les textes sont traduits incorrectement.",
+      "pick": "Étape de publication :",
+      "remove": "Supprimer la vérification de publication",
+      "removed": "La vérification de publication a été supprimée.",
+      "title": "Vérifier avant chaque publication",
+      "unknown_body": "Impossible de lire la vérification de publication.",
+      "without": "Sans la vérification de publication, l'étape de publication s'exécute même lorsque les textes sont traduits incorrectement."
+    },
+    "section": {
+      "auto_off": "Automatique : Désactivé",
+      "auto_on": "Automatique : Activé",
+      "checking": "Vérification",
+      "commit_only": "Valider",
+      "commit_push": "Valider et pousser",
+      "no_step": "Aucune étape de publication",
+      "not_pushed": "Pas poussé",
+      "not_read": "Non lu",
+      "not_set_up": "Non configuré",
+      "push_only": "Envoyer",
+      "pushed": "Envoi effectué",
+      "read_only": "Lecture seule",
+      "refused": "Refusé",
+      "repair": "Nécessite une réparation",
+      "ticked": {
+        "one": "{count} coché",
+        "other": "{count} coché"
+      },
+      "to_push": {
+        "one": "{count} à pousser",
+        "other": "{count} à pousser"
+      }
     }
   }
 }

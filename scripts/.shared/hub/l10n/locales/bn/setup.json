@@ -83,7 +83,8 @@
       "free_space": "ডাউনলোডের জন্য {size} দরকার, কিন্তু মডেল স্টোর ড্রাইভে {free} ফ্রি স্পেস রয়েছে। প্রথমে সেখানে ফ্রি স্পেস তৈরি করুন।",
       "from_profile": "{fix}",
       "install_ollama": {
-        "windows": "Windows-এর জন্য Ollama-কে ollama.com/download থেকে ইনস্টল করুন, তারপর আবার চেকটি চালান।"
+        "windows": "Windows-এর জন্য Ollama-কে ollama.com/download থেকে ইনস্টল করুন, তারপর আবার চেকটি চালান।",
+        "macos": "macOS-এর জন্য Ollama কে ollama.com/download থেকে ইনস্টল করুন ( Ollama.app কে Applications-এ ড্র্যাগ করুন), তারপর আবার চেকটি চালান।"
       },
       "install_python": {
         "macos": "python.org থেকে অথবা Homebrew ব্যবহার করে (brew install python@3.14) Python 3.14 ইনস্টল করুন।",

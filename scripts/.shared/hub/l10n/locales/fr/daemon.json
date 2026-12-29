@@ -6,7 +6,9 @@
       "job_finished": "Traduction terminée : {project}, {done} sur {total} chaînes",
       "job_progress": "Traduction de {project} : {pct}% ({done} sur {total})",
       "job_started": "Traduction démarrée : {project} ({locales})",
-      "job_stopped": "Traduction arrêtée : {project}, {done} sur {total} chaînes de caractères ({reason})"
+      "job_stopped": "Traduction arrêtée : {project}, {done} sur {total} chaînes de caractères ({reason})",
+      "job_finished_nothing": "Traduction terminée : {project}, rien à traduire",
+      "job_stopped_uncounted": "Traduction arrêtée : {project} ({reason})"
     },
     "cli": {
       "already_running": "Un autre démon est déjà en cours d'exécution (processus {pid}).",
@@ -33,10 +35,36 @@
         "help": "Imprimer chaque signal Windows lu par le démon et indiquer si un travail peut démarrer maintenant (lecture seule)"
       },
       "status": {
-        "help": "Imprimer le fichier de statut du démon (JSON)"
+        "help": "Imprimer le fichier de statut du démon (JSON)",
+        "file_running": "L'état a {age} d'ancienneté : l'assistant en arrière-plan (processus {pid}) est en cours d'exécution mais n'a pas répondu ; il s'agit donc du fichier d'état qu'il a écrit à {time}. Exécutez à nouveau la commande dans une minute ; si elle continue d'échouer, arrêtez l'assistant et redémarrez-le.",
+        "file_stopped": "L'état a {age} d'ancienneté : aucun assistant en arrière-plan n'est en cours d'exécution, il s'agit donc du fichier d'état que le dernier a écrit à {time}. Lancez-en un depuis Background Helper pour obtenir un état en temps réel.",
+        "live": "Assistant en arrière-plan en cours d'exécution (processus {pid}). Voici son état en temps réel."
       },
       "status_damaged": "Le fichier de statut du démon ne peut pas être lu : {path}",
-      "stopping": "Arrêt du démon."
+      "stopping": "Arrêt du démon.",
+      "crashed": "L'assistant en arrière-plan s'est arrêté en raison d'une erreur : {error}. Les détails suivent et sont conservés dans le journal de l'assistant.",
+      "queue": {
+        "added": "Ajouté à la ligne en tant que tâche {job} (emplacement {position}). Son avancement est également affiché dans l'Activité ; Ctrl-C l'arrête.",
+        "busy": "Une tâche est en cours d'exécution dans la file ({job}) ; exécutez sans --no-queue pour ajouter la vôtre.",
+        "done": "Terminé. Le journal : {log}",
+        "failed": "La tâche a échoué : {reason} Le journal : {log}",
+        "lost": "La tâche {job} n'est plus dans la file. Consultez [Activité](tab:activity) ou le [journal de l'assistant](tab:helper).",
+        "no_answer": "Impossible de confirmer que la tâche a été ajoutée : l'assistant en arrière-plan n'a pas répondu en {seconds} s. Il se peut qu'il ait tout de même ajouté la tâche. Vérifiez l'activité, ou la liste des tâches à {journal}, avant d'exécuter à nouveau cette commande.",
+        "no_helper": "L'assistant en arrière-plan n'a pas démarré, donc rien n'a été ajouté à la ligne. Exécutez `translate.py daemon serve` pour savoir pourquoi, ou ajoutez --no-queue pour l'exécuter ici.",
+        "no_job_number": "il a accepté la demande mais n'a pas retourné de numéro de tâche",
+        "no_reason": "cela n'a donné aucune raison ; son journal contient les détails",
+        "not_running": "Non ajouté à la ligne : aucun assistant en arrière-plan n'est en cours d'exécution (il s'est arrêté après que la commande l'a trouvé). Exécutez à nouveau la commande ; elle lance d'abord un nouvel assistant.",
+        "refused": "Non ajouté à la ligne : l'assistant en arrière-plan a refusé le travail. {reason}",
+        "replaced": "Impossible de confirmer que le travail a été ajouté : l'assistant en arrière-plan a été remplacé par un nouveau pendant l'envoi de la commande. Le travail pourrait être dans la file d'attente. Vérifiez l'activité, ou la liste des travaux à {journal}, avant de réexécuter cette commande.",
+        "starting": "Démarrage de l'assistant en arrière-plan...",
+        "stopped": "Tâche {job} arrêtée. Les textes déjà écrits sont conservés.",
+        "unreadable": "Impossible de confirmer que le travail a été ajouté : la réponse de l'assistant en arrière-plan n'a pas pu être lue. Le travail pourrait être dans la file d'attente. Vérifiez l'activité, ou la liste des travaux à {journal}, avant de réexécuter cette commande."
+      },
+      "stop": {
+        "done": "L'assistant en arrière-plan a été arrêté.",
+        "failed": "L'assistant en arrière-plan n'a pas pu être arrêté. Redémarrez le PC pour le terminer.",
+        "help": "Arrêtez l'assistant en arrière-plan en cours d'exécution, quel que soit celui qui l'a lancé."
+      }
     },
     "cpu": {
       "detail": "d'autres programmes utilisent le processeur (charge moyenne {other}, dont Ollama {ollama})",
@@ -61,7 +89,10 @@
       "signals": "les signaux d'activité de ce PC ne peuvent pas être lus",
       "user_input": "le PC est utilisé",
       "vram": "pas assez de mémoire GPU libre",
-      "window": "en dehors de la fenêtre d'exécution"
+      "window": "en dehors de la fenêtre d'exécution",
+      "consent": "ce travail attend votre autorisation (Autoriser ce lancement)",
+      "line_held": "l'assistant s'est arrêté ; la ligne attend Reprendre ligne",
+      "retry": "le moteur de traduction n'a pas répondu ; nouvelle tentative"
     },
     "server": {
       "expired": {
@@ -98,7 +129,10 @@
       "stop_by": "l'heure de pause a été atteinte",
       "user_input": "le PC est utilisé",
       "vram": "pas assez de mémoire GPU libre",
-      "window": "en dehors de la fenêtre d'exécution"
+      "window": "en dehors de la fenêtre d'exécution",
+      "consent": "une tâche attend votre autorisation (Autoriser ce démarrage)",
+      "line_held": "l'assistant en arrière-plan s'est arrêté sous une tâche en cours ; la ligne attend Resume Line",
+      "retry": "le moteur de traduction n'a pas répondu ; la tâche réessaie automatiquement"
     },
     "summary": {
       "estimate": "Temps estimé GPU : {minutes} min",
@@ -109,6 +143,77 @@
       "table_head": "| Projet | Langue | Terminé | En attente | Rejeté | Résultats |",
       "title": "# Exécution nocturne {date}",
       "window": "Fenêtre : {start} à {stop}"
+    },
+    "duration": {
+      "seconds": "{seconds} s"
+    },
+    "gpu": {
+      "doing": {
+        "bench": "exécution d'un benchmark",
+        "compare": "comparaison des modèles",
+        "other": "utilisation de la carte",
+        "redo": "refonte des textes",
+        "speed": "exécution d'un test de vitesse",
+        "translate": "traduction",
+        "trial": "exécution d'une version d'essai"
+      },
+      "ends": {
+        "helper": "que ce travail se termine ou produise",
+        "tool": "que cet outil se termine",
+        "unknown": "l'autre outil se termine (fermez tout outil Saropa qui est encore en cours d'exécution)"
+      },
+      "holder": {
+        "helper": "tâche d'assistant {job} ({doing} depuis {since})",
+        "helper_project": "tâche d'assistance {job} ({project}, {doing} depuis {since})",
+        "tool": "un outil Saropa (traiter {pid}, {doing} depuis {since})",
+        "unknown": "un programme qui ne précise pas son identité (aucun enregistrement de propriétaire)"
+      }
+    },
+    "line_held": {
+      "alone": "La ligne est arrêtée : l'assistant a redémarré à {time} pendant que {held} était en cours d'exécution, donc ce travail est mis en pause. Rien d'autre ne démarrera tant que vous n'appuyez pas sur Reprendre la ligne dans Activité. Reprendre la ligne continue {held}. Aucun autre travail n'attend.",
+      "then": "La ligne est arrêtée : l'assistant a été redémarré à {time} pendant que {held} était en cours d'exécution, ce travail est donc mis en pause. Rien d'autre ne démarrera tant que la commande Reprendre la ligne n'est pas appuyée sur Activité. Reprendre la ligne poursuit d'abord {held}, puis les autres {count} travaux en attente : {others}."
+    },
+    "number": {
+      "unknown": "inconnu"
+    },
+    "parked": {
+      "checks": "bloqué (vérifications échouées : {checks})",
+      "facts": "modèle {model}, tentatives {attempts}, étape d'échelle {step}",
+      "reason": "bloqué ({reason})"
+    },
+    "retry": {
+      "detail": "Le moteur de traduction n'a pas répondu ; la tâche réessaie automatiquement à {time}. {cause}"
+    },
+    "run": {
+      "started_ram": "Débuté parce que {free} GB sont libres (nécessite {need} GB); laisse la place en dessous de {floor} GB."
+    },
+    "wait": {
+      "backoff": "En attente jusqu'à {until} après des interruptions répétées",
+      "busy_process": "En attente de la fin de {process} (une compilation, un test ou une publication est en cours). Fermez-la pour commencer maintenant ; sinon, la tâche démarrera automatiquement après {minutes} minutes.",
+      "busy_process_unknown": "En attente de l'achèvement d'une compilation, d'un test ou d'une publication (le programme ne peut pas avoir de nom). Fermez la compilation, le test ou la publication en cours pour commencer maintenant.",
+      "daily_cap": "En attente de demain : la limite d'aujourd'hui de {hours} heures GPU est épuisée",
+      "ends": {
+        "agent_access": "l'accès de l'agent au projet est élevé",
+        "cancel_job": "la tâche est annulée, car elle ne peut jamais démarrer",
+        "fix_reading": "les relevés de ce PC fonctionnent à nouveau",
+        "git_lock": "le fichier git lock restant est supprimé",
+        "line_held": "La ligne Reprendre est enfoncée sur l'activité",
+        "memory_long": "la mémoire est libérée, ou la tâche est annulée",
+        "memory_never": "la tâche est annulée, car ce PC dispose de moins de mémoire qu'il n'en a besoin",
+        "self": "la condition est levée, puis la tâche démarre automatiquement.",
+        "self_or_run_now": "la condition est levée, ou l'option Exécuter maintenant est sélectionnée sur l'activité",
+        "set_up_engine": "un moteur de traduction est configuré"
+      },
+      "gpu_busy_process": "En attente que {process} cesse d'utiliser la carte graphique ({size} GB en cours d'utilisation)",
+      "gpu_busy_unknown": "Attente de la carte graphique : la liste des programmes qui l'utilisent ne peut pas être lue.",
+      "gpu_busy_util": "En attente que la carte graphique se taise ({util} % utilisée par d'autres programmes)",
+      "gpu_lock": "En attente de la carte graphique : retenu par {holder}",
+      "heartbeat": "{text}. Temps d'attente {waited} ; pas de limite de temps ; se termine lorsque {ends}.",
+      "heartbeat_capped": "{text}. A attendu {waited} ; se termine lorsque {ends}.",
+      "ram": "En attente de mémoire : {free} GB libre, nécessite {need} GB. Fermez les programmes qui utilisent de la mémoire pour continuer.",
+      "status": "{text} ; se termine lorsque {ends}.",
+      "user_input": "En attente que l'PC soit laissé tranquille (il est en cours d'utilisation). Cessez d'utiliser l'PC pendant {idle} minutes pour commencer maintenant, ou appuyez sur Exécuter maintenant dans Activité ; sinon, la tâche se lance automatiquement après {minutes} minutes.",
+      "vram": "En attente de la mémoire de la carte graphique : {free} GB libre, nécessite {need} GB"
     }
   }
 }

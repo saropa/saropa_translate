@@ -16,7 +16,8 @@
     },
     "progress": {
       "language": "Четене на преводи на {language}",
-      "language_file": "Четене на преводи на {language} за {file}"
+      "language_file": "Четене на преводи на {language} за {file}",
+      "read": "Четене на езиците"
     },
     "summary": {
       "fallback": "  {locale}: Остават {count} на английски (записан резервен вариант, който не се брои като наличен)",

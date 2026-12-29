@@ -35,6 +35,24 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
+## [0.16.4] - Unreleased
+
+Groups repeated skipped-language notices in Activity, adds a Copy as JSON button and icon-only label toggle to Activity rows, links GPU daily-cap warnings to settings, and collapses extra Activity sections by default. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-4)
+
+### Added
+
+- Translate > Activity: each job row now has a JSON button (using a JSON icon rather than a copy icon) that copies the full job record as formatted JSON.
+- Translate > Activity: added a "Show button labels" preference (off by default, so action buttons such as Copy JSON, Move Up, Move Down, Remove, Open Log and Copy Log/Path show as icons only).
+- Translate > Activity: when a wait message reports that GPU hours are used up, a settings gear icon opens the Settings tab to adjust `daemon.daily_cap_hours`.
+- Translate > Activity: Waiting, Finished today, Logs and settings files, and Also on this PC now fold with live count pills and start collapsed by default, while the active job stays expanded.
+
+### Fixed
+
+- Skipped-language notices (`jobSkipped`) are grouped by cause into one summary sentence listing the count and language names instead of repeating the same message once per language.
+- `locale_not_registered` notices now directly instruct users to set `locale_lists` in `.saropa/translate/config.yaml` (or edit the list file named in the job's log) instead of only pointing to the log.
+
+---
+
 ## [0.16.3] - 2026-12-28
 
 Keeps the Try {count} Texts button disabled while a translation run is busy. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-3)

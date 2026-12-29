@@ -34,7 +34,13 @@
       "sections_opened": {
         "one": "Section {count} ouvert",
         "other": "Ouvert{count} sections"
-      }
+      },
+      "activity_step": "{activity} · étape {index} sur {total} : {name}",
+      "check_again": "Vérifier à nouveau",
+      "stop": "Arrêter",
+      "stopped": "Arrêté : {name}",
+      "stopped_at": "Arrêté {time}",
+      "stopped_help": "Rien n'a été modifié. Le dernier résultat reste en vigueur jusqu'à ce que la vérification soit exécutée à nouveau."
     },
     "list": {
       "select_group": "Sélectionnez chaque ligne dans {group}",
@@ -94,19 +100,30 @@
       "resume": "Reprendre",
       "resuming": "Reprise en cours...",
       "show": "Afficher",
-      "started_at": "Démarré {time}"
+      "started_at": "Démarré {time}",
+      "failed_fix": "Appuyez sur le même bouton pour réessayer.",
+      "paused_line": "{label} : en pause. Reprisez-le sur [Activité](tab:activity).",
+      "queued_behind_line": "{label} : en file d'attente derrière {project}. Il démarre lorsque ce travail se termine.",
+      "queued_behind_more_line": "{label} : en file d'attente derrière {project} et {others} autres. Il commence lorsqu'ils terminent.",
+      "queued_behind_unnamed_line": "{label} : en file d'attente derrière un autre travail. Il démarre lorsque ce travail se termine.",
+      "queued_line": "{label} : ajouté à la file d'activité.",
+      "running_line": "{label} : en cours d'exécution.",
+      "show_activity": "Afficher dans l'activité"
     },
     "section": {
       "run": "Exécuter",
       "setup": "Installation",
-      "audit": "Vérifier"
+      "audit": "Vérifier",
+      "pc": "Ce PC"
     },
     "state": {
       "first_check": "Vérification pour la première fois...",
       "first_check_count": "Vérification pour la première fois : {step} ({done} sur {total})",
       "first_check_step": "Vérification pour la première fois : {step}",
       "last_good": "Dernière vérification réussie : {time}",
-      "nothing": "Rien à faire."
+      "nothing": "Rien à faire.",
+      "first_check_held": "Vérifiera lorsque cette fenêtre est en premier plan",
+      "first_check_project": "Vérification de ce projet pour la première fois."
     },
     "status": {
       "attention": "Besoin d'attention",
@@ -133,12 +150,42 @@
         "one": "il y a {count} min",
         "other": "il y a {count} min"
       },
-      "yesterday": "hier"
+      "yesterday": "hier",
+      "date": "{date}"
     },
     "unknown": "inconnu",
     "undo": {
       "button": "Annuler",
       "undoing": "Annuler..."
+    },
+    "busy": {
+      "why": "Attend la fin de l'exécution en cours."
+    },
+    "copy": {
+      "done": "Copié",
+      "failed": "Sélectionnez le texte de la commande",
+      "not_done": "Non copié"
+    },
+    "copy_path": "Copier le chemin",
+    "count": {
+      "items": {
+        "one": "Élément {count}",
+        "other": "{count} éléments"
+      }
+    },
+    "error": {
+      "fix": "Appuyez à nouveau sur le bouton. S'il échoue à nouveau, les détails se trouvent dans le journal de l'extension.",
+      "line": "Cela n'a pas été terminé : {reason}",
+      "unknown": "une erreur inattendue"
+    },
+    "explain": "Expliquer",
+    "finish": "Terminer",
+    "finish_language": "Terminer {language}",
+    "fmt": {
+      "pct": "{value}%"
+    },
+    "unchanged": {
+      "line": "Rien n'a été modifié : l'outil a laissé ce paramètre tel quel. Le contrôle est revenu à sa valeur enregistrée."
     }
   }
 }

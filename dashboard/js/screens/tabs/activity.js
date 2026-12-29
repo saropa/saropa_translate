@@ -91,14 +91,60 @@
   // The icon of each control (style guide 5.2: a quiet row button carries its icon, the at-rest cue that it is an action).
   const CONTROL_ICONS = { pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
     cancel: "close", remove: "close", resume: "debug-continue", runNow: "debug-start", runNext: "arrow-up", up: "chevron-up",
-    down: "chevron-down", openLog: "go-to-file" };
+    down: "chevron-down", openLog: "go-to-file", copyJson: "json", gpuLimitConfig: "gear" };
   // The controls whose effect the label alone does not say: a tooltip says it before the click (there is no Undo for
   // Remove: a removed job has ended and the helper has no action that brings it back).
   const CONTROL_HINTS = { forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
-    remove: "activity.tab.control.remove.hint" };
+    remove: "activity.tab.control.remove.hint", copyJson: "activity.tab.control.copyJson.hint",
+    gpuLimitConfig: "activity.tab.control.gpuLimitConfig.hint" };
+
+  // User preference: show text labels on Activity row buttons, or icons only (icons only by default).
+  const PREF_LABELS_KEY = "saropa.activity.showButtonLabels";
+  function readShowLabels() {
+    try { return typeof root.localStorage !== "undefined" && root.localStorage.getItem(PREF_LABELS_KEY) === "1"; }
+    catch (_) { return false; }
+  }
+  function saveShowLabels(on) {
+    try { if (typeof root.localStorage !== "undefined") { root.localStorage.setItem(PREF_LABELS_KEY, on ? "1" : "0"); } }
+    catch (_) { /* ignore storage restrictions */ }
+  }
+
+  /** True when a row's wait reason is the daily GPU-hours cap (daemon.daily_cap_hours). */
+  function isGpuLimitWait(item) {
+    const text = detailLine(item);
+    return typeof text === "string" && /gpu\s+hours/i.test(text);
+  }
+
+  /** Copy a job item as formatted JSON to the clipboard and briefly swap the button icon to a check. */
+  function copyJobJson(item, btn) {
+    const payload = JSON.stringify(item, null, 2);
+    const clip = typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function";
+    if (!clip) { return; }
+    navigator.clipboard.writeText(payload).then(function () {
+      if (!btn) { return; }
+      const ic = btn.querySelector && btn.querySelector(".codicon");
+      if (!ic) { return; }
+      ic.classList.remove("codicon-json");
+      ic.classList.add("codicon-check");
+      if (typeof root.setTimeout === "function") {
+        root.setTimeout(function () {
+          ic.classList.remove("codicon-check");
+          ic.classList.add("codicon-json");
+        }, 1500);
+      }
+    }).catch(function () { /* clipboard denied */ });
+  }
 
   /** What one control does when clicked: a window run's message, or the helper job op. */
-  function act(item, control, ctx) {
+  function act(item, control, ctx, btn) {
+    if (control === "copyJson") {
+      copyJobJson(item, btn);
+      return;
+    }
+    if (control === "gpuLimitConfig") {
+      ctx.send({ type: "switchTab", tab: "settings" });
+      return;
+    }
     if (control === "openLog") {
       if (item.logRef) { ctx.openRef(item.logRef); } else { ctx.send({ type: "openLog", runId: item.ref }); }
       return;
@@ -121,7 +167,12 @@
   function makeRow(ctx) {
     const label = el("span", { class: "activity-label" });
     const mark = kit.status({ level: "neutral" });
-    const project = el("span", { class: "kit-muted activity-project" });
+    const project = el("button", { type: "button", class: "activity-project-link activity-project",
+      title: t("activity.tab.open_project") || "Open Projects" });
+    kit.listen(project, "click", "activity makeRow: project click", function (event) {
+      if (event && typeof event.stopPropagation === "function") { event.stopPropagation(); }
+      ctx.send({ type: "switchTab", tab: "projects" });
+    });
     const by = el("span", { class: "kit-muted activity-by" });
     const progress = kit.bar();
     const detail = el("span", { class: "activity-detail" });
@@ -130,7 +181,7 @@
     const note = el("p", { class: "activity-note-line", role: "status" });
     const actions = el("div", { class: "kit-actions activity-actions" });
     const pick = el("button", { type: "button", class: "list-btn activity-pick" }, [
-      el("span", { class: "activity-line" }, [label, mark.node, project, by]),
+      el("span", { class: "activity-line" }, [label, mark.node, project]),
       progress.node, detail, pace
     ]);
     // A row whose log file is gone says so here, in place, as neutral information (nothing the person did failed, and
@@ -195,11 +246,13 @@
         label.textContent = next.label;
         mark.update({ level: LEVELS[next.state] || "neutral", word: t("activity.tab.state." + next.state) });
         project.textContent = next.project || "";
-        by.textContent = startedBy(next);
+        project.hidden = !next.project;
+        const origin = startedBy(next);
+        const bodyDetail = detailLine(next);
+        detail.textContent = bodyDetail && origin ? bodyDetail + " · " + origin : bodyDetail || origin;
         const showBar = next.state === "running" || (next.state === "paused" && next.total);
         progress.node.hidden = !showBar;
         if (showBar) { progress.update({ done: next.done, total: next.total }); }
-        detail.textContent = detailLine(next);
         pace.textContent = paceLine(next);
         note.textContent = next.note || "";
         note.hidden = !next.note;
@@ -209,21 +262,35 @@
         ensureSlot(next.id);
         drawGone(next);
         failedFix.hidden = !(next.state === "failed" && !next.logGone && next.actions.indexOf("openLog") < 0);
-        const key = next.actions.join(",");
+        const rowActions = next.actions.slice();
+        if (isGpuLimitWait(next)) {
+          if (rowActions.indexOf("runNow") < 0) {
+            rowActions.unshift("runNow");
+          }
+          if (rowActions.indexOf("gpuLimitConfig") < 0) {
+            rowActions.unshift("gpuLimitConfig");
+          }
+        }
+        rowActions.push("copyJson");
+        const key = rowActions.join(",");
         if (key !== controlsKey) {
           controlsKey = key;
           actions.replaceChildren();
-          kit.append(actions, next.actions.map(function (control) {
+          kit.append(actions, rowActions.map(function (control) {
             // Pause and Stop look pressed at once (7.9); the next state ends it.
             // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
             // tooltip says beforehand what it ends and what happens to the text in flight.
             // Run Now is the row's one go button, so it alone is primary.
-            return kit.button({ label: controlLabel(control), kind: control === "runNow" ? "primary" : "secondary",
-              icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog",
+            const labelText = controlLabel(control);
+            let btn = null;
+            btn = kit.button({ label: labelText, kind: control === "runNow" ? "primary" : "secondary",
+              icon: CONTROL_ICONS[control], busyOnClick: control !== "openLog" && control !== "copyJson" && control !== "gpuLimitConfig",
               // Open Log on a row gets its Copy Path twin (the run's log path); the row's other controls do not.
               copyPath: control === "openLog",
-              title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : undefined,
-              onClick: function () { act(item, control, ctx); } });
+              ariaLabel: labelText,
+              title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : labelText,
+              onClick: function () { act(item, control, ctx, btn); } });
+            return btn;
           }));
         }
       }
@@ -277,6 +344,9 @@
       }
     });
     parts[name].empty.hidden = items.length > 0;
+    if (parts[name].fold) {
+      parts[name].fold.update({ count: items.length, countLabel: String(items.length) });
+    }
   }
 
   // Memory state to status level: working green, starting a spinner, a refusal or stop red, saving stopped amber.
@@ -355,13 +425,18 @@
     if (atEnd) { text.scrollTop = text.scrollHeight; }
   }
 
-  /** One list section: its title, its rows and its empty line. */
+  /** One list section: its title, its rows and its empty line. Waiting and Finished today are collapsible with a count pill. */
   function section(name) {
     const list = el("ul", { class: "kit-rows activity-rows" });
     const empty = el("p", { class: "kit-muted activity-empty", text: t("activity.tab.empty." + name) });
+    if (name === "waiting" || name === "finished") {
+      const fold = kit.fold({ id: "activity-" + name, title: t("activity.tab.title." + name),
+        class: "activity-section", count: 0, countLabel: "0", children: [list, empty] });
+      return { node: fold.node, list: list, empty: empty, fold: fold };
+    }
     const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title." + name) },
       [el("h3", { class: "activity-title", text: t("activity.tab.title." + name) }), list, empty]);
-    return { node: node, list: list, empty: empty };
+    return { node: node, list: list, empty: empty, fold: null };
   }
 
   /**
@@ -426,8 +501,9 @@
   function filesSection(ctx) {
     const list = el("ul", { class: "kit-rows activity-rows" });
     const note = el("p", { class: "kit-muted activity-empty", role: "status" });
-    const node = el("section", { class: "activity-section", "aria-label": t("activity.tab.title.files") },
-      [el("h3", { class: "activity-title", text: t("activity.tab.title.files") }), list, note]);
+    const fold = kit.fold({ id: "activity-files", title: t("activity.tab.title.files"),
+      class: "activity-section", count: 0, countLabel: "0", children: [list, note] });
+    const node = fold.node;
     let shown = null;
     /** The opener of one row: an existing file opens by its token; anything else goes through the tab's ops. */
     function opener(row) {
@@ -442,7 +518,9 @@
       node: node,
       update: function (files) {
         // A host that cannot say where the files are sends no rows: no empty heading.
-        node.hidden = !files || !files.rows.length;
+        const fileRows = files ? files.rows : [];
+        node.hidden = !files || !fileRows.length;
+        fold.update({ count: fileRows.length, countLabel: String(fileRows.length) });
         note.textContent = files && files.note ? t("activity.tab.files.note." + files.note) : "";
         note.hidden = !note.textContent;
         // Rows are rebuilt only when a path or its presence changes, so a button under the pointer stays.
@@ -450,7 +528,7 @@
         if (key === shown) { return; }
         shown = key;
         list.replaceChildren();
-        kit.append(list, (files ? files.rows : []).map(function (row) {
+        kit.append(list, fileRows.map(function (row) {
           return el("li", { class: "kit-row activity-file" }, [
             el("span", { class: "activity-label", text: t("activity.tab.files." + row.what) }),
             row.exists ? null : el("span", { class: "kit-muted", text: t("activity.tab.files.not_made") }),
@@ -465,6 +543,18 @@
     /** Called once: the three lists, the held-line card and the log beside them. */
     mount: function (node, ctx) {
       holder = el("div", { class: "kit-tab activity-tab" });
+      const showLabels = readShowLabels();
+      holder.classList.toggle("activity-icons-only", !showLabels);
+      const labelToggle = el("input", { type: "checkbox" });
+      labelToggle.checked = showLabels;
+      kit.listen(labelToggle, "change", "activity: toggle button labels", function () {
+        const on = Boolean(labelToggle.checked);
+        saveShowLabels(on);
+        holder.classList.toggle("activity-icons-only", !on);
+      });
+      const prefsBar = el("div", { class: "activity-prefs" }, [
+        el("label", {}, [labelToggle, el("span", { text: t("activity.tab.show_button_labels") })])
+      ]);
       node.appendChild(holder);
       parts = {};
       rows = {};
@@ -507,7 +597,7 @@
       // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
       // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
+        [prefsBar, kit.runSlot("jobs"), parts.held,parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */

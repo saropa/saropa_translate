@@ -6,7 +6,9 @@
       "job_finished": "اكتملت الترجمة: {project}، تم ترجمة {done} من أصل {total} سطر",
       "job_progress": "جاري ترجمة {project}: {pct}% ({done} من أصل {total})",
       "job_started": "بدأت الترجمة: {project} ({locales})",
-      "job_stopped": "تم إيقاف الترجمة: {project}، تم ترجمة {done} من أصل {total} سطر ({reason})"
+      "job_stopped": "تم إيقاف الترجمة: {project}، تم ترجمة {done} من أصل {total} سطر ({reason})",
+      "job_finished_nothing": "انتهى الترجمة: {project}، لا يوجد ما يحتاج إلى ترجمة",
+      "job_stopped_uncounted": "توقف الترجمة: {project} ({reason})"
     },
     "cli": {
       "already_running": "مُشغّل آخر يعمل بالفعل (العملية {pid}).",
@@ -211,7 +213,9 @@
       "heartbeat": "{text}. تم الانتظار لمدة {waited}؛ لا يوجد حد زمني؛ ينتهي عندما {ends}.",
       "ram": "جاري انتظار الذاكرة: {free} GB متاحة، والمطلوب {need} GB",
       "status": "{text}؛ ينتهي عند {ends}.",
-      "vram": "جاري انتظار ذاكرة بطاقة الرسوميات: {free} GB متاحة، وتحتاج إلى {need} GB"
+      "vram": "جاري انتظار ذاكرة بطاقة الرسوميات: {free} GB متاحة، وتحتاج إلى {need} GB",
+      "heartbeat_capped": "{text}. تم الانتظار {waited}؛ ينتهي عند {ends}.",
+      "user_input": "جاري انتظار أن يُترك الـ PC وشأنه (إنه قيد الاستخدام). توقف عن استخدام الـ PC لمدة {idle} دقائق لبدء التشغيل الآن، أو اضغط على \"تشغيل الآن\" في النشاط؛ وإلا فسيبدأ المهمة تلقائيًا بعد {minutes} دقائق."
     }
   }
 }

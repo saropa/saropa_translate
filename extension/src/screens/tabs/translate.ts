@@ -1315,29 +1315,47 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     parts.push(fixedLine(ctx.t, f, "this"));
   }
   const seen = new Set<string>();
+  const byCode = new Map<string, string[]>();
   for (const r of rows) {
-    // A file read against two English sources is listed twice: one sentence per language and cause.
+    // A file read against two English sources is listed twice: one entry per language and cause.
     const id = `${r.locale}\u0000${r.code}`;
     if (seen.has(id)) {
       continue;
     }
     seen.add(id);
-    const language = name(r.locale);
-    if (r.code === "duplicate_keys_not_allowed") {
-      // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
-      parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on [Setup > Project Settings](tab:projectSettings).", { language }));
-    } else if (r.code === "merge_conflict") {
-      // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
-      parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
-    } else if (r.code === "locale_not_registered") {
-      // A language the project's own language lists cannot take: the job's log names the list file to edit.
-      parts.push(ctx.t("Skipped {language}: the project's own language lists cannot take it. Open [the job's log](log:last) to see which list file to edit, then queue the language again.", { language }));
-    } else if (r.code === "duplicate_keys") {
-      // A duplicate still skipped is one whose fix failed: Finish's third step tries it again.
-      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Finish on [Status](tab:status).", { language }));
+    const list = byCode.get(r.code) ?? [];
+    list.push(name(r.locale));
+    byCode.set(r.code, list);
+  }
+  for (const [code, languages] of byCode) {
+    const language = languages.join(", ");
+    if (languages.length === 1) {
+      if (code === "duplicate_keys_not_allowed") {
+        // A duplicate the helper may not fix: Allow Changes lets the next job fix and translate it.
+        parts.push(ctx.t("Skipped {language}: its translation file lists a text more than once, and changes to this project are not allowed. Press Allow Changes on [Setup > Project Settings](tab:projectSettings).", { language }));
+      } else if (code === "merge_conflict") {
+        // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
+        parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
+      } else if (code === "locale_not_registered") {
+        // A language the project's own language lists cannot take: tell the user what to configure directly.
+        parts.push(ctx.t("Skipped {language}: the project's own language lists could not be matched automatically or do not list it. Set `locale_lists` in `.saropa/translate/config.yaml` (or edit the list file named in [the job's log](log:last)), then queue the language again.", { language }));
+      } else if (code === "duplicate_keys") {
+        // A duplicate still skipped is one whose fix failed: Finish's third step tries it again.
+        parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Finish on [Status](tab:status).", { language }));
+      } else {
+        // Any other read error is corrected in the file the row opens.
+        parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Correct it from the {language} row of the language table.", { language }));
+      }
+    } else if (code === "duplicate_keys_not_allowed") {
+      parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files list a text more than once, and changes to this project are not allowed. Press Allow Changes on [Setup > Project Settings](tab:projectSettings).", { count: languages.length, languages: language }));
+    } else if (code === "merge_conflict") {
+      parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files still hold git merge-conflict markers. Press Resolve Conflict on each row of the language table.", { count: languages.length, languages: language }));
+    } else if (code === "locale_not_registered") {
+      parts.push(ctx.t("Skipped {count} languages ({languages}): the project's own language lists could not be matched automatically or do not list them. Set `locale_lists` in `.saropa/translate/config.yaml` (or edit the list file named in [the job's log](log:last)), then queue them again.", { count: languages.length, languages: language }));
+    } else if (code === "duplicate_keys") {
+      parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files cannot be read. Press Finish on [Status](tab:status).", { count: languages.length, languages: language }));
     } else {
-      // Any other read error is corrected in the file the row opens.
-      parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Correct it from the {language} row of the language table.", { language }));
+      parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files cannot be read. Correct them from the language table.", { count: languages.length, languages: language }));
     }
   }
   return parts.length ? parts.join(" ") : undefined;

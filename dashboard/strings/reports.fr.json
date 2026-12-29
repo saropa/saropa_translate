@@ -20,7 +20,8 @@
       "all": "Rapport Tous les Projets",
       "browse": "Ouvrir tous les rapports de projets",
       "check_all": "Vérifier Tous les Projets",
-      "title": "Développeur"
+      "title": "Développeur",
+      "body": "Vérifie chaque projet sur ce PC et ne les lit qu'eux ; rien dans aucun projet n'est modifié. Cela prend un certain temps, il ne s'exécute donc que lorsqu'on clique dessus. Ensuite, [Exporter le rapport de tous les projets](here:prev) génère un seul rapport pour tous."
     },
     "export": {
       "after_check": "L'exportation est prête après une vérification terminée.",
@@ -68,7 +69,11 @@
         "web": "Rapport de page Web"
       },
       "where": "Sauvegardé dans {folder}.",
-      "failed_fix_no_log": "Vérifiez à nouveau pour lire la liste."
+      "failed_fix_no_log": "Vérifiez à nouveau pour lire la liste.",
+      "count": {
+        "one": "fichier {count}",
+        "other": "{count} fichiers"
+      }
     },
     "folder": {
       "project": "le dossier des rapports du projet",
@@ -86,7 +91,14 @@
       "orphans": "Bloc de textes supplémentaires",
       "title": "Règles de vérification de la version",
       "unknown": "Non coché",
-      "unknown_body": "La vérification de la version n'a pas pu être lue."
+      "unknown_body": "La vérification de la version n'a pas pu être lue.",
+      "rules": {
+        "count": {
+          "one": "règle {count}",
+          "other": "{count} règles"
+        }
+      },
+      "settings": "{count} notes importantes de configuration du projet l'empêchent également. Elles sont répertoriées avec les notes du projet sur [Languages](tab:languages#fixes)."
     },
     "guard": {
       "adds": "Ces lignes sont ajoutées à {file} :",
@@ -110,7 +122,11 @@
       "levels": "États de révision",
       "profile": "Cet ordinateur",
       "setup": "Installation",
-      "title": "Que contient le rapport"
+      "title": "Que contient le rapport",
+      "count": {
+        "one": "{count} paramètre",
+        "other": "{count} paramètres"
+      }
     },
     "keep": {
       "title": "Gardez le projet à jour"
@@ -146,7 +162,12 @@
       "unknown_body": "Le tableau du fichier README n'a pas pu être lu.",
       "written": "Le tableau de progression a été écrit.",
       "new_table_file": "Écrit dans {file}.",
-      "protected": "Non possible"
+      "protected": "Non possible",
+      "count": {
+        "one": "tableau {count}",
+        "other": "{count} tableaux"
+      },
+      "table_fact": "README"
     },
     "refused": {
       "fix": "Corrigez la cause ci-dessus, puis vérifiez à nouveau.",
@@ -176,7 +197,8 @@
       "blocked_unlisted": "Pas prêt à être publié",
       "choose_languages": "Choisir les langues",
       "failed_fix_no_log": "Corrigez la cause, puis vérifiez à nouveau.",
-      "unlisted_detail": "Vérifiez à nouveau pour afficher ce qui le bloque."
+      "unlisted_detail": "Vérifiez à nouveau pour afficher ce qui le bloque.",
+      "fix_in_problems": "Correction des problèmes"
     },
     "unavailable": {
       "no_folder": "Saropa vérifie le projet ouvert dans cette fenêtre.",
@@ -188,6 +210,9 @@
     "write": {
       "approve": "Les modifications de ce projet ne sont pas encore autorisées.",
       "failed": "Rien n'a été modifié."
+    },
+    "loading": {
+      "fact": "Lecture"
     }
   }
 }

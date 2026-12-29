@@ -64,7 +64,8 @@
         "partial": "{count} fichiers partiels ignorés (un téléchargement peut être en cours) ; rien ne peut être supprimé ou déplacé tant qu'il ne s'est pas terminé.",
         "row": "  {name} {size} {age} jours",
         "store": "  Stockez {path} : {size}, {count} fichiers, {state}",
-        "unused_model": "  Installé, non utilisé : {tag} ({size})"
+        "unused_model": "  Installé, non utilisé : {tag} ({size})",
+        "store_model": "{tag}, {size}"
       },
       "store": {
         "active": "en usage par Ollama",
@@ -112,7 +113,8 @@
       "old_download": "Modèle par défaut : {tag} - OBSOLÈTE. Remplacé par {new}, non installé ({size} téléchargement, {free} gratuit).",
       "old_installed": "Modèle par défaut : {tag} - OBSOLÈTE. Remplacé par {new} (déjà installé, correspond à : {spare} Mo disponibles, estimation).",
       "too_big": "Modèle par défaut : {tag} - nécessite environ {need} Go ; cette carte a {gb} Go.",
-      "unknown": "Modèle par défaut : {tag}. La carte n'a pas été lue, donc les modèles plus récents ne peuvent pas être vérifiés pour la compatibilité."
+      "unknown": "Modèle par défaut : {tag}. La carte n'a pas été lue, donc les modèles plus récents ne peuvent pas être vérifiés pour la compatibilité.",
+      "llamacpp": "{tag} n'a pas été défini comme valeur par défaut : cette commande ne définit qu'un modèle Ollama. Pour utiliser un modèle llama.cpp, choisissez-le sur [Ce PC > Modèles](tab:benchmark)."
     },
     "error": {
       "damaged": "Un fichier ne peut pas être lu : {detail}"
@@ -120,7 +122,8 @@
     "go_back": {
       "done": "Le modèle par défaut est de retour à {tag}.",
       "help": "Retour au modèle par défaut du dernier remplacement de modèle par défaut",
-      "none": "Aucune valeur par défaut précédente n'est mémorisée."
+      "none": "Aucune valeur par défaut précédente n'est mémorisée.",
+      "changed": "Non annulé : la valeur par défaut n'est plus {tag}. Elle a changé après cette action « Définir comme valeur par défaut », et revenir en arrière écraserait le choix plus récent. Sélectionnez à nouveau le modèle sur [Ce PC > Modèles](tab:benchmark)."
     },
     "help": "Moteurs : le modèle par défaut est ancien, ce qui le remplace sur cette carte ; télécharger, essayer, définir comme par défaut, revenir en arrière, supprimer",
     "hub_override": "Les exécutions de Hub utilisent {tag} (le paramètre engine.model), quel que soit le modèle par défaut.",
@@ -272,7 +275,22 @@
       "warn_days": "avertir lorsque la liste des modèles est plus ancienne que ce nombre de jours",
       "blobs_undo_use": "remettre le dossier du modèle enregistré avant --use UTILISÉ : PRÉCÉDENT, ou \"\" si aucun n'a été choisi (le Annuler de --use)",
       "blobs_unignore": "afficher à nouveau le magasin Ollama au chemin PATH dans l'analyse (l'Annuler de --ignore)",
-      "signin_mode": "statut, activé ou désactivé"
+      "signin_mode": "statut, activé ou désactivé",
+      "clean_logs_dry": "Indiquez uniquement ce qui serait supprimé et l'espace libéré ; ne supprimez rien.",
+      "data_clean": "Supprimer définitivement les anciens journaux et les installateurs téléchargés",
+      "data_current_logs": "Avec --clean : fermez Ollama afin que le journal actuel puisse également être supprimé, puis redémarrez-le.",
+      "data_delete_copy": "Supprimez définitivement une ancienne copie laissée par un déplacement",
+      "data_dry": "Vérifier et signaler uniquement ; ne rien modifier",
+      "data_move_logs": "Déplacer les journaux du serveur Ollama hors du disque système vers le dossier des journaux de l'outil",
+      "data_recover": "Réparer une manœuvre interrompue en cours de route",
+      "data_root_migrate": "Déplacez les fichiers de l'ancien dossier de données par utilisateur vers la racine des données (les fichiers verrouillés restent ; relancez pour réessayer)",
+      "data_through_saropa": "Fermer Ollama, déplacer ses journaux serveur, et le redémarrer via l'outil afin que ses journaux aillent dans le dossier des journaux de l'outil.",
+      "data_to": "Le nouveau dossier : vide ou encore inexistant, sur un lecteur NTFS local",
+      "data_undo": "Remettez les fichiers dans leur dossier d'origine",
+      "expect": "Refuser sauf si la valeur par défaut enregistrée est cette balise (Annuler la définition comme par défaut)",
+      "model_folder_default": "Supprimer les OLLAMA_MODELS de l'utilisateur afin qu'Ollama utilise son propre dossier par défaut",
+      "model_folder_set": "Dossier de sauvegarde en tant que OLLAMA_MODELS de l'utilisateur",
+      "model_folder_undo": "Remettre la valeur précédente (CURRENT est la valeur que l'on annule, PREVIOUS celle à restaurer ; vide signifie non défini)"
     },
     "progress": {
       "blobs_check_present": "Vérification des fichiers déjà présents à la destination",
@@ -290,7 +308,14 @@
       "move_verify": "Vérification de la signature de l'installateur",
       "pull": "Téléchargement de {tag}",
       "start": "Démarrage de Ollama",
-      "update": "Mise à jour de Ollama"
+      "update": "Mise à jour de Ollama",
+      "data_clean": "Suppression des anciens journaux et téléchargements",
+      "data_copy": "Copie des fichiers",
+      "data_link": "Liaison du dossier ancien",
+      "data_logs": "Déplacement des journaux serveur de Ollama",
+      "data_quit": "Fermeture de Ollama",
+      "data_start": "Démarrage de Ollama",
+      "data_verify": "Vérification de la copie"
     },
     "pull": {
       "disk": "{tag} non téléchargé : espace disque libre insuffisant ({detail}).",
@@ -304,7 +329,8 @@
       "update_none": "Aucune nouvelle version de Ollama n'est disponible (cet ordinateur a {installed}, la dernière version est {latest}). Le modèle peut nécessiter une version de test de Ollama : voir {url}, puis télécharger à nouveau.",
       "update_ready": "Ollama {latest} est disponible (ce PC a {installed}). Mettez-le à jour avec : {command} (ou translate.py engines ollama update), puis téléchargez à nouveau.",
       "update_unknown": "La dernière version de Ollama n'a pas pu être trouvée ({error}). Mettez à jour Ollama depuis {url}, puis téléchargez à nouveau.",
-      "update_unknown_reason": "pas de réponse"
+      "update_unknown_reason": "pas de réponse",
+      "progress": "  {text}"
     },
     "remove": {
       "done": "{tag} supprimé de cet ordinateur.",
@@ -368,6 +394,226 @@
         "services": "Les services Windows ne peuvent pas être lus. Consultez Services (services.msc) pour en trouver un qui démarre Ollama.",
         "tasks": "Les tâches planifiées ne pouvaient pas être lues. Consultez le Planificateur de tâches pour une tâche qui démarre Ollama."
       }
+    },
+    "check_model": {
+      "help": "Exécutez maintenant les vérifications d'installation sur un modèle (adéquation mémoire, charge, vitesse, utilisation de la CPU) ; cette exécution nécessite l'autorisation du propriétaire."
+    },
+    "checks": {
+      "card": {
+        "value": "{used} sur {total} en cours d'utilisation ; {free} libres"
+      },
+      "cli_fix": "    Que faire : {fix}",
+      "cli_row": "  {label}: {value}",
+      "done": "{name}: {headline} {next}",
+      "elapsed_s": "{seconds} s",
+      "fit": {
+        "fits": "Nécessite {need} ; {available} peut être utilisé",
+        "llama_ok": "Les fichiers du programme et du modèle sont en place et la mémoire est suffisante.",
+        "loaded_now": "Déjà chargé sur la carte ; nécessite {need}",
+        "not_installed": "Non installé",
+        "refused": "Impossible de démarrer",
+        "resident": "Compté comme libéré par le chargement : {models} ({size} sur la carte).",
+        "short": "Nécessite {need} ; seuls {available} peuvent être utilisés",
+        "unreadable": "Impossible de lire la mémoire libre de la carte graphique."
+      },
+      "fix": {
+        "download_first": "Téléchargez {name}, puis appuyez sur Vérifier ce modèle.",
+        "fallback": "Dans le panneau de contrôle NVIDIA , ouvrez Manage 3D settings et définissez la politique de repli CUDA - Sysmem sur Préférer aucune solution de repli Sysmem pour llama-server.exe, puis cliquez sur Vérifier ce modèle.",
+        "free_memory": "Fermez les programmes qui utilisent la mémoire système, puis appuyez sur Vérifier ce modèle.",
+        "install_program": "Cliquez sur Installer llama.cpp sur la carte Qwen 4 dans cette section.",
+        "load_failed": "Fermez les programmes qui utilisent la carte graphique, puis cliquez sur Vérifier ce modèle.",
+        "too_slow": "Sélectionnez un modèle plus petit que {name} sur cet écran, ou fermez les programmes qui utilisent la carte graphique et appuyez sur Vérifier ce modèle.",
+        "try_again": "Cliquez sur Vérifier ce modèle pour réessayer."
+      },
+      "headline": {
+        "fits": "{name} convient à ce PC et s'exécute sur la carte.",
+        "llama_done": "{name} a été chargé et exécuté à {rate} textes par minute.",
+        "load_failed": "{name} n'a pas été chargé.",
+        "not_installed": "{name} n'est pas installé.",
+        "partly_allowed": "{name} s'exécute en partie sur le CPU à {rate} jetons par seconde, et est autorisé à.",
+        "partly_slow": "{name} est trop lent, en partie sur le CPU ({rate} jetons par seconde).",
+        "partly_unmeasured": "{name} s'exécute en partie sur le CPU ; sa vitesse sur ce dernier n'a pas été communiquée.",
+        "partly_usable": "{name} ne correspond pas à la carte, mais peut être utilisé en partie sur le CPU à {rate} jetons par seconde.",
+        "stopped": "Les vérifications pour {name} se sont arrêtées avant la fin.",
+        "unfinished": "Les vérifications pour {name} ne sont pas terminées."
+      },
+      "load": {
+        "failed": "N'a pas été chargé"
+      },
+      "log_name": "vérification du modèle {tag}",
+      "moe": {
+        "value": "{layers} couches"
+      },
+      "no_action": "Aucune action n'est nécessaire.",
+      "offload": {
+        "allowed": "Autorisé ; {rate} jetons par seconde",
+        "how_to_allow": "Pour l'autoriser, activez Autoriser une partie de ce modèle en mémoire principale pour ce modèle, dans la section Modèles de sauvegarde et mémoire.",
+        "not_needed": "Pas nécessaire ; tout le modèle tient sur la carte.",
+        "slow": "Trop lent : {rate} jetons par seconde (environ {minimum} sont nécessaires)",
+        "unmeasured": "La vitesse sur le CPU n'a pas été signalée, donc le modèle reste refusé avant le chargement.",
+        "usable": "Utilisable à {rate} jetons par seconde ; pas encore autorisé"
+      },
+      "progress": "Vérification de {name}",
+      "progress_line": "{step} : {done} sur {total} ({percent} %), {elapsed} jusqu'à présent.",
+      "ram": {
+        "value": "{used}"
+      },
+      "row": {
+        "card": "Mémoire de la carte graphique",
+        "fit": "Adéquation mémoire",
+        "load": "Temps de chargement",
+        "moe": "Couches en mémoire système",
+        "offload": "En partie sur la CPU",
+        "ram": "Mémoire système utilisée",
+        "shared": "Mémoire graphique partagée",
+        "speed": "Vitesse",
+        "speed_texts": "Vitesse",
+        "split": "Répartition carte et CPU",
+        "stopped": "Vérifications",
+        "trial_cache": "Cache expert {size} MiB",
+        "trial_split": "Moins de couches en mémoire système"
+      },
+      "shared": {
+        "none": "Aucun ; la mémoire de la carte suffisait.",
+        "spilled": "{size} de la mémoire de la carte déversé dans la mémoire système",
+        "unreadable": "Non lisible sur ce PC"
+      },
+      "speed": {
+        "texts": "{texts} textes par minute ({rate} jetons par seconde)",
+        "unknown": "Le moteur n'a pas signalé de vitesse",
+        "value": "{rate} jetons par seconde"
+      },
+      "split": {
+        "full": "Tout le modèle se trouve sur la carte",
+        "partly": "{gpu} % sur la carte, {cpu} % sur le CPU",
+        "unknown": "Non signalé par le moteur"
+      },
+      "step": {
+        "cache_trial": "Essai du cache d'expert",
+        "fit": "Lecture de la mémoire",
+        "load": "Chargement du modèle",
+        "offload": "Vérification de l'utilisation du CPU",
+        "speed": "Mesure de la vitesse",
+        "split": "Répartition Lecture de la carte et CPU",
+        "split_trial": "Essai de moins de couches en mémoire système",
+        "start": "Lancement du programme et lecture de la mémoire"
+      },
+      "stopped": {
+        "value": "Arrêté avant la fin"
+      },
+      "trial_cache": {
+        "failed": "Le programme n'a pas démarré avec cette taille de cache.",
+        "result": "{rate} textes par minute (sans cela {base})"
+      },
+      "trial_split": {
+        "failed": "Avec {layers} couches, le programme n'a pas démarré",
+        "result": "Avec {layers} couches : {rate} textes par minute (actuellement {base})",
+        "used_well": "Pas nécessaire ; la mémoire de la carte est bien utilisée ({free} libre)"
+      }
+    },
+    "clean_logs": {
+      "cleaned": "Les anciens fichiers de journal ont été supprimés et {size} a été libéré. Le journal le plus récent de chaque dossier reste.",
+      "help": "Supprimer les anciens fichiers de journal de l'outil et d'Ollama, en conservant le journal le plus récent de chaque dossier",
+      "kept_in_use": "{path} ({size}) a été conservé car un programme l'utilise. Fermez ce programme, puis nettoyez à nouveau les journaux.",
+      "nothing": "Aucun fichier journal ancien à supprimer. Le journal le plus récent de chaque dossier est conservé.",
+      "preview": "Le nettoyage supprimerait {count} fichiers de journal et libérerait {size}. Le journal le plus récent de chaque dossier reste.",
+      "too_many": "Rien n'a été supprimé dans {path} : il contient trop de fichiers pour déterminer quel journal est le plus récent. Supprimez les anciens journaux manuellement."
+    },
+    "data": {
+      "back": "Tout est comme avant, et Ollama est en cours d'exécution.",
+      "cleaned": "Libéré {size}.",
+      "cleaned_nothing": "Rien n'a été supprimé.",
+      "copy_deleted": "La vieille copie {path} a été supprimée. {size} libéré.",
+      "failed": {
+        "copy": "Échec de la copie : {detail}. Espace libre ou choisissez un autre dossier, puis réessayez.",
+        "delete": "La copie ancienne n'a pas pu être supprimée entièrement : {detail}. Fermez le programme qui l'utilise, puis réessayez.",
+        "link": "Le dossier n'a pas pu être échangé : {detail}. Fermez toute fenêtre ou tout programme utilisant le dossier Ollama, puis réessayez.",
+        "quit": "Ollama n'a pas pu être fermé : {detail}. Quitter Ollama depuis son icône dans la zone système, puis réessayer.",
+        "recover": "La réparation n'a pas été terminée pour {detail}. Quittez Ollama, fermez les fenêtres affichant ce dossier, puis utilisez à nouveau Finish Recovery.",
+        "start": "Ollama n'a pas répondu après avoir été lancé. Ouvrez [le journal](log:last), puis réessayez.",
+        "unreadable": "Un dossier ou un fichier n'a pas pu être lu ou écrit : {detail}. Vérifiez que le lecteur est connecté, puis réessayez.",
+        "verify": "La copie ne correspondait pas à l'original : {detail}. Réessayez."
+      },
+      "file": "  {size}  {path}",
+      "idle": "Les journaux et téléchargements d'Ollama se trouvent dans {folder}.",
+      "kept_failed": "Impossible de supprimer {path} : {error}. Fermez le programme qui l'utilise, puis effectuez à nouveau le nettoyage.",
+      "kept_in_use": "{path} ({size}) conservé car un programme l'utilise.",
+      "linked": "Les journaux et téléchargements d'Ollama se trouvent dans {target}, accessibles depuis {folder}.",
+      "logs_linked": "Le dossier d'Ollama se trouve déjà sur un autre disque ({folder}), ses journaux ne sont donc pas sur le disque système.",
+      "logs_moved": "A déplacé {count} journaux serveur ({size}) vers {dest}.",
+      "logs_none": "Aucun journal serveur à déplacer.",
+      "logs_preview": "{count} journaux serveur ({size}) seraient déplacés vers {dest}.",
+      "moved": "{size} a été déplacé vers {new}, et Ollama est en cours d'exécution. L'original est conservé dans {backup} jusqu'à sa suppression.",
+      "not_back": "Ollama n'est pas encore en cours d'exécution. Utilisez Finish Recovery.",
+      "not_started": "Ollama n'a pas redémarré. Lancez-le avec Démarrage de Ollama.",
+      "preview": "Le nettoyage libérerait {size}.",
+      "progress": "{done} sur {total} ({percent} %), {elapsed} écoulé, démarré {started}",
+      "ready": "Prêt à déplacer {size} de {old} vers {new}.",
+      "recovered": {
+        "move_rolled_back": "Le coup inachevé a été annulé. Les fichiers se trouvent dans {old}, et Ollama est en cours d'exécution.",
+        "nothing": "Aucun coup inachevé à corriger.",
+        "undo_finished": "Les fichiers sont de retour dans {old}, et Ollama est en cours d'exécution.",
+        "undo_rolled_back": "L'annulation en cours a été annulée. Les fichiers se trouvent dans {new}, et Ollama est en cours d'exécution."
+      },
+      "recovered_nothing": "Aucun coup inachevé à corriger.",
+      "refused": {
+        "copy_in_use": "Ollama utilise {detail}, il n'est donc pas supprimé.",
+        "folders_busy": "Une autre modification des dossiers Ollama est en cours. Attendez sa fin, puis réessayez.",
+        "job_running": "Une traduction est en cours. Attendez sa fin ou arrêtez-la, puis réessayez.",
+        "model_loaded": "Ollama dispose d'un modèle chargé ({detail}). Attendez quelques minutes pour qu'il soit déchargé, puis réessayez.",
+        "no_source": "Il n'y a pas de dossier Ollama à {detail}. Lancez Ollama une fois, puis réessayez.",
+        "not_a_copy": "{detail} n'est pas une ancienne copie créée par un déplacement, il n'est donc pas supprimé.",
+        "not_moved": "Les fichiers n'ont pas été déplacés, il n'y a donc rien à annuler.",
+        "not_windows": "Déplacer et nettoyer les fichiers de Ollama ne fonctionne qu sous Windows.",
+        "restore_folder_exists": "{detail} reste d'une tentative antérieure. Supprimez ce dossier, puis réessayez.",
+        "source_has_links": "{detail} est un lien à l'intérieur du dossier Ollama. Supprimez ce lien, puis réessayez.",
+        "source_linked": "Le dossier Ollama a déjà été déplacé vers {detail}. Utilisez d'abord Annuler le déplacement.",
+        "source_unreadable": "Impossible de lire le dossier Ollama : {detail}. Fermez le programme qui l'utilise, puis réessayez.",
+        "target_holds_old": "Ce dossier contient le dossier Ollama. Choisissez un autre.",
+        "target_in_project": "{detail} se trouve à l'intérieur d'un projet source. Choisissez un dossier en dehors de celui-ci.",
+        "target_inside_old": "Ce dossier se trouve à l'intérieur du dossier Ollama. Choisissez-en un en dehors.",
+        "target_low_space": "Espace insuffisant dans {detail} : {need} nécessaire, {free} disponible. Choisissez un dossier sur un autre disque.",
+        "target_missing": "Les fichiers se trouvent dans {detail}, qui ne peut pas être trouvé. reconnectez ce lecteur, puis réessayez.",
+        "target_not_absolute": "Choisissez un dossier par son chemin complet, et non un disque entier.",
+        "target_not_empty": "{detail} n'est pas vide. Choisissez un dossier vide ou nouveau.",
+        "target_not_folder": "{detail} est un fichier ou un lien. Choisissez un dossier ordinaire.",
+        "target_not_local_ntfs": "{detail} n'est pas sur un lecteur NTFS intégré. Choisissez un dossier sur l'un d'eux.",
+        "target_not_writable": "Les fichiers ne peuvent pas être créés dans {detail}. Choisissez un autre dossier.",
+        "target_protected": "{detail} est protégé contre les modifications. Choisissez un autre dossier.",
+        "target_same": "C'est le dossier dans lequel se trouvent actuellement les fichiers. Choisissez-en un autre.",
+        "undo_low_space": "Espace insuffisant pour déplacer les fichiers en arrière : {need} nécessaire, {free} disponible. Espace libre sur ce disque, puis réessayez.",
+        "unfinished": "Une opération antérieure n'a pas été terminée. Utilisez d'abord Finish Recovery."
+      },
+      "sizes": "Dossier Ollama {folder} : {total} au total, {logs} de journaux, {downloads} de téléchargements d'actualisation.",
+      "undo_ready": "Prêt à déplacer les fichiers de {new} vers {old}.",
+      "undone": "J'ai déplacé les fichiers vers {old} à nouveau, et Ollama est en cours d'exécution. La copie dans {left} est conservée jusqu'à ce qu'elle soit supprimée.",
+      "undone_backup": "Le sauvegarde a été restaurée dans {old}, et Ollama est en cours d'exécution.",
+      "unfinished": "Le déplacement des journaux et des téléchargements de Ollama n'a pas été terminé, Ollama ne s'exécute donc peut-être pas."
+    },
+    "data_root": {
+      "help": "Afficher ce que le dossier de données ancien par utilisateur contient encore ; avec --migrate, déplacer ces fichiers dans le répertoire racine des données",
+      "text": "{moved} fichiers déplacés. {files} fichiers restent dans {old}. Racine des données : {new}"
+    },
+    "export_settings": {
+      "done": "Paramètres du moteur enregistrés dans {file}.",
+      "error_damaged": "Les paramètres du moteur n'ont pas été exportés car un fichier de paramètres est endommagé ({detail}). Réparez ou restaurez ce fichier, puis appuyez à nouveau sur Exporter les paramètres.",
+      "error_write": "Impossible d'écrire le fichier des paramètres du moteur dans {folder} ({error}). Libérez de l'espace ou autorisez l'écriture dans ce dossier, puis appuyez à nouveau sur Exporter les paramètres.",
+      "help": "Écrivez chaque paramètre du moteur (modèle, ports, températures, délais d'attente, modèles par langue, présence de la clé ; jamais un secret) dans un seul fichier JSON"
+    },
+    "model_folder": {
+      "changed": "Le dossier du modèle enregistré a été modifié après cela. Aucune action n'a été annulée ; la valeur actuelle reste inchangée.",
+      "done": "Le dossier des modèles d'Ollama est défini sur {folder}. Ollama le lit lors de son prochain démarrage. Les modèles déjà téléchargés restent dans l'ancien dossier.",
+      "help": "Définir ou réinitialiser la variable OLLAMA_MODELS qui nomme le dossier de modèles d'Ollama (Windows ; prend effet lors du prochain démarrage d'Ollama)",
+      "not_absolute": "{folder} n'est pas un chemin complet. Choisissez un dossier par son chemin complet.",
+      "not_found": "{folder} n'existe pas. Créez le dossier ou choisissez-en un qui existe, puis réessayez.",
+      "not_supported": "La variable du dossier du modèle ne peut être définie à partir d'ici que sous Windows.",
+      "write_failed": "Windows a refusé d'enregistrer la variable. Fermez les autres programmes qui modifient les paramètres d'environnement et réessayez."
+    },
+    "ollama_data": {
+      "help": "Afficher la taille des journaux de Ollama et les téléchargements de mise à jour, ou supprimer les anciens (Windows)"
+    },
+    "ollama_data_move": {
+      "help": "Déplacer les journaux et téléchargements de Ollama vers un autre dossier, ou les déplacer à nouveau (Windows ; autorisation de l'utilisateur)"
     }
   }
 }

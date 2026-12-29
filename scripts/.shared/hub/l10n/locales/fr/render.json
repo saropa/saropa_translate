@@ -19,7 +19,9 @@
         "missing": "manquant",
         "ok": "fin",
         "wrong": "cassé"
-      }
+      },
+      "form": "{category} ({sample}): {text}  [{status}]",
+      "plain": "{text}  [{status}]"
     }
   }
 }

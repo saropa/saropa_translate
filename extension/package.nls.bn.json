@@ -86,5 +86,17 @@
   "walkthrough.languages.title": "ভাষাগুলো নির্বাচন করুন",
   "walkthrough.review.description": "একটি অনুবাদ অনুমোদন করুন অথবা সেটি পুনরায় করান।\n[রিভিউ খুলুন](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
   "walkthrough.review.title": "ফলাফল পর্যালোচনা করুন",
-  "walkthrough.translate.description": "ভাষা নির্বাচন করুন, তারপর অনুবাদ বোতামে ক্লিক করুন।\n[অনুবাদ খুলুন](command:saropaTranslate.openScreen?%5B%22translate%22%5D)"
+  "walkthrough.translate.description": "ভাষা নির্বাচন করুন, তারপর অনুবাদ বোতামে ক্লিক করুন।\n[অনুবাদ খুলুন](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
+  "command.copyLogsPath": "লগ ফোল্ডার পাথ কপি করুন",
+  "command.copyToolLogsPath": "লগ ফোল্ডারের পাথ কপি করুন",
+  "command.openFinding": "একটি অনুবাদ সমস্যা খুলুন",
+  "command.openProject": "একটি অনুবাদ প্রকল্প খুলুন",
+  "command.prepareRun": "একটি অনুবাদ রান প্রস্তুত করুন",
+  "command.runOptions": "বিকল্পগুলো অনুবাদ করুন",
+  "command.translateNow": "অপেক্ষমাণ টেক্সটগুলো অনুবাদ করুন",
+  "view.audit": "যাচাই করুন",
+  "view.run": "অনুবাদ করুন",
+  "view.setup": "সেটআপ",
+  "walkthrough.title": "Saropa Translate দিয়ে শুরু করুন",
+  "walkthrough.translate.title": "অনুপস্থিত টেক্সটগুলো অনুবাদ করুন"
 }

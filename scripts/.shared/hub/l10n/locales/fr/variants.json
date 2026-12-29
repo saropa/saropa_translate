@@ -16,7 +16,8 @@
       "adapt": "après les règles, exécutez le passage d'adaptation du modèle pour les langues dont les paramètres l'activent (nécessite l'accord du propriétaire)",
       "adopt_unknown": "avec --locale : remplace également les textes de cette balise d'origine inconnue (aucune trace de leur auteur) par des textes issus de la base",
       "language": "uniquement les variétés régionales de cette langue, par exemple pt (répétable)",
-      "remake_adapted": "avec --locale ou --language : permet aux règles de remplacer les textes adaptés au modèle dans ce domaine (pas de modèle)"
+      "remake_adapted": "avec --locale ou --language : permet aux règles de remplacer les textes adaptés au modèle dans ce domaine (pas de modèle)",
+      "auto": "ne rien faire, sans erreur, dans un projet qui peut ne pas être modifié (utilisé par les exécutions propres à l'outil)"
     },
     "progress": {
       "plan": "Lecture des textes anglais",
@@ -47,7 +48,9 @@
       },
       "row_base": "    base : {text}",
       "row_refused": "    le contrôle {check} refuserait ce texte",
-      "uses_base": "(utilise le texte de base)"
+      "uses_base": "(utilise le texte de base)",
+      "row_english": "  {string}: {english}",
+      "row_result": "    {action}: {text}"
     },
     "remake_needs_scope": "--remake-adapté nécessite --locale ou --language, donc seules les textes choisis perdent leurs modifications de modèle.",
     "unknown_language": "Pas une langue avec des variétés régionales : {codes}. Connu : {known}.",

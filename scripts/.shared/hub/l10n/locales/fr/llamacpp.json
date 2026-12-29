@@ -29,7 +29,9 @@
       "model": "modèle à partir de la liste des modèles llama.cpp, par exemple qwen4-35b-a3b@llama.cpp",
       "quant": "concernant le téléchargement au lieu de celui qui correspond, par exemple UD-IQ4_XS",
       "default": "utilisez à nouveau le défaut : un sous-répertoire du dossier de modèle Ollama utilise",
-      "set": "dossier pour les modèles llama.cpp et les fichiers de modèle"
+      "set": "dossier pour les modèles llama.cpp et les fichiers de modèle",
+      "quant_default": "utiliser à nouveau le choix automatique : la meilleure taille compatible avec la mémoire libre actuelle",
+      "quant_set": "taille du modèle à utiliser, par exemple UD-IQ2_XXS"
     },
     "progress": "{file}: {percent}% ({done} sur {total} Go)",
     "progress_label": "Téléchargement de {file}",
@@ -55,7 +57,10 @@
       "server": "llama-server build : {build} (nécessite {min} ou une version plus récente).",
       "files_elsewhere": "Les fichiers du modèle sont utilisés depuis {folder}, et non depuis le dossier choisi {target}. Choisissez ce dossier avec Choisir un dossier dans Paramètres > Moteur, ou appuyez sur Utiliser le dossier par défaut.",
       "program": "dossier llama.cpp : {folder}.",
-      "program_elsewhere": "llama.cpp doit se trouver dans {folder}. Déplacez-le avec : translate.py llamacpp move."
+      "program_elsewhere": "llama.cpp doit se trouver dans {folder}. Déplacez-le avec : translate.py llamacpp move.",
+      "fits_now": "Convient désormais à la mémoire libre (nécessite environ {need} GB libres, {free} GB sont libres).",
+      "short_now": "Ne correspond pas à la mémoire libre actuelle : nécessite environ {need} GB de mémoire libre, {free} GB est libre.",
+      "title": "{name}"
     },
     "unknown_model": "{model} n'est pas dans la liste des modèles de llama.cpp. Connu : {known}.",
     "folder": {
@@ -87,6 +92,12 @@
       "progress_label": "Déplacement de llama.cpp",
       "room": "llama.cpp n'a pas été déplacé : {need} Go est nécessaire sur le disque de {to}, {free} Go est libre. Il fonctionne toujours dans {folder}. Espace libre là, puis exécute translate.py llamacpp move.",
       "running": "llama.cpp n'a pas été déplacé : llama-server est en cours d'exécution. Il fonctionne toujours dans {folder}. Attendez la fin de l'exécution, puis exécutez translate.py llamacpp move."
+    },
+    "quant": {
+      "automatic": "La taille du modèle est choisie automatiquement : la meilleure taille compatible avec la mémoire libre actuelle.",
+      "help": "Choisissez la taille du modèle à utiliser (--set QUANT), ou revenez au choix automatique (--default)",
+      "not_saved": "La taille du modèle n'a pas été enregistrée : {detail}",
+      "set": "{quant} est la taille du modèle utilisée. Téléchargez-le sur [Ce PC > Modèles](tab:benchmark) s'il n'est pas sur ce PC."
     }
   }
 }

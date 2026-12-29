@@ -16,21 +16,28 @@
       "backup_root": "dossier pour la sauvegarde au lieu du par défaut",
       "json": "imprimer le résultat en JSON",
       "preview": "liste chaque texte qui changerait, avant et après ; n'écrit rien",
-      "project": "nom de projet enregistré ou dossier de projet"
+      "project": "nom de projet enregistré ou dossier de projet",
+      "locale": "corriger uniquement cette langue (répétable) ; sans cela, toutes les langues"
     },
     "preview": {
       "after": "    après : {text}",
       "before": "    avant : {text}",
       "left": "Textes réservés à une correction manuelle : {count}. Dans chacun, les deux formes sont formulées différemment et aucune règle ne peut indiquer laquelle est correcte pour chaque nombre que l'application affiche, donc aucune n'est supprimée. Modifiez le texte dans son fichier de langue : conservez la forme zéro, un ou deux, adaptez-la à chaque nombre pour lequel elle s'affiche, et supprimez la forme =0, =1 ou =2.",
       "left_row": "{file} : {count} textes restants pour une édition manuelle : {keys}",
-      "summary": "Textes à modifier : {texts}. Fichiers : {files}."
+      "summary": "Textes à modifier : {texts}. Fichiers : {files}.",
+      "key": "  {name}"
     },
     "progress": {
-      "read": "Lecture de {file}"
+      "read": "Lecture de {file}",
+      "text": "Lecture de {file}, texte {name} : {done} sur {total} textes ({percent} %), {seconds} s"
     },
     "reason": {
       "changed": "le fichier a changé pendant l'exécution de la correction"
     },
-    "row": "{file} : {count} textes"
+    "row": "{file} : {count} textes",
+    "skipped": {
+      "not_started": "{file} : non vérifié, car les fichiers précédents ont maintenu la vérification occupée au-delà de {seconds} secondes chacun. Ouvrez d'abord les fichiers bloqués, puis vérifiez à nouveau.",
+      "row": "{file} : sauté, le texte {name} a pris plus de {seconds} secondes. Les autres fichiers ont été vérifiés."
+    }
   }
 }

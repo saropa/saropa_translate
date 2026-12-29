@@ -8,7 +8,15 @@
       "free": "Безплатно GiB",
       "fs": "FS",
       "total": "Общо GiB",
-      "type": "Тип"
+      "type": "Тип",
+      "fsync": "fsync p50 мс",
+      "media": "Медии",
+      "note": "Забележка",
+      "product": "Продукт",
+      "random": "Rand4K p50 мс",
+      "root": "Корен",
+      "seq_read": "SeqR MB/сек",
+      "seq_write": "SeqW MB/сек"
     },
     "dry_run": {
       "done": "Сухо тестване: нищо не е написано.",

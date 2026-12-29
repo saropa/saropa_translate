@@ -6,7 +6,9 @@
       "job_finished": "Преводът е завършен: {project}, {done} от {total} низа",
       "job_progress": "Превод на {project}: {pct}% ({done} от {total})",
       "job_started": "Преводът започна: {project} ({locales})",
-      "job_stopped": "Преводът беше спрян: {project}, {done} от {total} низа ({reason})"
+      "job_stopped": "Преводът беше спрян: {project}, {done} от {total} низа ({reason})",
+      "job_finished_nothing": "Преводът е завършен: {project}, няма нещо за превеждане",
+      "job_stopped_uncounted": "Преводът спря: {project} ({reason})"
     },
     "cli": {
       "already_running": "Вече тече друг демон (процес {pid}).",
@@ -210,7 +212,9 @@
       "heartbeat": "{text}. Изчака {waited}; няма времево ограничение; приключва, когато {ends}.",
       "ram": "Изчакване на памет: {free} GB свободна, необходимо е {need} GB",
       "status": "{text}; приключва, когато {ends}.",
-      "vram": "Изчакване на паметта на видеокартата: {free} GB свободна, необходимо е {need} GB"
+      "vram": "Изчакване на паметта на видеокартата: {free} GB свободна, необходимо е {need} GB",
+      "heartbeat_capped": "{text}. Изчакано {waited}; приключва, когато {ends}.",
+      "user_input": "Изчакване на PC да бъде оставен на мира (той се използва). Прекратете използването на PC за {idle} минути, за да започне веднага, или натиснете „Изпълни сега“ в „Дейност“; в противен случай задачата ще започне сама след {minutes} минути."
     }
   }
 }

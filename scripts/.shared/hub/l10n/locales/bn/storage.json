@@ -9,7 +9,14 @@
       "random": "Rand4K p50 মিলিসেকেন্ড",
       "root": "রুট",
       "total": "মোট GiB",
-      "type": "প্রকার"
+      "type": "প্রকার",
+      "bus": "বাস",
+      "fsync": "fsync p50 মিলিসেকেন্ড",
+      "media": "মিডিয়া",
+      "note": "নোট",
+      "product": "পণ্য",
+      "seq_read": "SeqR MB/সেকেন্ড",
+      "seq_write": "SeqW MB/সেকেন্ড"
     },
     "dry_run": {
       "done": "ড্রাই রান: কিছুই লেখা নেই।",

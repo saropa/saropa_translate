@@ -13,7 +13,9 @@
       "seq_read": "SeqR Mo/s",
       "seq_write": "SeqW Mo/s",
       "total": "Total Go",
-      "fs": "Système de fichiers"
+      "fs": "Système de fichiers",
+      "bus": "Bus",
+      "type": "Saisir"
     },
     "dry_run": {
       "done": "Exécution à blanc : rien n'est écrit.",

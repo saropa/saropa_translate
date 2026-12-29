@@ -29,7 +29,9 @@
       "read_only": "{project} est en lecture seule (protégé) : sa liste des problèmes connus n'est pas écrite ni modifiée.",
       "repeated": "vérifier : {count} clés répétées à travers les fichiers du registre ; la validation est bloquée.",
       "shrunk": "Ligne de base : {count} entrées fixes supprimées.",
-      "staged_baseline": "--staged ne peut pas modifier la base de référence ; exécutez sans --staged."
+      "staged_baseline": "--staged ne peut pas modifier la base de référence ; exécutez sans --staged.",
+      "changed_only": "Seuls les textes modifiés depuis le dernier commit ont été vérifiés. Les problèmes dans Saropa Translate énumèrent les plus anciens.",
+      "settings": "vérifier : {count} notes critiques sur les paramètres du projet ; le commit est bloqué."
     },
     "config": {
       "error": "Erreur de configuration du projet : {error}"
@@ -72,7 +74,9 @@
       "why": {
         "english_copy": "La réponse est la même que le texte anglais.",
         "in_form": "{what} Formulaire : {form}."
-      }
+      },
+      "count": "{status}: {count}",
+      "problem": "{status}: {string} [{locale}] {detail}"
     },
     "manifest": {
       "current": "Le manifeste est à jour ({count} langues) ; rien n'est écrit.",
@@ -90,7 +94,9 @@
       "written": "A écrit le manifeste pour {count} langues ; modifié : {items}.",
       "backup": "Sauvegarde conservée ; annuler avec : translate.py restore <project> --run {run} --apply",
       "backup_error": "Rien n'est écrit : aucune sauvegarde du vieux manifeste ne peut être conservée ({error}). Vérifiez que le dossier de sauvegarde est accessible en écriture, puis réessayez.",
-      "no_undo": "Le manifeste est écrit, mais Annuler n'est pas disponible : l'enregistrement de l'écriture n'a pu être conservé ({error}). Sa copie précédente se trouve dans le dossier de sauvegarde."
+      "no_undo": "Le manifeste est écrit, mais Annuler n'est pas disponible : l'enregistrement de l'écriture n'a pu être conservé ({error}). Sa copie précédente se trouve dans le dossier de sauvegarde.",
+      "no_list": "Ce projet ne contient aucun texte Flutter, il n'a donc pas de liste de textes ; rien n'est écrit.",
+      "template_missing": "le fichier anglais {file} manque"
     },
     "restore": {
       "apply_needs_run": "--apply nécessite --run.",
@@ -108,7 +114,8 @@
         "key": "seulement cette clé de chaîne (répétable)",
         "locale": "uniquement cette localisation (répétable)",
         "resource": "uniquement ce fichier de localisation",
-        "run": "exécuter l'ID pour annuler (omettre pour lister les exécutions ayant une sauvegarde)"
+        "run": "exécuter l'ID pour annuler (omettre pour lister les exécutions ayant une sauvegarde)",
+        "singular": "Remettre uniquement la formulation au singulier/pluriel que run a supprimée, en conservant ses autres modifications (aperçu sans --apply)"
       },
       "preview_done": "Aperçu uniquement : rien n'a été écrit. Ajoutez --apply pour restaurer.",
       "protected_folder": "Rien n'est écrit : {project} est un dossier protégé.",
@@ -126,7 +133,16 @@
       },
       "created_row": "L'exécution créée {path} : elle est supprimée une fois ses valeurs récupérées, sauf si elle contient des valeurs écrites depuis.",
       "kept_file": "Conservé {path} : l'exécution l'a créé, mais il contient les valeurs écrites depuis.",
-      "removed_file": "Supprimé {path} : l'exécution l'a créé et il n'a plus aucune valeur maintenant."
+      "removed_file": "Supprimé {path} : l'exécution l'a créé et il n'a plus aucune valeur maintenant.",
+      "rule_hold_failed": "Les valeurs sont revenues, mais l'assistant en arrière-plan peut les écrire à nouveau : {error}",
+      "run_row": "{run}  {when}  {files}",
+      "singular": {
+        "done": "Remettre en place la formulation au singulier de {count} textes (exécuter {run}). Annuler les restaurations effectuées.",
+        "needs_words": "nécessite une personne : {string} [{locale}] {path} : l'ancien texte au singulier n'écrit aucun chiffre unique pour devenir le comptage, il est donc écrit avec Modifier",
+        "nothing": "L'exécution de {run} n'a pas supprimé de formulation au singulier ou au pluriel pouvant être rétablie.",
+        "preview_done": "Aperçu uniquement : rien n'a été écrit. {count} textes retrouvent leur formulation au singulier. Ajoutez --apply pour les écrire.",
+        "row": "peut remettre en place : {string} [{locale}] {path} : actuellement {current}, après {after}"
+      }
     },
     "set": {
       "accepted": "Enregistré le résultat trouvé accepté {finding} pour {string} [{locale}].",
@@ -175,7 +191,9 @@
       "held_text_unknown": "{string} [{locale}] n'a aucun enregistrement de la date où la réponse a été tenue, donc une modification ultérieure ne peut être exclue ; rien n'est écrit. Comparez les deux textes, puis sauvegardez la réponse avec Écrire à la main.",
       "keep_alone": "--garder-tel-quel nécessite la valeur actuelle et n'admet ni --supprimer ni --accepter-trouvé.",
       "keep_changed": "{string} [{locale}] modifié depuis qu'il a été affiché ; rien conservé. Regardez le nouveau texte en premier.",
-      "kept": "Conserver {string} [{locale}] tel quel ; son état de révision est désormais {level}."
+      "kept": "Conserver {string} [{locale}] tel quel ; son état de révision est désormais {level}.",
+      "finding": "  {check}: {detail}",
+      "held_two_repeats": "{string} [{locale}] : la réponse conservée répète des mots de deux manières, elle ne peut donc pas être conservée telle quelle ; rien n'est écrit. Enregistrez le texte avec Écrire à la main."
     },
     "accept": {
       "interrupted": "Acceptation interrompue après {written} traductions écrites : {error}. L'aperçu est conservé ; corrigez la cause, puis acceptez-le à nouveau."
@@ -188,7 +206,123 @@
       "bad_backup": "Non annulé : la sauvegarde de run {run} ne peut pas être lue, donc rien n'a été modifié. Le fichier reste tel qu'il est actuellement.",
       "changed": "Non annulé : {files} ont été modifiés après cette exécution, et Annuler ne remplace jamais un changement ultérieur. Pour le modifier maintenant, exécutez à nouveau l'action ou éditez le fichier.",
       "done": "Annulé : {count} fichiers sont de retour tels qu'ils étaient avant l'exécution de {run}.",
-      "preview": "Exécuter {run} remplace les fichiers entiers ; Annuler remet : {files}"
+      "preview": "Exécuter {run} remplace les fichiers entiers ; Annuler remet : {files}",
+      "done_one": "Annulé : 1 fichier est revenu à son état antérieur à l'exécution {run}."
+    },
+    "backups": {
+      "done": "Sauvegardes de tous les types conservées : {kept}, {removed} supprimés, {freed} libérés.",
+      "error": {
+        "keep_run": "Une valeur --keep-run doit être PROJECT/RUN_ID, composée de lettres, de chiffres, de '.', '-', ou '_' : {error}"
+      },
+      "help": "Conservez les sauvegardes les plus récentes de chaque projet et de chaque type de sauvegarde (tous les types de sauvegardes générés par l'outil) et supprimez les plus anciennes ; faites un aperçu en premier, puis --apply",
+      "opt": {
+        "apply": "Supprimer les sauvegardes plus anciennes (sans cela, rien n'est supprimé)",
+        "json": "Imprimer un seul document backups.v1 au lieu des lignes de texte",
+        "keep": "Combien de sauvegardes de chaque projet et de chaque type de sauvegarde sont conservées (par défaut : la valeur enregistrée, soit 5 sauf modification)",
+        "keep_run": "Une sauvegarde vers laquelle pointent encore Annuler et Rétablir, sous la forme PROJECT/RUN_ID ; elle reste telle quelle quel que soit son âge (répétable)."
+      },
+      "preview": "Conserverait {kept} sauvegardes de tous les types et supprimerait {removed}. Rien n'a été supprimé.",
+      "skipped": "Laisser en place : {path} ({reason}). Il peut être ouvert dans un autre programme ; fermez-le et nettoyez à nouveau."
+    },
+    "duplicate_keys": {
+      "apply_hint": "Rien n'a été écrit. Ajoutez --apply pour appliquer ce changement, avec une sauvegarde.",
+      "backup": "Sauvegarde du fichier : {path}",
+      "collapsed_list": "  conservé une fois : {keys}",
+      "done": "{file} : une seule copie des textes {collapsed} listés plus d'une fois avec la même traduction a été conservée ; {removed} textes listés avec des traductions différentes ont été supprimés, et seront à nouveau traduits lors du prochain exécution.",
+      "error": {
+        "config": "Le projet ou ses paramètres de traduction ne peuvent pas être lus : {error}",
+        "refused": "Rien n'a été modifié : {error}",
+        "write": "Rien n'a été modifié, car le fichier n'a pas pu être sauvegardé ni écrit : {error}"
+      },
+      "fixed_in_run": "{file} : une seule copie des textes {collapsed} listés plus d'une fois avec la même traduction a été conservée ; {removed} textes listés avec des traductions différentes ont été supprimés, que cette exécution traduit à nouveau.",
+      "help": "Supprimer les textes dupliqués d'un fichier de langue : une copie est conservée lorsque les copies concordent, toutes sont supprimées (et traduites à nouveau) lorsqu'elles diffèrent ; --apply écrit, avec une sauvegarde",
+      "meta_list": "  supprimé avec eux : {keys}",
+      "no_undo": "Le fichier est modifié et sauvegardé, mais l'annulation ne peut pas être proposée : {error}",
+      "none": "{file} ne liste aucun texte plus d'une fois. Rien à modifier.",
+      "opt": {
+        "apply": "Écrire la modification, avec une sauvegarde qui restaure --run annule ; sans elle, rien n'est écrit",
+        "backup_root": "dossier pour la sauvegarde au lieu du dossier par défaut",
+        "file": "le fichier de langue, par rapport au dossier du projet (jamais le fichier anglais)",
+        "json": "afficher le résultat au format JSON (duplicate-keys.v1)",
+        "project": "nom de projet enregistré ou dossier de projet"
+      },
+      "removed_list": "  supprimé : {keys}",
+      "undo": "Pour annuler : restaurer {project} --run {run} --apply",
+      "would": "{file} : conserverait une copie des textes {collapsed} répertoriés plus d'une fois avec la même traduction, et supprimerait les textes {removed} répertoriés avec des traductions différentes, que l'exécution suivante traduirait à nouveau."
+    },
+    "format_json": {
+      "error": {
+        "config": "Le projet ou ses paramètres de traduction ne peuvent pas être lus : {error}"
+      },
+      "help": "Vérifiez et formatez les fichiers de langage JSON dès maintenant, en dehors d'une exécution : les fichiers qui échouent à la vérification sont nommés et laissés tels quels, les autres sont réécrits dans le seul format JSON de l'outil, avec une sauvegarde que --run restaure et dont l'exécution annule les modifications.",
+      "opt": {
+        "backup_root": "dossier pour la sauvegarde au lieu du dossier par défaut",
+        "check_only": "vérifier uniquement ; rien n'est écrit",
+        "json": "afficher le résultat au format JSON (format-json.v1)",
+        "locale": "uniquement cette langue (répétable) ; par défaut toutes les langues",
+        "project": "nom de projet enregistré ou dossier de projet"
+      }
+    },
+    "json_format": {
+      "bad_file": "  {file}{where} : {why}. Corrigez manuellement cet endroit, puis vérifiez à nouveau.",
+      "checked": "{count} fichiers de traduction vérifiés : tous lisibles.",
+      "checked_bad": "{count} fichiers de traduction vérifiés : {bad} ne peut pas être utilisé.",
+      "done": "Formaté {count} fichiers de traduction dans le seul format JSON de l'outil.",
+      "error": "Les fichiers de traduction ont été vérifiés mais n'ont pas été formatés : {error}",
+      "file": "  {file}",
+      "no_undo": "Les fichiers sont formatés et sauvegardés, mais l'annulation ne peut pas être proposée : {error}",
+      "note": "  {note}",
+      "undo": "Pour annuler : restaurer {project} --run {run} --apply",
+      "where": " (ligne {line})"
+    },
+    "locale_register": {
+      "done": "Enregistrer {locales} dans les listes linguistiques propres au projet avant de traduire : {files}.",
+      "failed": "Les listes de langues du projet n'ont pas pu être mises à jour, donc rien n'a été modifié : {error}. Fermez tout programme ayant ces fichiers ouverts, puis relancez.",
+      "file": "  {file} : ajouté {locales}",
+      "no_undo": "Les listes de langues sont mises à jour et sauvegardées, mais l'annulation ne peut pas être proposée : {error}",
+      "refused": "Non traduit : {locale}. {file} ne peut pas le prendre : {why}. Modifiez {file} pour qu'il liste {locale}, puis relancez.",
+      "undo": "Pour annuler : restaurer {project} --run {run} --apply",
+      "why": {
+        "ambiguous_lists": "l'outil ne peut pas déterminer quel fichier est la liste de langues du projet ({detail})",
+        "file_missing": "le fichier n'est pas dans le projet",
+        "not_recognized": "l'outil ne parvient pas à trouver la liste qu'il contient ({detail})",
+        "unnamed": "l'outil n'a pas de nom pour cette langue ({detail})",
+        "unsupported_tag": "{detail}"
+      }
+    },
+    "placeholder_cleanup": {
+      "by_hand": "Laisser tel quel dans {file} : {keys}. Supprimer le placeholder laissé en suspens supprimerait également les mots traduits. Modifiez ces textes manuellement dans ce fichier.",
+      "done_end": "Après l'exécution : suppression des placeholders que le texte anglais n'utilise plus dans les {texts} textes des {files} fichiers de traduction, de sorte que l'application se compile toujours.",
+      "done_start": "Avant l'exécution : suppression des placeholders que le texte anglais n'utilise plus dans les {texts} textes des {files} fichiers de traduction, de sorte que l'application se compile toujours.",
+      "failed": "Les placeholders que le texte anglais n'utilise plus n'ont pas pu être supprimés des fichiers de traduction, donc rien n'a été modifié : {error}. Fermez tout programme ayant ces fichiers ouverts, puis relancez.",
+      "file": "  {file} : {texts} textes nettoyés",
+      "held": "Laisser tel quel dans {file} : {keys}. Ces textes sont approuvés ou protégés, donc l'exécution ne les modifie pas ; ils désignent toujours un espace réservé dont le texte anglais a été supprimé. Modifiez-les manuellement ou annulez leur approbation.",
+      "no_undo": "Les fichiers sont nettoyés et sauvegardés, mais l'annulation ne peut pas être proposée : {error}",
+      "undo": "Pour annuler : restaurer {project} --run {run} --apply"
+    },
+    "resolve_conflict": {
+      "apply_hint": "Rien n'a été écrit. Ajoutez --apply pour apporter ce changement, avec une sauvegarde.",
+      "backup": "Sauvegarde du fichier : {path}",
+      "done": "{file} : {blocks} conflits résolus. {decided} textes différaient entre les deux parties ; {person} d'entre eux nécessitent qu'une personne fasse un choix.",
+      "error": {
+        "config": "Le projet ou ses paramètres de traduction ne peuvent pas être lus : {error}",
+        "refused": "Rien n'a été modifié : {error}",
+        "write": "Rien n'a été modifié, car le fichier n'a pas pu être sauvegardé ni écrit : {error}"
+      },
+      "help": "Résoudre les marqueurs de conflit de fusion Git dans un seul fichier linguistique : conserve par règle un côté de chaque conflit et liste les textes que la personne doit encore décider ; --apply écrit, avec une sauvegarde",
+      "next_step": "Suivant : terminer ou annuler le merge Git, puis mettre le fichier en état de préparation.",
+      "no_undo": "Le fichier est modifié et sauvegardé, mais l'annulation ne peut pas être proposée : {error}",
+      "none": "{file} ne contient aucun marqueur de conflit Git. Rien à modifier.",
+      "opt": {
+        "apply": "écrire la modification, avec une sauvegarde dont la restauration annule --run ; sans elle, rien n'est écrit",
+        "backup_root": "dossier pour la sauvegarde au lieu du dossier par défaut",
+        "file": "le fichier de langue, par rapport au dossier du projet (jamais le fichier anglais)",
+        "json": "afficher le résultat au format JSON (resolve-conflict.v1)",
+        "project": "nom de projet enregistré ou dossier de projet"
+      },
+      "person_row": "  nécessite une personne : {key} ; conservé (cette branche) : {ours} ; autre côté : {theirs}",
+      "undo": "Pour annuler : restaurer {project} --run {run} --apply",
+      "would": "{file} : résoudrait {blocks} conflits. {decided} textes diffèrent entre les deux parties ; {person} d'entre eux nécessitent qu'une personne fasse un choix."
     }
   }
 }

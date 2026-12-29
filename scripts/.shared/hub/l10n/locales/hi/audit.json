@@ -16,7 +16,8 @@
     },
     "progress": {
       "language": "{language} अनुवाद पढ़ रहा है",
-      "language_file": "{file} के लिए {language} अनुवाद पढ़ रहा है"
+      "language_file": "{file} के लिए {language} अनुवाद पढ़ रहा है",
+      "read": "भाषाओं को पढ़ना"
     },
     "summary": {
       "fallback": "  {locale}: अंग्रेजी में {count} बचे हैं (रिकॉर्ड किया गया फॉलबैक, मौजूद नहीं माना जाता)",

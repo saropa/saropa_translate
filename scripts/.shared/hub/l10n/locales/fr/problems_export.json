@@ -35,6 +35,64 @@
     "progress": {
       "read": "Lecture des fichiers de traduction",
       "write": "Écriture du fichier"
+    },
+    "failed": {
+      "done": "{items} traductions échouées dans {languages} langues.",
+      "error": {
+        "save": "Impossible d'enregistrer le rapport des traductions échouées : {error}"
+      },
+      "file": "Rapport : {file}",
+      "help": "Enregistrer les traductions échouées d'un projet sous forme de rapport pour un AI (ne lit que le projet, pas de modèle)",
+      "instructions": {
+        "1": "Ce rapport liste les traductions qui ont échoué. Chaque élément correspond à un texte dans une langue. english est la source anglaise US ; failed_value est la mauvaise traduction ; reasons indique pourquoi elle a échoué.",
+        "2": "Écrivez une nouvelle traduction de l'anglais dans la langue de l'article pour chaque article. N'importe pas failed_value ; utilisez-la uniquement pour voir ce qui n'a pas fonctionné.",
+        "3": "Conservez chaque texte sous les placeholders exactement tel qu'il est écrit, et chaque bloc plural ou select sous plural_blocks avec le même nom d'argument. Donnez à chaque forme plurielle les besoins linguistiques.",
+        "4": "Laissez inchangés les mots sous keep_as_is, et utilisez la traduction fournie de chaque terme du glossaire.",
+        "5": "Suivez le registre dans ce rapport (adresse formelle ou informelle).",
+        "6": "Répondez uniquement sous forme de remplacements, un élément par texte : locale, key, resource (le fichier de l'élément), from_value (actuel, exactement tel quel, ou null), new_value (votre traduction) et reason (une brève note).",
+        "7": "Omettez tout élément que vous ne pouvez pas traduire avec assurance. N'écrivez jamais le texte en anglais US comme traduction, sauf si la langue de l'élément l'utilise réellement.",
+        "8": "Ne changez rien d'autre. Les réponses sont vérifiées à nouveau avant qu quoi que ce soit ne soit écrit."
+      },
+      "md": {
+        "answer": "Format de la réponse",
+        "answer_how": "Répondez avec ce JSON, en remplissant new_value pour chaque texte que vous traduisez et en omettant les autres lignes. Il s'importe tel quel avec Import Corrections sur l'[écran Problèmes](tab:problems).",
+        "current": "Dans le fichier actuellement (from_value)",
+        "english": "Anglais US",
+        "failed": "Traduction échouée",
+        "file": "Fichier",
+        "glossary": "Glossaire",
+        "instructions": "Instructions",
+        "items": "Textes échoués",
+        "keep": "Laissez ces mots tels quels",
+        "none": "(aucun)",
+        "placeholders": "Conserver ces placeholders",
+        "plural": "Conservez le bloc {type} sur {argument} avec ces formulaires",
+        "register": "Registre : {register}",
+        "summary": "{items} traductions échouées dans {languages} langues, trouvées {at} (UTC).",
+        "title": "Traductions échouées : {project}",
+        "unread": {
+          "held": "Les réponses retenues par les exécutions n'ont pas pu être lues ; elles ne figurent donc pas dans ce rapport.",
+          "removed": "L'enregistrement des traductions supprimées n'a pas pu être lu ; les textes supprimés ne figurent donc pas dans ce rapport."
+        },
+        "why": "Pourquoi cela a échoué"
+      },
+      "opt": {
+        "left": "Listez tous les textes restants, y compris ceux manquants, et enregistrez les pages. Terminez et remettez.",
+        "locale": "avec --left, ne lister que cette langue (répétable)",
+        "no_save": "Affichez uniquement le résultat ; ne sauvegardez aucun rapport."
+      },
+      "why": {
+        "check": "La traduction dans le fichier échoue à un contrôle : {detail}",
+        "held": "La réponse d'une exécution de traduction n'a pas passé ses vérifications et a été retenue : {detail}",
+        "held_plain": "La réponse d'une exécution de traduction a échoué à ses vérifications et a été bloquée.",
+        "missing": "Pas encore traduit.",
+        "removed": "Une traduction erronée a été supprimée {count} fois ; l'application affiche ici l'anglais US.",
+        "repeat": "Cela échoue toujours : essayez un autre modèle, une entrée de glossaire ou une traduction manuelle."
+      }
+    },
+    "left": {
+      "summary": "{items} textes dans {languages} langues ont encore besoin d'une personne.",
+      "title": "Textes restants à traduire : {project}"
     }
   }
 }

@@ -5,7 +5,11 @@
         "one": "{count} section nécessite une attention : {names}. Ouvrez-le pour utiliser la correction.",
         "other": "{count} sections nécessitent une attention : {names}. Ouvrez ceci pour utiliser les corrections."
       },
-      "title": "Paramètres globaux de l'application"
+      "title": "Paramètres globaux de l'application",
+      "note_short": {
+        "one": "1 section nécessite une attention particulière.",
+        "other": "{count} sections nécessitent une attention particulière."
+      }
     },
     "attention_checking": "Vérification toujours en cours. Tout ce qui nécessite une attention s'affiche ici.",
     "automatic": "Automatique",
@@ -44,7 +48,13 @@
       "soft": "Défectueux et avertissements",
       "sooner": "Mettre en pause plus tôt",
       "warning": "Avertissements et erreurs",
-      "while_running": "Pendant la traduction"
+      "while_running": "Pendant la traduction",
+      "a23": {
+        "broken": "Erreur de traduction uniquement",
+        "everything": "Tout",
+        "warnings": "Traduit incorrectement ou peut être incorrect"
+      },
+      "info": "Normal"
     },
     "choose_folder": "Choisir un dossier...",
     "choose_program": "Choisir le programme...",
@@ -86,7 +96,9 @@
       "unknown": "N'a pas pu être lu.",
       "helper_off": "Non en cours d'exécution.",
       "open_projects": "Ouvrir les projets",
-      "projects_where": "Chaque projet autorise ou arrête les modifications sur sa propre page Langues. Ouvrez le projet depuis Paramètres > Projets."
+      "projects_where": "Chaque projet autorise ou arrête les modifications sur sa propre page Langues. Ouvrez le projet depuis Paramètres > Projets.",
+      "build_about": "Pour travailler sur Saropa Translate lui-même. Ces boutons n'affectent pas les traductions de votre projet.",
+      "row_link": "[Page Langues](tab:languages?project={ref})"
     },
     "empty_list": "Aucun",
     "failed_note": "Cette vérification a échoué. Consultez la carte en haut.",
@@ -94,14 +106,18 @@
     "flags": {
       "for": "Pays affiché pour {language}",
       "no_language": "Choisissez d'abord une langue pour tous les projets.",
-      "usual": "Pays habituel pour cette langue"
+      "usual": "Pays habituel pour cette langue",
+      "region": {
+        "es_ct": "Catalogne"
+      }
     },
     "folders": {
       "cache": "Fichiers en cours de travail",
       "models": "Fichiers de modèle",
       "read": "{folder} (lit {speed} Mo par seconde)",
       "title": "Lieu de stockage des fichiers",
-      "tm": "Traductions sauvegardées"
+      "tm": "Traductions sauvegardées",
+      "open": "Ouvrir le dossier"
     },
     "group": {
       "empty": "Rien à afficher ici."
@@ -146,7 +162,11 @@
           "installed": "Le modèle choisi {version} est installé.",
           "missing": "Le modèle choisi {version} n'est pas installé.",
           "none_selected": "Aucun modèle de traduction n'est choisi.",
-          "unknown": "Si {version} est installé n'a pas pu être vérifié."
+          "unknown": "Si {version} est installé n'a pas pu être vérifié.",
+          "automatic": "Utilisation de la sélection automatique : {version}",
+          "automatic_card": "Utilisation du choix automatique : {version}. Choisi car la carte graphique dispose de {card} GB et ce modèle nécessite {need} GB.",
+          "automatic_no_card": "Utilisation du choix automatique : {version}. Carte graphique non détectée ; c'est la valeur par défaut pour les ordinateurs qui n'en possèdent pas.",
+          "automatic_small": "Utilisation du choix automatique : {version}, le modèle le plus petit. La carte graphique dispose de {card} GB, ce qui est inférieur aux {need} GB nécessaires à ce modèle."
         },
         "nvidia_smi": {
           "missing": "La mémoire de la carte graphique gratuite ne peut pas être lue : nvidia-smi n'a pas été trouvé.",
@@ -180,6 +200,9 @@
         "update": {
           "available": "{package} {version} peut être mis à niveau vers {newer}.",
           "current": "{package} {version} est la dernière version."
+        },
+        "gap": {
+          "other": "{detail}"
         }
       }
     },
@@ -239,7 +262,8 @@
       "none": "Aucun élément trouvé",
       "of_free": "{total} Go, {free} Go gratuits",
       "title": "Cet ordinateur",
-      "total": "{total} Go"
+      "total": "{total} Go",
+      "python": "Python"
     },
     "project": {
       "languages": "Langues",
@@ -290,7 +314,8 @@
       "start": "Commencer à",
       "stop": "Arrêtez par",
       "title": "Lorsque la traduction s'exécute",
-      "when": "Exécute"
+      "when": "Exécute",
+      "window_title": "Fenêtre sur plusieurs nuits"
     },
     "setup": {
       "admin": "Nécessite des droits d'administrateur. Suivez ces étapes.",
@@ -312,7 +337,10 @@
       "title": "Vérification de l'installation",
       "unavailable": "La liste de configuration ne peut pas être lue.",
       "unknown_word": "Non coché",
-      "unreadable_note": "Utiliser la re-vérification à l'intérieur."
+      "unreadable_note": "Utiliser la re-vérification à l'intérieur.",
+      "fine_title": "Déjà correct",
+      "make_default": "Définir comme par défaut",
+      "undo": "Annuler"
     },
     "speed": {
       "button": "Vitesse d'Essai",
@@ -352,6 +380,14 @@
       "tries": {
         "one": "{count} essayer",
         "other": "{count} tentatives"
+      },
+      "backups": {
+        "one": "{count} sauvegarde",
+        "other": "{count} sauvegardes"
+      },
+      "minutes": {
+        "one": "{count} minute",
+        "other": "{count} minutes"
       }
     },
     "use_automatic": "Utiliser Automatique",
@@ -401,7 +437,9 @@
       "language": "Langue",
       "none": "Aucune traduction fixe pour le moment.",
       "term": "Terme anglais",
-      "translation": "Traduction"
+      "translation": "Traduction",
+      "entry": "{term} ({translations})",
+      "pair": "{language}: {text}"
     },
     "idle": {
       "ready_nothing": "Activé. Rien à traduire pour le moment. L'assistant est sollicité à nouveau toutes les 30 minutes.",
@@ -411,7 +449,8 @@
       "skip": {
         "changes_not_allowed": "changements non autorisés. Ouvrez le projet via Paramètres > Projets et autorisez les modifications sur sa page Langues.",
         "not_included": "hors en arrière-plan exécutez-le. Activez-le dans Paramètres > Projets.",
-        "unreadable": "ses fichiers de traduction ne pouvaient pas être lus. Ouvrez Vérifier > Vue d'ensemble pour ce projet."
+        "unreadable": "ses fichiers de traduction ne pouvaient pas être lus. Ouvrez Vérifier > Vue d'ensemble pour ce projet.",
+        "read_only": "En lecture seule, il n'est donc jamais traduit. Rien n'a besoin d'être fait."
       },
       "start": "Démarrer l'Assistant d'arrière-plan",
       "starting": "Démarrage de l'assistant en arrière-plan et demande des tâches inactives...",
@@ -423,7 +462,139 @@
         "not_started": "Les exécutions en veille ne peuvent pas démarrer : l'assistant d'arrière-plan n'a pas démarré. Vérifiez que Python est installé, puis lancez-le.",
         "old_helper": "Les exécutions en veille ne peuvent pas démarrer : l'assistant d'arrière-plan en cours d'exécution est plus ancien que cet outil. Redémarrez-le ; si un assistant a été lancé dans un terminal, il doit être arrêté depuis ce terminal en premier.",
         "refused": "Les exécutions en veille ne peuvent pas démarrer : l'assistant d'arrière-plan a refusé de mettre la file d'attente des tâches en veille pour la raison suivante."
+      },
+      "change_tool": "Changer l'emplacement de l'outil",
+      "open_log_folder": "Ouvrir le dossier des journaux"
+    },
+    "bucket": {
+      "assistants": {
+        "about": "Ce que les assistants de VS Code peuvent faire avec cet outil."
+      },
+      "dev": {
+        "about": "Affiché uniquement lorsque l'option Développeur est activée.",
+        "title": "Outils de développement"
+      },
+      "files": {
+        "about": "Où sont stockés les fichiers, où se trouve l'outil, ainsi que les paramètres propres à l'assistant en arrière-plan.",
+        "title": "Dossiers et outils"
+      },
+      "more": {
+        "about": "Paramètres qui n'ont pas de [intitulé ci-dessus](here:prev).",
+        "title": "Autres paramètres"
+      },
+      "notices": {
+        "about": "Notifications, apparence des écrans, vérifications considérées comme des problèmes, et mises à jour.",
+        "title": "Messages et écrans"
+      },
+      "pc": {
+        "about": "Ce que propose ce PC, s'il est prêt, ainsi que l'historique des modifications.",
+        "title": "Ce PC"
+      },
+      "translating": {
+        "about": "Langues, limites, modèles et moment où s'exécute la traduction.",
+        "title": "Traduction"
       }
+    },
+    "cleaning": "Nettoyage en cours…",
+    "count": {
+      "facts": {
+        "one": "{count} fait",
+        "other": "{count} faits"
+      },
+      "records": {
+        "one": "{count} modification",
+        "other": "{count} modifications"
+      },
+      "sections": {
+        "one": "section {count}",
+        "other": "{count} sections"
+      },
+      "settings": {
+        "one": "{count} paramètre",
+        "other": "{count} paramètres"
+      },
+      "steps": {
+        "one": "Étape {count}",
+        "other": "{count} étapes"
+      },
+      "todo": {
+        "one": "{count} tâche à effectuer",
+        "other": "{count} tâches à effectuer"
+      }
+    },
+    "env_run": "Pour modifier cela, exécutez cette commande, puis redémarrez VS Code :",
+    "helper": {
+      "agent_session": "L'assistant en arrière-plan ne peut pas mettre en file d'attente les tâches inactives : il a été lancé depuis un outil de codage AI. Appuyez sur Redémarrer l'assistant en arrière-plan pour le relancer.",
+      "asking": "Assistant en arrière-plan en cours d'exécution. Demande des tâches inactives à celui-ci…",
+      "checking": "Vérification de l'outil en arrière-plan…",
+      "no_projects": "Outil en arrière-plan en cours d'exécution, mais aucun projet ne peut prendre une tâche en veille. Appuyez sur Ouvrir les projets pour corriger chaque raison, puis Vérifier à nouveau.",
+      "no_tool": "L'assistant en arrière-plan ne peut pas démarrer : les fichiers d'outil de Saropa Translate ne se trouvent pas sur ce PC. Appuyez sur Changer l'emplacement de l'outil.",
+      "nothing": "Assistant en arrière-plan en cours d'exécution. Rien à traduire pour le moment.",
+      "off": "Assistant en arrière-plan arrêté. Il démarre lorsque la fonction Traduire lorsque le PC est inactif est activée.",
+      "outdated_other": "L'outil d'arrière-plan est plus ancien que cet outil, les exécutions en veille ne peuvent donc pas démarrer. Appuyez sur Arrêter l'outil d'arrière-plan pour le terminer.",
+      "outdated_own": "L'assistant en arrière-plan est plus ancien que cet outil, les exécutions en veille ne peuvent donc pas être lancées. Appuyez sur Réessayer pour le redémarrer.",
+      "refused_other": "Assistant en arrière-plan en cours d'exécution, mais il n'a pas pu mettre les tâches inactives en file d'attente. Appuyez sur Arrêter l'assistant en arrière-plan pour le terminer.",
+      "refused_own": "Assistant en arrière-plan en cours d'exécution, mais il n'a pas pu mettre les tâches inactives en file d'attente. Appuyez sur Réessayer pour le redémarrer.",
+      "restart": "Redémarrer l'assistant en arrière-plan",
+      "restart_auto": "L'assistant en arrière-plan a été lancé à partir d'un outil de codage AI, il s'est donc redémarré automatiquement. Relancez la tâche.",
+      "restart_busy": "Une traduction s'exécute en arrière-plan dans l'outil d'assistance, c'est pourquoi il n'a pas été redémarré. Appuyez à nouveau sur Redémarrer l'outil d'assistance en arrière-plan pour arrêter cette traduction et redémarrer ; elle pourra ensuite être reprise.",
+      "restart_failed": "L'assistant en arrière-plan n'a pas pu être redémarré. Appuyez sur Redémarrer l'assistant en arrière-plan pour réessayer.",
+      "running": "Assistant en arrière-plan en cours d'exécution.",
+      "silent_off": "L'assistant en arrière-plan ne répond pas. Appuyez sur Arrêter l'assistant en arrière-plan pour le terminer.",
+      "silent_other": "L'assistant en arrière-plan ne répond pas, et cette fenêtre ne l'a pas lancé. Appuyez sur Arrêter l'assistant en arrière-plan pour le terminer.",
+      "silent_own": "L'assistant en arrière-plan ne répond pas. Appuyez sur Réessayer pour le redémarrer.",
+      "start_failed": "L'assistant en arrière-plan n'a pas démarré. Vérifiez que Python est installé, puis appuyez sur Réessayer.",
+      "starting": "Lanceur en arrière-plan en cours de démarrage…",
+      "stop": "Arrêter l'assistant en arrière-plan",
+      "stop_failed": "L'assistant en arrière-plan n'a pas pu être arrêté. Redémarrez le PC pour le terminer.",
+      "stopped_unexpected": "L'outil en arrière-plan s'est arrêté de manière inattendue. Il redémarre automatiquement, ou appuyez sur Réessayer pour le lancer maintenant.",
+      "try_again": "Réessayer",
+      "waiting": {
+        "one": "Assistant en arrière-plan en cours d'exécution. {count} tâche de traduction attend que le PC soit inactif.",
+        "other": "Assistant en arrière-plan en cours d'exécution. {count} tâches de traduction attendent que le PC soit inactif."
+      }
+    },
+    "helper_head": {
+      "agent_session": "Les tâches en attente ne sont pas mises en file d'attente. Appuyez sur Redémarrer l'Assistant en arrière-plan.",
+      "no_projects": "Aucun projet ne peut prendre une tâche en attente. Ouvrir les projets.",
+      "no_tool": "Fichiers d'outil manquants. Modifier l'emplacement de l'outil.",
+      "outdated_other": "Assistant en arrière-plan obsolète. Arrêter l'assistant en arrière-plan.",
+      "outdated_own": "Outil en arrière-plan obsolète. Réessayer.",
+      "refused_other": "Tâches inactives non mises en file d'attente. Arrêter l'Aide en arrière-plan.",
+      "refused_own": "Les tâches en attente ne sont pas en file d'attente. Réessayer.",
+      "silent_other": "L'assistant en arrière-plan ne répond pas. Arrêter l'assistant en arrière-plan.",
+      "silent_own": "L'assistant en arrière-plan ne répond pas. Réessayer.",
+      "start_failed": "L'assistant en arrière-plan n'a pas démarré. Réessayez.",
+      "stopped_unexpected": "L'outil en arrière-plan s'est arrêté de manière inattendue. Réessayer."
+    },
+    "inside": {
+      "appwide": "Langues, limites, notifications, dossiers, assistants, ce PC et bien plus encore, regroupés par tâche.",
+      "background": "Traduction pendant que le PC est inactif, l'assistant en arrière-plan et la fenêtre nocturne.",
+      "catalog": "La liste des paramètres.",
+      "dev": "Étapes de compilation et de test destinées aux personnes qui travaillent sur cet outil.",
+      "history": "La liste des paramètres modifiés, quand et par quoi.",
+      "pc": "Mémoire, carte graphique et programmes installés sur ce PC.",
+      "project": "Ce que les assistants AI peuvent faire dans ce projet.",
+      "setup": "Une vérification que ce PC est prêt à traduire, avec une correction pour chaque problème."
+    },
+    "override_run": "Pour utiliser ce choix ici, exécutez cette commande, puis redémarrez VS Code :",
+    "plain": {
+      "engine_tuning": "comportement du modèle",
+      "meaning": {
+        "engine_tuning": "Les nombres qui déterminent la manière dont le modèle local traduit, comme le degré de variété de sa formulation.",
+        "translation_memory": "Traductions déjà réalisées et conservées par l'outil, afin que le même texte ne soit pas traduit deux fois."
+      },
+      "tip": "Également appelé \"{name}\". {meaning}",
+      "translation_memory": "traductions enregistrées"
+    },
+    "ready": {
+      "all": "Prêt. Rien ne nécessite d'attention.",
+      "head": {
+        "one": "1 élément nécessite une attention",
+        "other": "{count} éléments nécessitent une attention"
+      },
+      "open_to_see": "Ouvrez la section pour voir ce qui nécessite une attention particulière.",
+      "show": "Afficher la correction"
     }
   }
 }

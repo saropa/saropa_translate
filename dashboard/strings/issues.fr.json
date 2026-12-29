@@ -18,7 +18,8 @@
       "unignore": "Arrêtez d'ignorer",
       "language_file": "Ouvrir le fichier de langue",
       "languages": "Ouvrir les langues",
-      "show_problems": "Afficher dans les problèmes"
+      "show_problems": "Afficher dans les problèmes",
+      "fix_arb_crlf": "Normaliser les terminaisons de ligne"
     },
     "actor": {
       "person": "par {name}",
@@ -38,7 +39,11 @@
         "skipped": "Omis",
         "unsaved": "Non enregistré dans le projet"
       },
-      "retry_one": "Utilisez le bouton propre au problème."
+      "retry_one": "Utilisez le bouton propre au problème.",
+      "fix": {
+        "one": "Corriger automatiquement 1 problème",
+        "other": "Corriger automatiquement {count} problèmes"
+      }
     },
     "approval": {
       "needed": "Autoriser les modifications de ce projet à utiliser le bouton Fixer."
@@ -145,7 +150,8 @@
       "text": "Nom du texte",
       "text_hint": "Comme le nom des fichiers de traduction l'indique, par exemple appTitle",
       "title": "Signaler un problème",
-      "what": "Quel est le problème"
+      "what": "Quel est le problème",
+      "fact": "Nouveau"
     },
     "history": {
       "partial": "Dates uniquement. L'historique complet apparaît après avoir sélectionné le problème.",
@@ -244,7 +250,9 @@
       },
       "settings": "Un fichier de projet nécessite une modification",
       "texts": "{kind} en {language}",
-      "unused": "Les textes anglais non utilisés dans {file}"
+      "unused": "Les textes anglais non utilisés dans {file}",
+      "fact_initial": "Problème",
+      "number": "#{number}"
     },
     "source": {
       "extra": "Textes uniquement dans une langue",

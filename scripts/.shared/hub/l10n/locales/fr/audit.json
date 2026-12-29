@@ -15,7 +15,9 @@
       "stdout": "Imprimez le JSON d'audit au lieu d'écrire un fichier."
     },
     "progress": {
-      "read": "Lecture des langues"
+      "read": "Lecture des langues",
+      "language": "Lecture des traductions en {language}",
+      "language_file": "Lecture des traductions en {language} pour {file}"
     },
     "summary": {
       "fallback": "  {locale} : {count} restant en anglais (fallback enregistré, non compté comme présent)",

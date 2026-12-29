@@ -16,12 +16,16 @@
       },
       "requirements": {
         "translation_package_undeclared": "Un script utilise un paquet de traduction qui n'est pas listé dans aucun fichier requirements, donc une installation fraîche le rate."
+      },
+      "gate": {
+        "garble_report_only": "Le contrôle de corruption du projet n'affiche les résultats que si un drapeau ou une variable d'environnement est défini ; ainsi, un texte corrompu peut être livré."
       }
     },
     "error": {
       "config": "Les paramètres de traduction du projet ne peuvent pas être lus.",
       "not_folder": "Ce n'est pas un dossier.",
-      "unreadable": "Un fichier de traduction ne peut pas être lu."
+      "unreadable": "Un fichier de traduction ne peut pas être lu.",
+      "detail": "{line} ({detail})"
     },
     "fix": {
       "_generic": "Ouvrez le fichier nommé dans la note, modifiez la ligne qu'elle pointe, puis cliquez sur Rafraîchir dans l'en-tête pour vérifier à nouveau.",
@@ -35,13 +39,18 @@
         "template_key_no_metadata": "Dans le fichier ARB du modèle nommé, ajoutez une entrée @key pour chaque clé.",
         "untranslated_messages_unset": "Dans l10n.yaml, ajoutez untranslated-messages-file pour écrire les traductions manquantes dans un fichier.",
         "template_placeholder_unused": "Dans le fichier modèle ARB et la ligne spécifiés, supprimez chaque nom répertorié des placeurs de la clé ou utilisez-le à nouveau dans le texte anglais ; puis mettez à jour le code qui appelle le texte.",
-        "template_plural_overlap": "Dans le fichier modèle ARB et la ligne spécifiés, supprimez les formes zéro, un ou deux et conservez les formes =0, =1 ou =2."
+        "template_plural_overlap": "Dans le fichier modèle ARB et la ligne spécifiés, supprimez les formes zéro, un ou deux et conservez les formes =0, =1 ou =2.",
+        "crlf_line_endings": "Ouvrez chaque fichier ARB répertorié et enregistrez-le avec des terminaisons de ligne LF ; l'écriture suivante de la traduction dans un fichier le corrige également."
       },
       "ci": {
-        "l10n_check_unwired": "Appelez le script nommé depuis un flux de travail CI, un crochet Git, le script de publication ou un script package.json, afin qu'il s'exécute sans être lancé manuellement."
+        "l10n_check_unwired": "Appelez le script nommé depuis un flux de travail CI, un crochet Git, le script de publication ou un script package.json, afin qu'il s'exécute sans être lancé manuellement.",
+        "l10n_tests_unwired": "Exécutez les tests du projet depuis un flux de travail CI, un crochet git, le script de publication ou un script package.json, et faites en sorte que les paramètres de l'exécuteur de tests incluent le fichier de test nommé."
       },
       "code": {
-        "load_error_returns_empty": "Dans le fichier nommé, déclenchez une erreur (ou retournez un échec) en cas de lecture ou d'analyse ratée, au lieu de retourner un objet vide, afin qu'un fichier endommagé ne soit jamais écrasé."
+        "load_error_returns_empty": "Dans le fichier nommé, déclenchez une erreur (ou retournez un échec) en cas de lecture ou d'analyse ratée, au lieu de retourner un objet vide, afin qu'un fichier endommagé ne soit jamais écrasé.",
+        "dry_run_writes": "Dans le fichier nommé, sauter l'écriture lorsque le flag d'exécution en mode simulation est activé, ou renvoyer avant toute écriture lors d'une exécution en mode simulation.",
+        "failure_exit_zero": "Dans le fichier nommé, comptez chaque langue ou texte échoué et faites en sorte que le script se termine avec un échec dès qu'un élément échoue, afin que l'étape qui l'exécute s'arrête.",
+        "sentence_from_pieces": "Dans le fichier nommé, transformez toute la phrase en un seul texte avec des espaces réservés, au lieu de réunir des fragments et des mots traduits."
       },
       "coverage": {
         "notice_unmeasured_claim": "Dans le fichier nommé, supprimez la réclamation de l'avis, ou mesurez-la et imprimez le nombre mesuré.",
@@ -59,10 +68,14 @@
         "num_ctx_missing": "Dans le fichier nommé, ajoutez num_ctx aux options de requête du modèle afin que la taille du contexte soit définie intentionnellement.",
         "ollama_host_no_scheme": "Dans le fichier nommé, ajoutez http:// devant la valeur OLLAMA_HOST avant qu'elle ne soit utilisée comme URL.",
         "ollama_serve_pull_ungated": "Dans le fichier nommé, demandez l'accord du propriétaire (la porte d'entrée du propriétaire existant) avant que ollama serve ou ollama pull ne s'exécutent.",
-        "ollama_url_hardcoded": "Dans le fichier nommé, remplacez l'adresse fixe par os.environ.get(\"OLLAMA_HOST\") ou \"http://localhost:11434\" (Python) ou process.env.OLLAMA_HOST || \"http://localhost:11434\" (JavaScript), et ajoutez http:// devant lorsque la valeur n'en a pas."
+        "ollama_url_hardcoded": "Dans le fichier nommé, remplacez l'adresse fixe par os.environ.get(\"OLLAMA_HOST\") ou \"http://localhost:11434\" (Python) ou process.env.OLLAMA_HOST || \"http://localhost:11434\" (JavaScript), et ajoutez http:// devant lorsque la valeur n'en a pas.",
+        "prompt_code_only": "Dans le fichier nommé, saisissez le nom de la langue (par exemple allemand) dans l'invite de traduction à côté de son code.",
+        "prompt_cut_short": "Dans le fichier nommé, transmettez l'intégralité du texte en anglais, du contexte et du glossaire dans l'instruction de traduction, au lieu d'une partie tronquée."
       },
       "gate": {
-        "owner_run_agent_only": "Dans le fichier nommé, appliquez la passerelle gérée par le propriétaire dans tous les environnements, et non uniquement dans les environnements d'agent."
+        "owner_run_agent_only": "Dans le fichier nommé, appliquez la passerelle gérée par le propriétaire dans tous les environnements, et non uniquement dans les environnements d'agent.",
+        "garble_report_only": "Dans le script et la ligne nommés, demandez au propriétaire du projet si un texte nouvellement corrompu doit interrompre une exécution. Si oui, faites échouer la porte par défaut et commitez d'abord une liste de clés corrompues connues afin qu'une copie fraîche ne soit pas bloquée.",
+        "required_keys_empty": "Dans le fichier required-keys nommé, liste les clés qui ne doivent jamais être livrées en anglais, ou supprime la protection si aucune clé n'en a besoin. Le propriétaire du projet décide quelles clés."
       },
       "git": {
         "add_all_in_autocommit": "Dans le script nommé, remplacez git add -u ou git add -A par git add des chemins exacts écrits par le script."
@@ -77,7 +90,9 @@
         "discovered_from_disk": "Dans le fichier nommé, ajoutez une liste nommée EXPECTED_LOCALES avec vos codes de langue, et signalez tout code sans fichier. Pour une langue retirée intentionnellement, supprimez son code de cette liste et son entrée sous « locales » dans locale_coverage.json, si le projet possède ce fichier.",
         "lists_disagree": "Modifiez les listes de localisation dans le fichier nommé afin que chaque liste du projet contienne les mêmes localisations que la liste attendue.",
         "pt_without_variant": "Dans le fichier nommé, modifiez le nom Portugais en Portugais brésilien ou Portugais européen.",
-        "zh_traditional_to_simplified": "Dans le fichier nommé, attribuez à chinois traditionnel (zh-TW ou zh-Hant) sa propre localisation au lieu de l'associer au chinois simplifié (zh-CN)."
+        "zh_traditional_to_simplified": "Dans le fichier nommé, attribuez à chinois traditionnel (zh-TW ou zh-Hant) sa propre localisation au lieu de l'associer au chinois simplifié (zh-CN).",
+        "legacy_code": "Dans le fichier nommé, remplacez l'ancien code de langue par celui indiqué dans la note, puis renommez le fichier de langue en conséquence.",
+        "platform_codes_disagree": "Ajoutez le dossier .lproj d'iOS ou les valeurs Android manquants pour chaque langue avec laquelle l'application est distribuée, ou supprimez le dossier d'une langue qui n'est pas distribuée."
       },
       "manifest": {
         "literal_string": "Dans package.json, remplacez le texte littéral par une référence %key% et ajoutez cette clé avec le texte anglais à package.nls.json.",
@@ -96,7 +111,8 @@
         "ios_locales_undeclared": "Dans l'Info.plist iOS, ajoutez CFBundleLocalisations en listant chaque localisation prise en charge."
       },
       "provenance": {
-        "orphan_records": "Supprimez les enregistrements de provenance pour les clés qui n'existent plus du fichier nommé."
+        "orphan_records": "Supprimez les enregistrements de provenance pour les clés qui n'existent plus du fichier nommé.",
+        "untracked_suspect": "Ouvrez le fichier d'exemple nommé. Une ligne non marquée LIKELY_TRANSLATED contient un nom de clé, un texte dérivé du nom de la clé, ou une marque endommagée : traduisez à nouveau ces textes, et faites vérifier les autres par un locuteur de la langue."
       },
       "publish": {
         "l10n_step_ignorable": "Dans le fichier nommé, supprimez continue-on-error ou la condition qui saute la traduction. Si la ligne ne décrit que cette vérification, ignorez le problème."
@@ -115,18 +131,40 @@
       },
       "settings": {
         "check_failed": "Corrigez la cause mentionnée dans la note (un fichier que le contrôle ne peut pas lire ou une règle qui a planté), puis cliquez sur Rafraîchir dans l'en-tête pour exécuter à nouveau le contrôle des paramètres.",
-        "manifest_not_listed": "Cliquez sur Ajouter aux paramètres dans cette carte, puis Enregistrer au projet, puis traduire ; les fichiers package.nls manquants sont ensuite signalés et créés."
+        "manifest_not_listed": "Cliquez sur Ajouter aux paramètres dans cette carte, puis Enregistrer au projet, puis traduire ; les fichiers package.nls manquants sont ensuite signalés et créés.",
+        "english_only_translated": "Supprimez les valeurs répertoriées du fichier de langue nommé, ou retirez les clés de la liste à conserver en anglais dans les paramètres de traduction."
       },
       "test": {
         "prefetch_writes_real_cache": "Dans le test nommé, indiquez le fichier de provenance vers un dossier temporaire avant l'exécution du préchargement."
       },
       "validator": {
-        "baseline_cites_missing_file": "Dans le fichier de référence nommé, supprimez l'entrée ou faites-le pointer vers un fichier de bogues qui existe."
+        "baseline_cites_missing_file": "Dans le fichier de référence nommé, supprimez l'entrée ou faites-le pointer vers un fichier de bogues qui existe.",
+        "baseline_grew": "Dans le fichier de référence nommé, supprimez les entrées ajoutées depuis l'aperçu en corrigeant ce qu'elles couvrent, ou demandez au propriétaire du projet de les accepter. Ne faites pas augmenter le total enregistré."
       },
       "vscode": {
         "l10n_field_missing": "Dans package.json, ajoutez le champ \"l10n\" qui pointe vers le dossier du bundle (\"./l10n\").",
         "notification_literal": "Dans le fichier nommé, enveloppez le message dans l10n.t(...) pour qu'il puisse être traduit.",
         "runtime_loads_english_only": "Dans le fichier nommé, chargez le catalogue pour la langue de l'utilisateur (vscode.env.language) et basculez vers l'anglais uniquement s'il est manquant."
+      },
+      "plural": {
+        "count_without_plural": "Dans le fichier ARB en anglais nommé, écrivez chaque texte listé sous forme plurielle ICU, par exemple {count, plural, =1{1 fichier} autre{{count} fichiers}}."
+      },
+      "required_keys": {
+        "fell_back": "Traduisez les textes listés pour cette langue depuis l'[écran de traduction](tab:translate), puis vérifiez à nouveau. Si un texte peut s'afficher en anglais dans cette langue, retirez son nom du fichier required-keys nommé dans les paramètres du projet.",
+        "not_in_source": "Dans le fichier required-keys nommé, corrigez chaque nom répertorié en un texte présent dans le fichier anglais, ou supprimez-le. Un nom pour lequel aucun texte n'existe ne protège rien."
+      },
+      "setup": {
+        "language_file_missing": "Traduire cette langue sur l'[onglet Traduire](tab:translate) : un exécution crée son fichier. Rien n'est créé tant que vous ne lancez pas cette exécution.",
+        "language_lists_unclear": "Ouvrez le fichier nommé ici et ajoutez vous-même chaque nouvelle langue à sa liste. Lorsque toutes les listes nomment la langue, ce problème est résolu.",
+        "languages_not_listed": "Sur [Problèmes](tab:problems), ouvrez ce problème et cliquez sur Ajouter à ce projet. Une sauvegarde est conservée, et Annuler retire à nouveau les langues. L'ajout d'un langage ne lance jamais de traduction.",
+        "project_folder_left_behind": "Fermez tout programme qui a ouvert un fichier provenant de l'ancien dossier. Le prochain contrôle effectue le déplacement automatiquement. Pour un projet en lecture seule, autorisez d'abord les modifications dans Setup.",
+        "project_folder_moved": "Rien à faire. Validez ce déplacement avec vos prochaines modifications. Les anciennes copies de fichiers qui existaient dans les deux dossiers se trouvent dans le dossier de sauvegarde nommé ici.",
+        "resource_in_vendored_folder": "Sur [Problèmes](tab:problems), ouvrez ce problème et cliquez sur « Point Resource » sur le dossier qu'il nomme. Une sauvegarde est conservée, et Annuler remet l'ancienne configuration en place. Rien n'est traduit."
+      },
+      "source": {
+        "brand_broken": "Dans le fichier en anglais nommé, rétapez chaque marque répertoriée avec son orthographe correcte, puis vérifiez à nouveau. L'orthographe erronée est traduite comme des mots ordinaires dans toutes les langues.",
+        "length_hint_missing": "Dans le fichier ARB en anglais nommé, ajoutez l'indication de longueur affichée, par exemple (max 25 caractères), à la fin de la description de chaque texte répertorié, afin que les traducteurs respectent l'espace disponible sur l'écran.",
+        "whitespace_runs": "Dans le fichier anglais nommé, à la ligne indiquée, remplacez chaque suite d'espaces dans les textes listés par un seul espace, puis vérifiez à nouveau. Chaque langue est générée à partir de cet anglais."
       }
     },
     "help": "Vérifiez les traductions d'un projet en une seule passe et affichez un seul résultat",
@@ -151,7 +189,8 @@
     "settings": {
       "all_failed": "Les paramètres du projet n'ont pas pu être vérifiés : {error}",
       "check_failed": "La vérification des paramètres {rule} s'est arrêtée avec une erreur, donc son résultat est inconnu. Les autres vérifications des paramètres ont toujours été exécutées. ({error})",
-      "manifest_not_listed": "Les chaînes du manifeste de l'extension ne sont pas dans les paramètres de traduction, donc les fichiers package.nls manquants ne sont ni signalés ni créés. Prochainement : dans Vue d'ensemble, cliquez sur Ajouter aux paramètres, puis Enregistrer dans le projet, puis traduisez ; ou exécutez : translate.py projconf \"{folder}\" change --op add-resource --value {file}"
+      "manifest_not_listed": "Les chaînes du manifeste de l'extension ne sont pas dans les paramètres de traduction, donc les fichiers package.nls manquants ne sont ni signalés ni créés. Prochainement : dans Vue d'ensemble, cliquez sur Ajouter aux paramètres, puis Enregistrer dans le projet, puis traduisez ; ou exécutez : translate.py projconf \"{folder}\" change --op add-resource --value {file}",
+      "english_only_translated": "{count} textes que les paramètres conservent en anglais ont de toute façon une valeur dans ce fichier : {keys}. La traduction n'envoie jamais ces textes lorsqu'elle s'exécute."
     },
     "summary": {
       "audit_file": "Fichier d'audit : {file}",
@@ -168,7 +207,12 @@
       "settings_count": "Paramètres du projet : {count} notes, les pires en premier :",
       "settings_next": "Suivant : réparez d'abord les notes critiques et élevées, puis vérifiez à nouveau.",
       "settings_none": "Paramètres du projet : aucune note.",
-      "uncertain": "  Peut-être encore utilisés, non comptés comme inutilisés : {count} textes. Le code peut toujours les lire, donc ils ne sont jamais supprimés automatiquement ; vérifiez chaque emplacement listé avant de supprimer manuellement un par un."
+      "uncertain": "  Peut-être encore utilisés, non comptés comme inutilisés : {count} textes. Le code peut toujours les lire, donc ils ne sont jamais supprimés automatiquement ; vérifiez chaque emplacement listé avant de supprimer manuellement un par un.",
+      "broken_file_conflict": "  {locale} ne peut pas être lu : {file} contient encore des marqueurs de conflit de fusion Git. Exécutez resolve_conflict dessus, puis terminez ou annulez la fusion Git et mettez le fichier en état de préparation.",
+      "broken_file_json": "  {locale} ne peut pas être lu : {file} n'est pas un JSON valide. Il n'y a pas de correction automatique : corrigez cet endroit manuellement, puis vérifiez à nouveau.",
+      "only_english_unused_line": "    {id} ({file}:{line})",
+      "settings_line": "  [{severity}] {detail} ({evidence})",
+      "settings_line_bare": "  [{severity}] {detail}"
     },
     "title": {
       "arb": {
@@ -181,13 +225,18 @@
         "template_key_no_metadata": "Les textes anglais n'ont pas de champ de détails @",
         "untranslated_messages_unset": "Les traductions manquantes ne sont pas écrites dans un fichier",
         "template_placeholder_unused": "Certains textes anglais déclarent des valeurs qu'ils n'affichent plus",
-        "template_plural_overlap": "Certains pluriels anglais se remplacent mutuellement"
+        "template_plural_overlap": "Certains pluriels anglais se remplacent mutuellement",
+        "crlf_line_endings": "Les fichiers ARB utilisent des terminaisons de ligne CRLF"
       },
       "ci": {
-        "l10n_check_unwired": "La vérification de la traduction ne s'exécute jamais seule"
+        "l10n_check_unwired": "La vérification de la traduction ne s'exécute jamais seule",
+        "l10n_tests_unwired": "Les tests de traduction ne s'exécutent jamais seuls"
       },
       "code": {
-        "load_error_returns_empty": "Un fichier endommagé est lu comme vide et peut être écrasé"
+        "load_error_returns_empty": "Un fichier endommagé est lu comme vide et peut être écrasé",
+        "dry_run_writes": "Un essai sans écrasement modifie les fichiers",
+        "failure_exit_zero": "Une traduction échouée est signalée comme une réussite.",
+        "sentence_from_pieces": "Une phrase est construite à partir de pièces distinctes."
       },
       "coverage": {
         "notice_unmeasured_claim": "Le avis de couverture prétend des choses que rien n'a mesuré",
@@ -205,10 +254,14 @@
         "num_ctx_missing": "Une demande de modèle ne définit pas sa taille de contexte",
         "ollama_host_no_scheme": "L'adresse Ollama est utilisée sans http://",
         "ollama_serve_pull_ungated": "Ollama démarre ou télécharge sans demander",
-        "ollama_url_hardcoded": "L'adresse du Ollama est fixe dans le code"
+        "ollama_url_hardcoded": "L'adresse du Ollama est fixe dans le code",
+        "prompt_code_only": "L'invite de traduction ne nomme la langue que par son code.",
+        "prompt_cut_short": "Le prompt de traduction reçoit un texte tronqué"
       },
       "gate": {
-        "owner_run_agent_only": "Seuls les agents sont empêchés de démarrer la traduction"
+        "owner_run_agent_only": "Seuls les agents sont empêchés de démarrer la traduction",
+        "garble_report_only": "Des traductions corrompues n'arrêtent pas une exécution",
+        "required_keys_empty": "Le contrôle des traductions requises n'a rien à vérifier."
       },
       "git": {
         "add_all_in_autocommit": "Un script engage chaque fichier modifié"
@@ -223,7 +276,9 @@
         "discovered_from_disk": "Un fichier de langue manquant passe inaperçu",
         "lists_disagree": "Les listes de langues du projet ne correspondent pas",
         "pt_without_variant": "Le portugais ne dit pas brésilien ou européen",
-        "zh_traditional_to_simplified": "Le chinois traditionnel est traité comme le chinois simplifié"
+        "zh_traditional_to_simplified": "Le chinois traditionnel est traité comme le chinois simplifié",
+        "legacy_code": "Un code langue ancien ou ambigu est utilisé",
+        "platform_codes_disagree": "Les dossiers linguistiques iOS ou Android ne correspondent pas aux traductions"
       },
       "manifest": {
         "literal_string": "Le texte du manifeste d'extension ne peut pas être traduit",
@@ -242,7 +297,8 @@
         "ios_locales_undeclared": "L'application iOS ne liste pas ses langues"
       },
       "provenance": {
-        "orphan_records": "Les enregistrements de traduction sont conservés pour les textes supprimés"
+        "orphan_records": "Les enregistrements de traduction sont conservés pour les textes supprimés",
+        "untracked_suspect": "Les traductions sans enregistrement présentent des signes d'endommagement."
       },
       "publish": {
         "l10n_step_ignorable": "La publication se poursuit en cas d'échec de la traduction"
@@ -265,13 +321,65 @@
         "prefetch_writes_real_cache": "Un test écrit dans les vrais enregistrements de traduction"
       },
       "validator": {
-        "baseline_cites_missing_file": "Un point d'entrée connu pour un problème pointe vers un fichier manquant"
+        "baseline_cites_missing_file": "Un point d'entrée connu pour un problème pointe vers un fichier manquant",
+        "baseline_grew": "Une liste de problèmes connus contient plus d'entrées qu'elle ne l'indique"
       },
       "vscode": {
         "l10n_field_missing": "Le manifeste de l'extension ne pointe pas vers ses traductions",
         "notification_literal": "Un message de notification ne peut pas être traduit",
         "runtime_loads_english_only": "L'extension n'affiche que l'anglais"
+      },
+      "plural": {
+        "count_without_plural": "Certains textes en anglais affichent un comptage sans pluriel."
+      },
+      "required_keys": {
+        "fell_back": "Les textes obligatoires manquent ou sont encore en anglais.",
+        "not_in_source": "Les textes des noms de fichiers required-keys qui n'existent pas"
+      },
+      "settings_english_only_translated": "Les textes conservés en anglais disposent de traductions",
+      "setup": {
+        "language_file_missing": "Une langue de la liste ne dispose pas encore de fichier.",
+        "language_lists_unclear": "L'outil ne peut pas déterminer quel fichier énumère les langages du projet.",
+        "languages_not_listed": "Les fichiers linguistiques sur le disque ne figurent pas dans la liste des langues du projet",
+        "project_folder_left_behind": "Certains enregistrements de traduction se trouvent encore dans l'ancien dossier.",
+        "project_folder_moved": "Les enregistrements de traduction du projet ont été déplacés dans un nouveau dossier.",
+        "resource_in_vendored_folder": "Les paramètres de traduction pointent vers un exemple ou un dossier de build."
+      },
+      "source": {
+        "brand_broken": "Les textes en anglais orthographient une marque de manière incorrecte.",
+        "length_hint_missing": "Les étiquettes courtes n'ont pas d'indication de longueur",
+        "whitespace_runs": "Les textes en anglais contiennent des séries d'espaces"
       }
+    },
+    "lists": {
+      "found": "De nouvelles langues sont ajoutées automatiquement à vos listes de langues ({files}).",
+      "none": "Le projet ne conserve aucune liste de langues connue par l'outil, il n'y a donc rien vers quoi ajouter de nouveaux langages.",
+      "unclear": "Les nouveaux langages ne peuvent pas être ajoutés automatiquement à vos listes de langues ({file} : {why}). Ajoutez-les vous-même à ces listes."
+    },
+    "required": {
+      "fell_back": "{count} textes requis n'ont pas de traduction réelle en {locale} : {parts}. Le fichier required-keys indique qu'ils ne doivent jamais apparaître en anglais.",
+      "not_in_source": "{count} noms dans le fichier required-keys ne sont pas des textes dans le fichier anglais : {keys}.",
+      "part_english": "{count} encore en anglais ({keys})",
+      "part_missing": "{count} manquants ({keys})"
+    },
+    "setup": {
+      "folder_left": "{count} fichiers n'ont pas pu être déplacés de {old} vers {new}. Ils sont encore en cours d'utilisation.",
+      "folder_moved": "Le dossier ancien {old} a été déplacé vers {new} : {count} fichiers déplacés, {saved} anciennes copies sauvegardées à côté d'eux.",
+      "folder_moved_git": "Le dossier ancien {old} a été déplacé vers {new} : {count} fichiers déplacés, {saved} anciennes copies sauvegardées à côté d'eux. Git affiche le déplacement comme un renommage.",
+      "folder_protected": "{count} fichiers dans {old} n'ont pas été déplacés vers {new}, car ce projet est en lecture seule pour l'outil.",
+      "no_file": "{language} figure dans la liste des langues du projet, mais ne dispose d'aucun fichier pour {resource}.",
+      "unlisted": "{language} dispose d'un fichier de traduction pour {resource}, mais la liste des langues du projet ne le comprend pas ; il n'est donc jamais vérifié ni traduit.",
+      "vendored": "Les paramètres lisent {resource} depuis un dossier {folder}, mais le projet conserve {count} fichiers linguistiques dans {better}."
+    },
+    "source": {
+      "and_more": " et {count} de plus",
+      "brand_broken": "{count} textes en anglais orthographient une marque sous une forme altérée : {keys}.",
+      "length_hint_missing": "{count} étiquettes anglaises courtes n'ont pas d'indication de longueur dans leur description : {keys}.",
+      "whitespace_runs": "{count} textes en anglais contiennent deux espaces ou plus consécutifs : {keys}. Chaque traduction est réalisée à partir de ce texte."
+    },
+    "untracked": {
+      "not_saved": "La liste d'exemples n'a pas pu être enregistrée dans le dossier de données de l'outil, les lignes ne sont donc pas répertoriées.",
+      "suspect": "{locale} : {total} textes traduits ne disposent d'aucun enregistrement de leur mode de création. Dans un échantillon de {sampled}, {suspect} présentent des signes de corruption ({kinds})."
     }
   }
 }

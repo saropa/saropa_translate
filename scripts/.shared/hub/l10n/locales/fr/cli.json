@@ -12,7 +12,8 @@
       },
       "rule_locales": "{project} : règles en anglais définies par des règles d'orthographe (pas de modèle) : {locales}",
       "same_as_base": "{resource} {locale} : la même variété que {bare} (écrite en {base}) ; les variantes de translation skips le ignorent et translate.py variants le remplit à partir de {bare}.",
-      "variety_made": "{resource} {locale} : réalisé à partir de {bare} (écrit dans {base}) par les variantes de translate.py ; les exécutions de traduction le sautent."
+      "variety_made": "{resource} {locale} : réalisé à partir de {bare} (écrit dans {base}) par les variantes de translate.py ; les exécutions de traduction le sautent.",
+      "rule_failed": "La vérification des paramètres {rule} s'est arrêtée avec une erreur, son résultat est donc inconnu. Les autres vérifications se sont tout de même exécutées. Corrigez la cause indiquée ici, puis relancez la vérification. ({error})"
     },
     "error": {
       "no_project": "Aucun projet enregistré ou dossier de projet nommé {project} n'a été trouvé. Un dossier de projet contient .saropa/translate/config.yaml."
@@ -26,7 +27,14 @@
           "all": "tous les avertissements du projet",
           "check": "le avertissement à rejeter",
           "folder": "nom du projet enregistré (un projet en lecture seule peut être fourni par dossier)",
-          "select": "Fichier JSON : une liste de {ressource, clé, localisation}"
+          "select": "Fichier JSON : une liste de {ressource, clé, localisation}",
+          "kind": "laisser tel quel tout texte présentant ce type de problème (english_left, garbage ou short_label)",
+          "locale": "uniquement cette langue (répétable)"
+        },
+        "done_kind": "Textes conservés tels quels : {count}.",
+        "error": {
+          "backup": "Rien n'a été conservé : la sauvegarde de la liste de conservation n'a pas pu être effectuée ({error}). Libérez de l'espace ou vérifiez le dossier de sauvegarde dans Configuration, puis appuyez à nouveau sur Conserver tout.",
+          "no_undo": "Les textes ont été conservés, mais l'annulation sur l'intégralité du fichier n'a pas pu être enregistrée ({error}). L'annulation dans la ligne de résultat fonctionne toujours."
         }
       },
       "bad_audit": "Le fichier d'audit ne peut pas être utilisé : {detail}",
@@ -89,7 +97,8 @@
           "not_audited": "Non vérifié",
           "resolved": "Résolu",
           "unverified": "Vérifications non exécutées"
-        }
+        },
+        "count_status": "{label}: {count}"
       },
       "qa_close": {
         "dry_run": "Exécution à blanc : le fichier de statut QA n'a pas été écrit.",
@@ -112,11 +121,12 @@
       },
       "unaccept": {
         "done": "Avertissements de court libellé restaurés : {count}.",
-        "help": "Annuler les avertissements de court libellé ignorés."
+        "help": "Annuler les avertissements de court libellé ignorés.",
+        "done_kind": "Textes qui ne sont plus conservés tels quels : {count}."
       }
     },
     "levels": {
-      "applied": "Appliqué à {done} chaîne(s), {refused} refusé. ID d'action : {action_id}",
+      "applied": "Appliqué à {done} chaîne(s), {refused} refusé. d'action : {action_id}",
       "approve": {
         "help": "Approuver les valeurs comme approuvées natives."
       },
@@ -139,7 +149,11 @@
         "resource": "Ressource",
         "strings": "Chaînes",
         "tier": "Origine",
-        "total": "Total par"
+        "total": "Total par",
+        "by_setting": "Par le paramètre",
+        "checks": "Vérifications",
+        "count": "Supprimé",
+        "last_at": "Dernière suppression"
       },
       "counts": "{count} chaîne(s) : {summary}",
       "detect": {
@@ -161,7 +175,9 @@
         "protected": "Non appliqué : {project} est en lecture seule (protégé) ; le hub ne modifie jamais ses fichiers.",
         "select": "Le fichier de sélection ne peut pas être utilisé : {detail}",
         "select_all": "--sélectionner les noms de chaînes d'un seul projet et ne peut pas être utilisé avec --all-projects.",
-        "since": "Version du validateur inconnue {version} ; versions connues : {known}"
+        "since": "Version du validateur inconnue {version} ; versions connues : {known}",
+        "action_id": "L'identifiant d'action doit comporter 32 caractères hexadécimaux, et non {action_id}.",
+        "undo_one": "Annuler prend un seul projet, pas --all-projects."
       },
       "help": "Afficher, filtrer et agir sur le niveau de qualité de chaque chaîne.",
       "list": {
@@ -181,7 +197,10 @@
         "since": "Signaler chaque vérification stricte ajoutée ou resserrée après cette version du validateur (par défaut : une inférieure à la version actuelle).",
         "source_changed": "Uniquement les chaînes dont le texte anglais a changé depuis l'enregistrement de leur niveau.",
         "made_by": "Avec --format json : ajouter qui a créé chaque texte actuel, lu depuis le fichier d'historique de la langue.",
-        "review_rows": "Imprimez uniquement les lignes dont un examen est requis : en attente, anglais modifié, approuvé et verrouillé. Les totaux couvrent toujours chaque chaîne."
+        "review_rows": "Imprimez uniquement les lignes dont un examen est requis : en attente, anglais modifié, approuvé et verrouillé. Les totaux couvrent toujours chaque chaîne.",
+        "json": "Afficher le résultat au format JSON.",
+        "json_act": "Afficher en JSON ce qui a été écrit, sauté et refusé (les lignes de console sont dirigées vers stderr).",
+        "repeats": "Seuls les textes supprimés au moins deux fois (ils continuent de se casser)."
       },
       "plan": "{action} : {change} chaîne(s) seraient modifiées, {skip} ignoré.",
       "preview": {
@@ -199,7 +218,29 @@
       },
       "unblock": {
         "help": "Retourner les chaînes bloquées à leur niveau avant le blocage (raison requise)."
-      }
+      },
+      "already_accepted": "déjà approuvé, et ses problèmes ont été acceptés auparavant",
+      "queued_label": "Modifier {count} chaînes dans {project}",
+      "removals": {
+        "count": "{count} textes supprimés, {repeats} d'entre eux plus d'une fois.",
+        "help": "Lister chaque traduction supprimée du projet, par texte et par langue, ainsi que le nombre d'occurrences.",
+        "none": "Aucune traduction n'a été supprimée de ce projet."
+      },
+      "remove_broken": {
+        "done": "Supprimé {removed}, refusé {refused} (action {action_id}).",
+        "found": "{count} traductions incorrectes à supprimer.",
+        "help": "Supprimer les traductions stockées qui échouent à un contrôle ferme, lorsque le paramètre toujours-supprimer-les-cassées est activé (l'application affiche alors l'anglais US).",
+        "off": "Le paramètre « Supprimer toujours les traductions corrompues » est désactivé, donc rien n'est supprimé. Les traductions corrompues restent en place jusqu'à ce que vous les supprimiez ou les corrigez."
+      },
+      "skipped": "  {name} [{locale}]: {reason}",
+      "undo": {
+        "already": "Déjà annulé : rien de cette validation ne peut être rétabli.",
+        "changed": "Non annulé : {name} ({locale}) a été modifié à nouveau après l'approbation. Modifiez-le à nouveau depuis l'onglet Révision.",
+        "done": "Annulé : {levels} modification(s) de niveau et {findings} constat(s) accepté(s) ont été annulés.",
+        "help": "Reprendre une action d'approbation : son niveau change ainsi que les constats qu'elle a acceptés.",
+        "unknown": "Non annulé : aucune modification avec l'identifiant d'action {action_id} n'est enregistrée dans ce projet."
+      },
+      "unreadable": "{locale} a été ignoré : son fichier ne peut pas être lu, ses textes ne sont donc ni listés ni modifiés ; les autres langues sont : {file} : {detail}"
     },
     "opt": {
       "settings_dir": "Dossier central par machine (par défaut : SAROPA_TRANSLATE_SETTINGS_DIR, puis %LOCALAPPDATA%\\saropa-translate).",
@@ -283,7 +324,23 @@
       "projects": "Projets enregistrés : {count}",
       "registry_damaged": "Le registre de projet ne peut pas être lu : {detail}",
       "settings_folder": "Dossier Hub : {folder}",
-      "title": "Saropa Translate statut (lecture seule)"
+      "title": "Saropa Translate statut (lecture seule)",
+      "project_line": "  {name}: {state}, {editable}"
+    },
+    "log_line": "Journal : {path}",
+    "log_not_written": "Aucun journal n'a été écrit pour cet exécution : {reason}",
+    "readiness": {
+      "gpu": "Verrouillage de la carte graphique : {state}",
+      "guard_ok": "Aucun marqueur de session d'agent AI : une exécution à partir d'ici est autorisée.",
+      "guard_refused": "AI marqueur de session d'agent présent, une exécution à partir de cet endroit est donc refusée : {markers}",
+      "help": "Vérifiez chaque lien du chemin de traduction sans traduire quoi que ce soit (lecture seule).",
+      "opt": {
+        "extension_version": "La version de l'extension, à comparer avec celle de cet outil.",
+        "json": "Imprimer le document de préparation au format JSON.",
+        "project": "Nom du projet enregistré, ou dossier du projet."
+      },
+      "scope": "Projet : {name} ({state})",
+      "versions": "Outil {tool}, extension {extension}"
     }
   }
 }

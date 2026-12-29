@@ -55,6 +55,7 @@
       "ok": "Chaque formulaire se lit correctement."
     },
     "title": "Comment cela s'affiche dans l'application",
-    "updating": "Préparation de l'aperçu..."
+    "updating": "Préparation de l'aperçu...",
+    "retry": "Essayer la prévisualisation à nouveau"
   }
 }

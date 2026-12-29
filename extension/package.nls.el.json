@@ -91,5 +91,12 @@
   "walkthrough.review.description": "Εγκρίνετε μια μετάφραση ή ζητήστε να επαναποιηθεί.\n[Άνοιγμα κριτικής](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
   "walkthrough.review.title": "Εξετάστε τα αποτελέσματα",
   "walkthrough.title": "Ξεκινήστε με το Saropa Translate",
-  "walkthrough.translate.description": "Επιλέξτε γλώσσες και, στη συνέχεια, κάντε κλικ στο κουμπί Μετάφραση.\n[Άνοιγμα της Μετάφρασης](command:saropaTranslate.openScreen?%5B%22translate%22%5D)"
+  "walkthrough.translate.description": "Επιλέξτε γλώσσες και, στη συνέχεια, κάντε κλικ στο κουμπί Μετάφραση.\n[Άνοιγμα της Μετάφρασης](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
+  "command.copyLogsPath": "Αντιγραφή μονοπατιού φακέλου καταγραφής",
+  "command.copyToolLogsPath": "Αντιγραφή μονοπατιού φακέλου καταγραφής",
+  "command.prepareRun": "Προετοιμάστε μια εκτέλεση μετάφρασης",
+  "command.runOptions": "Μετάφραση επιλογών",
+  "command.translateNow": "Μεταφράστε τα κείμενα αναμονής",
+  "view.run": "Μετάφραση",
+  "walkthrough.translate.title": "Μεταφράστε τα λείποντα κείμενα"
 }

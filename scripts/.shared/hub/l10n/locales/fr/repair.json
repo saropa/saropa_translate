@@ -21,10 +21,13 @@
       "locale": "seulement cette langue (répétable)",
       "preview": "afficher les réparations ; ne rien écrire",
       "project": "nom de projet enregistré ou dossier de projet",
-      "select": "fichier contenant une liste JSON d'identifiants de problèmes ou de réparations"
+      "select": "fichier contenant une liste JSON d'identifiants de problèmes ou de réparations",
+      "revert_repeats": "avec --preview ou --apply : lister ou supprimer les traductions qui répètent des mots ou sont continues et ne peuvent pas être regroupées en une seule traduction, de sorte que l'application affiche l'anglais et que le prochain exécution les traduit à nouveau (aucun modèle ; sauvegarde conservée)",
+      "revert_script": "avec --preview ou --apply : lister ou supprimer les traductions contenant des lettres d'un autre alphabet, afin que l'application affiche l'anglais (aucun modèle ; la sauvegarde est conservée)"
     },
     "preview": {
-      "summary": "Réparations sûres : {repairs}. Problèmes sans réparation sûre : {skipped}."
+      "summary": "Réparations sûres : {repairs}. Problèmes sans réparation sûre : {skipped}.",
+      "row": "{locale} {text_id}: {before} -> {after}"
     },
     "progress": {
       "done": "Vérifié les traductions",
@@ -43,7 +46,29 @@
       "no_safe_fix": "Aucune réparation automatique sûre n'existe pour ce problème.",
       "not_found": "Ce problème n'existe plus.",
       "still_broken": "Le texte réparé échouerait toujours aux contrôles.",
-      "plural_needs_words": "Une copie d'une autre forme plurielle donnerait à certains nombres la mauvaise terminaison. Écrivez cette forme avec Modifier, ou traduisez le texte à nouveau."
-    }
+      "plural_needs_words": "Une copie d'une autre forme plurielle donnerait à certains nombres la mauvaise terminaison. Écrivez cette forme avec Modifier, ou traduisez le texte à nouveau.",
+      "markup_tokens": "Les [[x]] jetons de ce texte ont été perdus, ajoutés, renommés ou placés dans un ordre que aucune règle ne peut résoudre ; par conséquent, aucune correction automatique n'est sûre. Modifiez le texte ou traduisez-le à nouveau.",
+      "repeat_incomplete": "Ce texte répète des mots ou se poursuit, et retirer la répétition ne laisserait pas une traduction complète, de sorte qu'aucune règle ne peut le corriger. Utilisez Revenir à ce texte en anglais : l'anglais s'affiche jusqu'à ce que la prochaine exécution de traduction le remplace.",
+      "span_exceeded": "La correction modifierait une partie du texte supérieure à ce que nécessite le problème, ou laisserait un espace, un marqueur ou un mot en trop ; elle n'est donc pas proposée. Modifiez le texte ou traduisez-le à nouveau."
+    },
+    "duplicates_row": "  {locale} : {file} liste un texte plus d'une fois ; Repair conserve une copie de chaque texte dont les copies concordent et supprime celles dont les copies diffèrent (avec une sauvegarde), puis le lit avec les autres",
+    "revert": {
+      "preview_summary": "Traductions qui reviendraient à l'anglais : {count}.",
+      "row": "{locale} {text_id}: {before}",
+      "summary": "Retour à l'anglais : {written}. Refusé : {refused}."
+    },
+    "rule": {
+      "append_label_placeholder": "Ajoute au bout de l'étiquette le placeholder que cette courte étiquette a perdu.",
+      "normalize_fullwidth_punct": "Remplace la ponctuation de largeur complète (la virgule et les crochets CJK) par les signes ordinaires et l'espacement.",
+      "remove_english_gloss": "Supprime un mot anglais répété entre crochets après sa traduction.",
+      "remove_extra_brand": "Supprime un nom de marque qui n'apparaît pas dans le texte en anglais.",
+      "remove_extra_placeholder": "Supprime un espace réservé restant que le texte anglais ne contient plus, avec les mots qui ne servaient qu'à le maintenir.",
+      "remove_plural_overlap": "Supprime la forme plurielle que Flutter ignore car une forme ultérieure ayant le même nombre la remplace.",
+      "restore_brand_term": "Remet le nom de la marque là où la traduction a inséré un mot générique pour l'outil.",
+      "restore_code_name": "Restitue un nom de fichier ou un mot-code tel que l'écrit le texte en anglais.",
+      "restore_command_words": "Remet les mots anglais d'une ligne de commande là où ils ont été traduits.",
+      "restore_label_infinitive": "Écrit l'étiquette du bouton avec la forme infinitive de son verbe."
+    },
+    "skipped_row": "{locale} ignoré : son fichier ne peut pas être lu, ses textes ne sont donc pas réparés ; les autres langues sont : {file} : {detail}"
   }
 }

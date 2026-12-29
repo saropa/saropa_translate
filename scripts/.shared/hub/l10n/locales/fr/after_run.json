@@ -29,7 +29,9 @@
       "python_path": "le chemin complet d'un fichier python.exe, ou la valeur par défaut pour le Python exécutant cet outil",
       "state": "allumé ou éteint",
       "step": "le nom de l'étape, tel que la liste des paramètres du projet l'indique",
-      "when": "after (les étapes après, puis les vérifications ; la valeur par défaut), before (les étapes avant une exécution de traduction), before_commit (les étapes de nettoyage nécessaires à un commit) ou written (before_commit, puis after)"
+      "when": "after (les étapes après, puis les vérifications ; la valeur par défaut), before (les étapes avant une exécution de traduction), before_commit (les étapes de nettoyage nécessaires à un commit) ou written (before_commit, puis after)",
+      "app_pattern": "le chemin du fichier de la copie de l'application avec {tag}, à l'intérieur du projet ; aucun lorsque l'application n'a pas de copie ; automatique pour le retrouver",
+      "resource": "le nom des fichiers de traduction, tel qu'il est répertorié dans les paramètres du projet"
     },
     "preset": {
       "contacts": {
@@ -41,11 +43,66 @@
         "name": "Saropa Contacts : télécharger des traductions",
         "publish": {
           "name": "Télécharger les traductions sur le serveur",
-          "note": "Téléversements sans demande : il n'y a pas de terminal, donc Exécuter maintenant ou Exécuter automatiquement est le seul consentement. Téléverse un fichier chiffré par langue et le manifeste vers le bucket R2 saropa-contacts-l10n. Supprime du serveur chaque langue retirée sur ce PC. Vérifie ensuite les fichiers en direct et engage assets/l10n, lib/l10n et assets/data/static_source sur ce PC, même après un échec de téléversement ; il ne pousse pas. Son nettoyage peut modifier des valeurs après le téléversement : téléversez à nouveau lorsque cela se produit. Ne lancez jamais deux téléversements en même temps."
+          "note": "Téléversements sans demande : il n'y a pas de terminal, donc Exécuter maintenant ou Exécuter automatiquement est le seul consentement. Téléverse un fichier chiffré par langue et le manifeste vers le bucket R2 saropa-contacts-l10n. Supprime du serveur chaque langue retirée sur ce PC. Vérifie ensuite les fichiers en direct et engage assets/l10n, lib/l10n et assets/data/static_source sur ce PC, même après un échec de téléversement ; il ne pousse pas. Son nettoyage peut modifier des valeurs après le téléversement : téléversez à nouveau lorsque cela se produit. Ne lancez jamais deux téléversements en même temps.",
+          "about": "Envoie les traductions au serveur afin que l'application puisse les télécharger. Cet action est irréversible."
         },
         "regen": {
           "name": "Mettre à jour les fichiers de langue de l'application",
-          "note": "Fusionne lib/l10n et assets/l10n et régénère les fichiers de localisation Dart. Exécute en premier : la lecture télécharge uniquement assets/l10n. Nécessite Dart et Flutter."
+          "note": "Fusionne lib/l10n et assets/l10n et régénère les fichiers de localisation Dart. Exécute en premier : la lecture télécharge uniquement assets/l10n. Nécessite Dart et Flutter.",
+          "about": "Met à jour les fichiers linguistiques de l'application afin que l'application et le téléversement utilisent les traductions les plus récentes."
+        },
+        "baseline": {
+          "about": "Reconstruit la ligne de base de lint du projet afin qu'un commit de nouvelles traductions ne soit pas rejeté à cause d'elle.",
+          "name": "Reconstruire la ligne de base de lint",
+          "note": "Exécute les scripts/audit/lint/lint_baseline_generate.py afin que la vérification lint-baseline avant commit n'empêche pas le commit. Le fichier lint_baseline.yaml reconstruit est commité avec les fichiers de langue."
+        }
+      },
+      "bundles": {
+        "audit": {
+          "about": "Arrête un commit qui contient une valeur de bundle traduite rejetée par les propres vérifications du projet.",
+          "name": "Vérifiez les bundles JSON statiques",
+          "note": "Exécute scripts/l10n/tools/audit_static_bundles.py --fail-on-hard avant chaque commit : refuse un commit où une valeur de bundle échoue à un contrôle strict (la porte de validation propre au projet). Lecture seule."
+        },
+        "name": "Saropa Contacts : vérifications de bundles JSON statiques",
+        "strip": {
+          "about": "Retire les valeurs rejetées des bundles et les enregistre dans le registre du projet.",
+          "name": "Supprimer les valeurs de bundle rejetées",
+          "note": "Exécute les scripts/l10n/tools/strip_static_bundle_rejects.py --apply lorsqu'on appuie : extrait les valeurs rejetées par l'audit des bundles et écrit le registre du projet. Modifie les fichiers du projet ; Git les restaure."
+        }
+      },
+      "contactsdart": {
+        "code1": "une vérification a échoué ; [le journal](log:last) indique ce qu'il faut corriger",
+        "name": "Saropa Contacts : vérifications de traduction de Dart",
+        "orchestrator": {
+          "about": "Arrête un commit dont le fichier d'entrée Dart généré afficherait l'anglais pour tous les utilisateurs.",
+          "name": "Vérifiez le fichier d'entrée de traduction Dart",
+          "note": "Exécute les scripts/audit/ci/ci_guard_l10n_orchestrator_not_en_only.py avant chaque commit : refuse un commit où app_localizations.dart est uniquement en anglais ou a perdu sa segmentation de recherche, ce qui afficherait l'anglais à tous les utilisateurs. Corrigez-le en exécutant l'étape Mise à jour des fichiers linguistiques de l'application du projet."
+        },
+        "overrides": {
+          "about": "Arrête un commit où une surcharge arb_translate serait ignorée silencieusement.",
+          "name": "Vérifiez les surcharges arb_translate",
+          "note": "Exécute les scripts/audit/ci/ci_guard_dependency_overrides_sync.py avant chaque commit : refuse un commit dans lequel pubspec_overrides.yaml ne contient pas une substitution listée dans pubspec.yaml (flutter pub get l'ignore silencieusement)."
+        }
+      },
+      "flutter": {
+        "gen": {
+          "about": "Reconstruit les fichiers de traduction en Dart générés par l'application à partir des nouvelles traductions.",
+          "name": "Générer du code de traduction pour Flutter",
+          "note": "Exécute flutter gen-l10n dans le projet après chaque exécution de traduction, afin que les fichiers Dart générés correspondent aux nouvelles traductions. Nécessite Flutter sur ce PC ; l'absence de Flutter est indiquée sur la carte de cette étape. Ne convient pas à un projet dont le propre script régénère déjà le code."
+        },
+        "name": "Flutter : générer le code de traduction de l'application"
+      },
+      "site": {
+        "build": {
+          "about": "Reconstruit les pages linguistiques du site à partir des nouvelles traductions. Rien n'est publié.",
+          "name": "Créer des pages de langage",
+          "note": "S'exécute après chaque exécution de traduction : reconstruit les pages du site dans toutes les langues à partir des traductions. Ne publie ni ne déploie jamais. Nécessite la version du site qui laisse le commit sur l'onglet Commit ; un site plus ancien bloque cette étape avec une erreur."
+        },
+        "name": "saropa.com : textes de page et pages linguistiques",
+        "refresh": {
+          "about": "Lit à nouveau les textes des pages en anglais du site avant de traduire, afin que les textes nouveaux et modifiés soient pris en compte.",
+          "name": "Actualiser les textes de la page",
+          "note": "S'exécute avant chaque exécution de traduction : lit à nouveau les pages en anglais du site afin que les textes nouveaux et modifiés soient traduits. Écrit uniquement les fichiers de texte en anglais. Nécessite la version du site qui laisse le commit dans l'onglet Commit ; une version plus ancienne du site arrête cette étape avec une erreur."
         }
       }
     },
@@ -78,7 +135,10 @@
       "not_script": "\"{step}\" exécute sa propre commande, pas un script Python, donc il n'y a aucun Python à choisir. Modifiez la commande dans ses paramètres au lieu de cela.",
       "protected": "Ce dossier est protégé : l'outil n'exécute jamais de commandes à l'intérieur. Supprimez cette étape de ses paramètres.",
       "unknown_step": "La liste des paramètres du projet ne contient aucune étape nommée « {step} ». Actualisez la liste des étapes.",
-      "unreadable": "Les paramètres du projet ne peuvent pas être lus, donc aucune étape n'est proposée. Corrigez le problème nommé ici, puis actualisez."
+      "unreadable": "Les paramètres du projet ne peuvent pas être lus, donc aucune étape n'est proposée. Corrigez le problème nommé ici, puis actualisez.",
+      "bad_pattern": "{path} n'est pas un dossier au sein de ce projet contenant {tag} dans le nom du fichier. Choisissez l'un des dossiers proposés.",
+      "own_folder": "{folder} contient les fichiers de traduction. Choisissez le dossier qui contient la copie propre à l'application.",
+      "unknown_set": "Les paramètres du projet ne répertorient aucun fichier de traduction nommé \"{name}\". Rafraîchissez la page."
     },
     "result": {
       "check_failed": "Problèmes trouvés (code de sortie {code})",
@@ -102,6 +162,19 @@
     },
     "skipped": {
       "after_failure": "Non exécuté : une étape précédente a échoué."
+    },
+    "app_files": {
+      "help": "Comparez les fichiers de traduction avec les copies propres à l'application, par langue (lecture seule)",
+      "line": "{name} : {count} textes ne se trouvent pas encore dans les fichiers de l'application ({app}).",
+      "none": "Aucune copie des fichiers de traduction n'a été trouvée : l'application les lit tels quels."
+    },
+    "app_files_link": {
+      "help": "conserver quel dossier contient la copie de l'application d'un ensemble de fichiers de traduction (un chemin avec {tag}, aucun, ou auto pour le retrouver)"
+    },
+    "skipped_line": "{step}: {reason}",
+    "toolchain": {
+      "missing_dart": "N'a pas démarré : Dart n'a pas été trouvé sur ce PC. Installez Flutter (il inclut Dart) ou le SDK Dart et ajoutez son dossier bin au PATH (ou définissez DART_SDK sur son dossier), redémarrez VS Code, puis exécutez à nouveau cette étape.",
+      "missing_flutter": "N'a pas démarré : Flutter n'a pas été trouvé sur ce PC. Installez Flutter et ajoutez son dossier bin au PATH (ou définissez FLUTTER_ROOT sur son dossier), redémarrez VS Code, puis exécutez à nouveau cette étape."
     }
   }
 }

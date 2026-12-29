@@ -31,7 +31,7 @@
       "show_engine": "Afficher {name} à nouveau",
       "show_upgrade": "Afficher la Mise à Jour Encore",
       "start": "Démarrer Ollama",
-      "trial": "Essayez {version} sur 20 textes",
+      "trial": "Essayez {current} sur 20 textes",
       "update_model": "Mettre à jour {version}",
       "update_ollama": "Mettre à jour Ollama vers {latest}",
       "use": "Utiliser ce modèle",
@@ -41,7 +41,8 @@
       "download_row_size": "Télécharger, {size}",
       "look_again": "Regardez Encore",
       "open_languages": "Ouvrir les langues",
-      "try_again": "Réessayer"
+      "try_again": "Réessayer",
+      "use_row": "Utiliser ce modèle"
     },
     "baseline": {
       "download": "Télécharger",
@@ -150,7 +151,9 @@
       "why_title": "Pourquoi ces fichiers sont-ils inutilisés",
       "working": "Traitement en cours...",
       "retry_no_log": "Exécuter à nouveau la recherche des fichiers Ollama inutilisés.",
-      "undo_setting": "Annuler"
+      "undo_setting": "Annuler",
+      "move_to_from": "Se déplacer vers, depuis {folder}",
+      "where_volume": "volume {name}"
     },
     "copied": "Copié",
     "copy": "Copier",
@@ -232,7 +235,9 @@
       "how": "Définissez l'emplacement du modèle dans les Paramètres de l'application Ollama, ou définissez la variable OLLAMA_MODELS, puis quittez et redémarrez Ollama à nouveau.",
       "low": "Peu d'espace reste sur le disque contenant les modèles. Déplacez le dossier des modèles vers un disque disposant de plus de place.",
       "low_short": "Peu d'espace reste sur le lecteur modèle.",
-      "show_steps": "Afficher les étapes du dossier"
+      "show_steps": "Afficher les étapes du dossier",
+      "intro": "Chaque dossier utilisé par l'outil, avec sa taille et l'espace libre de son lecteur. Les boutons d'une ligne changent ce dossier.",
+      "section": "Dossiers"
     },
     "follow": {
       "ends_go_back": "Retour en arrière n'est plus proposé à partir de maintenant.",
@@ -241,7 +246,9 @@
         "other": "{count} textes ont été réalisés par un modèle plus ancien."
       },
       "open_review": "Ouvrir l'examen",
-      "title": "Après le changement de modèle"
+      "title": "Après le changement de modèle",
+      "go_back_why": "Le modèle par défaut a été changé de {previous} à {current} via Définir comme par défaut. Si {current} donne de moins bons résultats, Retourner à {previous} le rétablit comme modèle par défaut.",
+      "go_back_why_auto": "Le modèle par défaut a été changé de {previous}, le choix automatique pour la carte graphique de ce PC, en {current} via Définir comme par défaut. Retour en arrière rétablit le choix automatique comme par défaut."
     },
     "gate": {
       "delete": "Le supprime de cet ordinateur",
@@ -292,7 +299,11 @@
     "models": {
       "other_group": "Autres modèles",
       "title": "Modèles",
-      "too_big_group": "Trop grand pour cette carte"
+      "too_big_group": "Trop grand pour cette carte",
+      "more": "Plus de modèles",
+      "more_detail": "Autres modèles utilisables, modèles plus anciens et modèles trop volumineux pour ce PC",
+      "open": "Ouvrir les modèles",
+      "settings_more": "Sauvegarder les modèles et la mémoire"
     },
     "need": {
       "estimate": "approximatif",
@@ -317,7 +328,8 @@
         "only_english": "Uniquement anglais",
         "only_english_detail": "{kind} trouvé ; la source est {source}. Aucune autre langue encore.",
         "title": "Fichiers de traduction",
-        "waiting_detail": ""
+        "waiting_detail": "",
+        "scope": "Ce projet : {name}"
       },
       "installed": "Installé le {date}",
       "last_good": "Dernière vérification réussie {time}",
@@ -365,7 +377,9 @@
       "failed": "La recherche en ligne n'a pas abouti. Le statut ci-dessus est actuel.",
       "never": "Nouvelles versions non encore recherchées.",
       "off": "La recherche en ligne est désactivée.",
-      "offline": "Recherche en ligne échouée (pas de connexion). Le statut ci-dessus est actuel."
+      "offline": "Recherche en ligne échouée (pas de connexion). Le statut ci-dessus est actuel.",
+      "more": "Plus de services en ligne et de choix",
+      "more_services": "Plus de services en ligne"
     },
     "outdated": {
       "model": "Une nouvelle version de {version} est disponible.",
@@ -407,7 +421,9 @@
       "saving": "Enregistrement en cours...",
       "use_table": "Utilisez le tableau à la place",
       "copy_name": "Copier le nom de variable",
-      "pinned_restart": "Ensuite, redémarrez VS Code."
+      "pinned_restart": "Ensuite, redémarrez VS Code.",
+      "stops": "Si ce modèle ne se charge pas, l'exécution s'arrête.",
+      "stops_download": "Si ce modèle ne se charge pas, l'exécution s'arrête. Téléchargez un modèle plus petit afin de pouvoir le choisir comme sauvegarde ici."
     },
     "table": {
       "broken": "Cassé",
@@ -425,7 +441,8 @@
       "on_pc": "Sur ce PC",
       "role": {
         "current": "en cours d'utilisation",
-        "too_big": "trop grand pour cette carte"
+        "too_big": "trop grand pour cette carte",
+        "older": "modèle plus ancien"
       },
       "tested": "Mesuré sur {sample} textes, {date}",
       "too_big": "trop grand",
@@ -460,10 +477,20 @@
     },
     "failed_fix_first": "Le contrôle s'exécute à nouveau automatiquement.",
     "fold": {
-      "folder_warning": "Un dossier Ollama nécessite une étape."
+      "folder_warning": "Un dossier Ollama nécessite une étape.",
+      "warning": "{name}: {word}"
     },
     "folders": {
-      "title": "Dossiers et disque"
+      "title": "Dossiers et disque",
+      "about_fact": "listé {date}, {models}",
+      "about_more": "À propos de la liste des modèles",
+      "cleanup_found": {
+        "one": "fichier {count}, {size}",
+        "other": "{count} fichiers, {size}"
+      },
+      "cleanup_more": "Fichiers de modèle non utilisés",
+      "files_logs": "journaux {size}",
+      "files_more": "Programme Ollama et ses journaux"
     },
     "llamacpp": {
       "disk_hdd": "Le dossier du modèle se trouve sur un disque dur mécanique, qui bloque à chaque mot. Définissez le dossier llama.cpp (engine.llamacpp_folder) vers un dossier sur un disque NVMe avant de télécharger.",
@@ -518,7 +545,53 @@
       "slow_ssd": "Ce disque n'est pas un NVMe, donc le modèle fonctionne lentement. Choisissez un dossier sur un disque NVMe.",
       "way_ollama": "Modèle complet dans Ollama",
       "way_split": "Diviser avec llama.cpp",
-      "whole_too_big": "Cette carte ne peut pas exécuter le modèle entier. Utilisez-le en mode découpé avec llama.cpp, ou choisissez un modèle plus petit dans Modèles."
+      "whole_too_big": "Cette carte ne peut pas exécuter le modèle entier. Utilisez-le en mode découpé avec llama.cpp, ou choisissez un modèle plus petit dans Modèles.",
+      "advanced": "Advanced paramètres du modèle",
+      "folder_title": "Dossier",
+      "in_use_ollama": "En cours d'utilisation.",
+      "memory_short": "Le modèle s'exécute à pleine vitesse avec environ {need} de mémoire libre ; {free} est libre actuellement, il s'exécute donc plus lentement. Un modèle plus petit s'exécute plus rapidement, ou fermez d'autres applications.",
+      "memory_short_close": "Le modèle s'exécute à pleine vitesse avec environ {need} de mémoire libre ; {free} est libre actuellement, il s'exécute donc plus lentement. Fermez d'autres applications pour l'accélérer.",
+      "row_missing": "Sélectionné pour la traduction, mais pas encore téléchargé.",
+      "row_missing_split": "La version de l'ensemble du modèle est le modèle par défaut, mais elle n'a pas encore été téléchargée.",
+      "row_too_big": "La version du modèle complet est le modèle par défaut, mais cette carte graphique ne peut pas l'héberger. Choisissez un modèle plus petit dans [la liste des modèles](here:part-models-list).",
+      "row_unknown": "En cours d'utilisation, mais il n'a pas été possible de déterminer s'il est compatible avec cette carte graphique.",
+      "row_unknown_split": "La version avec le modèle complet est le modèle par défaut, mais il n'a pas été possible de déterminer si elle est compatible avec cette carte graphique.",
+      "server_broken": "llama.cpp est installé, mais il n'a pas pu être vérifié. Appuyez sur Installer llama.cpp pour le réinstaller.",
+      "size": {
+        "auto": "Choisir automatiquement",
+        "auto_note": "Choisi automatiquement : la meilleure taille qui correspond à la mémoire libre actuelle, d'abord sur ce PC. Les besoins en mémoire sont approximatifs.",
+        "chosen": "Choisi",
+        "download_listed": "taille du téléchargement depuis la liste des modèles, pas encore vérifiée",
+        "fits_now": "Convient maintenant",
+        "level": {
+          "best": "Meilleure qualité, téléchargement {size} GB",
+          "high": "Haute qualité, {size} GB téléchargement",
+          "low": "Qualité inférieure, téléchargement {size} GB",
+          "lowest": "Qualité la plus basse, téléchargement de {size} GB",
+          "medium": "Qualité moyenne, téléchargement de {size} GB"
+        },
+        "need": "necessite environ {need} GB de mémoire libre",
+        "not_now": "Nécessite plus de mémoire libre que celle disponible actuellement",
+        "not_on_pc": "non téléchargé",
+        "on_pc": "sur ce PC",
+        "set_note": "Cette taille a été choisie manuellement. Les besoins en mémoire sont approximatifs.",
+        "title": "Taille du modèle",
+        "too_big": "Trop volumineux pour ce PC :",
+        "use": "Utiliser cette taille",
+        "use_smaller": "Utiliser un modèle plus petit, {size} GB"
+      },
+      "state": {
+        "download": "Un modèle plus grand qui s'exécute sur ce PC. Pas encore téléchargé.",
+        "install": "Un modèle plus grand qui s'exécute sur ce PC. Il a d'abord besoin du programme gratuit llama.cpp.",
+        "ready": "Téléchargé et prêt à l'emploi.",
+        "unread": "Il n'a pas été possible de lire si ce modèle se trouve sur ce PC.",
+        "upgrade": "Un llama.cpp plus récent est nécessaire pour exécuter ce modèle."
+      },
+      "title": "Modèle plus grand : {name}",
+      "way_chosen": "Choisi",
+      "way_locked": "Appuyez sur [Arrêter d'utiliser](here:prev) pour passer à ce mode.",
+      "way_title": "Comment l'exécuter",
+      "way_use": "Utiliser de cette manière"
     },
     "signin": {
       "check": "Vérifier à nouveau",
@@ -572,6 +645,184 @@
       "manual": "Ollama {latest} est sorti, et ce PC n'a pas de commande pour le mettre à jour. Téléchargez-le depuis la page Ollama, installez-le, puis téléchargez {version} à nouveau.",
       "title": "{version} n'a pas été téléchargé",
       "update": "Ollama {latest} est disponible. Mettez-le à jour, puis téléchargez {version} à nouveau."
+    },
+    "checks": {
+      "card": "Vérifications de {version}",
+      "check_model": "Vérifier ce modèle",
+      "check_tip": "Charge ce modèle pour vérifier qu'il est compatible avec ce PC et pour mesurer sa vitesse.",
+      "none": "Pas encore vérifié. Les vérifications s'exécutent automatiquement après un téléchargement ; Vérifier ce modèle les exécute maintenant.",
+      "ran": "Exécuté à {time}, a duré {elapsed}",
+      "ran_time": "Exécuté à {time}",
+      "speed_tip": "Dernière vitesse : {value}.",
+      "title": "Adéquation et rapidité sur ce PC"
+    },
+    "count": {
+      "checks": {
+        "one": "{count} vérification",
+        "other": "{count} vérifications"
+      },
+      "files": {
+        "one": "fichier {count}",
+        "other": "{count} fichiers"
+      },
+      "folders": {
+        "one": "dossier {count}",
+        "other": "{count} dossiers"
+      },
+      "followups": {
+        "one": "{count} suite",
+        "other": "{count} suites"
+      },
+      "models": {
+        "one": "{count} modèle",
+        "other": "{count} modèles"
+      },
+      "services": {
+        "one": "{count} service en ligne",
+        "other": "{count} services en ligne"
+      },
+      "sizes": {
+        "one": "Taille {count}",
+        "other": "{count} tailles"
+      },
+      "stores": {
+        "one": "{count} dossier du modèle",
+        "other": "{count} dossiers de modèle"
+      },
+      "ways": {
+        "one": "façon {count}",
+        "other": "{count} façons"
+      }
+    },
+    "data": {
+      "big_log": "est en cours d'utilisation et contient {size}. Le vider ferme Ollama pendant un instant.",
+      "busy": {
+        "checking": "Vérification du nouveau dossier…",
+        "starting": "Démarrage d'Ollama…"
+      },
+      "choose_other": "Choisir un autre dossier…",
+      "clean": "Nettoyer {size}",
+      "clear_log": "Effacer le journal actuel",
+      "copy": "Copie ancienne, conservée jusqu'à sa suppression :",
+      "delete_copy": "Supprimer l'ancienne copie",
+      "file_in_use": "{size}, en cours d'utilisation",
+      "files": "Afficher les fichiers",
+      "logs_held": "Ollama a été lancé par son application de barre des tâches, c'est pourquoi il continue d'écrire son journal serveur ({size}) sur le disque système. Le lancer via Saropa le ferme, déplace ses journaux dans le dossier des journaux de l'outil et le redémarre.",
+      "logs_now": "Les journaux du serveur Ollama sont conservés dans",
+      "logs_waiting": "{count} journaux du serveur Ollama ({size}) se trouvent encore sur le disque système. Les déplacer libère cet espace.",
+      "missing": "Les fichiers ont été déplacés vers {folder}, qui ne peut pas être trouvé. reconnectez ce lecteur, puis appuyez sur Actualiser.",
+      "missing_backup": "Les fichiers ont été déplacés vers {folder}, qui ne peut pas être trouvé. Annuler le déplacement restaure la sauvegarde.",
+      "move": "Déplacer les journaux et téléchargements d'Ollama",
+      "move_hint": "Sélectionnez un dossier vide. Ollama redémarre, et l'original est conservé en tant que sauvegarde.",
+      "move_logs": "Déplacer les journaux du serveur",
+      "moved_to": "Déplacé. Les fichiers sont stockés dans",
+      "none": "Ce dossier apparaît une fois qu'Ollama a été exécuté.",
+      "parts": "Journaux : {logs} · Mettre à jour les téléchargements : {downloads}",
+      "read_error": "Le dossier n'a pas pu être lu ({error}). Fermez le programme qui l'utilise, puis appuyez sur Actualiser.",
+      "section": "Journaux et téléchargements d'Ollama",
+      "start": "Lancer Ollama",
+      "through_saropa": "Lancer Ollama via Saropa",
+      "try_again": "Réessayer",
+      "undo": "Annuler le déplacement"
+    },
+    "export": {
+      "button": "Exporter les paramètres",
+      "intro": "Enregistre chaque paramètre du moteur dans un seul fichier JSON. Les codes d'accès au service ne sont jamais inclus.",
+      "working": "Exportation en cours..."
+    },
+    "fact": {
+      "attention": "Nécessite une attention",
+      "lookup_failed": "Recherche échouée",
+      "lookup_offline": "Hors ligne",
+      "lookup_ok": "Prêt",
+      "off": "Désactivé",
+      "on": "Sur",
+      "ready": "Prêt",
+      "speed_done": "Temporisé",
+      "speed_none": "Pas chronométré",
+      "working": "En cours"
+    },
+    "folderrow": {
+      "clean_logs": "Nettoyer les journaux",
+      "free": "{free} gratuit sur {drive}",
+      "free_plain": "{free} gratuit",
+      "hub_cache": "Dossier du cache des outils",
+      "hub_data": "Dossier des données de l'outil",
+      "hub_data_move": "Déplacer des fichiers",
+      "hub_data_old": "Dossier des données de l'ancien outil",
+      "hub_data_old_note": "{count} fichiers d'une version antérieure sont toujours ici. Déplacer les fichiers les place dans {folder}.",
+      "hub_logs": "Dossier des journaux d'outil",
+      "llamacpp_both": "Dossier des fichiers du programme et des modèles llama.cpp",
+      "llamacpp_models": "Dossier des fichiers de modèle llama.cpp",
+      "llamacpp_program": "Dossier du programme llama.cpp",
+      "low": "Peu d'espace reste sur ce disque. Choisissez un dossier sur un disque disposant de plus d'espace.",
+      "missing_hub_cache": "Ce dossier n'existe pas encore. L'outil le crée lorsqu'il conserve sa première traduction.",
+      "missing_hub_data": "Ce dossier n'existe pas encore. L'outil le crée lorsqu'il enregistre sa première configuration.",
+      "missing_hub_logs": "Ce dossier n'existe pas encore. L'outil le crée lorsqu'il écrit son premier journal.",
+      "missing_llamacpp": "Ce dossier n'existe pas encore. La configuration de llama.cpp ou le premier téléchargement de modèle le crée, ou choisissez un autre dossier.",
+      "missing_ollama_logs": "Ce dossier n'existe pas encore. Ollama le crée lors de son premier démarrage.",
+      "missing_ollama_models": "Ce dossier n'existe pas encore. Ollama le crée lorsqu'il télécharge un modèle pour la première fois, ou choisissez un autre dossier.",
+      "ollama_logs": "Dossier des journaux du serveur Ollama",
+      "ollama_models": "Dossier du modèle Ollama",
+      "size": "{size} utilisé",
+      "undo": "Annuler",
+      "use_default": "Utiliser le dossier par défaut",
+      "working": "En cours de traitement..."
+    },
+    "how": {
+      "title": "Comment les modèles s'exécutent"
+    },
+    "line": {
+      "open_engine": "Ouvrir le moteur",
+      "problem": "Le moteur nécessite une attention particulière.",
+      "ready": "Moteur prêt"
+    },
+    "llama_kept": {
+      "help": "Cliquez sur Réessayer. Si cela échoue à nouveau, ouvrez [le journal](log:last) pour voir pourquoi.",
+      "help_no_log": "Appuyez sur Réessayer pour désactiver le modèle plus volumineux.",
+      "title": "Les traductions utilisent encore le modèle plus grand.",
+      "what": "{version} a été enregistré comme valeur par défaut, mais le modèle plus volumineux n'a pas pu être désactivé."
+    },
+    "llamastatus": {
+      "build_ok": "Compiler {build} (nécessite {min} ou une version plus récente).",
+      "build_old": "La compilation {build} est plus ancienne que le {min} requis par ce modèle. Mettre à jour llama.cpp installe la dernière version.",
+      "checking": "Vérification de la configuration de llama.cpp.",
+      "failed": "La configuration de llama.cpp n'a pas été terminée : {why} Appuyez sur [le bouton ci-dessus](here:prev) pour réessayer.",
+      "fix_above": "La correction est [{action}](here:{ref}).",
+      "folder_missing": "Dossier manquant : {path}. llama.cpp n'est pas dans le dossier choisi. « Choisir un dossier… » sélectionne un autre, ou « Configurer llama.cpp » l'installe à nouveau.",
+      "folder_ok": "Dossier : {path}",
+      "folder_target": "Il s'installe dans {path}.",
+      "installed": "llama.cpp est installé.",
+      "locked": {
+        "asked": "Répondez d'abord à la question dans cette carte ; ce bouton fonctionnera à nouveau ensuite.",
+        "busy": "Une étape est en cours d'exécution ; ce bouton fonctionnera à nouveau lorsqu'elle sera terminée."
+      },
+      "not_installed": "llama.cpp n'est pas installé, mais le modèle choisi en a besoin. Configurez les téléchargements de llama.cpp et installez-le.",
+      "not_needed": "Non nécessaire : aucun modèle n'utilise llama.cpp. La configuration de llama.cpp l'installe pour le modèle plus volumineux.",
+      "setup": "Configurer llama.cpp",
+      "setup_again": "Réinstaller",
+      "start_fail": "Impossible de démarrer : le programme est présent sur le disque mais n'a pas fourni de numéro de compilation, ses fichiers sont donc endommagés ou incomplets. Réinstaller les remplace.",
+      "start_ok": "Démarre.",
+      "title": "llama.cpp",
+      "update": "Mettre à jour llama.cpp",
+      "word": {
+        "attention": "Nécessite une mise à jour",
+        "checking": "Vérification",
+        "not_needed": "Non nécessaire",
+        "ok": "Configurer",
+        "problem": "Nécessite une configuration"
+      }
+    },
+    "menu": {
+      "compare": "Aller comparer les modèles",
+      "copy_command": "Copier la commande de téléchargement pour {version}"
+    },
+    "rating": {
+      "fix_card": "Cochez Comparer sur l'une des tailles de ce modèle ci-dessous, puis cliquez sur Comparer les modèles ci-dessus.",
+      "fix_download": "Téléchargez d'abord ce modèle, puis comparez-le.",
+      "fix_here": "Cochez Comparer pour cette ligne, puis appuyez sur Comparer les modèles.",
+      "fix_open": "Comparez les modèles pour obtenir une note.",
+      "open": "Ouvrir les modèles"
     }
   }
 }

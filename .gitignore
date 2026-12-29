@@ -91,6 +91,7 @@ nul
 # Saropa Log Capture (index and cache). translate/ inside it is committed: this repository's own
 # hub settings and history, and the test fixtures' settings.
 **/.saropa/*
+!/.saropa/translate/
 !**/.saropa/translate/
 
 # IDE

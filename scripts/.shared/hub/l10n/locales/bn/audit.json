@@ -16,7 +16,8 @@
     },
     "progress": {
       "language": "{language} অনুবাদ পড়া",
-      "language_file": "{file}-এর জন্য {language} অনুবাদ পড়া হচ্ছে"
+      "language_file": "{file}-এর জন্য {language} অনুবাদ পড়া হচ্ছে",
+      "read": "ভাষাগুলি পড়া"
     },
     "summary": {
       "fallback": "  {locale}: ইংরেজিতে {count}টি অবশিষ্ট রয়েছে (রেকর্ড করা ফলব্যাক, উপস্থিত হিসেবে গণনা করা হয়নি)",

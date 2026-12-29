@@ -12,7 +12,8 @@
       "meaning": "Vérifier le sens",
       "open_place": "Ouvrir {place}",
       "remove": "Supprimer la traduction",
-      "remove_unused": "Supprimer le texte inutilisé"
+      "remove_unused": "Supprimer le texte inutilisé",
+      "hide_known_tip": "Marque comme connus tous les problèmes détectés jusqu'à présent, de sorte que seuls les nouveaux s'affichent. L'annulation est proposée."
     },
     "allow": {
       "reason": "Pourquoi cette différence est-elle acceptable ?",
@@ -70,6 +71,10 @@
       "select_all": {
         "one": "Sélectionner tout 1 dans cette vue",
         "other": "Sélectionner tous les {count} dans cette vue"
+      },
+      "revert": {
+        "one": "Rétablir 1 texte en anglais",
+        "other": "Rétablir en anglais {count} textes"
       }
     },
     "button": {
@@ -86,7 +91,10 @@
       "handEdit": "Écrivez à la main",
       "read": "Lire la suggestion",
       "reject": "Rejeter",
-      "retry": "Traduire à nouveau"
+      "retry": "Traduire à nouveau",
+      "aria": "{action}, {row}",
+      "model": "Choisir un autre modèle",
+      "retranslate": "Retraduire"
     },
     "chip": {
       "broken": "Cassé",
@@ -101,7 +109,8 @@
       "cancel": "Annuler",
       "label": "Traduction en {language}",
       "save": "Sauvegarder le texte",
-      "draft_hint": "Commence à partir de la réponse du modèle avec le nombre fixe retiré. Corriger les mots, puis Enregistrer le texte."
+      "draft_hint": "Commence à partir de la réponse du modèle avec le nombre fixe retiré. Corriger les mots, puis Enregistrer le texte.",
+      "draft_hint_repeat": "Commence à partir de la réponse du modèle avec les mots répétés retirés. Corriger les mots, puis Enregistrer le texte."
     },
     "empty": {
       "clear": "Effacer les filtres",
@@ -120,7 +129,8 @@
       "known_leave_out": "Laisser Ignorer les Problèmes Connus",
       "known_show": "Afficher les problèmes connus",
       "no_fix": "Sans une correction sécurisée",
-      "step": "Étape : {step}"
+      "step": "Étape : {step}",
+      "search": "\"{text}\""
     },
     "fine": {
       "reason": {
@@ -191,7 +201,13 @@
     },
     "keep": {
       "title": "Quel mot reste toujours en anglais ?",
-      "word": "Garder \"{word}\""
+      "word": "Garder \"{word}\"",
+      "group": {
+        "one": "Laisser {count} tel quel",
+        "other": "Laisser tous les {count} tels quels"
+      },
+      "language": "Conserver tout en {language}",
+      "tip": "Marque tout texte de ce type comme valide, de sorte qu'il n'est plus répertorié. Annuler les restaure."
     },
     "kind": {
       "brand_changed": "Nom traduit",
@@ -206,7 +222,8 @@
       "script_wrong": "Alphabet incorrect",
       "short_label": "Étiquettes courtes suspectes",
       "unused": "Textes inutilisés",
-      "plural_held": "Non envoyé à nouveau"
+      "plural_held": "Non envoyé à nouveau",
+      "outdated": "Anglais modifié depuis la traduction"
     },
     "labels": {
       "dismiss": {
@@ -220,10 +237,13 @@
       "all_failed": "La liste complète des textes ne peut pas être lue, seules les premières 500 de chaque type sont affichées.",
       "language_failed": "Les textes {language} n'ont pas pu être listés.",
       "listing_all": "Énumération de chaque texte...",
-      "try_again": "Réessayer"
+      "try_again": "Réessayer",
+      "listing_after": "Ces textes sont listés lorsque la correction en cours se termine.",
+      "listing_group": "Ces textes sont en cours d'affichage."
     },
     "list": {
-      "label": "Problèmes"
+      "label": "Problèmes",
+      "title": "Problèmes par cause"
     },
     "maybe": {
       "count": {
@@ -245,10 +265,18 @@
       "short_label": "Une courte étiquette anglaise avec une traduction beaucoup plus longue, ou une phrase entière. Souvent acceptable ; ouvrez le groupe pour les voir.",
       "unused": "Aucun code n'utilise plus ces textes.",
       "plural_held": "Les traductions sautent ces textes. Écrivez chacun avec Modifier ou utilisez Traduire à nouveau pour réessayer.",
-      "plural_held_edit": "Les traductions sautent ces textes. Écrivez chacun d'eux avec Modifier."
+      "plural_held_edit": "Les traductions sautent ces textes. Écrivez chacun d'eux avec Modifier.",
+      "outdated": "L'anglais a été modifié après la réalisation de cette traduction. Traduisez-le à nouveau, modifiez-le ou marquez-le comme correct."
     },
     "menu": {
-      "label": "Plus d'actions pour {row}"
+      "label": "Plus d'actions pour {row}",
+      "glossary": "Ajouter ce texte au glossaire…",
+      "keep_text": "Conserver ce texte en anglais",
+      "keep_word": "Retenez ce passage de ce texte en anglais…",
+      "meaning": "Vérifier la signification de cette traduction avec le modèle",
+      "remove": "Supprimer cette traduction",
+      "revert": "Rétablir ce texte en anglais",
+      "where": "Ouvrir ce texte dans le code"
     },
     "missing": {
       "capped": "{listed} parmi les {count} sont listés ici. Ces éléments couvrent tous les {count}.",
@@ -327,13 +355,27 @@
         "english_changed": "L'anglais a changé après cette réponse a été faite, donc Accepter tel quel n'est pas offert. Écrivez le texte pour le nouvel anglais avec Écrire à la main ou Modifier.",
         "no_answer": "Aucune réponse n'a été conservée pour ce texte, donc Accepter tel quel n'est pas proposé. Écrivez le texte avec Modifier.",
         "text_changed": "Le texte du fichier a changé après que cette réponse ait été retenue, donc « Accepter tel quel » n'est pas proposé. Comparez les deux textes, puis enregistrez celui à conserver avec « Écrire à la main » ou « Modifier ».",
-        "text_unknown": "Aucun enregistrement ne montre quel texte le fichier contenait lorsque cette réponse était conservée, donc « Accepter tel quel » n'est pas proposé. Comparez les deux textes, puis sauvegardez celui à conserver avec Écrire à la main ou Modifier."
+        "text_unknown": "Aucun enregistrement ne montre quel texte le fichier contenait lorsque cette réponse était conservée, donc « Accepter tel quel » n'est pas proposé. Comparez les deux textes, puis sauvegardez celui à conserver avec Écrire à la main ou Modifier.",
+        "two_repeats": "Cette réponse comporte deux types de répétitions, c'est pourquoi l'option Accepter tel quel n'est pas proposée. Supprimez-les en écrivant à la main ou en modifiant."
       },
       "kept_text": "Texte conservé",
       "places_unknown": "Les emplacements dans le code utilisant ce texte ne sont pas listés ici. Recherchez le code pour {id}.",
       "show_changes_only": "Afficher uniquement les modifications",
       "show_full_text": "Afficher le texte complet",
-      "why": "Pourquoi"
+      "why": "Pourquoi",
+      "label": "{language}: {id}",
+      "removed": "Supprimé avant",
+      "removed_again": {
+        "one": "Supprimé {count} fois auparavant, et cassé à nouveau.",
+        "other": "Supprimé {count} fois auparavant ({setting} par le paramètre). Cela continue de planter : écrivez-le à la main avec Modifier, ajoutez une entrée de glossaire, ou choisissez un autre modèle."
+      },
+      "removed_once": {
+        "one": "Supprimé {count} fois auparavant.",
+        "other": "Supprimé {count} fois auparavant."
+      },
+      "todo": "Que faire",
+      "translation": "Traduction",
+      "wrong": "Problème :"
     },
     "search": {
       "label": "Rechercher l'anglais, la traduction ou l'ID",
@@ -397,7 +439,43 @@
       "accept_aria": "Accepter comme traduit, {row}"
     },
     "failed": {
-      "writes_off": "La dernière vérification a échoué, ces lignes peuvent donc être obsolètes. La correction reste désactivée jusqu'à la fin d'une vérification."
+      "writes_off": "La dernière vérification a échoué, ces lignes peuvent donc être obsolètes. La correction reste désactivée jusqu'à la fin d'une vérification.",
+      "copy": "Note de cadrage pour l'outil AI",
+      "file": "Fichier de livraison :",
+      "how": "Note pour AI L'outil place le rapport dans le presse-papiers. Collez-le dans un AI chat, copiez sa réponse, puis utilisez Coller les corrections. Chaque réponse est vérifiée avant d'être rédigée, une sauvegarde est conservée, et Annuler la restaure.",
+      "import": "Importer les corrections...",
+      "import_tip": "Importer les réponses depuis un fichier : le JSON du rapport avec ses remplacements renseignés, ou un fichier de corrections.",
+      "latest": "Signalement effectué {time}",
+      "loading": "Élaboration du rapport des traductions échouées...",
+      "no_log": "Aucun journal n'a été enregistré pour cet échec ; un nouveau journal est enregistré si Réessayer échoue.",
+      "none": "Aucune traduction ne rate plus maintenant. [Rapports antérieurs](here:fold:fold.problems.failed.past) restent listés.",
+      "old": "Le dernier rapport a été généré avant le dernier contrôle.",
+      "open": "Ouvrir le rapport",
+      "open_past": "Ouvrir",
+      "open_past_aria": "Ouvrir le rapport généré {time}",
+      "past": "Rapports antérieurs",
+      "past_row": {
+        "one": "{count} texte",
+        "other": "{count} textes"
+      },
+      "paste": "Coller les corrections",
+      "preview": "Premiers textes du rapport",
+      "reason_unknown": "Le rapport des traductions échouées n'a pas pu être généré. Appuyez sur Réessayer ; s'il échoue à nouveau, ouvrez [le journal](log:last) pour voir pourquoi.",
+      "renew": "Créer un nouveau rapport",
+      "repeat": "échoue continuellement",
+      "repeats": {
+        "one": "{count} d'entre eux continuent de échouer : essayez un autre modèle ou une entrée de glossaire pour celui-ci.",
+        "other": "{count} d'entre eux continuent d'échouer : essayez un autre modèle ou une entrée de glossaire pour ceux-ci."
+      },
+      "row": "{language}: {id}",
+      "text": {
+        "other": "{count} traductions ont échoué, dans {languages} langues. Le [rapport ci-dessous](here:next) les liste avec leur anglais US、les espaces réservés et le glossaire, prêtes pour un AI."
+      },
+      "title": "Traductions échouées",
+      "unread": {
+        "held": "Les réponses bloquées par des exécutions n'ont pas pu être lues, elles ne figurent donc pas dans le rapport.",
+        "removed": "L'enregistrement des traductions supprimées n'a pas pu être lu, les textes supprimés ne figurent donc pas dans le rapport."
+      }
     },
     "group": {
       "check": {
@@ -423,7 +501,9 @@
       "why_other_unnamed": "Le modèle a fourni une réponse non écrite. La même requête donne la même réponse, donc ce texte est ignoré. Réparez-le avec Modifier ou utilisez Traduire à nouveau pour réessayer.",
       "why_singular": "{model} a utilisé les mêmes mots pour un élément que pour plusieurs, sur un texte plus ancien avec ses propres mots. Le texte plus ancien a été conservé. Si les nouveaux mots sont corrects, utilisez « Accepter tel quel » ; sinon, corrigez-les avec « Modifier ».",
       "why_singular_unnamed": "Le modèle a utilisé les mêmes mots pour un élément que pour plusieurs, par rapport à un texte plus ancien avec ses propres mots. Le texte plus ancien a été conservé. Si les nouveaux mots sont corrects, utilisez « Accepter tel quel » ; sinon, corrigez-les avec « Modifier ».",
-      "why_unnamed": "Le modèle a placé un nombre fixe dans une forme plurielle qui est également affichée pour d'autres nombres, deux fois."
+      "why_unnamed": "Le modèle a placé un nombre fixe dans une forme plurielle qui est également affichée pour d'autres nombres, deux fois.",
+      "why_repeat": "{model} des mots répétés que l'anglais ne contient pas, la réponse n'a donc pas été enregistrée. Si c'est correct, utilisez Accepter tel quel ; sinon, utilisez Écrire à la main.",
+      "why_repeat_unnamed": "Le modèle a répété des mots que l'anglais ne le fait pas, la réponse n'a donc pas été enregistrée. Si c'est correct, utilisez Accepter tel quel ; sinon, utilisez Écrire à la main."
     },
     "list_head": {
       "broken": {
@@ -482,7 +562,14 @@
         "one": "{count} texte possède deux formes plurielles que l'application traite comme une seule. La correction conserve la forme appropriée pour chaque nombre affiché par l'application et supprime l'autre. Ouvrez un fichier ci-dessous pour voir chaque texte avant et après.",
         "other": "{count} textes ont deux formes plurielles que l'application traite comme une seule. La correction conserve la forme appropriée pour chaque nombre affiché par l'application et supprime l'autre. Ouvrez un fichier ci-dessous pour voir chaque texte avant et après."
       },
-      "title": "Formes plurielles doublées"
+      "title": "Formes plurielles doublées",
+      "skipped": {
+        "one": "Le fichier de langue {count} n'a pas été vérifié pour les formes plurielles doublées car l'un de ses textes a mis plus de {seconds} secondes à être lu (chaque fichier dispose de {seconds} secondes). Les autres fichiers ont été vérifiés. Ouvrez le fichier, corrigez ou supprimez le texte [nommé ci-dessous](here:next), puis appuyez sur Réessayer.",
+        "other": "{count} fichiers linguistiques n'ont pas été vérifiés pour les formes plurielles doublées, car un texte dans chacun d'eux a nécessité plus de {seconds} secondes pour être lu (chaque fichier dispose de {seconds} secondes). Les autres fichiers ont été vérifiés. Ouvrez chaque fichier, corrigez ou supprimez le texte [nommé ci-dessous](here:next), puis appuyez sur Réessayer."
+      },
+      "skipped_row": "Arrêté sur le texte {key} après {seconds} secondes.",
+      "skipped_row_none": "Arrêté après {seconds} secondes.",
+      "skipped_row_not_started": "Non vérifié : les fichiers antérieurs maintenaient la vérification occupée. Ouvrez d'abord [les fichiers bloqués ci-dessus](here:prev), puis appuyez sur Réessayer."
     },
     "step": {
       "check": "Vérifier les mots pluriels suggérés",
@@ -543,11 +630,328 @@
       "note_open": "Ouvrir dans le code indique où le texte est écrit pour le déplacer vers le fichier de traduction anglais.",
       "note_warning": "C'est bien conserve le texte tel quel. Modifier l'ouvre pour l'écrire à nouveau.",
       "position": "Étape {step} : {index} sur {count}",
-      "previous": "Précédent"
+      "previous": "Précédent",
+      "note_translators": "Une personne qui connaît la langue peut corriger ce texte manuellement dans For Translators."
     },
     "why": {
       "none": "Aucune correction automatique sûre n'existe pour ce texte. Écrivez-le avec Modifier.",
-      "rejected": "La correction suggérée a été refusée. Écrivez ce texte avec Modifier."
+      "rejected": "La correction suggérée a été refusée. Écrivez ce texte avec Modifier.",
+      "maybe_used": "L'application peut encore générer ce nom, donc rien n'est supprimé. Vérifiez-le dans le code en premier.",
+      "no_button": "Rien ici ne peut résoudre ce problème. Ouvrez le texte dans le code ou dans son fichier de traduction."
+    },
+    "brief": {
+      "check": "Vérifier le résultat",
+      "check_tip": "Lit à nouveau les fichiers linguistiques et indique quels textes l'outil AI a corrigés. Rien n'est modifié.",
+      "copy": "Copier le bref",
+      "counts": "{fixed} sur {total} corrigés. Toujours ouverts : {open}.",
+      "earlier": "Vérification préalable : {summary}",
+      "file": "Fichier bref :",
+      "files": "Fichiers linguistiques dans le cahier des charges",
+      "files_row": {
+        "one": "{count} texte",
+        "other": "{count} textes"
+      },
+      "fixable": {
+        "one": "{count} autres textes peuvent être corrigés par une règle, ils ne figurent donc pas dans le résumé. Finish les corrige.",
+        "other": "{count} autres textes peuvent être corrigés par une règle, ils ne figurent donc pas dans un résumé. Terminez de les corriger."
+      },
+      "followup": {
+        "one": "Note pour les {count} textes restants",
+        "other": "Note pour les {count} textes restants"
+      },
+      "groups": "Notes par groupe",
+      "head": {
+        "one": "en {language}, {count} texte",
+        "other": "en {language}, {count} textes"
+      },
+      "how": "Collez le brief dans votre outil de codage AI. Il modifie les fichiers linguistiques listés dans le brief. Une fois terminé, appuyez sur Vérifier le résultat.",
+      "intro": "Ces textes ont besoin de quelqu'un qui écrit la langue, et aucune règle ne peut les corriger. Rédigez un bref texte, collez-le dans votre outil de codage AI puis vérifiez le résultat.",
+      "item": "{key} ({language}): {state}",
+      "items": "Textes dans le cahier des charges",
+      "made": "Note rédigée {time}",
+      "make": "Note de cadrage pour l'outil AI",
+      "make_tip": "Copie les fichiers linguistiques énumérés dans le cahier des charges dans le dossier de sauvegarde, puis crée le cahier des charges. Rien dans le projet ne change.",
+      "meaning": "Vérifier le sens avec le modèle",
+      "meaning_tip": "Exécute un modèle sur ce PC afin de comparer le sens avec l'anglais. Il vous demande votre accord à chaque fois.",
+      "open": "Ouvrir le fichier de brief",
+      "open_file": "Ouvrir le fichier",
+      "open_file_aria": "Ouvrir {file}",
+      "open_folder": "Ouvrir le dossier",
+      "open_folder_aria": "Ouvrir le dossier {folder}",
+      "part": "(partie {part} de {parts})",
+      "progress": "{done} sur {total} briefs corrigés",
+      "queue": "File d'attente pour le prochain exécution",
+      "queue_tip": "Marque les textes qui restent ouverts pour le prochain cycle de traduction. Rien ne s'exécute tant que vous n'avez pas lancé un cycle, ce qui nécessite votre accord.",
+      "reason": {
+        "one": "{count} texte : {text}",
+        "other": "{count} textes : {text}"
+      },
+      "reason_unknown": "La liste des textes pour un outil AI n'a pas pu être générée. Appuyez sur Réessayer ; si cela échoue à nouveau, ouvrez [le journal](log:last) pour savoir pourquoi.",
+      "refresh": "Actualiser",
+      "state": {
+        "fixed": "corrigé",
+        "key_removed": "supprimé",
+        "other_problem": "un problème différent maintenant",
+        "still_open": "toujours ouvert",
+        "untouched": "non modifié"
+      },
+      "title": "Note de cadrage pour l'outil AI",
+      "undo": "Annuler les modifications AI",
+      "undo_tip": "Remet les fichiers linguistiques dans leur état antérieur au brief. Un fichier modifié après le contrôle n'est jamais écrasé.",
+      "warning_manual": "Aucun bouton ne peut effacer ceci. Consultez ce qui est [nommé ci-dessus](here:prev), corrigez-le manuellement, puis appuyez sur Vérifier le résultat.",
+      "what": "Ces textes en {language} ont besoin de quelqu'un qui écrit en {language}. Le brief indique à un outil de codage AI ce qu'il faut modifier. Une sauvegarde des fichiers linguistiques est d'abord créée."
+    },
+    "broken": {
+      "after": "Après la correction : terminez ou annulez la fusion Git, puis mettez le fichier en préparation.",
+      "conflict": {
+        "one": "{language} ne peut pas être lu : son fichier de traduction contient encore 1 conflit de fusion git non résolu, à la ligne {line}. Rien de celui-ci n'est pris en compte tant qu'il n'est pas corrigé.",
+        "other": "{language} ne peut pas être lu : son fichier de traduction contient encore {count} conflits de fusion git non résolus, le premier à la ligne {line}. Rien qui en provient n'est compté tant qu'il n'est pas corrigé."
+      },
+      "json": "{language} ne peut pas être lu : son fichier de traduction n'est pas un JSON valide. Rien de celui-ci n'est pris en compte tant qu'il n'est pas corrigé.",
+      "json_column": "{language} ne peut pas être lu : son fichier de traduction n'est pas un JSON valide à la ligne {line}, colonne {column}. Rien qui en provient n'est pris en compte tant qu'il n'est pas corrigé.",
+      "json_fix": "Il n'existe pas de correction automatique. Corrigez ce passage manuellement ; la vérification s'exécute à nouveau lorsque le fichier est enregistré.",
+      "open": "Ouvrir le fichier",
+      "open_aria": "Ouvrir {file} sur le problème",
+      "person_english": "Anglais : {text}",
+      "person_kept": "Maintenu (cette branche) : {text}",
+      "person_more": {
+        "one": "1 autre texte n'est pas répertorié ici.",
+        "other": "{count} autres textes ne sont pas répertoriés ici."
+      },
+      "person_neither": "Aucune des deux versions ne passe les vérifications. Le premier côté est conservé.",
+      "person_notes": "Même texte, notes différentes. Le premier côté est conservé.",
+      "person_other": "Autre côté : {text}",
+      "person_tie": "Les deux versions passent les vérifications et diffèrent. Le premier côté est conservé.",
+      "person_title": "Textes nécessitant un choix humain",
+      "preview": {
+        "one": "Résoudre le conflit conserve un des deux textes pour chacun des {decided} textes sur lesquels les deux versions diffèrent. L'une d'entre elles nécessite qu'une personne fasse un choix ; elle est répertoriée dans [la liste ci-dessous](here:next) avec les deux versions. Une copie de sauvegarde est conservée, et Annuler restaure le changement.",
+        "other": "Résoudre le conflit conserve un des deux textes pour chacun des {decided} textes sur lesquels les deux versions diffèrent. {count} d'entre eux nécessitent qu'une personne fasse son choix ; ils sont répertoriés dans [la liste ci-dessous](here:next) avec les deux versions. Une sauvegarde est conservée, et Annuler restaure le changement."
+      },
+      "preview_clear": "Résoudre le conflit conserve un des deux textes de chacun des {decided} textes sur lesquels les deux versions diffèrent. Une sauvegarde est conservée, et Annuler rétablit la modification.",
+      "refused": "Résoudre le conflit ne peut pas s'exécuter sur ce fichier : {reason}",
+      "refused_fix": "Résolvez le conflit manuellement dans le fichier ; la vérification s'exécute à nouveau lorsque le fichier est enregistré.",
+      "resolve": "Résoudre le conflit",
+      "resolve_aria": "Résoudre le conflit dans {file}",
+      "title": "Fichiers de traduction qui ne peuvent pas être lus"
+    },
+    "cause": {
+      "fix_tip": "Écrit la correction de sécurité pour chaque texte de cette cause, y compris ceux qui ne sont pas encore répertoriés. Aucun modèle n'est exécuté. Une sauvegarde est conservée, et Annuler la restaure.",
+      "hand_over": "Transfert",
+      "hand_over_tip": "Enregistre chaque texte de cette cause dans un seul fichier pour qu'un AI le corrige. Rapportez les réponses avec Import Fixes. Rien dans le projet ne change."
+    },
+    "causes": {
+      "broken": {
+        "one": "{count} texte corrompu ({causes} causes).",
+        "other": "{count} textes corrompus ({causes} causes)."
+      },
+      "warnings": {
+        "one": "{count} avertissement ({causes} causes).",
+        "other": "{count} avertissements ({causes} causes)."
+      }
+    },
+    "checker": {
+      "note": "Le vérificateur a été mis à jour, et cette vérification a évalué à nouveau chaque texte ; la liste peut donc différer de celle d'avant même si aucun fichier n'a été modifié."
+    },
+    "everything": {
+      "button": "Corriger tout avec le modèle",
+      "button_no_model": "Corriger tout",
+      "explain": "Un clic exécute le modèle local. Il corrige selon des règles et supprime les textes non utilisés (sauvegarde, Annuler). Le modèle traduit les textes échoués et manquants. Un bref AI s'occupe du reste.",
+      "explain_no_model": "Un clic corrige automatiquement et supprime les textes inutilisés (sauvegarde, Annuler). Un bref AI s'occupe du reste. Aucun modèle n'est exécuté.",
+      "how": "Collez ce bref dans votre outil de codage AI. Après qu'il ait modifié les fichiers, appuyez sur Vérifier le résultat.",
+      "progress_steps": "Étape {done} sur {total} terminée ({percent})",
+      "progress_texts": "{done} sur {total} textes traduits ({percent})",
+      "scope": "Avec un problème : {problems}. Non traduit : {missing}. Non utilisé : {unused}.",
+      "scope_least": "Avec un problème : au moins {problems}. Non traduit : {missing}. Non utilisé : {unused}.",
+      "step": {
+        "brief": "4. Rédigez un brief pour le reste",
+        "check": "5. Vérifier le résultat",
+        "model": "2. Traduire à nouveau les textes échoués",
+        "rules": "1. Corriger selon la règle et supprimer les textes non utilisés",
+        "translate": "3. Traduire les textes manquants"
+      },
+      "stop": "Arrêter",
+      "stopping": "Arrêt en cours…",
+      "title": "Corriger toutes les langues"
+    },
+    "fixall": {
+      "button": {
+        "one": "Résoudre le problème {count}",
+        "other": "Résoudre {count} problèmes"
+      },
+      "part": {
+        "bad": {
+          "one": "Supprime {count} mauvaise traduction enregistrée.",
+          "other": "Supprime {count} mauvaises traductions enregistrées."
+        },
+        "files": {
+          "one": "Apporte {count} correction dans les fichiers du projet.",
+          "other": "Apporte {count} corrections dans les fichiers du projet."
+        },
+        "reverts": {
+          "one": "Rétablit en anglais {count} textes contenant des mots répétés ou débordants, afin qu'ils soient traduits à nouveau lors du prochain exécution.",
+          "other": "Rétablit en anglais {count} textes contenant des mots répétés ou débordants, afin qu'ils soient traduits à nouveau lors du prochain exécution."
+        },
+        "rules": {
+          "one": "Corrige {count} texte selon une règle sûre.",
+          "other": "Corrige {count} textes selon une règle sûre."
+        },
+        "unused": {
+          "one": "Supprime {count} textes non utilisés.",
+          "other": "Supprime {count} textes non utilisés."
+        }
+      },
+      "preview_parts": "{parts} Aucun modèle n'est exécuté. Une sauvegarde est conservée, et Annuler remet tout en place."
+    },
+    "guided": {
+      "again": "Corriger à nouveau cette langue",
+      "bar_label": "Problèmes résolus",
+      "briefs": "Notes pour votre outil de codage AI",
+      "check_tip": "Lit à nouveau les fichiers linguistiques, vérifie chaque notice de cette langue, puis lit à nouveau le projet. Rien n'est modifié.",
+      "close": "Fermer",
+      "elapsed": "{time} écoulé",
+      "fixable": {
+        "one": "{count} corrigeable par règle",
+        "other": "{count} corrigeable par règle"
+      },
+      "fixable_least": {
+        "one": "au moins {count} corrigeables par règle",
+        "other": "au moins {count} corrigeables par règle"
+      },
+      "intro": "Pour une langue que vous ne lisez pas. Un seul bouton corrige ce qu'une règle peut corriger (une sauvegarde est conservée, avec Annuler), puis génère un brouillon pour votre outil de codage AI concernant ce qui reste, puis attend que vous appuyiez sur Vérifier le résultat. Aucun modèle n'est exécuté et rien n'est traduit.",
+      "more": "Plus de langues",
+      "moved": {
+        "one": "{count} brève s'affiche dans Corrige ce langage.",
+        "other": "{count} notes sont affichées dans Fix This Language."
+      },
+      "next": "Suivant :",
+      "owns": "Fix This Language rédige les notes de cadrage pour {language}. La note de cadrage pour l'outil AI sera disponible une fois celle-ci terminée.",
+      "progress": "{done} sur {total} ({percent})",
+      "progress_least": "{done} sur au moins {total}",
+      "start": "Corriger cette langue",
+      "start_tip": "Exécute les corrections de règles pour cette langue avec une sauvegarde et Annuler, puis génère les consignes pour les textes restants. Rien n'est traduit et aucun modèle n'est exécuté.",
+      "started": "Commencé {time}",
+      "state": {
+        "done": "terminé",
+        "failed": "échec",
+        "none": "rien à faire",
+        "running": "en cours d'exécution",
+        "stopped": "arrêté",
+        "waiting": "en attente"
+      },
+      "step": {
+        "briefs": "Créez des briefs pour votre outil de codage AI (faites une sauvegarde en premier)",
+        "check": "Vérifier le résultat après que votre outil AI a modifié les fichiers",
+        "rules": "Correction par règle (sauvegarde et Annuler)"
+      },
+      "steps": "Étapes",
+      "texts": {
+        "one": "{count} texte présentant un problème",
+        "other": "{count} textes présentant un problème"
+      },
+      "texts_least": {
+        "one": "Au moins {count} texte présentant un problème",
+        "other": "Au moins {count} textes présentant un problème"
+      },
+      "title": "Corriger cette langue",
+      "translators": "Ouvert aux traducteurs",
+      "undo_tip": "Remet les fichiers linguistiques dans leur état d'origine avant les briefs. Un fichier modifié après la vérification n'est jamais écrasé."
+    },
+    "history": {
+      "hide": "Masquer l'historique",
+      "inside": "L'historique conserve les traces des problèmes antérieurs (Ouvert, Retour en arrière, Résolu, Ignoré) avec des notes et le formulaire de rapport, les étapes et les comptages par type, les filtres, la recherche, l'exportation, ainsi que les cartes de réparation.",
+      "show": "Historique",
+      "steps_title": "Étapes et comptages"
+    },
+    "known": {
+      "leave_out": {
+        "one": "Masquer à nouveau 1 problème connu",
+        "other": "Masquer à nouveau {count} problèmes connus"
+      },
+      "show": {
+        "one": "Afficher 1 problème connu caché",
+        "other": "Afficher {count} problèmes connus cachés"
+      }
+    },
+    "link": {
+      "show": "Afficher dans les problèmes"
+    },
+    "long": {
+      "accept": "Accepter ce texte",
+      "english": "Anglais",
+      "limit": "{length} caractères. Le maximum autorisé pour ce texte en anglais est {limit}.",
+      "more": {
+        "one": "{count} autres longs textes apparaissent ici une fois ceux-ci acceptés ou raccourcis.",
+        "other": "{count} autres textes longs apparaissent ici une fois qu'ils ont été acceptés ou raccourcis."
+      },
+      "note_hint": "Pourquoi c'est acceptable (facultatif)",
+      "note_label": "Note pour ce texte",
+      "text": {
+        "one": "{count} la traduction est bien plus longue que son équivalent en anglais. Vérifiez qu'elle est correcte, puis acceptez-la telle quelle, ou raccourcissez-la en modifiant dans [la liste](here:pr-long-list).",
+        "other": "{count} traductions sont bien plus longues que leurs versions anglaises. Vérifiez que chaque traduction est correcte, puis acceptez-la telle quelle, ou raccourcissez-la en éditant dans [la liste](here:pr-long-list)."
+      },
+      "title": "Textes longs",
+      "translation": "Traduction"
+    },
+    "loop": {
+      "adjacent": {
+        "fix": "Écrivez le mot une seule fois, ou traduisez à nouveau la chaîne.",
+        "what": "Un mot est écrit deux fois consécutivement là où l'anglais ne le répète pas."
+      }
+    },
+    "plural": {
+      "exact_shared": "En {language}, la formulation écrite pour un nombre exact est également affichée pour d'autres nombres, mais ce nombre y est tapé sous forme de chiffre. Placez le placeholder de nombre à la place du chiffre.",
+      "extra": "{language} n'utilise jamais cette formulation ({forms}), donc l'application ne l'affiche jamais. Elle peut être supprimée.",
+      "form": {
+        "few": "quelques",
+        "many": "beaucoup",
+        "one": "un",
+        "other": "autres nombres",
+        "two": "deux",
+        "zero": "zéro"
+      },
+      "needs": "{language} nécessite plus de formulations pour les nombres que ne le contient cette traduction. Manque : {forms}. Certains nombres affichent la mauvaise formulation tant qu'ils ne sont pas ajoutés.",
+      "overlap": "Deux formulations couvrent le même numéro, l'application en supprime donc une. Conservez-en une.",
+      "skeleton": "Les formulations correspondant aux nombres exacts présents en anglais, comme pour 0 ou 1, manquent."
+    },
+    "removals": {
+      "by_setting": {
+        "one": "La suppression {count} a été effectuée par le paramètre Supprimer toujours les traductions corrompues.",
+        "other": "{count} suppressions ont été effectuées par le paramètre Supprimer toujours les traductions corrompues."
+      },
+      "line": "{id} ({language}) : supprimé {count} fois.",
+      "line_rejected": {
+        "one": "{count} d'entre eux était un sens rejeté.",
+        "other": "{count} d'entre eux étaient des significations rejetées."
+      },
+      "model": "Choisir un autre modèle",
+      "none": "Aucune traduction n'a encore été supprimée.",
+      "repeats": {
+        "one": "{count} le texte continue de planter. Choisissez un autre modèle pour sa langue, ajoutez son terme au glossaire, ou écrivez-le à la main avec Modifier.",
+        "other": "{count} textes continuent de planter. Choisissez un autre modèle pour leur langue, ajoutez un terme au glossaire, ou rédigez-les à la main avec Modifier."
+      },
+      "setting_off": "Supprimer toujours les traductions corrompues est désactivé : une traduction corrompue reste en place jusqu'à ce que vous la supprimiez ou la corrigez.",
+      "setting_on": "Supprimer toujours les traductions corrompues est activé : une traduction qui échoue à un contrôle est supprimée lorsqu'un contrôle la détecte.",
+      "settings": "Modification des paramètres",
+      "show": "Afficher le texte",
+      "text": {
+        "one": "{count} texte a été supprimé des fichiers de traduction ({removals} suppressions au total). L'application affiche l'anglais US à cet endroit jusqu'à ce qu'il soit traduit à nouveau.",
+        "other": "{count} textes ont été supprimés des fichiers de traduction ({removals} suppressions au total). L'application affiche l'anglais US à cet endroit jusqu'à ce qu'ils soient traduits à nouveau."
+      },
+      "title": "Traductions supprimées",
+      "unreadable": "Le registre des traductions supprimées n'a pas pu être lu, aucune comptabilisation n'est donc affichée."
+    },
+    "simple": {
+      "line": {
+        "one": "{count} problème, {fixable} peut être corrigé maintenant.",
+        "other": "{count} problèmes, {fixable} peuvent être corrigés maintenant."
+      },
+      "line_none": {
+        "one": "{count} problème. Aucun ne peut être résolu par une règle ; chacun dans [la liste ci-dessous](here:next) indique ce qu'il faut faire.",
+        "other": "{count} problèmes. Aucun ne peut être corrigé par une règle ; chaque groupe dans [la liste ci-dessous](here:next) indique ce qu'il faut faire."
+      }
+    },
+    "translators": {
+      "open": "Ouvert aux traducteurs"
     }
   }
 }

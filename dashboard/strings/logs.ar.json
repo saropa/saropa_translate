@@ -26,10 +26,14 @@
       "running_elsewhere": "لا يزال هذا التشغيل يكتب سجله؛ وهذا هو السجل كما كان عند فتحه.",
       "size": {
         "kb": "{n} KB",
-        "mb": "{n} MB"
+        "mb": "{n} MB",
+        "bytes": "{n} ب"
       },
       "started": "بدأت {time}",
-      "text_label": "نص {name}"
+      "text_label": "نص {name}",
+      "copied": "تم نسخ المسار.",
+      "copy_failed": "تعذر نسخ المسار. اختر \"فتح في المحرر\"، ثم انسخ المسار من تبويب المحرر.",
+      "show_activity": "تابعه على Activity"
     }
   }
 }

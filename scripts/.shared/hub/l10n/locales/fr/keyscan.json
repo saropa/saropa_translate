@@ -11,7 +11,8 @@
       "line": "Ligne",
       "pattern": "Motif",
       "reason": "Pourquoi incertain",
-      "resource": "Ressource"
+      "resource": "Ressource",
+      "expression": "Expression"
     },
     "config": {
       "invalid": "La configuration du projet n'est pas utilisable : {reason}",
@@ -36,7 +37,8 @@
       "resource": "Nom de la ressource depuis la configuration du projet",
       "json": "Imprimer JSON : avec --preview le changement (ressource, clés, fichiers avec chemin, localisation et diff) ; sans celui-ci le résultat de la suppression avec sa sauvegarde exécutée pour Annuler.",
       "item": "Un fichier anglais (ou un nom de ressource) et une clé associée ; répétez cette opération pour supprimer les textes de plusieurs fichiers anglais en une seule suppression.",
-      "items": "Un fichier JSON (ou - pour l'entrée standard) contenant les textes à supprimer sous forme de liste d'objets {\"resource\" : nom de fichier ou de ressource anglais, \"key\" : identifiant du texte} ; n'importe quel nombre de textes et d'identifiants commençant par -"
+      "items": "Un fichier JSON (ou - pour l'entrée standard) contenant les textes à supprimer sous forme de liste d'objets {\"resource\" : nom de fichier ou de ressource anglais, \"key\" : identifiant du texte} ; n'importe quel nombre de textes et d'identifiants commençant par -",
+      "record_run": "Enregistrer l'annulation pour une exécution de suppression qui a été interrompue avant qu'elle ne puisse (l'identifiant d'exécution qu'elle a affiché)"
     },
     "reason": {
       "dynamic_prefix": "une clé générée à l'exécution commence par ce texte",
@@ -71,7 +73,14 @@
       "verify_failed": "Vérification Run-end restaurée une valeur : {line}",
       "kept": "Conservé dans {path} : la traduction de \"{text}\", toujours nécessaire par {others}.",
       "none_unused": "Aucun de ces textes n'est signalé comme inutilisé actuellement. Exécutez à nouveau l'audit, puis sélectionnez parmi la nouvelle liste.",
-      "unchecked": "Aucune analyse de clé n'est exécutée pour {names}, qui énumère également ces textes, donc son code n'a pas été vérifié. Recherchez l'ID du texte dans ce code avant de supprimer la ligne anglaise."
+      "unchecked": "Aucune analyse de clé n'est exécutée pour {names}, qui énumère également ces textes, donc son code n'a pas été vérifié. Recherchez l'ID du texte dans ce code avant de supprimer la ligne anglaise.",
+      "interrupted": "La suppression s'est arrêtée après que {count} valeurs ont été supprimées ({error}). Annulez-les avec : restore {project} --run {run} --apply",
+      "interrupted_none_undo": "La suppression s'est arrêtée après que {count} valeurs ont été supprimées ({error}). Aucun annulation n'a pu être enregistré ; les fichiers tels qu'ils étaient auparavant se trouvent dans {folder}",
+      "no_undo": "{count} valeurs ont été supprimées, mais l'annulation n'a pas pu être enregistrée. Les fichiers tels qu'ils étaient auparavant sont conservés dans {folder} ; copiez-les à nouveau pour restaurer.",
+      "queued_label": "Supprimer {count} textes non utilisés de {project}",
+      "record_failed": "L'annulation n'a pas pu être enregistrée pour l'exécution {run} : {error}",
+      "recorded": "Annuler est prêt pour l'exécution {run} : restaurer {project} --run {run} --apply",
+      "run_started": "Exécution de suppression {run} lancée ; les fichiers sont copiés dans {folder} avant la première modification."
     },
     "scan": {
       "help": "Balayez les fichiers sources d'un projet contre ses catalogues (lecture seule)"

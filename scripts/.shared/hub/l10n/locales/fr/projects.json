@@ -31,7 +31,8 @@
       "approved": "migration approuvée",
       "empty": "Aucun projet enregistré. Ajoutez-en un avec : translate.py projects add <folder>",
       "help": "Listez les projets enregistrés.",
-      "not_approved": "migration non approuvée"
+      "not_approved": "migration non approuvée",
+      "row": "{name}: {path} ({approved})"
     },
     "opt": {
       "hub_config": "Accepté pour les anciens scripts : les paramètres détectés restent toujours dans le dossier des données du hub.",
@@ -62,6 +63,11 @@
     "move": {
       "done": "Ordre de priorité : {names}",
       "help": "Déplacez un projet d'une position vers le haut ou vers le bas dans l'ordre de priorité des exécutions en arrière-plan et inactives."
+    },
+    "status": {
+      "help": "Affichez dans quelle mesure chaque projet est traduit depuis sa dernière vérification.",
+      "row": "{name} : {pct} % terminé, {left} restant, {warnings} avertissements",
+      "unchecked": "{name} : pas encore vérifié"
     }
   }
 }

@@ -33,10 +33,12 @@
     "replaced": "Clé remplacée pour {engine}.",
     "saved": "Clé sauvegardée pour {engine}.",
     "status": {
-      "present": "présenter"
+      "present": "présenter",
+      "absent": "absente"
     },
     "stdin_needs_click": "Rejeté : --stdin est destiné au bouton de confirmation dans l'éditeur. Exécutez 'translate.py keys set ENGINE' et saisissez la clé à la demande cachée.",
     "unknown_command": "Commande inconnue. Choisissez liste, ensemble ou suppression.",
-    "usage": "Utilisation : translate.py clés liste [--json] | définir MOTEUR | supprimer MOTEUR [--fichier CHEMIN]\nUne clé est saisie à un indicateur caché ; elle n'est jamais acceptée en ligne de commande."
+    "usage": "Utilisation : translate.py clés liste [--json] | définir MOTEUR | supprimer MOTEUR [--fichier CHEMIN]\nUne clé est saisie à un indicateur caché ; elle n'est jamais acceptée en ligne de commande.",
+    "list_row": "{engine}: {status}"
   }
 }

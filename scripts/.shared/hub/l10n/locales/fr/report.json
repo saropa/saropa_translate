@@ -48,10 +48,12 @@
       "soft": "Constatations douces",
       "value": "Valeur",
       "found_by": "Trouvé par",
-      "kind": "Genre"
+      "kind": "Genre",
+      "total": "Total"
     },
     "fmt": {
-      "no_keys": "aucune clé"
+      "no_keys": "aucune clé",
+      "pct": "{value}%"
     },
     "level": {
       "blind_approved": "Approuvé sans examen",

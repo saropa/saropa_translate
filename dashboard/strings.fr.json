@@ -14,7 +14,8 @@
     "save": "Sauvegarder",
     "saving": "Sauvegarde en cours...",
     "unblock": "Débloquer",
-    "working": "Traitement en cours..."
+    "working": "Traitement en cours...",
+    "restart_helper": "Redémarrez l'assistant en arrière-plan dans VS Code, [Ce PC > Assistant en arrière-plan](tab:helper), puis réessayez. Son journal se trouve dans le dossier des rapports du dossier de données de Saropa Translate."
   },
   "alert": {
     "error": "erreur",
@@ -66,7 +67,13 @@
     "status": "Statut",
     "test_date": "Date de test",
     "value": "Valeur",
-    "found_by": "Trouvé par"
+    "found_by": "Trouvé par",
+    "actions": "Actions",
+    "expression": "Expression",
+    "source": "Source",
+    "test_id": "Test",
+    "total": "Total",
+    "version": "Version"
   },
   "config": {
     "error": "Les paramètres du concentrateur ne pouvaient pas être lus.",
@@ -89,7 +96,9 @@
     "measured_at": "à {at}",
     "no_keys": "aucune clé",
     "unknown": "inconnu",
-    "unset": "(non défini)"
+    "unset": "(non défini)",
+    "kb": "{value} KB",
+    "pct": "{value}%"
   },
   "job": {
     "done": "fait",
@@ -125,7 +134,33 @@
     },
     "steps": "Étapes",
     "title": "Emplois",
-    "unavailable": "Aucun statut de tâche : le service d'arrière-plan n'est pas en cours d'exécution."
+    "unavailable": "Aucun statut de tâche : le service d'arrière-plan n'est pas en cours d'exécution.",
+    "cause": "Cause : {cause}",
+    "cause_word": {
+      "agent_session": "L'assistant a été lancé au sein d'une session d'agent, qui peut ne pas exécuter la traduction. Lancez l'assistant depuis une session Windows normale.",
+      "changes_not_allowed": "Les modifications ne sont pas autorisées pour ce projet. Autorisez les modifications dans VS Code lors de la configuration, puis mettez à nouveau la tâche en file d'attente.",
+      "disk_full": "Le disque est plein. Libérez de l'espace, puis mettez à nouveau la tâche en file d'attente.",
+      "duplicate_keys": "Un fichier de traduction répertorie un texte deux fois. Utilisez Supprimer les textes dupliqués dans VS Code, puis mettez à nouveau la tâche en file d'attente.",
+      "file_locked": "Un fichier est ouvert dans un autre programme et ne peut pas être écrit. Fermez-le dans cet autre programme, puis mettez à nouveau la tâche en file d'attente.",
+      "file_missing": "Un fichier nécessaire au travail manque. Restaurez-le, puis mettez à nouveau le travail en file d'attente.",
+      "file_unreadable": "Un fichier de traduction ne peut pas être lu. Ouvrez-le dans VS Code et corrigez-le, puis réinsérez la tâche dans la file d'attente.",
+      "no_model": "Aucun modèle n'est choisi. Choisissez-en un dans VS Code sur [Ce PC > Modèles](tab:benchmark), puis mettez à nouveau la tâche en file d'attente.",
+      "not_pulled": "Le modèle n'est pas téléchargé. Téléchargez-le dans VS Code sur [Ce PC > Modèles](tab:benchmark), puis remettez la tâche en file d'attente.",
+      "ollama_no_answer": "Ollama n'a pas répondu. Redémarrez-le dans VS Code sur [Ce PC > Moteur](tab:engines), puis remettez la tâche en file d'attente.",
+      "ollama_not_installed": "Ollama n'est pas installé sur ce PC. Installez-le depuis ollama.com, puis mettez à nouveau la tâche en file d'attente.",
+      "ollama_not_running": "Ollama n'est pas en cours d'exécution. Lancez-le dans VS Code sur [Ce PC > Moteur](tab:engines), puis mettez à nouveau la tâche en file d'attente.",
+      "ollama_timeout": "Ollama a mis trop de temps à répondre. Fermez d'autres programmes gourmands en ressources ou redémarrez Ollama, puis mettez à nouveau la tâche en file d'attente.",
+      "out_of_memory": "Le PC a épuisé sa mémoire. Fermez d'autres programmes, puis mettez à nouveau la tâche en file d'attente.",
+      "owner_go_missing": "L'exécution nécessite l'approbation du propriétaire. Lancez-la depuis VS Code, puis mettez à nouveau la tâche en file d'attente.",
+      "project_not_found": "Le dossier du projet n'a pas été trouvé. Vérifiez qu'il existe toujours et est ouvert dans VS Code, puis réinsérez la tâche dans la file d'attente.",
+      "project_settings_invalid": "Le fichier de paramètres du projet ne peut pas être lu. Ouvrez-le dans VS Code et corrigez-le, puis réinsérez la tâche dans la file d'attente.",
+      "vram": "La carte graphique est à court de mémoire. Fermez d'autres programmes ou choisissez un modèle plus petit, puis mettez la tâche en file d'attente à nouveau."
+    },
+    "failed_fix": "Afficher le journal affiche la cause et les dernières lignes. Corrigez cette cause, puis réinsérez la tâche dans la file d'attente dans VS Code.",
+    "failed_fix_static": "Ouvrez le tableau de bord en direct dans VS Code ; sa page Journaux contient le journal de ce travail avec la cause.",
+    "open_activity": "Ouvrir l'activité",
+    "retry": "Tente à nouveau seul à {time}. Cause : {cause}",
+    "show_log": "Afficher le journal"
   },
   "keys": {
     "action": {
@@ -169,7 +204,8 @@
     "removed": "{count} clés supprimées.",
     "source_edits": "La source en anglais des États-Unis n'est jamais modifiée par le hub. Retirez ces clés manuellement :",
     "unscanned": "Non scanné : {list}",
-    "would_remove": "Supprimer {count} clés modifie :"
+    "would_remove": "Supprimer {count} clés modifie :",
+    "queued": "Ajouté à la file d'activité : {count} touches à supprimer."
   },
   "languages": {
     "add": "Ajouter des langues (balises séparées par des virgules)",
@@ -204,7 +240,9 @@
     "reason_needed": "Cette action nécessite une raison.",
     "refused": "{count} pièces ont été refusées :",
     "static_note": "Les actions sur les niveaux sont disponibles uniquement sur le tableau de bord en direct.",
-    "strings": "Chaînes"
+    "strings": "Chaînes",
+    "queued_change": "Ajoutés à la file d'activité : {count} chaînes à modifier.",
+    "queued_translation": "Leur traduction a été ajoutée derrière celle-ci."
   },
   "meta": {
     "generated": "Données générées {at} (UTC)"
@@ -253,7 +291,10 @@
     "models": "Choix du modèle",
     "overview": "Aperçu",
     "pc": "Profil PC",
-    "setup": "Installation"
+    "setup": "Installation",
+    "config": "Configuration",
+    "label": "Pages",
+    "logs": "Journaux"
   },
   "none": {
     "config": "Aucune découverte de vérification de configuration.",
@@ -274,7 +315,9 @@
     "overview": "Aperçu",
     "pc": "Profil et lacunes de configuration PC",
     "project": "Projet : {name}",
-    "setup": "Installation"
+    "setup": "Installation",
+    "config": "Configuration",
+    "logs": "Journaux"
   },
   "pc": {
     "created": "Profil collecté {at}. Les valeurs marquées avec une heure n'étaient vraies qu'à ce moment-là.",
@@ -292,7 +335,8 @@
       "ollama_settings": "Ollama paramètres",
       "ram": "Mémoire",
       "system": "Système",
-      "tools": "Outils"
+      "tools": "Outils",
+      "python": "Python"
     },
     "section_meta": "Mesuré {at}, source : {source}"
   },
@@ -342,11 +386,14 @@
       "translated": "Traduit"
     },
     "source": {
-      "run": "exécution de la traduction"
+      "run": "exécution de la traduction",
+      "audit": "audit"
     },
     "table": "Afficher sous forme de tableau",
     "title": "Saropa progrès",
-    "total": "chaînes"
+    "total": "chaînes",
+    "readout": "{time}: {values}",
+    "value": "{language} {value}"
   },
   "project": {
     "all_locales": "Toutes les langues"
@@ -436,7 +483,9 @@
     "loading": "Chargement...",
     "no_projects": "Aucun projet n'est encore audité. Enregistrez un projet et lancez une vérification.",
     "not_found_language": "Aucun projet vérifié ne possède cette langue.",
-    "not_found_project": "Ce projet n'est pas dans l'audit."
+    "not_found_project": "Ce projet n'est pas dans l'audit.",
+    "action_failed": "Cela n'a pas été terminé.",
+    "action_failed_fix": "Raison : {reason}. Réessayez ; si cela échoue à nouveau, rechargez la page."
   },
   "status": {
     "bad": "Cassé",
@@ -459,5 +508,48 @@
       "unused_texts": "Textes que le code n'utilise pas"
     },
     "not_listed": "Non répertorié pour {project} : la vérification à partir de laquelle ce rapport a été généré ne les a pas enregistrés. Consultez l'écran Problèmes dans Saropa Translate."
+  },
+  "logs": {
+    "cause": "Cause : {cause}. Sélectionnez la ligne pour lire les dernières lignes.",
+    "cut": "Affiche la partie la plus récente d'un journal long ; le fichier complet se trouve à [le chemin ci-dessus](here:log-path).",
+    "empty_file": "Ce journal ne contient pas encore de lignes.",
+    "failed_fix": "Les dernières lignes indiquent ce qui a échoué. Corrigez cette cause, puis relancez-le.",
+    "failed_open": "Aucune cause n'a été enregistrée. Sélectionnez la ligne pour lire les dernières lignes.",
+    "filter": "Afficher",
+    "following": "En cours d'exécution : de nouvelles lignes apparaissent toutes les 2 secondes.",
+    "intro": "Chaque exécution écrit un journal daté. Sélectionnez-en un pour le lire ici ; un journal en cours d'exécution affiche les nouvelles lignes au fur et à mesure qu'elles apparaissent.",
+    "none": "Aucun journal pour l'instant. Ils apparaissent dans {folder} lorsqu'une traduction, une vérification ou un moteur s'exécute.",
+    "none_match": "Aucun journal ne correspond. Sélectionnez Tout pour voir chaque journal.",
+    "not_listed": "Le journal lié ne figure pas parmi les journaux les plus récents. Sélectionnez-le dans [la liste ci-dessous](here:log-list).",
+    "outcome": {
+      "done": "Terminé",
+      "ended": "Terminé sans résultat",
+      "failed": "Échec",
+      "running": "En cours d'exécution",
+      "stopped": "Arrêté",
+      "unknown": "Aucun résultat enregistré"
+    },
+    "path": "Fichier : {path}",
+    "read_again": "Relire",
+    "read_failed": "Ce journal n'a pas pu être lu.",
+    "refresh_failed": "La liste n'a pas pu être actualisée ; les lignes affichées sont plus anciennes.",
+    "refresh_fix": "Rechargez cette page. Si cela échoue toujours, lancez l'assistant en arrière-plan : dans VS Code, ouvrez [Ce PC > Assistant en arrière-plan](tab:helper) et activez Traduire lorsque le PC est inactif.",
+    "static": "Les journaux sont lus en temps réel. Exécutez la commande Ouvrir le tableau de bord dans VS Code, puis ouvrez Journaux.",
+    "text_label": "Texte de {name}"
+  },
+  "memory": {
+    "queued": "Traductions en attente d'enregistrement dans la mémoire : {count}.",
+    "reason": "Détails : {reason}",
+    "state": {
+      "failed": "Le service s'est arrêté. Les traductions se poursuivent toujours, mais rien n'est réutilisé.",
+      "ready": "En cours. Les traductions déjà réalisées sont réutilisées au lieu de demander à nouveau au modèle.",
+      "refused": "Son fichier de base de données a été rejeté et laissé inchangé. Les traductions s'exécutent toujours, mais rien n'est réutilisé ni enregistré.",
+      "starting": "Démarrage.",
+      "stopped": "Pas en cours d'exécution. Les traductions s'exécutent toujours, mais rien n'est réutilisé.",
+      "unavailable": "Non installé sur ce PC. Les traductions s'exécutent toujours, mais rien n'est réutilisé.",
+      "unknown": "L'assistant signale un état que cette page ne connaît pas.",
+      "writes_stopped": "Enregistrement interrompu car des lignes manquent dans sa base de données. Rien de nouveau n'est enregistré tant que ce problème n'est pas résolu."
+    },
+    "title": "Mémoire de traduction"
   }
 }

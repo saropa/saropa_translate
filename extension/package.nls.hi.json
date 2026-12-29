@@ -85,5 +85,18 @@
   "walkthrough.languages.title": "भाषाएँ चुनें",
   "walkthrough.review.description": "किसी अनुवाद को मंजूर करें या उसे फिर से करवाएँ।\n[समीक्षा खोलें](command:saropaTranslate.openScreen?%5B%22review%22%5D)",
   "walkthrough.review.title": "परिणामों की समीक्षा करें",
-  "walkthrough.translate.description": "भाषाएँ चुनें, फिर अनुवाद बटन पर क्लिक करें।\n[अनुवाद खोलें](command:saropaTranslate.openScreen?%5B%22translate%22%5D)"
+  "walkthrough.translate.description": "भाषाएँ चुनें, फिर अनुवाद बटन पर क्लिक करें।\n[अनुवाद खोलें](command:saropaTranslate.openScreen?%5B%22translate%22%5D)",
+  "command.copyLogsPath": "लॉग फ़ोल्डर पथ कॉपी करें",
+  "command.copyToolLogsPath": "लॉग फ़ोल्डर पथ कॉपी करें",
+  "command.getStarted": "शुरू करें",
+  "command.openFinding": "अनुवाद समस्या खोलें",
+  "command.openProject": "एक अनुवाद परियोजना खोलें",
+  "command.prepareRun": "अनुवाद रन तैयार करें",
+  "command.runOptions": "विकल्पों का अनुवाद करें",
+  "command.translateNow": "प्रतीक्षारत पाठों का अनुवाद करें",
+  "view.audit": "जाँचें",
+  "view.run": "अनुवाद करें",
+  "view.setup": "सेटअप",
+  "walkthrough.title": "Saropa Translate के साथ शुरुआत करें",
+  "walkthrough.translate.title": "गायब पाठों का अनुवाद करें"
 }

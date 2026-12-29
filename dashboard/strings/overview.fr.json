@@ -31,9 +31,17 @@
           "other": "Réparer {count} textes"
         },
         "detail": "D'abord des corrections sûres, puis le moteur retraduit le reste.",
-        "title": "Réparations nécessaires"
+        "title": "Réparations nécessaires",
+        "done_title": "Dernière réparation",
+        "last_log": "Ouvrir le dernier journal de réparations",
+        "unchecked_title": "Résultats des réparations"
       },
-      "running": "En cours."
+      "running": "En cours.",
+      "info_word": "Pour plus d'informations",
+      "language": {
+        "one": "{language} : {count} texte",
+        "other": "{language} : {count} textes"
+      }
     },
     "change": {
       "aria": "Modifications depuis la dernière vérification",
@@ -128,7 +136,11 @@
         "other": "{count} textes se déplacent dans package.nls.json :"
       },
       "where": "{file}, ligne {line}",
-      "write": "Écrire des textes au projet"
+      "write": "Écrire des textes au projet",
+      "lines": {
+        "one": "ligne {count}",
+        "other": "{count} lignes"
+      }
     },
     "menu": {
       "add_to_list": "Ajouter aux langues du projet",
@@ -162,7 +174,17 @@
         "one": "Paramètres du projet : {count} note",
         "other": "Paramètres du projet : {count} notes"
       },
-      "fix_no_file": "Modifiez le paramètre décrit dans cette note, puis cliquez sur l'icône Actualiser dans l'en-tête."
+      "fix_no_file": "Modifiez le paramètre décrit dans cette note, puis cliquez sur l'icône Actualiser dans l'en-tête.",
+      "count": {
+        "one": "{count} note",
+        "other": "{count} notes"
+      },
+      "file_gone": "Ce fichier n'existe plus. Cliquez sur l'icône Actualiser pour vérifier à nouveau.",
+      "open_aria": "Ouvrir {place}",
+      "places_count": {
+        "one": "{count} emplacement",
+        "other": "{count} emplacements"
+      }
     },
     "off": {
       "translation_off": "Les traductions sont désactivées dans cette version."
@@ -239,11 +261,16 @@
       "source": {
         "audit": "vérifier"
       },
-      "total": "textes"
+      "total": "textes",
+      "charted": {
+        "one": "{count} langue cartographiée",
+        "other": "{count} langues cartographiées"
+      }
     },
     "result": {
       "dismiss": "Fermer ce message",
-      "open": "Ouvrir le journal"
+      "open": "Ouvrir le journal",
+      "open_file": "Ouvrir un fichier"
     },
     "row": {
       "complete": "{pct} complété",
@@ -258,7 +285,11 @@
         "neutral": "Non traduit",
         "review": "Peut être faux",
         "unlisted": "Pas dans le projet",
-        "untranslated": "Besoin de traduction"
+        "untranslated": "Besoin de traduction",
+        "current": "À jour",
+        "needs_allow": "Nécessite Autoriser les modifications",
+        "updating": "Mise à jour",
+        "waiting": "Pas encore écrit"
       },
       "broken": {
         "one": "{count} le texte est traduit incorrectement",
@@ -301,6 +332,38 @@
       "warnings": {
         "one": "{count} texte peut être incorrect",
         "other": "{count} textes peuvent être incorrects"
+      },
+      "by_model": "Traduit par un modèle",
+      "by_rules": "Créé à l'aide de règles d'orthographe, sans modèle",
+      "by_rules_waiting": {
+        "one": "Conformément aux règles, aucun modèle : texte {count} en attente",
+        "other": "Conformément aux règles, aucun modèle : {count} textes en attente"
+      },
+      "cause": "{cause}: {count}",
+      "doubtful_aria": {
+        "one": "Afficher {count} texte douteux en {language} dans les problèmes",
+        "other": "Afficher {count} textes douteux en {language} dans Problèmes"
+      },
+      "doubtful_short": {
+        "one": "Vérifier {count} Avertissement",
+        "other": "Vérifier {count} avertissements"
+      },
+      "fix_aria": {
+        "one": "Afficher {count} traduction incorrecte en {language} dans les problèmes",
+        "other": "Afficher {count} traductions incorrectes en {language} dans les problèmes"
+      },
+      "fix_short": {
+        "one": "Afficher {count} erreur",
+        "other": "Afficher {count} erreurs"
+      },
+      "translate_aria": {
+        "one": "Traduire {count} texte en {language}",
+        "other": "Traduire {count} textes en {language}"
+      },
+      "translate_only_short": "Traduire",
+      "translate_short": {
+        "one": "Traduire {count}",
+        "other": "Traduire {count}"
       }
     },
     "save": {
@@ -310,11 +373,24 @@
       "text": {
         "one": "{count} modification des langues du projet n'est pas encore enregistrée.",
         "other": "{count} modifications des langues du projet ne sont pas encore enregistrées."
-      }
+      },
+      "added": "{names} seront ajoutés.",
+      "field": {
+        "after_run": "Les étapes suivant une traduction changeront.",
+        "context": "La description de l'application changera.",
+        "dnt_terms": "Les mots jamais traduits changeront.",
+        "file": "Un fichier de paramètres sera créé dans le projet.",
+        "language_names": "Les noms des langues changeront.",
+        "other": "D'autres paramètres du projet changeront.",
+        "register": "Le ton des traductions changera.",
+        "source": "Les fichiers anglais seront modifiés."
+      },
+      "removed": "{names} sera supprimé."
     },
     "section": {
       "languages": "Langues",
-      "progress": "Progrès au fil du temps"
+      "progress": "Progrès au fil du temps",
+      "suggestions": "Suggestions"
     },
     "settings": {
       "add": "Ajouter",
@@ -359,13 +435,25 @@
     "sort": {
       "complete": "Complétude",
       "label": "Trier les langues",
-      "name": "De A à Z"
+      "name": "De A à Z",
+      "shown": "Tri par"
     },
     "source": {
       "detail": "Celui-ci est probablement en cours d'utilisation. Choisissez l'autre si c'est le bon.",
       "in_use": "En cours d'utilisation",
       "title": "Deux ensembles de fichiers anglais ont été trouvés",
-      "use": "Utiliser ce fichier"
+      "use": "Utiliser ce fichier",
+      "choose": "Les paramètres du projet ne portent le nom de aucun de ceux-ci. Cliquez sur Utiliser ce fichier pour celui à traduire.",
+      "in_use_languages": "En cours d'utilisation : ce fichier contient le plus grand nombre de langues.",
+      "in_use_settings": "En cours d'utilisation : les paramètres du projet nomment ce fichier.",
+      "named": "Fichier en anglais",
+      "named_vscode": "Fichier anglais de l'extension VS Code",
+      "others": {
+        "one": "{count} autre fichier",
+        "other": "{count} autres fichiers"
+      },
+      "switch": "Passer à un autre fichier",
+      "title_vscode": "Deux ensembles de fichiers anglais de l'extension VS Code ont été trouvés"
     },
     "unlisted": {
       "add": "Ajouter aux paramètres",
@@ -402,6 +490,68 @@
       "written_in": "Écrit en {name}",
       "written_label": "Les textes existants ont été rédigés en",
       "written_unsure": "Les textes existants en {language} peuvent être dans une autre variété ({evidence}). Ils sont laissés tels quels jusqu'à ce que vous indiquiez laquelle."
+    },
+    "app": {
+      "add_step": "Aucune étape ne les met à jour. Ajoutez l'étape de mise à jour du projet dans [Configuration > Après la traduction](tab:after).",
+      "allow": "{step} n'est pas encore autorisé sur ce PC. Autorisez-le dans [Configuration > Après la traduction](tab:after).",
+      "behind": {
+        "one": "{count} le texte traduit n'est pas encore dans {folder}.",
+        "other": "{count} textes traduits ne se trouvent pas encore dans {folder}."
+      },
+      "count": {
+        "one": "Texte {count}",
+        "other": "{count} textes"
+      },
+      "file_unreadable": "{name} : {file} ne peut pas être lu, il n'a donc pas été comparé. Corrigez le fichier.",
+      "hide": "Masquer les textes",
+      "languages": "Textes par langue",
+      "more": {
+        "one": "{count} autres éléments de texte",
+        "other": "{count} autres textes"
+      },
+      "no_copy": "Aucune copie des fichiers de traduction n'a été trouvée : l'application les lit tels quels.",
+      "no_file": "Aucun fichier d'application pour l'instant",
+      "open": "Langues ouvertes",
+      "open_file": "Ouvrir le fichier",
+      "reading": "Comparaison des fichiers de l'application avec les fichiers de traduction.",
+      "run": "Exécuter la mise à jour",
+      "runs": "Exécute l'étape de mise à jour du projet : {step}",
+      "set_unreadable": "{name} : ses fichiers de traduction ne peuvent pas être lus. Vérifiez-les dans [Configuration > Langues](tab:languages#files).",
+      "show": "Afficher les textes",
+      "stale": "Fichiers de l'application non mis à jour",
+      "text_missing": "pas dans le fichier de l'application",
+      "text_was": "fichier de l'application : {value}",
+      "unreadable": "Les fichiers de l'application n'ont pas pu être comparés. [Configuration > Langues](tab:languages#files) indique pourquoi."
+    },
+    "filter": {
+      "all": "Tout",
+      "label": "Filtrer les langues par état",
+      "none": {
+        "problem": "Aucune langue n'a besoin d'être corrigée.",
+        "untranslated": "Aucune langue n'a besoin d'être traduite."
+      },
+      "show_all": "Afficher tout"
+    },
+    "split": {
+      "check": {
+        "one": "{count} correction suggérée nécessite votre vérification",
+        "other": "{count} corrections suggérées nécessitent votre vérification"
+      },
+      "check_button": "Afficher les suggestions",
+      "fix": {
+        "one": "{count} texte corrompu peut être corrigé maintenant, sans modèle",
+        "other": "{count} textes corrompus peuvent être corrigés maintenant, sans modèle"
+      },
+      "fix_button": "Corriger les textes",
+      "retranslate": {
+        "one": "{count} texte corrompu nécessite une nouvelle traduction",
+        "other": "{count} textes corrompus nécessitent une nouvelle traduction"
+      },
+      "retranslate_button": "Retraduire les textes",
+      "retranslate_unknown": "Les textes nécessitant une nouvelle traduction ne sont pas encore comptés.",
+      "uncounted": "Non inclus dans ces comptages : {languages}.",
+      "unknown": "Les textes pouvant être corrigés maintenant ne sont pas encore comptabilisés.",
+      "write_safe": "Rédiger des correctifs sûrs"
     }
   }
 }

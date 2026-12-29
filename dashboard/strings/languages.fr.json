@@ -83,7 +83,8 @@
       "off": "Non autorisé",
       "on": "Autorisé",
       "read_only": "Non autorisé : Saropa Translate ne modifie jamais ce projet.",
-      "title": "Modifications aux fichiers de ce projet"
+      "title": "Modifications aux fichiers de ce projet",
+      "turn_on": "Activez l'interrupteur afin que les traductions puissent être écrites dans ce projet."
     },
     "defaults": {
       "about": "Ce projet n'a pas encore sa propre liste de langues. Conservez cette liste comme la vôtre ; l'ajout ou la suppression d'une langue en fait autant.",
@@ -102,7 +103,11 @@
       "not_found": "Non trouvé",
       "pick": "Choisir un fichier…",
       "template": "Fichier anglais :",
-      "title": "Fichiers de traduction"
+      "title": "Fichiers de traduction",
+      "change_file": "Changer de fichier…",
+      "change_folder": "Changer de dossier…",
+      "from_project": "Extrait des paramètres Flutter du projet",
+      "list_title": "Textes d'app Flutter"
     },
     "git": {
       "commit": "Après examen, engager les fichiers de traduction",
@@ -112,7 +117,8 @@
       "push_about": "Pousse la transaction que l'outil vient de créer.",
       "push_needs_commit": "S'applique uniquement lorsque l'engagement automatique ci-dessus est activé.",
       "saving": "Sauvegarde en cours...",
-      "values_only": "Ces choix ne peuvent pas être sauvegardés dans cette fenêtre."
+      "values_only": "Ces choix ne peuvent pas être sauvegardés dans cette fenêtre.",
+      "title": "Git"
     },
     "headline": {
       "one": "{project} : traduit dans {count} langue",
@@ -120,7 +126,8 @@
     },
     "list": {
       "none": "Aucune langue n'est encore choisie. Ajoutez la première ci-dessous.",
-      "title": "Langues"
+      "title": "Langues",
+      "unread": "La liste des langues n'a pas encore été lue."
     },
     "project_unknown": "Ce projet",
     "regional": {
@@ -132,7 +139,14 @@
       "empty": "Aucun texte pour le moment",
       "no_file": "Aucun fichier pour l'instant : la première exécution le crée",
       "not_listed": "Fichier trouvé, pas dans la liste du projet",
-      "remove": "Supprimer {language}"
+      "remove": "Supprimer {language}",
+      "checks": {
+        "all": "Les formes plurielles et les ordinaux (1er, 2e) sont vérifiés",
+        "no_ordinal": "Ordinaux (1er, 2e) non vérifiés",
+        "no_plural": "Formes au pluriel non vérifiées",
+        "none": "Les formes plurielles et les ordinaux ne sont pas vérifiés",
+        "why": "Saropa Translate ne dispose pas encore de règle pour cette langue, cette vérification est donc ignorée."
+      }
     },
     "run": {
       "title": "Comment ce projet est-il traduit"
@@ -140,6 +154,226 @@
     "translate": {
       "one": "Traduire {count} Texte",
       "other": "Traduire {count} textes"
+    },
+    "add": {
+      "choose_list": "Choisir le fichier de liste",
+      "count": {
+        "one": "{count} langue peut être ajoutée",
+        "other": "{count} langues peuvent être ajoutées"
+      },
+      "no_list": "Aucun fichier de liste de langues n'a encore été sélectionné.",
+      "none_chosen": "Aucune langue n'a encore été choisie.",
+      "open": "Ajouter une langue",
+      "title": "Ajouter de nouvelles langues"
+    },
+    "after_line": {
+      "count": {
+        "one": "1 étape après la traduction, {auto} s'exécutent seuls.",
+        "other": "{count} étapes après la traduction, {auto} s'exécutent seules."
+      },
+      "none": "Aucune étape pour le moment. La publication ou la génération de code après la traduction est configurée dans Après traduction.",
+      "open": "Ouvrir après traduction",
+      "title": "Après la traduction"
+    },
+    "brands": {
+      "about": "Mots qui restent exactement tels qu'écrits dans toutes les langues, comme les noms de produits et de marques. Le modèle reçoit l'instruction de ne pas les modifier, et les textes finalisés sont vérifiés à leur égard. Vous n'avez pas besoin de lire la langue pour décider : accepter une suggestion ou ajouter un mot, puis l'annuler depuis la même ligne.",
+      "accept": "Accepter",
+      "accept_tip": "Conserver {term} tel quel dans toutes les langues",
+      "add": "Ajouter un mot",
+      "add_about": "Un mot qui vous appartient et qui doit rester tel quel dans toutes les langues, comme un nom de produit. Il ne s'applique qu'à ce projet.",
+      "add_title": "Ajouter un mot",
+      "added": {
+        "one": "Ajouté ici : {count} mot",
+        "other": "Ajouté ici : {count} mots"
+      },
+      "check_again": "Vérifier à nouveau",
+      "close": "Fermer ce message",
+      "failed": "{reason} Vérifier à nouveau les relit une nouvelle fois ; [le journal](log:last) contient les détails.",
+      "failed_header": "Les mots de marque n'ont pas pu être lus.",
+      "failed_word": "Non lu",
+      "fewer": "Afficher moins d'exemples",
+      "field": "Mot à conserver tel quel",
+      "intro": {
+        "one": "Ce mot est conservé tel quel dans toutes les langues. Le modèle reçoit l'instruction de ne pas le modifier, et les textes finalisés sont vérifiés à cet égard.",
+        "other": "Ces {count} mots sont conservés tels quels dans toutes les langues. Le modèle reçoit l'instruction de ne pas les modifier, et les textes finalisés sont vérifiés à leur sujet."
+      },
+      "kept_about": "Tout ce qui est conservé tel quel dans ce projet : les mots ajoutés ici, les noms conservés en anglais dans les paramètres du projet, les mots définis pour chaque projet dans les paramètres de l'outil, ainsi que les mots intégrés.",
+      "kept_title": "Mots conservés tels quels",
+      "more": "Afficher {count} autres exemples",
+      "none": {
+        "one": "Aucun mot à suggérer : rien ne passe les vérifications dans {count} texte en anglais.",
+        "other": "Aucun mot à suggérer : rien ne passe les vérifications dans {count} textes en anglais."
+      },
+      "off_all": "Désactivé pour chaque projet",
+      "off_project": "Désactivé pour ce projet",
+      "placeholder": "Nom du produit ou de la marque",
+      "project_terms": {
+        "one": "Dans les paramètres du projet : {count} mot",
+        "other": "Dans les paramètres du projet : {count} mots"
+      },
+      "project_where": "Modifiez ceux-ci dans Noms conservés en anglais, dans le volet [Ton et formulation](here:fold:languages.wording).",
+      "reading": "Lecture des textes du projet afin d'identifier les mots ressemblant à des noms de marque ou de produit.",
+      "reading_word": "Lecture",
+      "reject": "Pas une marque",
+      "reject_tip": "{term} est un mot ordinaire : traduis-le et n'en propose plus",
+      "remove": "Arrêter de conserver {term} tel quel",
+      "saving": "En cours de sauvegarde",
+      "shipped_about": "Noms de produit, de protocole et de code fournis avec l'outil et conservés tels quels. La désactivation d'un élément ne s'applique qu'à ce projet et peut être annulée.",
+      "shipped_hide": "Masquer les mots intégrés",
+      "shipped_show": "Afficher les mots intégrés ({count} en cours d'utilisation)",
+      "shipped_title": "Mots intégrés",
+      "stale": "[La liste](here:brands-kept) provient de la dernière lecture réussie.",
+      "suggested": "Mots suggérés",
+      "suggested_about": "Mots ressemblant à des noms de marque, de produit ou de code, trouvés dans les textes en anglais du projet. Accepte conserve un mot tel quel dans chaque langue. Pas une marque signifie qu'il s'agit d'un mot ordinaire ; il est donc traduit et ne sera plus jamais suggéré. Les deux s'appliquent simultanément et peuvent être annulés.",
+      "switch_off": "Désactiver",
+      "switch_off_tip": "Laissez le modèle traduire {term} dans ce projet",
+      "switch_on": "Activer",
+      "switch_on_tip": "Conserver {term} tel quel dans ce projet à nouveau",
+      "title": "Termes de marque",
+      "tool_where": "Modifiez ces éléments dans [Ce PC > Paramètres du PC](tab:settings), sous Mots à conserver en anglais.",
+      "tool_wide": {
+        "one": "Pour chaque projet : {count} mot",
+        "other": "Pour chaque projet : {count} mots"
+      },
+      "undo": "Annuler",
+      "uses": {
+        "one": "utilisé dans {count} texte",
+        "other": "utilisé dans {count} textes"
+      },
+      "waiting": {
+        "one": "{count} mot suggéré en attente",
+        "other": "{count} mots suggérés en attente"
+      }
+    },
+    "dnt": {
+      "about": "Ces noms restent en anglais dans toutes les langues, comme les noms de produits et de marques.",
+      "add": "Ajouter un nom",
+      "field": "Nom à conserver en anglais",
+      "none": "Aucun nom n'est encore conservé en anglais.",
+      "placeholder": "Nom du produit ou de la marque",
+      "remove": "Arrêtez de conserver {name} en anglais",
+      "title": "Noms conservés en anglais",
+      "undo": "Annuler"
+    },
+    "failed_fix": "Corrigez ce qui est indiqué ici ou dans [le journal](log:last), puis vérifiez à nouveau.",
+    "failed_none": "Ce projet n'a pas pu être vérifié, ses langues ne sont donc pas affichées.",
+    "fixes": {
+      "title": "Corrections nécessaires"
+    },
+    "format": {
+      "more": "{count} autres fichiers échouent au contrôle et ne sont pas répertoriés.",
+      "open_file": "Ouvrir un fichier"
+    },
+    "headline_none": "{project} : aucune langue n'a encore été choisie",
+    "legacy": {
+      "about": "Import unique des données propres à un ancien projet : sa liste des problèmes connus, les corrections manuelles, les textes identiques autorisés, les modèles de mots apparentés, les listes de variantes en anglais, le glossaire et les noms de marque. Le dossier ancien n'est que lu, il n'est jamais modifié.",
+      "again": "Relire",
+      "applied": {
+        "one": "1 entrée importée.",
+        "other": "{count} entrées importées."
+      },
+      "apply": "Importer des données",
+      "apply_all": "Importer toutes les données",
+      "approve": "L'intégration des écritures de données dans ce projet nécessite d'autoriser au préalable les modifications.",
+      "brings": "Intègre : {brings}",
+      "corrections": "Les corrections manuelles ont été converties en {file}. Elles ne sont pas importées tant que l'opération « Importer les corrections » n'est pas exécutée.",
+      "counts": "À ajouter : {add}. Déjà présent : {already}. Omis : {skipped}. Illisible : {unreadable}.",
+      "failed_fix": "Vérifiez le dossier, puis relisez-le.",
+      "failed_log_fix": "Ouvrez [le journal](log:last) concernant la cause, puis relisez le dossier.",
+      "goes": "Allez à : {destination}",
+      "group": {
+        "one": "1 entrée :",
+        "other": "{count} entrées :"
+      },
+      "hide_examples": "Masquer les exemples",
+      "import_corrections": "Importer les corrections",
+      "needs_save": "Les paramètres n'ont été modifiés que dans la copie de Saropa Translate. Appuyez sur Enregistrer dans le projet, dans l'onglet Ajouter de nouvelles langues, pour les écrire dans le projet.",
+      "pick": "Choisir le dossier du projet ancien",
+      "preview": "Aperçu",
+      "preview_all": "Prévisualiser tous",
+      "row_fix": "Réparez les fichiers de ces données dans l'ancien projet, puis sélectionnez à nouveau son dossier.",
+      "show_examples": "Afficher des exemples",
+      "source": "Vieux projet :",
+      "state": {
+        "empty": "Rien à importer",
+        "missing": "Non trouvé",
+        "partial": "Certains fichiers manquants",
+        "ready": "Prêt",
+        "unreadable": "Impossible à lire"
+      },
+      "title": "Importer les données d'un ancien projet",
+      "wait": "Corrigez d'abord [l'élément ci-dessus](here:prev). Ensuite, « Choisir le dossier du projet ancien » apparaît ici afin d'importer les données d'un projet ancien."
+    },
+    "lists": {
+      "dart": "Listes de langages Dart",
+      "pick": "Plusieurs fichiers énumèrent les langages du projet. Choisissez celui à maintenir à jour ; les nouveaux langages y sont ensuite ajoutés automatiquement.",
+      "python": "Tables de langage Python",
+      "suggested": "Suggéré",
+      "title": "Listes de langues",
+      "use_many": "Utiliser ces fichiers",
+      "use_one": "Utiliser ce fichier"
+    },
+    "model": {
+      "about": "Chaque langue utilise le modèle par défaut sauf si un modèle est choisi ici. Un changement s'applique immédiatement et peut être annulé.",
+      "count": {
+        "one": "langue {count}",
+        "other": "{count} langues"
+      },
+      "default_option": "Par défaut ({version})",
+      "default_unknown": "Par défaut",
+      "none": "Aucun modèle n'a encore été téléchargé, donc chaque langue utilise le modèle par défaut.",
+      "open_models": "Ouvrir les modèles",
+      "pick": "Modèle pour {language}",
+      "title": "Modèle pour chaque langue",
+      "unread": "Les modèles téléchargés n'ont pas encore été lus."
+    },
+    "more": {
+      "count": {
+        "one": "{count} élément à corriger",
+        "other": "{count} éléments à corriger"
+      },
+      "elsewhere": {
+        "one": "{count} note concernant les scripts et fichiers propres au projet est répertoriée sur [Vérifier > Problèmes](tab:issues), chacune indiquant le fichier et la ligne à modifier.",
+        "other": "{count} notes concernant les scripts et fichiers propres au projet sont répertoriées sur [Vérifier > Problèmes](tab:issues), chacune indiquant le fichier et la ligne à modifier."
+      },
+      "elsewhere_open": "Problèmes ouverts",
+      "elsewhere_title": "Notes sur les scripts et fichiers du projet",
+      "legacy": "Certains fichiers du projet ancien manquent ou ne peuvent pas être lus.",
+      "source": "Deux ensembles de fichiers en anglais ont été trouvés. Choisissez celui à traduire.",
+      "source_vscode": "Deux ensembles de fichiers anglais d'extension VS Code ont été trouvés. Choisissez celui à traduire.",
+      "title": "Fichiers, modifications, commits et données anciennes du projet",
+      "unlisted": "{file} est exclu des paramètres de traduction.",
+      "unlisted_many": "{count} fichiers sont exclus des paramètres de traduction. Chacun dispose d'un bouton Ajouter aux paramètres dans cette section."
+    },
+    "pages": {
+      "count": {
+        "one": "page {count}",
+        "other": "{count} pages"
+      },
+      "line": "Textes des pages : {pages}, {texts}",
+      "texts": {
+        "one": "{count} texte",
+        "other": "{count} textes"
+      }
+    },
+    "selected": {
+      "count": {
+        "one": "{count} langue sélectionnée",
+        "other": "{count} langues sélectionnées"
+      }
+    },
+    "top": {
+      "button": "Ajouter les {count} premières langues",
+      "included": "Déjà inclus : {languages}",
+      "none": "Aucune de ces langues ne peut être ajoutée à ce projet."
+    },
+    "try_again": "Réessayer",
+    "wording": {
+      "count": {
+        "one": "{count} groupe d'options",
+        "other": "{count} groupes de choix"
+      },
+      "title": "Ton et formulation"
     }
   }
 }

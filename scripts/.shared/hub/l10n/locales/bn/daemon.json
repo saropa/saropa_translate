@@ -6,7 +6,9 @@
       "job_finished": "অনুবাদ সম্পন্ন: {project}, {total}টি স্ট্রিংয়ের মধ্যে {done}টি",
       "job_progress": "{project} অনুবাদ করা হচ্ছে: {pct}% ({total}-এর মধ্যে {done})",
       "job_started": "অনুবাদ শুরু হয়েছে: {project} ({locales})",
-      "job_stopped": "অনুবাদ বন্ধ হয়েছে: {project}, {total}টি স্ট্রিংয়ের মধ্যে {done}টি ({reason})"
+      "job_stopped": "অনুবাদ বন্ধ হয়েছে: {project}, {total}টি স্ট্রিংয়ের মধ্যে {done}টি ({reason})",
+      "job_finished_nothing": "অনুবাদ সম্পন্ন: {project}, অনুবাদ করার মতো কিছু নেই",
+      "job_stopped_uncounted": "অনুবাদ বন্ধ হয়েছে: {project} ({reason})"
     },
     "cli": {
       "already_running": "আরেকটি ডেমন ইতিমধ্যেই চলছে (প্রসেস {pid})।",
@@ -210,7 +212,9 @@
       "heartbeat": "{text}। {waited} সময় অপেক্ষা করা হয়েছে; কোনো সময়সীমা নেই; {ends} হলে শেষ হয়।",
       "ram": "মেমরির জন্য অপেক্ষা করছি: {free} GB ফ্রি, প্রয়োজন {need} GB",
       "status": "{text}; {ends}-এ শেষ হয়।",
-      "vram": "গ্রাফিকস কার্ডের মেমরির জন্য অপেক্ষা করছি: {free} GB ফ্রি, প্রয়োজন {need} GB"
+      "vram": "গ্রাফিকস কার্ডের মেমরির জন্য অপেক্ষা করছি: {free} GB ফ্রি, প্রয়োজন {need} GB",
+      "heartbeat_capped": "{text}। {waited} অপেক্ষা করা হয়েছে; {ends} হলে শেষ হয়।",
+      "user_input": "PC-টি অব্যাহতিপ্রাপ্ত থাকার জন্য অপেক্ষা করছি (এটি ব্যবহারে আছে)। এখনই শুরু করতে PC ব্যবহার করা {idle} মিনিটের জন্য বন্ধ করুন, অথবা Activity-তে Run Now চাপুন; অন্যথায় {minutes} মিনিট পর কাজটি নিজে থেকেই শুরু হবে।"
     }
   }
 }

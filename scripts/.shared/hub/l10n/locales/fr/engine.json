@@ -27,7 +27,8 @@
         "pause_file": "mettez en pause l'exécution proprement une fois que ce fichier existe ; avec après-langue comme première ligne, terminez d'abord la langue en cours ; exécutez à nouveau la même commande pour reprendre.",
         "preview": "traduisez les textes prévus et affichez-les sans rien écrire dans le projet ; les réponses sont conservées jusqu'à ce qu'elles soient acceptées avec --accept-preview",
         "resource": "uniquement ce fichier de langue, par chemin ou nom de ressource (répéter pour plusieurs) ; par défaut : tous les fichiers",
-        "summary": "avec --dry-run --json : afficher les comptes par langue, les 50 premières requêtes de chaque langue et les 50 premiers textes retenus, avec leurs totaux, au lieu de chaque requête"
+        "summary": "avec --dry-run --json : afficher les comptes par langue, les 50 premières requêtes de chaque langue et les 50 premiers textes retenus, avec leurs totaux, au lieu de chaque requête",
+        "per_language": "traduisez au plus ce nombre de chaînes de chaque langue"
       },
       "progress": {
         "plan": "Planifier les textes à traduire",
@@ -51,7 +52,8 @@
         "english_changed": "l'anglais a changé depuis que la réponse a été faite, donc exécutez le texte seul avec --key ou écrivez-le à la main.",
         "no_answer": "aucune réponse n'a été conservée, écrivez donc le texte à la main.",
         "text_changed": "le texte dans le fichier a changé depuis que la réponse a été retenue, alors comparez les deux et écrivez le texte à la main.",
-        "text_unknown": "aucun enregistrement ne montre quel texte le fichier contenait lorsque la réponse était retenue, alors comparez les deux et écrivez le texte à la main."
+        "text_unknown": "aucun enregistrement ne montre quel texte le fichier contenait lorsque la réponse était retenue, alors comparez les deux et écrivez le texte à la main.",
+        "two_repeats": "il répète les mots de deux manières, alors écrivez le texte à la main."
       },
       "paused": "En pause : {written} écrits, {left} restants à faire. Exécutez la même commande à nouveau pour reprendre.",
       "preview": {
@@ -61,9 +63,81 @@
         "held": "(retenu : {reason})",
         "not_kept": "Rien à accepter : {error}",
         "singular_kept": "Le nouveau texte utilise les mêmes mots pour un élément que pour plusieurs, donc cette prévisualisation ne le propose pas et le texte dans le fichier reste tel quel. Pour le modifier, traduisez cette langue dans l'onglet Traduire : un texte retenu y est répertorié sous Problèmes avec Accepter tel quel et Modifier.",
-        "undo_hint": "Pour annuler : translate.py restore {project} --run {run} --apply"
+        "undo_hint": "Pour annuler : translate.py restore {project} --run {run} --apply",
+        "item": "  {string} [{locale}]: {value}"
       },
-      "singular_kept": "Le nouveau texte a utilisé les mêmes mots pour un élément que pour plusieurs, donc le texte plus ancien a été conservé. Vérifiez-le dans Problèmes : utilisez « Accepter tel quel » si ses mots sont corrects, ou corrigez la forme unique avec Modifier."
+      "singular_kept": "Le nouveau texte a utilisé les mêmes mots pour un élément que pour plusieurs, donc le texte plus ancien a été conservé. Vérifiez-le dans Problèmes : utilisez « Accepter tel quel » si ses mots sont corrects, ou corrigez la forme unique avec Modifier.",
+      "cleanup_error": "Le nettoyage après l'exécution n'est pas terminé : {error}",
+      "cleanup_fixed": "Corrigé par règle après l'exécution : {count} textes. Annuler : la sauvegarde se trouve dans {backup}",
+      "cleanup_left": "Échec persistant : {count} textes. Fichier à transmettre à un AI : {file}",
+      "cleanup_none": "Rien ne reste à faire échouer dans ce projet.",
+      "duplicates_line": "  {locale} : {file} liste un texte plus d'une fois ; l'exécution conserve une copie de chaque texte dont les copies concordent, supprime celles dont les copies diffèrent (avec une sauvegarde) et les traduit avec le reste de cette langue",
+      "duplicates_locked_line": "  omis {locale} : {file} liste un texte plus d'une fois et les modifications de ce projet ne sont pas autorisées, il ne peut donc pas être corrigé avant la traduction ; autorisez les modifications de ce projet, puis traduisez à nouveau",
+      "gpu_lock_held": "Pas commencé : {holder} détient le verrou partagé GPU \"{name}\", donc aucun modèle n'a été chargé et rien n'a été écrit. Attendez sa fin, puis exécutez à nouveau.",
+      "gpu_lock_other": "une autre tâche",
+      "held_line_repeat": "  retenue : {resource} {string} [{locale}] : {model} a prononcé un mot plus d'une fois, à nouveau après une tentative de réessai, il n'est donc pas renvoyé à nouveau. Écrivez ce texte à la main, ou exécutez-le seul avec --key pour essayer une dernière fois ; une version anglaise modifiée ou le modèle le renvoie à nouveau. Le texte dans lequel le mot est prononcé une seule fois est \"{draft}\". Si le texte du modèle \"{answer}\" est correct tel quel, conservez-le avec cette commande : {command}",
+      "held_line_repeat_blocked": "  retenue : {resource} {string} [{locale}] : {model} a prononcé un mot plus d'une fois, à nouveau après une tentative de réessai, il n'est donc pas renvoyé une nouvelle fois. Écrivez ce texte à la main, ou exécutez-le seul avec --key pour essayer une dernière fois ; une version anglaise modifiée ou le modèle le renvoie à nouveau. Le texte du modèle est \"{answer}\". Il ne peut pas être conservé avec une seule commande : {why}",
+      "holding_error": "Rien n'a été traduit : le fichier qui contient les textes traduits jusqu'à leur sauvegarde ne peut pas être utilisé ({error}).\nFichier : {file}\nMettez-le de côté pour en créer un nouveau ; les textes conservés restent répertoriés dans [Problèmes](tab:problems). Appuyez sur Mettre de côté et recommencer depuis le début dans l'[onglet Traduire](tab:translate), ou exécutez : {command}",
+      "item": "  {string} [{locale}]: {outcome} {detail}",
+      "recovered": "A enregistré {count} textes traduits que l'exécution précédente n'avait pas enregistrés. Pour annuler : restaurer {project} --run {run} --apply",
+      "rules_error": "Les versions régionales n'ont pas été rédigées : {error}. Exécutez les variantes {project} pour réessayer.",
+      "rules_written": "Versions régionales : {count} textes générés par règles. Annuler : restaurer {project} --run {run} --apply",
+      "unreadable_fix": "    Conserver une seule copie de chaque texte listé plus d'une fois et supprimer ceux listés avec des traductions différentes (ils sont traduits à nouveau lors de l'exécution suivante), avec une sauvegarde : {command}",
+      "unreadable_line": "  {locale} ignoré : son fichier ne peut pas être lu, donc cette langue n'est pas traduite lors de cette exécution ; les autres sont : {file} : {detail}"
+    },
+    "holding": {
+      "damaged": "Le fichier qui contient les textes traduits jusqu'à leur sauvegarde ne peut pas être lu : {error}",
+      "held_row": "  tenu : {resource} {string} [{locale}] : {reason}",
+      "help": "Textes traduits en attente d'enregistrement ou retenus",
+      "nothing_to_set_aside": "Il n'existe aucun fichier de rétention pour ce projet, donc rien n'a été déplacé.",
+      "opt": {
+        "json": "Imprimer un seul document JSON (holding.v1)",
+        "set_aside": "Mettre de côté un fichier de stockage endommagé et en créer un nouveau",
+        "write": "Enregistrer les textes d'une exécution interrompue non enregistrés (sans modèle ; avec une sauvegarde)"
+      },
+      "saved": "{written} textes sauvegardés. Retenus : {held}. Non écrits : {refused}.",
+      "set_aside": "Le fichier ancien a été déplacé vers {file}. Le prochain exécution en lance un nouveau.",
+      "status": "En attente d'être enregistré : {waiting}. Retenu : {held}. Enregistré : {saved}.",
+      "waiting_row": "  en attente : {resource} {string} [{locale}]"
+    },
+    "try": {
+      "all_work": "La traduction fonctionne pour toutes les {total} langues. Le sens n'est pas évalué.",
+      "error": "Impossible d'essayer ce projet : {error}",
+      "help": "Essayez quelques textes dans chaque langue d'un projet et donnez un verdict par langue ; rien n'est enregistré.",
+      "item": "  {english} -> {value}",
+      "limits": "Les vérifications détectent une sortie incorrecte, et non un sens erroné. Rien n'a été enregistré.",
+      "line": "{language} ({locale}) : {verdict}, {passed} sur {tried} textes ont passé les vérifications.",
+      "no_answer": "(aucune réponse utilisable)",
+      "no_go": "Non commencé : une tentative exécute un modèle, elle a donc besoin de l'autorisation du propriétaire pour cette exécution. Rien n'a été exécuté ni écrit. Utilisez le bouton Essayer sur l'écran Traduction ou Modèles.",
+      "no_go_agent": "Pas commencé : il s'agit d'une session d'AI agent ({names}), et seul le propriétaire lance un modèle. Rien n'a été exécuté ni écrit.",
+      "no_ratings": "Les évaluations du modèle n'ont pas pu être lues, aucune n'est donc affichée : {error}",
+      "opt": {
+        "json": "afficher le résultat sous forme d'un seul document JSON",
+        "partial": "avec --json : afficher le résultat obtenu jusqu'à présent après chaque langue, une ligne par langue ; la dernière ligne correspond au résultat complet",
+        "per_language": "textes à essayer dans chaque langue (par défaut 5)"
+      },
+      "progress": "Langue {n} sur {total} : {language}. {elapsed} écoulé, {words} mots par minute, se termine vers {ends}.",
+      "progress_start": "Langue {n} sur {total} : {language}. {elapsed} écoulé, mesure de la vitesse.",
+      "reason": {
+        "bad_english": "Un texte en anglais ne peut pas être lu : {detail}",
+        "error": "Une erreur est survenue : {detail}",
+        "file_unreadable": "Son fichier ne peut pas être lu : {detail}",
+        "load_failed": "Son modèle n'a pas chargé : {detail}",
+        "made_by_rules": "Créé à partir d'une autre langue selon des règles fixes ; aucun modèle ne le traduit.",
+        "no_model": "Aucun modèle n'est choisi pour cette langue.",
+        "no_texts": "Il ne contient aucun texte que le modèle traduit.",
+        "not_downloaded": "Son modèle n'a pas été téléchargé.",
+        "server_down": "Le programme du modèle n'est pas en cours d'exécution.",
+        "stopped": "Arrêt avant la fin de cette langue.",
+        "timed_out": "Le modèle a mis trop de temps à répondre."
+      },
+      "summary": "La traduction fonctionne pour {works} des {total} langues. Le sens n'est pas évalué.",
+      "verdict": {
+        "does_not_work": "ne fonctionne pas",
+        "not_tested": "non testé",
+        "problems": "fonctionne avec des problèmes",
+        "works": "fonctionne"
+      }
     }
   }
 }

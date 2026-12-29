@@ -21,12 +21,19 @@
       "nothing": "Rien à traduire.",
       "off": "Traduire lorsque l'ordinateur est inactif est désactivé, afin que les exécutions en arrière-plan ne démarrent pas.",
       "open_settings": "Ouvrir les paramètres",
-      "waiting": "En attente d'un moment de libre."
+      "waiting": "En attente d'un moment de libre.",
+      "blocked_unreadable_why": "Les fichiers de traduction n'ont pas pu être lus, les exécutions en arrière-plan les ignorent donc : {reason}. Corrigez cela, puis appuyez sur Vérifier à nouveau.",
+      "no_settings": "Il n'a pas encore de paramètres de traduction, donc rien ne peut être lu. Appuyez sur Sauvegarder dans le projet sur [sa page Langues](tab:languages?project={ref}), puis appuyez sur Vérifier à nouveau.",
+      "no_settings_here": "Il n'a pas encore de paramètres de traduction, donc rien ne peut être lu. Appuyez sur Enregistrer dans le projet dans [Langues](tab:languages), puis appuyez sur Vérifier à nouveau.",
+      "read_only": "Lecture seule : ce dossier est protégé, donc Saropa Translate le vérifie et n'y écrit jamais. Les exécutions en arrière-plan l'ignorent, et aucune action n'est nécessaire."
     },
     "note": {
       "open_failed": "Le projet n'a pas pu être ouvert.",
       "refused": "Non enregistré. {message}",
-      "stale": "Ce projet n'est plus dans la liste. La liste a été relue."
+      "stale": "Ce projet n'est plus dans la liste. La liste a été relue.",
+      "allow_failed": "Les modifications n'ont pas été modifiées. {message}",
+      "allowed": "Les modifications de ce projet sont autorisées.",
+      "disallowed": "Les modifications de ce projet ne sont plus autorisées."
     },
     "open_log": "Ouvrir le journal",
     "retry": "Réessayer",
@@ -43,13 +50,33 @@
       "saving": "Sauvegarde en cours...",
       "switch": "Exécution en arrière-plan",
       "switch_name": "L'arrière-plan s'exécute pour {name}",
-      "up": "Déplacer {name} vers le haut"
+      "up": "Déplacer {name} vers le haut",
+      "check_again": "Vérifier à nouveau",
+      "checking": "Vérification",
+      "open_file": "Ouvrir {name}",
+      "rank": "{rank}.",
+      "running": "En cours d'exécution",
+      "running_tip": "Une tâche en arrière-plan pour ce projet est en cours d'exécution. L'activité affiche sa progression.",
+      "switch_tip": "Lorsqu'il est activé, ce projet est traduit automatiquement lorsque le PC est inactif et est inclus lors de la vérification de chaque projet. Lorsqu'il est désactivé, les deux options l'ignorent."
     },
     "title": "Projets",
     "unavailable": {
       "open_engine": "Ouvrir le moteur",
       "title": "Les projets ne sont pas encore disponibles",
-      "why": "Python ou les fichiers de l'outil sont manquants. Configuration > Moteur indique comment le résoudre."
-    }
+      "why": "Python ou les fichiers de l'outil sont manquants. Configuration > Moteur indique comment le résoudre.",
+      "no_python": "Python n'est pas installé, la liste ne peut donc pas être lue. [Ce PC > Moteur](tab:engines) montre comment l'installer.",
+      "no_tool": "Les fichiers d'outil de Saropa Translate ne se trouvent pas sur ce PC. [Ce PC > Moteur](tab:engines) indique comment y remédier.",
+      "old_python": "Ce Python est trop ancien, la liste ne peut donc pas être lue. [Ce PC > Moteur](tab:engines) montre comment le mettre à jour."
+    },
+    "dev": {
+      "approved": "Changements autorisés",
+      "none": "Aucun projet pour l'instant.",
+      "not_approved": "Modifications non autorisées",
+      "protected": "Protégé : jamais modifié",
+      "row_link": "[Page Langues](tab:languages?project={ref})",
+      "title": "Projets vérifiés",
+      "where": "Chaque projet autorise ou bloque les modifications sur sa propre page Langues. Utilisez [le lien de sa ligne](here:prev)."
+    },
+    "undo": "Annuler"
   }
 }

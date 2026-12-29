@@ -5,7 +5,8 @@
       "data_folder": "Les paramètres dans l'ancien dossier restent là et ne sont pas copiés.",
       "keys_from_env": "Tout programme capable de définir des variables d'environnement peut ensuite fournir un code d'accès.",
       "resume_automatic": "Les actions automatiques sur le texte rompu reprennent immédiatement.",
-      "unattended": "Les assistants peuvent ensuite traduire ce projet de leur propre chef, dans ces limites."
+      "unattended": "Les assistants peuvent ensuite traduire ce projet de leur propre chef, dans ces limites.",
+      "always_remove_broken": "Les traductions incorrectes dans les projets qui autorisent des modifications seront ensuite supprimées sans demande. Chaque suppression est répertoriée sur [Problèmes](tab:problems)."
     },
     "group": {
       "assistants": {
@@ -49,7 +50,8 @@
         "label": "Limites pour chaque exécution"
       },
       "notifications": {
-        "about": "Choisissez quels événements affichent une notification et à quelle fréquence. Chaque événement est toujours répertorié sur son écran, quel que soit le choix effectué ici."
+        "about": "Choisissez quels événements affichent une notification et à quelle fréquence. Chaque événement est toujours répertorié sur son écran, quel que soit le choix effectué ici.",
+        "label": "Notifications"
       },
       "old_nllb": {
         "about": "Paramètres du moteur NLLB ancien, affichés à titre indicatif. Aucune nouvelle exécution n'utilise ce moteur.",
@@ -83,7 +85,7 @@
         "label": "Écrans et contrôles"
       },
       "this_pc": {
-        "about": "Ces valeurs proviennent des variables d'environnement de l'ordinateur, en dehors de l'outil. Une valeur ici peut remplacer un choix effectué à l'écran, et la ligne indique laquelle.",
+        "about": "Ces valeurs proviennent des variables d'environnement de l'ordinateur, en dehors de PC. Une valeur ici peut remplacer un choix effectué à l'écran, et la ligne indique laquelle.",
         "label": "Définir sur ce PC"
       },
       "tool_location": {
@@ -93,6 +95,18 @@
       "updates": {
         "about": "Choisissez si l'outil recherche les nouvelles versions. Les outils de développement ajoutent des écrans pour les personnes qui construisent cet outil.",
         "label": "Mises à jour et outils de développement"
+      },
+      "backups": {
+        "about": "Chaque modification d'un projet enregistre d'abord une sauvegarde que Annuler peut restaurer. Choisissez combien de sauvegardes les plus récentes restent pour chaque projet.",
+        "label": "Sauvegardes"
+      },
+      "broken_texts": {
+        "about": "Choisissez ce qui se passe pour une traduction qui échoue à un contrôle, comme celle comportant un espace réservé endommagé. Chaque suppression est comptabilisée par texte et par langue. Un texte qui continue de planter s'affiche dans [Problèmes](tab:problems) avec des moyens d'aide.",
+        "label": "Traductions incorrectes"
+      },
+      "problems_panel": {
+        "about": "Choisissez ce que le panneau Problèmes de VS Code affiche à partir du contrôle du projet. Chaque entrée ouvre son texte dans Saropa Translate ; rien n'est modifié depuis l'éditeur.",
+        "label": "Panneau des problèmes"
       }
     },
     "override": {
@@ -104,7 +118,7 @@
     "reason": {
       "benchmark": "Écrit par des résultats de benchmark.",
       "engine_address": "Le moteur fonctionne toujours sur ce PC.",
-      "environment": "Défini dans les variables d'environnement de l'ordinateur. L'outil ne les modifie jamais.",
+      "environment": "Défini dans les variables d'environnement de l'ordinateur. PC ne les modifie jamais.",
       "header": "Affiché dans l'en-tête de l'écran.",
       "old_engine": "Le vieux moteur NLLB ne prend pas de nouvelles exécutions."
     },
@@ -676,6 +690,30 @@
       "d14": {
         "about": "Les personnes qui utilisent l'application, telles que les infirmières ou les enfants. Chaque demande de traduction l'inclut, afin que la formulation leur convienne. Si laissé vide, rien n'est dit à leur sujet.",
         "label": "Qui l'utilise"
+      },
+      "a23": {
+        "about": "Choisissez quels problèmes le panneau Problèmes de VS Code affiche, au niveau du fichier de traduction et de la ligne. Désactiver ne liste aucun problème. Les problèmes connus ne sont jamais listés.",
+        "label": "Panneau des problèmes"
+      },
+      "a24": {
+        "about": "Lorsqu'il est activé, les textes non utilisés par le code s'affichent avec un effet de dégradé dans le panneau Problèmes, sur le fichier anglais. Les textes qui peuvent encore être utilisés par le code ne sont jamais répertoriés.",
+        "label": "Textes non utilisés dans le panneau Problèmes"
+      },
+      "a25": {
+        "about": "Activé : les notes des paramètres de projet s'affichent dans le panneau Problèmes, indiquant leur fichier et leur ligne. Désactivé lorsque la case des paramètres de projet est désactivée.",
+        "label": "Notes de configuration de projet dans le panneau Problèmes"
+      },
+      "b62": {
+        "about": "Lorsqu'il est activé, une traduction qui échoue à un contrôle est supprimée dès qu'un contrôle la détecte. L'application affiche alors US English à cet endroit jusqu'à ce qu'elle soit de nouveau traduite. Lorsqu'il est désactivé, une traduction défectueuse reste en place jusqu'à ce que vous la supprimiez ou la corrigiez. Les traductions approuvées et rédigées manuellement ne sont jamais supprimées de cette manière.",
+        "label": "Supprimer toujours les traductions corrompues"
+      },
+      "b63": {
+        "about": "Chaque modification d'un projet enregistre une sauvegarde que l'annulation peut restaurer. Cela couvre tous les types de sauvegardes effectuées par l'outil, tels que les enregistrements des paramètres, les changements de niveau, les suppressions et corrections automatiques. Pour chaque projet et chaque type, les plus récentes restent. Les plus anciennes sont supprimées. La dernière sauvegarde de chaque type reste toujours.",
+        "label": "Sauvegardes à conserver par projet et par type"
+      },
+      "c13": {
+        "about": "Après chaque exécution et en mode Réparation, chaque fichier de traduction est vérifié, systématiquement. Lorsque l'option est activée, les fichiers dont la mise en page diffère sont également réécrits de la même manière : même indentation, vrais caractères, une seule saut de ligne finale. Chaque fichier réécrit fait l'objet d'une sauvegarde et peut être annulé.",
+        "label": "Formater les fichiers de traduction après un exécution"
       }
     }
   }

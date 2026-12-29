@@ -6,7 +6,11 @@
       "not_allowed": "Non autorisé par le paramètre d'accès de l'agent utilisateur : {reason}.",
       "proposed": "Proposition stockée. Rien ne change jusqu'à ce que l'utilisateur clique sur Approuver dans le tableau de bord ou dans VS Code.",
       "refused": "Le hub a refusé le changement : {detail}",
-      "undone": "La valeur a été écrite puis remise par la vérification de fin d'exécution."
+      "undone": "La valeur a été écrite puis remise par la vérification de fin d'exécution.",
+      "change_no_daemon": "Demande enregistrée. Le démon n'est pas en cours d'exécution, la modification sera donc appliquée lorsque l'utilisateur le lancera.",
+      "change_waiting": "Demande transmise au démon ; il ajoute la modification à la file d'activité lors de sa prochaine vérification. Récupérez l'issue via agent_request_status.",
+      "job_ended": "Le changement n'a pas été exécuté : sa tâche sur Activity a été supprimée, arrêtée ou a échoué. Demandez à nouveau.",
+      "queued_label": "Demande d'agent dans {project} : {action}"
     },
     "check": {
       "brace": {
@@ -119,6 +123,10 @@
         "ratio": {
           "fix": "Vérifiez qu'aucun élément n'a été omis ou ajouté ; souvent approprié pour les étiquettes courtes.",
           "what": "La traduction est beaucoup plus longue ou plus courte que d'habitude pour cette langue."
+        },
+        "blowup": {
+          "fix": "Traduisez la chaîne à nouveau ; le texte long n'est pas conservé.",
+          "what": "Le texte est bien plus long que l'anglais, généralement parce que le modèle s'est répété ou a rédigé ses propres instructions."
         }
       },
       "loop": {
@@ -129,6 +137,18 @@
         "doubled": {
           "fix": "Supprimez la répétition ou traduisez à nouveau la chaîne.",
           "what": "Le texte dit le même mot ou la même phrase deux fois là où l'anglais ne le fait pas."
+        },
+        "adjacent": {
+          "fix": "Écrivez le mot une seule fois, ou traduisez la chaîne à nouveau.",
+          "what": "Un mot est écrit deux fois de suite alors que l'anglais ne le répète pas."
+        },
+        "echo": {
+          "fix": "Écrivez le mot une seule fois, ou traduisez à nouveau la chaîne.",
+          "what": "Un mot est écrit deux fois de suite alors que l'anglais ne l'indique qu'une fois."
+        },
+        "run": {
+          "fix": "Écrivez-le une fois, ou traduisez à nouveau la chaîne de caractères.",
+          "what": "Un mot ou une phrase est écrit trois fois ou plus consécutivement."
         }
       },
       "parity": {
@@ -171,6 +191,10 @@
         "wrong": {
           "fix": "Vérifiez que la valeur est dans la bonne langue.",
           "what": "La plupart du texte n'est pas dans l'alphabet de la localisation."
+        },
+        "fullwidth_punct": {
+          "fix": "Remplacez-le par le signe ordinaire et l'espacement utilisés par la langue ; la réparation effectue cela automatiquement.",
+          "what": "Un signe de ponctuation à largeur complète (tel que la virgule ou les crochets CJK) a été écrit dans une langue qui utilise le signe ordinaire."
         }
       },
       "encoding": {
@@ -190,12 +214,22 @@
           "fix": "Traduisez la chaîne à nouveau ; la valeur est endommagée.",
           "what": "La valeur possède une étiquette que l'anglais n'a pas (par exemple un nom d'étiquette traduit ou un jeton de modèle tel que <0x0A>)."
         }
+      },
+      "markup": {
+        "spacing": {
+          "fix": "Utilisez Réparer pour rétablir les espaces présents dans la version anglaise à côté du jeton ; le texte reste tel quel.",
+          "what": "Un espace présent en anglais à côté du jeton [[x]] manque, de sorte que les mots qui se trouvent à côté fusionnent."
+        }
       }
     },
     "cli": {
       "help": "Servir le hub aux agents LLM via MCP sur stdio (le paramètre d'accès de l'agent détermine ce qu'ils peuvent faire)",
       "opt": {
-        "list_tools": "imprimer les outils que la liste des niveaux d'accès de l'agent actuel affiche, au format JSON, et quitter"
+        "list_tools": "imprimer les outils que la liste des niveaux d'accès de l'agent actuel affiche, au format JSON, et quitter",
+        "carry_out": "Exécuter un changement d'agent en file d'attente depuis son fichier (utilisé par l'assistant en arrière-plan)."
+      },
+      "error": {
+        "carry_out": "La modification en file d'attente n'a pas pu être lue : {detail}"
       }
     },
     "error": {
@@ -287,7 +321,7 @@
         "title": "Balayage des touches"
       },
       "list_findings": {
-        "help": "Résultats de l'audit le plus récent, filtrés par projet, localisation, ID de contrôle ou gravité. Lecture seule.",
+        "help": "Résultats de l'audit le plus récent, filtrés par projet, localisation, de contrôle ou gravité. Lecture seule.",
         "title": "Lister les résultats"
       },
       "list_levels": {

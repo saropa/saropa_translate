@@ -61,7 +61,8 @@
       "manual": "une personne",
       "qwen": "Qwen, version inconnue",
       "rule": "une règle fixe",
-      "unknown": "inconnu"
+      "unknown": "inconnu",
+      "nllb": "NLLB"
     },
     "failed": {
       "fix": "La liste ci-dessous provient de la dernière vérification réussie.",
@@ -81,7 +82,8 @@
         "one": "{count} texte nécessite un examen",
         "other": "{count} textes ont besoin d'être examinés"
       },
-      "held_back": "Un contrôle a été arrêté pour {count} d'entre eux. Relevez-les ou modifiez-les vous-même."
+      "held_back": "Un contrôle a été arrêté pour {count} d'entre eux. Relevez-les ou modifiez-les vous-même.",
+      "held_back_read_only": "Un contrôle en a stoppé {count}."
     },
     "hint": {
       "approved": "Les textes approuvés ont été acceptés. Verrouiller un texte empêche chaque exécution de le modifier.",
@@ -97,19 +99,28 @@
         "one": "{count} texte supplémentaire n'est pas affiché.",
         "other": "{count} textes supplémentaires ne sont pas affichés."
       },
-      "label": "Textes à examiner, par langue"
+      "label": "Textes à examiner, par langue",
+      "more": {
+        "one": "Afficher {count} autres textes",
+        "other": "Afficher {count} autres textes"
+      }
     },
     "made": {
       "by": "Réalisé par {who}",
       "not_recorded": "Fabriquant non enregistré",
       "qwen_unknown": "Qwen, version inconnue",
-      "unknown": "inconnu"
+      "unknown": "inconnu",
+      "english": "Laisser en anglais"
     },
     "model": {
       "default_unknown": "Le modèle par défaut actuel",
       "label": "Modèle",
       "option_default": "{option} (défaut actuel)",
-      "change": "Changer le modèle"
+      "change": "Changer le modèle",
+      "name_size": "{name} {size}",
+      "name_version": "{name} {version}",
+      "name_version_size": "{name} {version} {size}",
+      "option": "{name}, {size}"
     },
     "more": {
       "all_approve": {
@@ -126,7 +137,8 @@
         "one": "Marquer {count} texte modifié",
         "other": "Marquer {count} textes modifiés"
       },
-      "title": "Plus d'actions"
+      "title": "Plus d'actions",
+      "hint": "L'exportation enregistre [les textes listés ci-dessus](here:prev) sous forme de feuille de calcul. L'importation inscrit les corrections du traducteur dans le projet."
     },
     "narrow": {
       "any": "Tout modèle",
@@ -144,14 +156,23 @@
         "old_cache": "Un ancien fichier sauvegardé"
       },
       "source_changed": "Uniquement les textes dont l'anglais a changé",
-      "title": "Réduire la liste"
+      "title": "Réduire la liste",
+      "accepted_caption": "Dans les groupes Approuvés et Verrouillés :",
+      "filters": {
+        "one": "Filtre {count}",
+        "other": "{count} filtres"
+      },
+      "filters_none": "Aucun filtre",
+      "note": "Projet, langue, vérification, âge",
+      "stricter_caption": "Dans les échecs, un nouveau groupe de vérifications :"
     },
     "note": {
       "save": "Enregistrer dans le projet"
     },
     "notice": {
       "dismiss": "Fermer ce message",
-      "open": "Ouvrir un fichier"
+      "open": "Ouvrir un fichier",
+      "log": "Ouvrir le journal"
     },
     "past": {
       "any": "Toute décision",
@@ -211,7 +232,11 @@
         "same": "Déjà comme avant"
       },
       "title": "Restaurer à partir d'une sauvegarde",
-      "refused_where": "Utilisez Autoriser les modifications en haut de cet onglet d'abord."
+      "refused_where": "Utilisez Autoriser les modifications en haut de cet onglet d'abord.",
+      "hint_read_only": "Chaque exécution conserve une sauvegarde. Choisissez-en une pour voir ce qui a changé.",
+      "more_files": "{first} et {count} fichiers de plus",
+      "option": "{when}: {files}",
+      "where": "{language}: {key}"
     },
     "row": {
       "approve": "Approuver",
@@ -231,7 +256,10 @@
       "translation": "Traduction",
       "unlock": "Déverrouiller",
       "use_english": "Utiliser l'anglais à la place",
-      "keep_as_is": "Conserver tel quel"
+      "keep_as_is": "Conserver tel quel",
+      "aria": "{action}: \"{text}\"",
+      "menu_only": "Actions pour \"{text}\"",
+      "reject_meaning": "Rejeter la signification"
     },
     "scope": {
       "every": "Chaque projet",
@@ -278,7 +306,8 @@
       "redo": {
         "one": "Rétablir {count} {language} Texte",
         "other": "Rétablir {count} {language} Textes"
-      }
+      },
+      "option": "{name} ({count})"
     },
     "language": {
       "every": "Toutes les langues",
@@ -288,7 +317,86 @@
       "current": "À l'écran",
       "label": "Étapes, un groupe à la fois",
       "show": "Afficher",
-      "show_name": "Afficher {group}"
+      "show_name": "Afficher {group}",
+      "item": "{group}: {action}"
+    },
+    "hint_read_only": {
+      "approved": "Les textes approuvés ont été acceptés. Ce projet n'est jamais modifié, il n'y a donc rien à faire avec eux ici.",
+      "english_changed": "L'anglais a été modifié après la traduction de ces éléments. Keep retire un élément de cette liste.",
+      "held_back": "Un contrôle a stoppé ces traductions. « Conserver » retire une traduction de cette liste.",
+      "locked": "Les textes verrouillés ne sont jamais modifiés par un exécution.",
+      "old_engine": "Un moteur de traduction plus ancien a généré ceux-ci. Keep retire un élément de cette liste.",
+      "redone": "De nouvelles traductions sont en attente. Conserver une traduction la retire de cette liste.",
+      "stricter": "Un contrôle plus récent détecte une erreur dans ceux-ci."
+    },
+    "link": {
+      "problems": "Afficher dans les problèmes"
+    },
+    "menu": {
+      "approve": "Approuver cette traduction",
+      "edit": "Modifier cette traduction…",
+      "glossary": "Ajouter ce texte au glossaire…",
+      "keep": "Conserver cette traduction",
+      "keep_as_is": "Conserver cette traduction telle quelle",
+      "keep_new": "Conserver la nouvelle traduction",
+      "lock": "Verrouiller cette traduction",
+      "queue": "Marquer cette traduction pour la reprendre",
+      "redo": "Refaire cette traduction",
+      "reject_meaning": "Rejeter la signification de ce texte",
+      "restore": "Restaurer l'ancienne traduction",
+      "unlock": "Déverrouiller cette traduction",
+      "use_english": "Utiliser l'anglais pour ce texte"
+    },
+    "reason": {
+      "alphabet": "Une partie de celui-ci est dans le mauvais alphabet.",
+      "empty": "La traduction est vide.",
+      "english_left": "Il reste encore un peu d'anglais dans la traduction.",
+      "exact_shared": "Un formulaire de nombre exact s'affiche également pour les autres nombres.",
+      "extra_form": "Une forme plurielle que cette langue n'utilise jamais",
+      "forms_missing": "Les formes plurielles manquent.",
+      "kept_word": "Un nom resté en anglais a été modifié",
+      "length": "Beaucoup plus long ou plus court que l'anglais",
+      "number": "Une forme plurielle supprime ou ajoute le nombre",
+      "other": "Un autre contrôle a détecté une erreur.",
+      "placeholders": "Les placeholders ou le marquage diffèrent de l'anglais",
+      "repeats": "Les mots se répètent sans cesse.",
+      "same_form": "Deux formes au pluriel sont identiques dans Flutter",
+      "structure": "Le formatage au pluriel diffère de l'anglais",
+      "unnamed": "Une vérification a échoué, et son nom n'a pas été enregistré."
+    },
+    "redo_options": {
+      "hint": "Ce que la commande Réessayer utilise, et quels textes elle prend.",
+      "title": "Refaire les paramètres"
+    },
+    "singular": {
+      "after": "Après",
+      "button": "Restaurer la formulation singulière manquante",
+      "hint": {
+        "one": "L'exécution a supprimé la formulation au singulier du texte {count}. La réintégrer conserve les autres modifications de l'exécution.",
+        "other": "L'exécution a supprimé la formulation au singulier de {count} textes. La réintégrer conserve les autres modifications de l'exécution."
+      },
+      "needs": {
+        "one": "{count} Le texte a perdu sa formulation au singulier. Son ancien texte ne comporte aucun chiffre pouvant être converti en nombre, et cette forme s'affiche également pour d'autres nombres ; il faut donc des mots qui leur conviennent. Écrivez-le à la main dans son fichier de traduction.",
+        "other": "{count} textes ont perdu leur formulation au singulier. Leurs anciens textes ne comportent aucun chiffre pouvant être converti en nombre, et ces formes s'affichent également pour d'autres nombres ; ils nécessitent donc des mots qui leur conviennent. Écrivez-les à la main dans leurs fichiers de traduction."
+      },
+      "title": "Formulation au singulier supprimée"
+    },
+    "tip": {
+      "edit": "Saisissez vous-même une traduction",
+      "keep": "Laissez cette traduction telle quelle et retirez-la de cette liste",
+      "keep_new": "Accepter la nouvelle traduction",
+      "lock": "Empêcher toute exécution de modifier cette traduction",
+      "queue": "Traduis ce texte à nouveau lors du prochain exécution",
+      "redo": "Traduis à nouveau ce texte avec le modèle",
+      "restore": "Remettre la vieille traduction en place",
+      "unlock": "Laissez les exécutions modifier à nouveau cette traduction"
+    },
+    "tools": {
+      "count": {
+        "one": "Outil {count}",
+        "other": "{count} outils"
+      },
+      "title": "Plus d'outils"
     }
   }
 }

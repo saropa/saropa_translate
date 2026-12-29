@@ -26,7 +26,8 @@
       "not_ready": "Terminez cette liste de contrôle pour traduire",
       "open": "Ouvrir le moteur",
       "see": "Voir les moteurs",
-      "title": "Moteur"
+      "title": "Moteur",
+      "word_not_ready": "Pas prêt"
     },
     "failed": {
       "again": "Compter Encore",
@@ -58,7 +59,10 @@
       "replaces_paused": "L'exécution en pause est remplacée et ne peut être reprise.",
       "undo": "Commence à ce clic. Une sauvegarde est conservée et Annuler cette exécution remet l'exécution en arrière.",
       "line_uncounted": "Couvre toutes les langues. L'exécution trouve ses propres textes, car ils ne sont pas encore comptabilisés.",
-      "line_uncounted_one": "Couvre {language}. L'exécution trouve ses propres textes, car ils ne sont pas encore comptés."
+      "line_uncounted_one": "Couvre {language}. L'exécution trouve ses propres textes, car ils ne sont pas encore comptés.",
+      "in_sidebar": "Une traduction est en cours d'exécution. Son état d'avancement, Pause et Arrêter se trouvent sur [Activité](tab:activity) ; Arrêter conserve tout ce qui a déjà été écrit.",
+      "not_ready": "Une exécution ne peut pas commencer : {reason}",
+      "paused_in_sidebar": "Une traduction est en pause. Reprendre et Arrêter se trouvent sur [Activité](tab:activity)."
     },
     "head": {
       "done": "Toute langue est traduite",
@@ -96,7 +100,8 @@
         "one": "Réparer {count} texte cassé",
         "other": "Réparer {count} textes défectueux"
       },
-      "last_good": "Ces comptes proviennent de la dernière vérification réussie."
+      "last_good": "Ces comptes proviennent de la dernière vérification réussie.",
+      "fold_note": "Ouvrir pour voir quelles langues nécessitent des corrections"
     },
     "limit": {
       "label": "Essayez d'abord un petit lot"
@@ -125,7 +130,12 @@
         "used_for": "Utilisé pour construire la liste de texte Flutter."
       },
       "stale": "À jour",
-      "title": "Flutter liste de texte"
+      "title": "Flutter liste de texte",
+      "about": "Le fichier manifest.json indique à l'application quelles langues elle possède et dans quelle mesure chacune est complète.",
+      "choose_english": "Sélectionner le fichier anglais",
+      "missing": "Le fichier anglais à partir duquel il est construit manque :",
+      "missing_fix": "Restaurez ce fichier depuis le contrôle de version ou une sauvegarde, puis cliquez sur Compter à nouveau. Si les textes en anglais se trouvent dans un autre fichier, sélectionnez-le.",
+      "missing_restore": "Restaurez ce fichier depuis le contrôle de version ou une sauvegarde, puis cliquez sur Compter à nouveau."
     },
     "memory": {
       "again": "Vérifier à nouveau",
@@ -150,7 +160,8 @@
       "not_installed": "non téléchargé",
       "option": "{name}, {size} Go",
       "size": "{size} Go",
-      "size_unknown": "taille inconnue"
+      "size_unknown": "taille inconnue",
+      "line": "{name} · {tag} · {size} · {installed}"
     },
     "preview": {
       "close": "Fermer l'aperçu",
@@ -179,7 +190,25 @@
       "pick": "Écrivez {language}",
       "preview": "Avant et après",
       "title": "Anglais régional",
-      "waiting": "{count} textes à écrire dans {languages}"
+      "waiting": "{count} textes à écrire dans {languages}",
+      "add_found": "Ajouter l'anglais régional trouvé",
+      "folder_preview": "Prévisualiser la modification",
+      "found_covered": "Les fichiers d'anglais régional pour {languages} existent dans ce projet, mais leurs paramètres ne les répertorient pas.",
+      "found_loose": "Les fichiers Anglais régional pour {languages} existent dans un dossier qui n'est couvert par aucun ensemble de fichiers dans les paramètres de ce projet :",
+      "found_loose_fix": "Configurer ce dossier l'ajoute en ensemble de fichiers, lu selon la même structure de nom de fichier que les autres ensembles de fichiers de ce projet, et ajoute ces langues. Une sauvegarde est conservée, avec Annuler.",
+      "open_languages": "Langues ouvertes",
+      "preview_lines": {
+        "one": "{count} ligne de paramètres",
+        "other": "{count} lignes de paramètres"
+      },
+      "preview_none": "Aucune prévisualisation",
+      "set_up": "Configurer ce dossier",
+      "waiting_count": {
+        "one": "{count} texte à écrire",
+        "other": "{count} textes à rédiger"
+      },
+      "word_found": "Trouvé sur le disque, non configuré",
+      "word_none": "Non configuré"
     },
     "result": {
       "counting": "Comptage de ce qui a été écrit",
@@ -329,7 +358,9 @@
       "refused": "Gauche inchangé : {reason}",
       "removed": "Supprimé : {text}",
       "title": "Différences régionales",
-      "uses_base": "Utilise le texte de base"
+      "uses_base": "Utilise le texte de base",
+      "base_column": "{name} (de base)",
+      "word_preview": "Prévisualisation uniquement"
     },
     "panel": {
       "also": "En cours d'exécution également",
@@ -406,7 +437,10 @@
       "languages": "Langues :",
       "languages_more": "{first} et {count} autres",
       "model": "Modèle :",
-      "model_none": "Aucun modèle choisi encore"
+      "model_none": "Aucun modèle choisi encore",
+      "model_other": "{language}: {model}",
+      "model_with": "{model} ({others})",
+      "title": "Ce lancement"
     },
     "variety": {
       "about": "Anglais régional et les versions régionales d'autres langues, créées à partir de leur version de base selon des règles. Aucun modèle n'est exécuté.",
@@ -449,6 +483,121 @@
       },
       "title": "Variétés Régionales"
     },
-    "counting": "Le comptage des textes à traduire n'attend pas que le comptage soit terminé."
+    "counting": "Le comptage des textes à traduire n'attend pas que le comptage soit terminé.",
+    "count": {
+      "changes": {
+        "one": "{count} modification",
+        "other": "{count} modifications"
+      },
+      "differences": {
+        "one": "{count} différence",
+        "other": "{count} différences"
+      },
+      "languages": {
+        "one": "{count} langue",
+        "other": "{count} langues"
+      },
+      "texts": {
+        "one": "{count} texte",
+        "other": "{count} textes"
+      }
+    },
+    "fact": {
+      "checking": "Vérification",
+      "counting": "Comptage",
+      "failed": "Échec",
+      "found": "Trouvé"
+    },
+    "holding": {
+      "allow_in_steps": "Appuyez sur Autoriser les modifications dans [les étapes ci-dessous](here:next), puis enregistrez-les.",
+      "aside": "Mettre de côté et repartir à zéro",
+      "damaged": "Les textes traduits ne peuvent pas être enregistrés.",
+      "damaged_fix": "Mettez le fichier de côté pour en créer un nouveau. L'ancien fichier est conservé.",
+      "failed": "Les textes en attente de sauvegarde n'ont pas pu être vérifiés.",
+      "read_only": "Saropa Translate ne modifie jamais ce projet, elles ne sont donc pas enregistrées.",
+      "save": "Les enregistrer maintenant",
+      "save_hint": "Aucun modèle n'est exécuté. Une sauvegarde est conservée, de sorte que Annuler la restaure.",
+      "unsaved": {
+        "one": "{count} texte traduit n'a pas été enregistré avant l'arrêt du dernier exécution",
+        "other": "{count} textes traduits n'ont pas été enregistrés avant l'arrêt du dernier exécution"
+      }
+    },
+    "read_only_word": "Lecture seule",
+    "ready": {
+      "count": {
+        "one": "{count} vérification",
+        "other": "{count} vérifications"
+      },
+      "engine": {
+        "checking": "Vérification du moteur",
+        "model_missing": "{model} n'est pas téléchargé.",
+        "model_too_big": "{model} nécessite plus de mémoire de carte graphique que celle de ce PC.",
+        "no_model": "Aucun modèle n'est choisi.",
+        "not_installed": "Ollama n'est pas installé.",
+        "not_running": "Ollama n'est pas en cours d'exécution.",
+        "ok": "Le moteur est accessible et le modèle est prêt."
+      },
+      "fix": {
+        "engine": "Ouvrir le moteur",
+        "helper": "Ouvrir l'assistant d'arrière-plan",
+        "projects": "Ouvrir les projets",
+        "recheck": "Vérifier à nouveau",
+        "reload": "Recharger la fenêtre",
+        "restart_busy": "Redémarrer mettrait fin à l'exécution en cours. Attendez sa fin, ou arrêtez-la depuis Activité.",
+        "restart_helper": "Redémarrer l'assistant en arrière-plan",
+        "settings": "Ouvrir les paramètres"
+      },
+      "graphics": {
+        "held": "Un autre programme détient la carte graphique ({label}). Une exécution l'attend : fermez ce programme ou attendez qu'il se termine.",
+        "ok": "La carte graphique est libre.",
+        "stale": "Un ancien verrou de carte graphique a été laissé par un programme qui a disparu. Le prochain exécution le remplace."
+      },
+      "guard": {
+        "checking": "Vérification qu'une exécution est autorisée depuis cette fenêtre",
+        "ok": "Les exécutions de traduction depuis cette fenêtre sont autorisées.",
+        "refused": "Une exécution de traduction depuis cette fenêtre serait refusée, car VS Code a été lancé à partir d'un outil de codage AI. Rechargez la fenêtre pour corriger cela.",
+        "unknown": "Pas encore vérifié."
+      },
+      "helper": {
+        "agent_session": "L'assistant en arrière-plan a été lancé depuis un outil de codage AI et refuse chaque tâche. Le redémarrer résout ce problème.",
+        "checking": "Vérification de l'outil d'arrière-plan",
+        "ok": "L'assistant en arrière-plan répond et exécute les fichiers d'outil actuels.",
+        "old_files": "L'assistant en arrière-plan exécute les fichiers d'outils plus anciens ({running}, actuellement {current}). Un redémarrage utilise les fichiers actuels.",
+        "silent": "Un outil d'arrière-plan est présent, mais ne répond pas. Une redémarrage le remplace.",
+        "stopped": "L'assistant en arrière-plan n'est pas en cours d'exécution. Il démarre automatiquement lorsqu'une traduction est mise en file d'attente."
+      },
+      "project": {
+        "checking": "Vérification du projet",
+        "not_registered": "Le dossier ouvert n'est pas encore dans la liste de projets. « Vérifier à nouveau » l'ajoute.",
+        "ok": "{project} figure dans la liste des projets et est en file d'attente sous ce nom.",
+        "registry_damaged": "La liste des projets ne peut pas être lue, donc aucune exécution ne peut nommer le projet. [Ce PC > Projets](tab:projects) indique comment la réparer.",
+        "tool_wide": "{project} est en file d'attente pour tout l'outil, et non par nom, car son nom contient un caractère que la file d'attente ne prend pas. L'exécution n'est pas affectée.",
+        "unknown": "Le projet n'a pas encore été vérifié."
+      },
+      "restart": {
+        "auto": "L'outil d'aide a été lancé depuis un outil de codage AI, il s'est donc redémarré automatiquement.",
+        "busy": "Une traduction est en cours dans l'assistant. Appuyez à nouveau sur Redémarrer l'assistant en arrière-plan pour l'arrêter et le redémarrer.",
+        "failed": "L'assistant n'a pas pu être redémarré. Ouvrez l'Assistant en arrière-plan pour savoir pourquoi."
+      },
+      "summary": {
+        "attention": "Quelque chose nécessite une attention",
+        "checking": "Vérification du chemin de traduction",
+        "problem": "Une traduction échouerait.",
+        "ready": "Prêt à traduire"
+      },
+      "title": "Prêt pour la traduction",
+      "versions": {
+        "mismatch": "Les fichiers de l'outil ({tool}) et cette extension ({extension}) sont des versions différentes. Rechargez la fenêtre après une mise à jour.",
+        "ok": "Les fichiers de l'outil ({tool}) correspondent à cette extension.",
+        "unreadable": "Les fichiers d'outil n'ont pas pu signaler leur état ; ils sont donc susceptibles d'être plus anciens que cette extension. Ouvrez les paramètres pour voir quel dossier d'outils est utilisé."
+      }
+    },
+    "stricter": {
+      "line": {
+        "one": "{count} traduction échoue à une vérification ajoutée après sa réalisation.",
+        "other": "{count} traductions échouent à une vérification ajoutée après leur création."
+      },
+      "review": "Afficher les traductions échouées"
+    }
   }
 }
