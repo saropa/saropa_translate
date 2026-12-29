@@ -1514,13 +1514,30 @@ def commit_and_push(plan: Plan, changed: list[str]) -> bool:
         # Already committed by an earlier attempt or run; only the push is left.
         print(f"the release commit is already made ({release_subject(plan)}); pushing it")
     elif not changed:
-        # Neither edits to commit nor a release commit to push.
-        print("nothing to commit: the version step did not write the release files, "
-              "and HEAD is not the release commit")
-        return False
+        # Release files were already updated prior to this run, so `changed` is empty even though
+        # HEAD is not yet the release commit; stage existing RELEASE_FILES to create it now.
+        targets = [p.relative_to(REPO).as_posix() for p in RELEASE_FILES if p.is_file()]
+        if not targets:
+            print("nothing to commit: no release files exist on disk")
+            return False
+        if git("add", "--", *targets).returncode != 0:
+            print("git add failed")
+            return False
+        commit = git("commit", "-m", release_subject(plan), "-m", commit_body(plan), "--", *targets)
+        print_captured(commit)
+        if commit.returncode != 0:
+            return False
     else:
-        print("the release files have no changes and HEAD is not the release commit")
-        return False
+        # Stage existing RELEASE_FILES alongside `changed` so already-current release manifests/logs
+        # are still included in the release commit even when no diff is reported against HEAD.
+        targets = sorted({*changed, *(p.relative_to(REPO).as_posix() for p in RELEASE_FILES if p.is_file())})
+        if git("add", "--", *targets).returncode != 0:
+            print("git add failed")
+            return False
+        commit = git("commit", "-m", release_subject(plan), "-m", commit_body(plan), "--", *targets)
+        print_captured(commit)
+        if commit.returncode != 0:
+            return False
     # HEAD is the release commit here (just made, or found above): remember it so the tag and the
     # GitHub release name it even if another session commits before they run.
     plan.release_sha = git("rev-parse", "HEAD").stdout.strip()
