@@ -295,6 +295,12 @@ def _py_entries(tables: list[_PyTable], anchors: set[str], problems: list,
     """The Python tables, kept only when they are one table or one PRIMARY/SECONDARY pair in one file."""
     if not tables:
         return []
+    # A dict whose values are not quoted strings (e.g. a validator's ``_LOCALE_SCRIPTS = {'ar': {'arabic'}}``)
+    # is metadata, not a table of language names. When at least one valid name table is present, drop those
+    # metadata maps before measuring coverage so they cannot inflate ``best``, block detection, or appear as
+    # competing language-list files; if no valid table exists, keep them so the refusal still names the file.
+    if any(not tb.issue for tb in tables):
+        tables = [tb for tb in tables if not tb.issue.endswith(" holds more than names")]
     # Per file, how many of the project's languages its tables name together. A file far below the best one is a
     # script's own small map of languages (a tool's table), not a competing list: it is ignored, issues and all.
     cover: dict[str, int] = {}

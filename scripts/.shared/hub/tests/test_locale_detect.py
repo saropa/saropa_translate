@@ -295,6 +295,32 @@ class Ambiguous(Base):
         found = ld.lists_of(project)
         self.assertEqual((found.state, found.file), (ld.UNCLEAR, "cfg.py"))
 
+    def test_a_non_name_metadata_dict_is_ignored_beside_a_real_table(self):
+        """A validator map like ``_LOCALE_SCRIPTS = {'ar': {'arabic'}}`` does not block or compete with a name table."""
+        meta = "_LOCALE_SCRIPTS = {\n" + "".join(f'    "{c}": set(),\n' for c in SHIPPED[:6]) + "}\n"
+        real = "LANGUAGES = {\n" + "".join(f'    "{c}": "{c}",\n' for c in SHIPPED[:6]) + "}\n"
+        project = make(self.tmp, {"checks/validate.py": meta, "config.py": real})
+        found = ld.lists_of(project)
+        self.assertEqual(found.state, ld.FOUND)
+        self.assertEqual([(e.file, e.name) for e in found.entries], [("config.py", "LANGUAGES")])
+
+    def test_a_non_name_metadata_dict_is_excluded_from_competing_choices(self):
+        """When two real tables compete, the metadata file is neither the reported error nor a picker choice."""
+        meta = "_LOCALE_SCRIPTS = {\n" + "".join(f'    "{c}": set(),\n' for c in SHIPPED[:6]) + "}\n"
+        files = {**self.TWO_PY, "checks/validate.py": meta}
+        project = make(self.tmp, files)
+        found = ld.lists_of(project)
+        self.assertEqual((found.state, found.file), (ld.UNCLEAR, "tools/b.py"))
+        self.assertEqual(found.choices[0].files, ("tools/a.py", "tools/b.py"))
+
+    def test_a_lone_non_name_metadata_dict_still_refuses(self):
+        """When no valid name table exists, a non-name dict still refuses with its file."""
+        meta = "_LOCALE_SCRIPTS = {\n" + "".join(f'    "{c}": set(),\n' for c in SHIPPED[:6]) + "}\n"
+        project = make(self.tmp, {"checks/validate.py": meta})
+        found = ld.lists_of(project)
+        self.assertEqual((found.state, found.file), (ld.UNCLEAR, "checks/validate.py"))
+        self.assertIn("holds more than names", found.detail)
+
     def test_a_filter_the_tool_cannot_read_refuses(self):
         """``localeFilters`` written as ``listOf(...)`` is named, not guessed."""
         gradle = 'android {\n  androidResources {\n    localeFilters.addAll(listOf("de", "en", "fr"))\n  }\n}\n'
