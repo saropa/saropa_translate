@@ -42,6 +42,7 @@ Fixes language-list detection so non-name Python metadata dictionaries no longer
 ### Fixed
 
 - Language-list detection ignores Python dictionaries whose values are not language names (such as validator script maps) whenever a valid language-name table is present, instead of blocking all locales.
+- The Try {count} Texts button on the Translate tab stays disabled while a translation run is busy, even when its section is not redrawn during a frame update.
 
 ---
 
