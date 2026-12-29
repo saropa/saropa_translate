@@ -131,6 +131,8 @@ FORCE_TESTS_FLAG = "--force-tests"
 # The full suite instead of the files covering the changes. It reaches the test and package
 # steps in their child environment, since the package step takes no arguments.
 ALL_TESTS_FLAG = test_select.ALL_FLAG
+# Dirty-only selection (--dirty-tests): compare against HEAD and skip sibling-test fan-out.
+DIRTY_TESTS_FLAG = test_select.DIRTY_FLAG
 # Summary statuses that count as passed (the skip detail follows "PASS").
 PASSED = "PASS"
 
@@ -206,15 +208,18 @@ def run_step(name: str, suites: list[str]) -> tuple[int, float, list[str]]:
     """
     script, _fail_code = STEPS[name]
     cmd = [sys.executable, "-B", str(COMMANDS_DIR / script)]
-    # Only these steps understand extra words.
+    # Only these steps understand extra words; strip --dirty-tests before forwarding to cmd_test.py
+    # because it travels via SAROPA_DIRTY_TESTS in the child environment (just like package uses).
     if name in STEPS_WITH_ARGS:
-        cmd += suites
+        cmd += [w for w in suites if w != DIRTY_TESTS_FLAG]
     handle, notes_path = tempfile.mkstemp(prefix="saropa_build_notes_", suffix=".txt")
     os.close(handle)
     env = dict(os.environ, **{BUILD_NOTES_ENV: notes_path})
     # Only the child's environment is changed; this process's stays as it was.
     if ALL_TESTS_FLAG in suites:
         env[test_select.ALL_ENV] = "1"
+    if DIRTY_TESTS_FLAG in suites and ALL_TESTS_FLAG not in suites:
+        env[test_select.DIRTY_ENV] = "1"
     started = time.monotonic()
     try:
         # Only a failure to start the child propagates (the caller reports "could not start").
@@ -463,14 +468,14 @@ def main(argv: list[str] | None = None) -> int:
         print(usage())
         return 0
     # Unknown mode, or extra words after "check" or "package" (which take none, apart from
-    # the full-suite flag for the package step's tests): usage error.
-    if mode not in MODES or (mode == "check" and rest) or (mode == "package" and set(rest) - {ALL_TESTS_FLAG}):
+    # the full-suite or dirty-tests flags for the package step's tests): usage error.
+    if mode not in MODES or (mode == "check" and rest) or (mode == "package" and set(rest) - {ALL_TESTS_FLAG, DIRTY_TESTS_FLAG}):
         print(f"{ENTRY}: unknown mode or arguments {argv!r}\n\n{usage()}", file=sys.stderr)
         return USAGE_ERROR
     # Suite names are checked up front so a typo exits 2 without running the checks.
     # The screens step's words are its own options, checked by that step.
-    # The two test flags stay among the words: the test step (cmd_test) reads them there.
-    flags = (FORCE_TESTS_FLAG, ALL_TESTS_FLAG)
+    # The test flags stay among the words; run_step forwards DIRTY_TESTS_FLAG via environment.
+    flags = (FORCE_TESTS_FLAG, ALL_TESTS_FLAG, DIRTY_TESTS_FLAG)
     # --changed-since <ref> carries a value that is no suite name; the test step validates the ref.
     try:
         _since, suite_words = test_select.split_since(rest)

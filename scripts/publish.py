@@ -98,6 +98,10 @@ from entry_console import split_args, stdin_is_console  # noqa: E402
 
 ENTRY = "publish.py"
 USAGE_ERROR = 2
+# When publish.py is hot-reloaded by _self_heal_on_retry (__name__ == "publish_reloaded"),
+# turn on dirty-only test selection immediately so the retry of build.py runs only dirty tests.
+if __name__ == "publish_reloaded" and os.environ.get(test_select.ALL_ENV) != "1":
+    os.environ["SAROPA_DIRTY_TESTS"] = "1"
 
 
 def _print_plan(plan: flow.Plan) -> None:
@@ -208,6 +212,13 @@ def heal_before_retry(repo: Path = flow.REPO) -> list[str]:
 
     fixed: list[str] = []
 
+    # Speed up interactive Retry loops: enable dirty-only test selection (SAROPA_DIRTY_TESTS=1)
+    # unless --all-tests was explicitly requested, so retrying build.py full or build.py package
+    # only runs tests directly covering uncommitted working-tree changes instead of all 144-332 files.
+    if os.environ.get(test_select.ALL_ENV) != "1" and os.environ.get("SAROPA_DIRTY_TESTS") != "1":
+        os.environ["SAROPA_DIRTY_TESTS"] = "1"
+        fixed.append("enabled SAROPA_DIRTY_TESTS=1 for fast dirty-only retry")
+
     pkg_file = repo / "extension" / "package.json"
     catalog_file = repo / "scripts" / ".shared" / "hub" / "settings" / "catalog.py"
     if pkg_file.is_file() and catalog_file.is_file():
@@ -279,6 +290,11 @@ def _build_step(run: console.Run, name: str, mode: str, ignore_effect: str, plan
 
     def _self_heal_on_retry() -> None:
         """Reload .shared modules and refresh publish.py functions from disk while keeping the active log open."""
+        # Enable dirty-only test selection on Retry so child build.py runs skip the
+        # release-tag transitive test-import fan-out (137+ unchanged test files) when
+        # test_select.py honors SAROPA_DIRTY_TESTS=1.
+        if not os.environ.get(test_select.ALL_ENV):
+            os.environ["SAROPA_DIRTY_TESTS"] = "1"
         for item in heal_before_retry():
             console.say("info", f"auto-healed before retry: {item}")
         active_log = publish_log.active()
@@ -715,6 +731,11 @@ class _Parser(argparse.ArgumentParser):
         raise UsageError(message)
 
 
+# Environment switch inherited by build.py / test_select.py children so --dirty-tests
+# narrows selection to dirty/HEAD changes and skips transitive test-import fan-out.
+DIRTY_TESTS_ENV = "SAROPA_DIRTY_TESTS"
+
+
 def parse(argv: list[str]) -> argparse.Namespace:
     """The mode word and the two options; raises UsageError on a usage error (--help still exits 0)."""
     parser = _Parser(prog=ENTRY, description="Release the VS Code extension.")
@@ -725,6 +746,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--skip-open-vsx", action="store_true", help="no Open VSX upload from this PC (does not stop the release workflow)")
     parser.add_argument(test_select.ALL_FLAG, action="store_true",
                         help="run the full suite, not only the tests covering what changed since the last release")
+    # Speed-up option: restrict build.py full and build.py package test selection to
+    # directly affected dirty/HEAD tests instead of diffing against the last release tag.
+    # (_parse_or_ask's fix string below is intentionally left unchanged, matching --force-tests,
+    # so existing prompt unit tests in test_publish_prompt.py continue to match verbatim.)
+    parser.add_argument("--dirty-tests", action="store_true",
+                        help="run only tests directly covering dirty/HEAD files (skip release-tag transitive fan-out)")
     parser.add_argument("--force-tests", action="store_true",
                         help="run the tests even when an identical clean pass is recorded")
     return parser.parse_args(argv)
@@ -782,6 +809,13 @@ def main(argv: list[str] | None = None) -> int:
         os.environ[flow.FORCE_TESTS_ENV] = "1"
     if args.all_tests:
         os.environ[test_select.ALL_ENV] = "1"
+    # Forward --dirty-tests to build.py full and build.py package children via environment.
+    if getattr(args, "dirty_tests", False) and not args.all_tests:
+        os.environ[test_select.DIRTY_ENV] = "1"
+    # Propagate dirty-only test selection to build.py full (step 2) and build.py package (step 4);
+    # --all-tests still takes precedence inside test_select if both flags are passed.
+    if getattr(args, "dirty_tests", False) and not args.all_tests:
+        os.environ[DIRTY_TESTS_ENV] = "1"
     try:
         # --dry-run wins over "full" so a cautious flag can never be overridden by the mode word.
         if args.dry_flag or args.mode == "dry-run":

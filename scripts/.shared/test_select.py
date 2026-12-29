@@ -55,6 +55,10 @@ REPO = SHARED.parents[1]
 # sets so the child processes between them need no extra argument.
 ALL_FLAG = "--all-tests"
 ALL_ENV = "SAROPA_ALL_TESTS"
+# Fast inner-loop / publish-retry mode: compare against HEAD (dirty working tree only) and skip
+# the "import what a changed test imports" sibling fan-out that pulls in 130-300+ unchanged tests.
+DIRTY_FLAG = "--dirty-tests"
+DIRTY_ENV = "SAROPA_DIRTY_TESTS"
 # ``test --changed-since <ref>``: compare against a chosen ref (an agent's merge base) instead
 # of the last release tag, so a branch proves only its own changes.
 SINCE_FLAG = "--changed-since"
@@ -208,6 +212,15 @@ def not_run(chosen: "Selection", wanted: set[str]) -> list[str]:
 def run_all_requested() -> bool:
     """Whether the owner asked for the full suite (the flag sets this variable)."""
     return os.environ.get(ALL_ENV) == "1"
+
+
+def dirty_only_requested() -> bool:
+    """Whether only tests directly covering uncommitted/dirty working-tree edits should run.
+
+    Ignored when ``--all-tests`` (``SAROPA_ALL_TESTS=1``) is also set so the explicit
+    full-suite switch still runs every test file.
+    """
+    return not run_all_requested() and os.environ.get(DIRTY_ENV) == "1"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -413,8 +426,14 @@ def scan_table(every: set[str], direct: dict[str, set[str]], sources: dict[str, 
     return table
 
 
-def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> Selection:
-    """The test files that cover *changed* (repo-relative paths) in a repository of *files*."""
+def select(changed: list[str], files: list[str], sources: dict[str, Source], *,
+           skip_siblings: bool = False) -> Selection:
+    """The test files that cover *changed* (repo-relative paths) in a repository of *files*.
+
+    When *skip_siblings* is True (``--dirty-tests`` / ``SAROPA_DIRTY_TESTS=1``), sibling tests
+    that merely share a common imported helper with a changed test are not fanned out; direct
+    changed tests, direct importers/namers of changed source files, and repo scanners still run.
+    """
     every = test_files(files)
     result = Selection(set(), every, changed=len(changed))
     direct = {test: _direct(test, sources) for test in every}
@@ -477,12 +496,15 @@ def select(changed: list[str], files: list[str], sources: dict[str, Source]) -> 
     pick([name for name in changed if name in every], "changed test")
     # Sibling tests: another test of a module that a changed test covers. Selected by path,
     # one module at a time, so the selection stays a list of files and never a folder.
-    for name in changed:
-        if name not in every:
-            continue
-        for module in sorted(modules_of(name)):
-            pick(sorted(t for t in every if t != name and module in modules_of(t)),
-                 f"import what a changed test imports: {name}")
+    # Skipped in dirty-only mode so editing one test file does not pull in 137-300+ sibling tests
+    # that happen to import shared UI/hub helpers.
+    if not skip_siblings:
+        for name in changed:
+            if name not in every:
+                continue
+            for module in sorted(modules_of(name)):
+                pick(sorted(t for t in every if t != name and module in modules_of(t)),
+                     f"import what a changed test imports: {name}")
     for name in changed:
         # A linter setting, or a document sharing its name with test fixtures, decides no test.
         if name in NO_TEST_EFFECT or (not _is_source(name) and PurePosixPath(name).name in COMMON_NAMES):
@@ -573,13 +595,17 @@ def for_repo(repo: Path = REPO, since: str = "") -> Selection:
     """
     if run_all_requested():
         return everything(repo, f"the full suite was asked for ({ALL_FLAG})")
+    # When --dirty-tests / SAROPA_DIRTY_TESTS=1 is active (and no explicit --changed-since ref
+    # was passed), compare against HEAD so only uncommitted working-tree changes are tested.
+    dirty_only = dirty_only_requested()
+    effective_since = since or ("HEAD" if dirty_only else "")
     try:
-        if since:
+        if effective_since:
             try:
                 # "^{commit}" so a file name or other non-commit object is refused too.
-                tag = _git(repo, "rev-parse", "--verify", "--quiet", f"{since}^{{commit}}").strip()
+                tag = _git(repo, "rev-parse", "--verify", "--quiet", f"{effective_since}^{{commit}}").strip()
             except subprocess.CalledProcessError as error:
-                raise ValueError(f"{SINCE_FLAG}: {since!r} is not a commit, branch or tag of this repository") from error
+                raise ValueError(f"{SINCE_FLAG}: {effective_since!r} is not a commit, branch or tag of this repository") from error
         else:
             tag = _git(repo, "describe", "--tags", "--abbrev=0", "--match", TAG_PATTERN, "HEAD").strip()
         # Against the working tree, so uncommitted edits count; untracked files are changes too.
@@ -591,13 +617,21 @@ def for_repo(repo: Path = REPO, since: str = "") -> Selection:
     # A listed file deleted on disk is not a test that can run.
     present = [f for f in files if (repo / f).is_file()]
     build_changed = MANIFESTS[0] in changed and _build_changed(repo, tag)
-    changed = sorted({f for f in changed if not (f in MANIFESTS and _version_only(repo, tag, f))})
+    # In dirty-only mode, also ignore release-only edits to CHANGELOG.md and the generated l10n bundle
+    # that publish.py step 3/4 writes before running build.py package, so a retry after step 3 only
+    # tests actual dirty code/test files.
+    dirty_ignored = {"CHANGELOG.md", "extension/l10n/bundle.l10n.json"} if dirty_only else set()
+    changed = sorted({
+        f for f in changed
+        if f not in dirty_ignored and not (f in MANIFESTS and _version_only(repo, tag, f))
+    })
     # Deleted files stay known to the graph, so an import of one still counts.
-    result = select(changed, sorted(set(present) | set(changed)), graph(repo, present))
+    result = select(changed, sorted(set(present) | set(changed)), graph(repo, present),
+                    skip_siblings=dirty_only)
     result.every = {f for f in result.every if (repo / f).is_file()}
     result.files &= result.every
-    # The reader sees the ref they typed, not the hash it resolved to.
-    result.tag = since or tag
+    # The reader sees the ref they typed (or "HEAD (dirty)" in dirty-only mode), not the raw hash.
+    result.tag = since or ("HEAD (dirty)" if dirty_only else tag)
     result.explicit = bool(since)
     if build_changed:
         for name in result.every:

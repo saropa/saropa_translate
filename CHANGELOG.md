@@ -35,7 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
-## [0.16.4] - Unreleased
+## [0.16.4] - 2026-12-29
 
 Groups repeated skipped-language notices in Activity, adds a Copy as JSON button and icon-only label toggle to Activity rows, links GPU daily-cap warnings to settings, and collapses extra Activity sections by default. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-4)
 
