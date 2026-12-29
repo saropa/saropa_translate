@@ -1426,5 +1426,12 @@
     "fr": {
       "adapt": true
     }
-  }
+  },
+  "locale_lists": [
+    {
+      "file": "scripts/.shared/hub/project_config/schema.py",
+      "format": "py_dict",
+      "name": "LANGUAGE_NAMES"
+    }
+  ]
 }
