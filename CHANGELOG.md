@@ -35,7 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
-## [0.16.2] - Unreleased
+## [0.16.2] - 2026-12-28
 
 Fixes language-list detection so non-name Python metadata dictionaries no longer block all locales. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-2)
 
