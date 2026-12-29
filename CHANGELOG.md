@@ -35,6 +35,16 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
+## [0.16.3] - Unreleased
+
+Keeps the Try {count} Texts button disabled while a translation run is busy. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-3)
+
+### Fixed
+
+- The Try {count} Texts button on the Translate tab stays disabled while a translation run is busy, even when its section is not redrawn during a frame update.
+
+---
+
 ## [0.16.2] - 2026-12-28
 
 Fixes language-list detection so non-name Python metadata dictionaries no longer block all locales. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-2)
@@ -42,7 +52,6 @@ Fixes language-list detection so non-name Python metadata dictionaries no longer
 ### Fixed
 
 - Language-list detection ignores Python dictionaries whose values are not language names (such as validator script maps) whenever a valid language-name table is present, instead of blocking all locales.
-- The Try {count} Texts button on the Translate tab stays disabled while a translation run is busy, even when its section is not redrawn during a frame update.
 
 ---
 
