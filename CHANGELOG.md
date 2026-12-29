@@ -35,7 +35,7 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
-## [0.16.3] - Unreleased
+## [0.16.3] - 2026-12-28
 
 Keeps the Try {count} Texts button disabled while a translation run is busy. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-3)
 
