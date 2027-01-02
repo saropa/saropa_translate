@@ -134,10 +134,11 @@
       el("p", { class: "logs-help" }, file),
       el("div", { class: "kit-actions" }, [
         // Opens the whole file in an editor tab through its token; the screen never sends the path.
-        kit.button({ copyPath: true, label: t("logs.tab.open_editor"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(s.ref); } }),
+        // In the screen's menu: the path above already opens the file.
+        kit.tuck(kit.button({ copyPath: true, label: t("logs.tab.open_editor"), kind: "secondary", busyOnClick: false, onClick: function () { ctx.openRef(s.ref); } })),
         // copyPath as a function: the twin runs this op (the folder's path on the clipboard) instead of the opener's handler.
-        s.canOpenFolder ? kit.button({ label: t("logs.tab.open_folder"), kind: "secondary", copyPath: function () { ctx.op("copyFolder"); },
-          onClick: function () { ctx.op("openFolder"); } }) : null,
+        s.canOpenFolder ? kit.tuck(kit.button({ label: t("logs.tab.open_folder"), kind: "secondary", copyPath: function () { ctx.op("copyFolder"); },
+          onClick: function () { ctx.op("openFolder"); } })) : null,
         kit.button({ label: t("logs.tab.close"), kind: "secondary", onClick: function () { ctx.op("close"); } })
       ]),
       s.cut ? el("p", { class: "kit-muted", text: t("logs.tab.cut") }) : null,

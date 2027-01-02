@@ -219,7 +219,7 @@
       const count = el("span", { class: "kit-count review-tool-count", hidden: true });
       const head = el("p", { class: "review-tool-title" }, [el("span", { text: title }), count]);
       return {
-        node: el("section", { class: "review-tool " + cls }, [head].concat(children)),
+        node: el("section", { class: "review-tool " + cls, dataset: { more: title } }, [head].concat(children)),
         title: title,
         // Only a number is written here; the visible words around it come from the string bundle.
         count: function (n) {
@@ -240,7 +240,8 @@
       const parts = [p.stepsSection, p.redoSection, p.actionsSection, p.restoreSection, p.pastSection]
         .filter(function (part) { return !part.node.hidden; });
       const filters = !p.narrow.node.hidden && p.narrow.node.parentNode === p.moreFold.body;
-      p.moreFold.node.hidden = !(parts.length || filters) || state.status !== "ready";
+      p.moreFold.node.saropaMore.none = !(parts.length || filters) || state.status !== "ready";
+      kit.settleMore(p.body);
       const names = (filters ? [t("review.narrow.title")] : []).concat(parts.map(function (part) { return part.title; }));
       let note = names.join(", ");
       try {
@@ -400,6 +401,9 @@
           // Opening asks again for the two previews that load by themselves (they were folds of their own).
           if (open) { restoreAsked = null; readPreview(true); pastAsked = null; askPast(false); }
         } });
+      p.moreFold.node.classList.add("kit-more");
+      // Closed, its tools are in the screen's menu (kit.screenMenu). drawTools writes this header itself.
+      p.moreFold.node.saropaMore = { id: "review.tools", fold: p.moreFold, ownHeader: true, none: true, asked: null };
       p.moreFold.node.hidden = true;
       // Screen density: 24 languages were 24 rows with a tick box, a toggle and a button each. The list sits in one
       // closed section whose header carries the count; the button above acts on the whole group without opening it.
@@ -836,7 +840,7 @@
       nodes.push(p.headline);
       // Texts a check stopped are also Problems rows: their rule fixes and history live there, so this only links.
       if (state.total) {
-        nodes.push(el("div", { class: "kit-actions" }, kit.button({ label: t("review.link.problems"), kind: "link", icon: "arrow-right", busyOnClick: false,
+        nodes.push(kit.tuck(kit.button({ label: t("review.link.problems"), kind: "link", icon: "arrow-right", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } })));
       }
       setChildren(p.top, nodes);
@@ -1793,7 +1797,8 @@
       drawRestore();
       drawPast();
       if (!ready || state.everyLoading) {
-        p.moreFold.node.hidden = true;
+        p.moreFold.node.saropaMore.none = true;
+        kit.settleMore(p.body);
         placeNotice();
         placeUndo();
         drawConfirm();

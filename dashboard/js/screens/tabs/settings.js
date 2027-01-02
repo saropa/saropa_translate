@@ -493,10 +493,14 @@
     const note = row.reason ? row.reason : row.where === "joint" ? t("settings.where.joint", { name: row.jointWith || "" })
       : row.where && row.where !== "later" && row.where !== "project" ? t("settings.where." + row.where) : null;
     return [text === null ? null : el("span", { class: "set-value", text: text }),
-      note ? el("span", { class: "set-note", text: note }) : null,
-      // VS Code values open VS Code's own settings until this tab has their controls (plan step 6).
-      row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "secondary", icon: "settings-gear",
-        busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } }) : null];
+      note ? el("span", { class: "set-note", text: note }) : null];
+  }
+
+  /** The row's "..." menu: Explain, and for a VS Code value the way to VS Code's own settings (plan step 6). */
+  function extras(row, info) {
+    return kit.rowMenu({ label: t("settings.row.menu", { name: row.label }), buttons: [info.button,
+      row.kind === "value" && row.where === "vscode" ? kit.button({ label: t("settings.open_vscode_settings"), kind: "secondary", icon: "settings-gear",
+        busyOnClick: false, onClick: function () { context.command("workbench.action.openSettings"); } }) : null] });
   }
 
   /**
@@ -1120,8 +1124,8 @@
       // The act that clears the agent-session warning: stops the helper and starts a clean one.
       h.restart ? kit.button({ label: t("settings.helper.restart"), kind: "secondary", icon: "refresh",
         onClick: function () { context.op("helperRestart"); } }) : null,
-      h.stop ? kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
-        onClick: function () { context.op("helperStop"); } }) : null,
+      h.stop ? kit.tuck(kit.button({ label: t("settings.helper.stop"), kind: "secondary", icon: "debug-stop",
+        onClick: function () { context.op("helperStop"); } })) : null,
       // Fix (7.11): missing tool files are cleared by naming the tool folder, so the button opens that folder
       // picker (the same command as Translate's card), not every VS Code setting.
       h.changeTool ? kit.button({ label: t("settings.idle.change_tool"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
@@ -1129,8 +1133,8 @@
       // What went wrong in detail is only in the log, one click away.
       h.logRef ? kit.button({ copyPath: true, label: t("kit.run.open_log"), kind: "secondary", icon: "go-to-file", busyOnClick: false,
         onClick: function () { context.openRef(h.logRef); } }) : null,
-      h.openFolder ? kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary", icon: "folder-opened",
-        copyPath: function () { context.op("copyHelperLogs"); }, busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } }) : null
+      h.openFolder ? kit.tuck(kit.button({ label: t("settings.idle.open_log_folder"), kind: "secondary", icon: "folder-opened",
+        copyPath: function () { context.op("copyHelperLogs"); }, busyOnClick: false, onClick: function () { context.op("openHelperLogs"); } })) : null
     ].filter(Boolean);
     if (buttons.length) { parts.push(el("div", { class: "set-row" }, buttons)); }
     // A Stop that did not work says so here, under its button, with what to do.
@@ -1273,7 +1277,7 @@
     // A job kind switch (B30-B32) stands indented under the master switch it depends on.
     const node = el("li", { class: row.sub ? "set-setting set-setting-sub" : "set-setting", dataset: { row: row.id } }, [
       el("div", { class: "set-setting-head" }, [el("span", { class: "set-setting-name" },
-        [label, plain.original ? infoTip(plain) : null, info.button]),
+        [label, plain.original ? infoTip(plain) : null, extras(row, info)]),
       // The save note stands beside the control (small, borderless), not in a line of its own below.
       el("span", { class: "set-setting-control" }, [status, control])]),
       info.about,

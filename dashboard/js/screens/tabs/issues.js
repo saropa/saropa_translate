@@ -336,11 +336,11 @@
         "aria-label": t("issues.filter.search") });
       kit.listen(slots.search, "input", "issues build: slots.search input", function () { view.search = slots.search.value; draw(); });
       slots.clear = kit.button({ label: t("issues.filter.clear"), kind: "secondary", icon: "clear-all", busyOnClick: false, onClick: clearFilters });
-      const tools = el("div", { class: "is-tools" }, [slots.locale, slots.source, slots.search, slots.clear]);
+      const tools = el("div", { class: "is-tools" }, [slots.chips.node, slots.locale, slots.source, slots.search, slots.clear]);
       // One holder for the filter controls, so they leave together when there is nothing to filter.
       // The pickers and the search are one closed section: with the chips they were eight controls above a list.
       slots.narrow = kit.fold({ id: "issues.narrow", title: t("issues.filter.title"), fact: t("issues.filter.none"), class: "is-narrow", children: [tools] });
-      slots.filters = el("div", { class: "is-filters" }, [slots.chips.node, slots.narrow.node]);
+      slots.filters = el("div", { class: "is-filters" }, [slots.narrow.node]);
       slots.listCard = el("section", { class: "is-card", "aria-label": t("issues.list.title") }, [
         el("h3", { class: "is-title", text: t("issues.list.title") }),
         // Says what an issue is: without it an issue count beside Problems' text count reads as a mismatch.
@@ -793,7 +793,9 @@
       view.source = slots.source.value;
       slots.clear.hidden = !filtering();
       // A narrowed list says so on the closed header.
-      slots.narrow.update({ fact: t(filtering() ? "issues.filter.on" : "issues.filter.none") });
+      // It names the group shown with its number too, since the groups are inside.
+      slots.narrow.update({ fact: t("issues.filter.shown", { group: t("issues.filter." + view.segment), count: kit.number(count(view.segment)) }),
+        note: filtering() ? t("issues.filter.on") : null });
     }
 
     /**
@@ -1095,7 +1097,8 @@
         ignoredLine(d),
         approvalOf(d),
         // The target of "[the file listed below](here:issue-fix-N)" in this issue's explanation.
-        el("div", { class: "kit-actions", dataset: { anchor: "issue-fix-" + d.number } }, [fixes, close, unignore, ignore]),
+        el("div", { class: "kit-actions", dataset: { anchor: "issue-fix-" + d.number } }, [fixes, unignore,
+          kit.rowMenu({ label: t("issues.row.menu", { number: kit.number(d.number) }), buttons: [close, ignore] })]),
         ignoreForm(d, busy),
         // The question, progress and result of this card's buttons appear here.
         kit.runSlot("issue-" + d.number),

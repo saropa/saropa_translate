@@ -99,7 +99,7 @@ describe("translate density: the healthy default state", () => {
     const l = show("ready");
     const shown = controls(l.panel);
     assert.equal(shown.filter((c) => tag(c) === "button").map((c) => c.textContent).join(), "Translate 114 Texts");
-    assert.ok(shown.filter((c) => tag(c) === "summary").length >= 3);
+    assert.ok(shown.filter((c) => tag(c) === "summary").length >= 2);
     // The four languages have no row control on screen until the Languages section opens.
     assert.equal(shown.filter((c) => tag(c) !== "summary" && (c.getAttribute("aria-label")?.includes("French") || c.textContent.includes("French"))).length, 0);
     assert.equal(blueButtons(l.panel).filter((b) => visible(b, l.panel)).length, 1);
@@ -150,7 +150,7 @@ describe("translate density: nothing was removed, only moved behind a labeled se
     const l = show("ready");
     const text = l.panel.textContent;
     for (const name of ["French", "German", "Japanese", "Portuguese (Brazil)"]) { assert.ok(text.includes(name), name); }
-    for (const part of ["All", "Needs repair", "Needs translation", "Sort by", "A to Z", "Completeness", "51 left"]) {
+    for (const part of ["All", "Needs repair", "Needs translation", "A to Z", "Completeness", "51 left"]) {
       assert.ok(text.includes(part), part);
     }
     for (const label of ["Finish Japanese", "Show in Problems", "More actions for French", "More actions for German", "More actions for Japanese"]) {

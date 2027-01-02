@@ -10,7 +10,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { blueButtons, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, EXTENSION } from "./helpers";
 
 const STATES = path.join(EXTENSION, "test", "fixtures", "states", "benchmark");
@@ -71,6 +71,9 @@ describe("benchmark screen", () => {
     assert.match(s.screen.textContent, /40 sample texts/);
     // The project's texts are named by the open project (no picker, no generic "this project").
     assert.match(s.screen.textContent, /Texts of my_app/);
+    // Comparing is in the part the screen's menu opens.
+    assert.deepEqual(s.primaries(), []);
+    openMore(s.screen);
     assert.deepEqual(s.primaries().map((b) => b.textContent), ["Compare Models"]);
     s.primaries()[0].click();
     assert.deepEqual(s.last(), op("compare"));

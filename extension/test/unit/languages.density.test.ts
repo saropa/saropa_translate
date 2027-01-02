@@ -119,14 +119,19 @@ describe("languages density: the default state", () => {
     });
   }
 
-  it("a healthy project shows Translate, two closed sections and More", () => {
-    const { page, rows } = visible(screen(stateFor()).root);
-    assert.deepEqual(page.map(tag), ["button", "summary", "summary", "summary"]);
+  it("a healthy project shows Translate and two closed sections; the rest is in the screen's menu", () => {
+    const root = screen(stateFor()).root;
+    const { page, rows } = visible(root);
+    assert.deepEqual(page.map(tag), ["button", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
-    assert.deepEqual(page.slice(1).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")),
-      ["Selected Languages", "Add New Languages",
-        // More says what is in it, so nothing set up once is out of sight without a name.
-        "MoreModel for each language, Files, changes, commits and old project data, Tone and wording"]);
+    assert.deepEqual(page.slice(1).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")), ["Selected Languages", "Add New Languages"]);
+    // The menu names every section set up once, so none is out of sight without a name.
+    const top = root.findAll((e) => cls(e).includes("screen-menu"))[0];
+    top.click();
+    let doc: FakeElement = root;
+    while (doc.parentNode) { doc = doc.parentNode as FakeElement; }
+    const names = doc.findAll((e) => cls(e).includes("kit-menu-item")).map((e) => e.textContent);
+    for (const name of ["Model for each language", "Files, changes, commits and old project data", "Tone and wording"]) { assert.ok(names.includes(name), names.join()); }
     // The language rows wait inside their closed section.
     assert.equal(rows.length, 0);
     // The header's pill is the number of languages selected.

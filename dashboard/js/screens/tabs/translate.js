@@ -2149,6 +2149,8 @@
     // "safe fixes" beside the chosen primary (Translate 114 Texts plus two more blue buttons); they are gray unless
     // chosen now.
     [view.regionalButton, view.listButton, view.stepFix].forEach(function (node) { setPrimary(node, node === chosen, false); });
+    // The next step is never only in a menu: with it in the More section, that section is on the page, open.
+    view.more.defaultOpen(Boolean(chosen && view.more.body.contains(chosen)));
   }
 
   /**
@@ -2344,11 +2346,12 @@
       // Texts a stopped run left unsaved come right after the run panel: they are the last run's unfinished part.
       // A stable name: Remove protection draws its outcome back into the box that was clicked.
       view.headline.setAttribute("data-anchor", "translate-headline");
+      view.more = kit.more({ id: "translate.more", children: [view.regional, view.differences, view.textList, view.panelLog] });
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.readiness, view.steps, view.actions, view.runSlot,
       view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages,
       // Screen density: the regional spelling, its differences, the text list and the last log are looked at now and
       // then, so they are in the one More section. It opens by itself when one of them holds the next step.
-      kit.more({ id: "translate.more", children: [view.regional, view.differences, view.textList, view.panelLog] }).node]);
+      view.more.node]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);

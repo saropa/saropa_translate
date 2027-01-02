@@ -9,7 +9,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, FIXTURES } from "./helpers";
 
 const STATES = path.join(FIXTURES, "screens", "translate");
@@ -57,7 +57,10 @@ function visible(node: FakeElement, panel: FakeElement): boolean {
 
 const primaries = (panel: FakeElement) => blueButtons(panel).filter((b) => visible(b, panel));
 const button = (panel: FakeElement, label: string) => {
-  const found = panel.querySelectorAll("button").filter((b) => b.textContent === label && visible(b, panel));
+  const all = () => panel.querySelectorAll("button").filter((b) => b.textContent === label && visible(b, panel));
+  // Not on the page: it can be in a part the screen's menu opens.
+  if (!all().length) { openMore(panel); }
+  const found = all();
   assert.ok(found.length > 0, `no button "${label}"`);
   return found[0];
 };

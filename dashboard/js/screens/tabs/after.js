@@ -143,8 +143,7 @@
       ? kit.button({ label: t("after.allow"), kind: "secondary", disabled: asking, onClick: function () { ctx.op("afterAllow", { name: step.name }); } })
       : kit.button({ label: t("after.run"), icon: "play", kind: "secondary", disabled: asking,
         onClick: function () { if (step.runToken) { ctx.confirm(step.runToken); } else { ctx.op("afterRun", { name: step.name }); } } });
-    // Secondary, not a link: a text link may only be an inline show/hide toggle or a navigation step (style guide 5.2,
-    // enforced by style.guards). These actions run something, so they stay visible as secondary buttons inside the fold.
+    // The step's other actions are in its "..." menu (owner ruling: what is not critical is behind a menu).
     // `copy`: the button opens a file, so it gets a Copy Path twin.
     const text = function (label, onClick, copy) { return kit.button({ label: label, kind: "secondary", disabled: asking, busyOnClick: false, copyPath: Boolean(copy), onClick: onClick }); };
     const last = step.last;
@@ -156,10 +155,10 @@
       // W11 leftover: Allow Step / Stop Allowing is remembered per PC, not in the project, so the group says "This PC"
       // (style guide 2.9 scope areas). Drawn only when a control of that group is on screen.
       el("div", { class: "kit-actions" }, [step.enabled || main ? el("span", { class: "kit-muted after-scope", text: t("after.scope") }) : null, main,
-        step.enabled ? text(t("after.disallow"), function () { ctx.op("afterDisallow", { name: step.name }); }) : null,
+        kit.rowMenu({ label: t("after.step_menu", { name: step.name }), buttons: [step.enabled ? text(t("after.disallow"), function () { ctx.op("afterDisallow", { name: step.name }); }) : null,
         last ? text(t("kit.run.open_log"), function () { ctx.openRef(last.logRef); }, true) : null,
         text(t("after.edit_short"), function () { ctx.op("afterEdit", { name: step.name }); }),
-        text(t("after.remove_short"), function () { ctx.op("afterRemove", { name: step.name }); })]),
+        text(t("after.remove_short"), function () { ctx.op("afterRemove", { name: step.name }); })] })]),
       // A step that runs only when clicked has no switch; the "when" line below says so.
       step.enabled && step.when !== "manual" ? autoSwitch(step, state, ctx) : null,
       step.irreversible ? el("p", { class: "kit-muted", text: t("after.irreversible") }) : null,
@@ -446,19 +445,19 @@
       addForm(state, ctx)
     ] });
     if (empty || a.draft) { add.setOpen(true); }
-    // The pill counts what is inside: the log folder line (1) plus one row per set of the app's translation files.
-    const moreCount = (a.logFolder ? 1 : 0) + (a.appFiles && a.appFiles.choices ? a.appFiles.choices.length : 0);
-    const more = a.logFolder || a.appFiles ? kit.fold({ id: "after.more", title: t("after.more"), class: "after-more",
-      open: Boolean(a.appFiles && a.appFiles.ask), count: moreCount, countLabel: kit.tp("after.count.items", moreCount), children: [
-      a.logFolder ? el("p", { class: "kit-muted" }, [t(a.approved ? "after.logs" : "after.logs_tool"), " ",
+    // Looked at now and then: in the screen's menu (kit.more). A question about the app's own files opens it.
+    const files = appFilesPart(state, ctx);
+    const more = a.logFolder || files ? kit.more({ id: "after.more", children: [
+      a.logFolder ? el("p", { class: "kit-muted", dataset: { more: t("after.more_logs") } }, [t(a.approved ? "after.logs" : "after.logs_tool"), " ",
         el("code", { class: "kit-path", text: a.logFolder }),
         // The folder is text only unless this window can open it; then Open Log Folder shows it. Secondary, not a link: it
         // opens a folder rather than toggling or navigating a tab, which is all a link may do (style guide 5.2).
         a.canOpenLogs ? [" ", kit.button({ label: t("after.open_logs"), kind: "secondary", icon: "folder-opened", busyOnClick: false,
           copyPath: function () { ctx.op("afterCopyLogs"); },
           onClick: function () { ctx.op("afterOpenLogs"); } })] : null]) : null,
-      appFilesPart(state, ctx)
+      files ? el("div", { dataset: { more: t("after.app.title") } }, files) : null
     ] }) : null;
+    if (more) { more.defaultOpen(Boolean(a.appFiles && a.appFiles.ask)); }
     return card(t("after.title", { project: name }), warn ? "attention" : null, [
       failed,
       a.listError ? [note({ level: "attention", line: a.listError.reason }, ctx),

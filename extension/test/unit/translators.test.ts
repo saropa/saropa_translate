@@ -104,7 +104,8 @@ function scripts(): string[] {
 function shown(el: FakeElement): boolean {
   let at: FakeElement | null = el;
   while (at) {
-    if (at.hidden) { return false; }
+    // A button made for a menu is not drawn in the row (kit.rowMenu).
+    if (at.hidden || (at.classList && at.classList.contains("kit-tucked"))) { return false; }
     at = at.parentNode;
   }
   return true;
@@ -184,7 +185,7 @@ describe("For Translators: the screen", () => {
     for (const label of ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]) { assert.equal(buttons(r, label).length, 0, label); }
     r.findAll((el) => el.classList.contains("kit-menu-button"))[0].click();
     assert.deepEqual(s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent),
-      ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]);
+      ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model", "lib/l10n/app_de.arb:5", "Copy Path"]);
     assert.ok(s.panel().findAll((el) => el.tagName === "summary" && /^German\d+/.test(el.textContent)).length > 0);
   });
 

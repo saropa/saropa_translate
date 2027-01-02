@@ -16,7 +16,7 @@ import { RunState } from "../../src/screens/protocol";
 import { TabContext } from "../../src/screens/tab";
 import { ActivityView, FINISHED_SHOWN, MEMORY_STATES, activityView, controller, memoryLine } from "../../src/screens/tabs/activity";
 import { JobRow } from "../../src/types";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, t } from "./helpers";
 
 /** Every temporary folder made here, removed after the tests. */
@@ -673,6 +673,7 @@ describe("activity: logs and settings files", () => {
     const s = screen(p.view());
     assert.ok(s.root.textContent.includes("Project list (all projects)"));
     assert.ok(s.root.textContent.includes("Not made yet."));
+    openMore(s.root);
     s.button(path.join(p.data, "registry.yaml"))!.click();
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "fileReveal", args: { id: "registry" } });
   });

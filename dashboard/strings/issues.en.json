@@ -42,6 +42,8 @@
   "issues.filter.title": "Filter the list",
   "issues.filter.none": "No filters",
   "issues.filter.on": "Filtered",
+  "issues.filter.shown": "{group}: {count}",
+  "issues.row.menu": "More actions for issue {number}",
   "issues.filter.clear": "Clear Filters",
   "issues.list.title": "Issues",
   "issues.list.label": "Issues of this project",

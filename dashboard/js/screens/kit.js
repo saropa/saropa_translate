@@ -867,6 +867,8 @@
     /** Open or close without remembering it. */
     function setOpen(open) {
       if (open) { node.setAttribute("open", ""); } else { node.removeAttribute("open"); }
+      // A closed More section is not on the page (settleMore); opened from anywhere it shows at once, so a jump can scroll to it.
+      if (open && node.saropaMore) { node.hidden = false; }
       showFixes();
     }
 
@@ -2130,18 +2132,27 @@
     return Boolean(node) && !node.hidden && node.textContent.trim() !== "";
   }
 
-  /** The names of the sections inside one part: its data-more name, else its outermost section titles, else its heading. */
-  function morePartNames(node) {
+  /**
+   * The sections inside one part as [{name, node}]: its data-more name, else its outermost section titles, else its
+   * heading. The name is what the screen's menu and the More header call the section.
+   */
+  function morePartSections(node) {
     if (node.hidden) { return []; }
-    if (node.dataset && node.dataset.more) { return [node.dataset.more]; }
+    if (node.dataset && node.dataset.more) { return [{ name: node.dataset.more, node: node }]; }
     if (node.saropaSection) {
       const title = node.querySelectorAll(".kit-fold-title")[0];
-      return title && title.textContent ? [title.textContent] : [];
+      return title && title.textContent ? [{ name: title.textContent, node: node }] : [];
     }
     const inside = Array.prototype.slice.call(node.children || []).filter(function (c) { return c && c.nodeType === 1; });
     // A part with a heading of its own is named by it alone; the sections under that heading are its content.
     const heading = inside.filter(function (c) { return /^h[1-6]$/i.test(String(c.tagName)); })[0];
-    return heading ? [heading.textContent] : inside.reduce(function (all, c) { return all.concat(morePartNames(c)); }, []);
+    return heading ? [{ name: heading.textContent, node: node }]
+      : inside.reduce(function (all, c) { return all.concat(morePartSections(c)); }, []);
+  }
+
+  /** The names of the sections inside one part (morePartSections). */
+  function morePartNames(node) {
+    return morePartSections(node).map(function (part) { return part.name; });
   }
 
   /** The worst warning severity marked anywhere inside node (0 none, 1 attention, 2 problem), closed parts included. */
@@ -2151,8 +2162,9 @@
   }
 
   /**
-   * The closed "More" section: spec {id, children}. Its header is kept by settleMore() after every redraw: how many
-   * sections are inside, their names, and the worst status in them, so a closed header never hides a warning.
+   * The "More" section: spec {id, children}. Owner ruling (2027-01-02): what is not critical sits behind a hamburger
+   * menu. Closed, it is not on the page at all: the screen's menu (screenMenu) lists each section inside by name with its
+   * warning mark, and choosing one opens it here. settleMore() keeps its header after every redraw.
    */
   function more(spec) {
     const made = fold({ id: spec.id, title: t("kit.more.title"), count: 0, class: "kit-more", children: spec.children });
@@ -2170,8 +2182,7 @@
       const list = shown.reduce(function (all, n) { return all.concat(morePartNames(n)); }, []);
       const worst = shown.reduce(function (w, n) { return Math.max(w, worstInside(n)); }, 0);
       const key = JSON.stringify([list, worst]);
-      if (node.hidden !== !shown.length) { node.hidden = !shown.length; }
-      if (key !== own.shown) {
+      if (key !== own.shown && !own.ownHeader) {
         own.shown = key;
         own.fold.update({ count: list.length, countLabel: tp("kit.more.count", list.length),
           level: worst === 2 ? "problem" : worst === 1 ? "attention" : null, note: list.join(", ") });
@@ -2187,7 +2198,126 @@
         own.asked = text;
         if (text) { own.fold.reveal(); }
       }
+      // Closed, its sections are in the screen's menu only. The keyboard moves there with them, never to the page.
+      const away = own.none || !shown.length || !own.fold.isOpen();
+      if (away && !node.hidden && screenMenuButton && node.contains(root.document.activeElement)) { screenMenuButton.focus(); }
+      if (node.hidden !== away) { node.hidden = away; }
     });
+  }
+
+  // The button of the screen's one menu, for the keyboard when a More section closes.
+  let screenMenuButton = null;
+
+  /** The codicon name on a button, or null. */
+  function iconNameOf(node) {
+    const mark = node.querySelectorAll(".codicon")[0];
+    const found = mark && /(?:^|\s)codicon-(?!modifier)([a-z0-9-]+)/.exec(mark.getAttribute("class") || "");
+    return found ? found[1] : null;
+  }
+
+  /**
+   * The menu items of the buttons inside the given nodes. A tucked button stays in the page, not drawn, and keeps its
+   * handler, label, disabled state and Copy Path twin; the menu reads them when it opens and presses the button itself.
+   */
+  function tuckedItems(nodes) {
+    const items = [];
+    /** Collect node's own button, or the ones under it; a hidden part offers nothing. */
+    function walk(node) {
+      if (!node || node.hidden || !node.tagName) { return; }
+      if (String(node.tagName).toLowerCase() === "button") {
+        const label = node.querySelectorAll(".btn-label")[0] || node.querySelectorAll(".kit-chip-label")[0];
+        const twin = node.classList.contains("kit-copy-twin");
+        items.push({ label: twin ? t("kit.copy_path") : (label && label.textContent) || node.getAttribute("aria-label") || node.textContent,
+          // A chosen chip (a sort) is marked as the one in use.
+          icon: node.getAttribute("aria-pressed") === "true" ? "check" : iconNameOf(node), title: node.getAttribute("title"), run: function () { node.click(); },
+          disabled: Boolean(node.disabled) || node.getAttribute("aria-busy") === "true" });
+        return;
+      }
+      Array.prototype.forEach.call(node.children || [], walk);
+    }
+    nodes.forEach(walk);
+    return items;
+  }
+
+  /**
+   * A list row's menu made of buttons: spec {label, buttons}. The buttons are not drawn; the "..." button lists them.
+   * Null when there is none, so a row without extra actions has no empty menu.
+   */
+  function rowMenu(spec) {
+    const list = [].concat.apply([], [spec.buttons]).filter(Boolean);
+    if (!list.length) { return null; }
+    const tucked = el("span", { class: "kit-tucked" }, list);
+    const made = menu({ label: spec.label, collect: function () { return tuckedItems([tucked]); } });
+    return el("span", { class: "kit-row-menu" }, [tucked, made.button]);
+  }
+
+  /** Mark a button (or its wrapper) as not critical: it is drawn only in the screen's menu. Returns node. */
+  function tuck(node) {
+    if (node) { node.classList.add("kit-overflow"); }
+    return node;
+  }
+
+  /**
+   * The screen's one hamburger menu, in the header beside Refresh: every button of the shown tab marked with tuck(), then
+   * the sections of its More section. scopes() returns the nodes to read. sync() runs after every redraw: no items, no
+   * button; and the worst warning in a section that is not on the page is marked on the button, so it is never hidden.
+   */
+  function screenMenu(scopes) {
+    /** The More sections under the scopes that have something in them. */
+    function parts() {
+      return scopes().reduce(function (all, scope) {
+        return Array.prototype.reduce.call(scope.querySelectorAll(".kit-more"), function (list, node) {
+          const own = node.saropaMore;
+          if (!own || own.none) { return list; }
+          return Array.prototype.filter.call(own.fold.body.children, morePartShown).reduce(function (l, n) {
+            return l.concat(morePartSections(n).map(function (part) { return { own: own, node: part.node, name: part.name, worst: worstInside(part.node) }; }));
+          }, list);
+        }, all);
+      }, []);
+    }
+    /** Open the More section and the chosen part in it, and bring it into view with the keyboard on it. */
+    function show(part) {
+      part.own.fold.node.saropaSection.open();
+      if (part.node.saropaSection) { part.node.saropaSection.open(); }
+      const head = part.node.saropaSection ? part.node.saropaSection.head : part.own.fold.node.saropaSection.head;
+      if (part.node.scrollIntoView) { part.node.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" }); }
+      if (head.focus) { head.focus({ preventScroll: true }); }
+    }
+    /** The tucked buttons under one scope; one without an icon gets the "go there" arrow, so the labels line up. */
+    function buttonsOf(scope) {
+      return tuckedItems(Array.prototype.filter.call(scope.querySelectorAll(".kit-overflow"), function (node) { return inView(node, scope); }))
+        .map(function (item) { return Object.assign(item, { icon: item.icon || "arrow-right" }); });
+    }
+    /** Everything on offer now: the tab's buttons, its sections, then the header's own (scopes() names the header last). */
+    function collect() {
+      const all = scopes();
+      const own = all.slice(0, -1).reduce(function (list, scope) { return list.concat(buttonsOf(scope)); }, []);
+      return own.concat(parts().map(function (part) {
+        return { label: part.name, icon: part.worst === 2 ? "error" : part.worst === 1 ? "warning" : "list-unordered", run: function () { show(part); } };
+      })).concat(buttonsOf(all[all.length - 1]));
+    }
+    const made = menu({ label: t("kit.menu.screen"), icon: "menu", collect: collect });
+    const mark = el("span", { class: "screen-menu-mark", hidden: true });
+    made.button.classList.add("screen-menu");
+    made.button.appendChild(mark);
+    screenMenuButton = made.button;
+    return { button: made.button, close: made.close, sync: function () {
+      made.button.hidden = !collect().length;
+      const worst = parts().reduce(function (w, part) { return part.own.fold.isOpen() ? w : Math.max(w, part.worst); }, 0);
+      const label = worst ? t("kit.menu.screen_attention") : t("kit.menu.screen");
+      // Written only on a change, so the page is not touched on every progress tick.
+      if (made.button.getAttribute("aria-label") !== label || mark.hidden !== !worst) {
+        made.button.setAttribute("aria-label", label);
+        made.button.setAttribute("title", label);
+        mark.hidden = !worst;
+      }
+    } };
+  }
+
+  /** True when neither node nor anything around it, up to scope, is hidden. */
+  function inView(node, scope) {
+    for (let at = node; at && at !== scope; at = at.parentNode) { if (at.hidden) { return false; } }
+    return true;
   }
 
   /** Apply the one-marker rule to everything under scope (a tab's panel). Returns scope. */
@@ -2258,7 +2388,8 @@
     const found = [];
     /** Every section under node, closed ones included. */
     function walk(node) {
-      sectionChildren(node).forEach(function (child) {
+      // A closed More section is not on the page, but a link still reaches the sections in it.
+      sectionChildren(node).concat(Array.prototype.filter.call(node.children || [], function (c) { return c && c.hidden && c.saropaMore; })).forEach(function (child) {
         const data = child.dataset || {};
         if (child.saropaSection && (data.fold === tab + "." + name || String(data.section || "").split(" ").indexOf(name) >= 0)) {
           found.push(child);
@@ -2334,15 +2465,17 @@
     let layer = null;
     let origin = null;
     const api = {};
-    const button = iconButton("ellipsis", s.label || t("kit.menu.more"), function (event) {
+    const button = iconButton(s.icon || "ellipsis", s.label || t("kit.menu.more"), function (event) {
       if (event && event.stopPropagation) { event.stopPropagation(); }
       if (layer) { close(true); } else { open(); }
-    }, { class: "kit-menu-button" });
+    }, { class: s.icon ? null : "kit-menu-button" });
     button.setAttribute("aria-haspopup", "menu");
     button.setAttribute("aria-expanded", "false");
 
     /** The items that apply now. */
     function shownItems() {
+      // A menu made of the page's own buttons (rowMenu, screenMenu) reads them when it opens, so it is never stale.
+      if (s.collect) { items = s.collect().map(function (item, i) { return Object.assign({ id: String(i) }, item); }); }
       return items.filter(function (item) { return !item.hidden; });
     }
 
@@ -2367,12 +2500,12 @@
       if (!list.length) { return; }
       origin = root.document.activeElement || button;
       const entries = list.map(function (item) {
-        const entry = el("button", { type: "button", role: "menuitem", class: "kit-menu-item", tabindex: "-1",
+        const entry = el("button", { type: "button", role: "menuitem", class: "kit-menu-item", tabindex: "-1", title: item.title || null,
           dataset: { id: item.id } }, [item.icon ? icon(item.icon) : null, el("span", { text: item.label })]);
         entry.disabled = Boolean(item.disabled);
         listen(entry, "click", "kit menu: entry click", function () {
           close(true);
-          if (typeof s.onSelect === "function") { s.onSelect(item.id, Boolean(item.twin)); }
+          if (item.run) { item.run(); } else if (typeof s.onSelect === "function") { s.onSelect(item.id, Boolean(item.twin)); }
         });
         return entry;
       });
@@ -2434,7 +2567,8 @@
     function update(next) {
       close(false);
       items = (next || []).slice();
-      button.hidden = !shownItems().length;
+      // A collected menu reads the page only when it opens: its buttons may not be placed yet while it is made.
+      button.hidden = !s.collect && !shownItems().length;
     }
 
     update(s.items);
@@ -3401,7 +3535,7 @@
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
     fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, setReadOnlyWhy: setReadOnlyWhy, withReadOnlyWhy: withReadOnlyWhy, allowButton: allowButton, withWhy: withWhy, settleWhy: settleWhy, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
+    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, rowMenu: rowMenu, tuck: tuck, screenMenu: screenMenu, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now

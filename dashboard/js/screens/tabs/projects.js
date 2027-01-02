@@ -203,7 +203,7 @@
     return [
       kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: detail }),
       // Neutral: idle runs being off is a choice, not a fault; the way to change it is named beside it.
-      state.idleOn === false ? noteLine(null, t("projects.idle.off"), settingsButton(ctx)) : null,
+      state.idleOn === false ? noteLine(null, t("projects.idle.off"), kit.tuck(settingsButton(ctx))) : null,
       // One line for what stops every idle run; Settings names the cause and its fix. No row claims to wait.
       // Fix (UX redesign 5.2): gray, not the blue "action" kind; the tab keeps one blue button.
       state.idleBlocked ? noteLine("attention", t("projects.idle.cannot_start"), settingsButton(ctx)) : null
