@@ -951,11 +951,18 @@
     });
     // For the header's Expand All button (closedSections): the same act as a click, so a
     // later redraw cannot close the section again, and where the keyboard goes afterwards.
-    node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); } };
+    // show() opens it without remembering (a part inside was revealed by code).
+    node.saropaSection = { head: summary, closed: function () { return !isOpen(); }, open: function () { choose(true); }, show: function () { setOpen(true); } };
     update({ title: s.title, count: s.count, countLabel: s.countLabel, fact: s.fact, level: s.level, word: s.word, note: s.note, fixes: s.fixes });
     restore();
     return { node: node, body: body, update: update, isOpen: isOpen, setOpen: setOpen,
-      reveal: function () { setOpen(true); }, defaultOpen: defaultOpen, restore: restore };
+      reveal: function () {
+        const was = isOpen();
+        setOpen(true);
+        // The "More" section around it opens too, or the revealed part would stay out of sight. Only when this reveal
+        // opened something: a redraw that reveals an already open part must not undo the person's close of More.
+        for (let up = node.parentNode; up && !was; up = up.parentNode) { if (up.saropaMore) { up.saropaSection.show(); } }
+      }, defaultOpen: defaultOpen, restore: restore };
   }
 
   // ---------------------------------------------------------------- grouped, selectable list
@@ -2110,8 +2117,82 @@
     }
   }
 
+  // ---------------------------------------------------------------- the one "More" section of a tab
+
+  /*
+   * Owner ruling (screen density): a tab shows its headline, its few core actions and at most two closed sections;
+   * everything else sits in this one section at the bottom. Each part keeps its own section and id inside it, so a
+   * link to a part still finds it and nothing a person could do before is gone.
+   */
+
+  /** True when the part has something to show (hidden slots and slots not drawn yet do not count). */
+  function morePartShown(node) {
+    return Boolean(node) && !node.hidden && node.textContent.trim() !== "";
+  }
+
+  /** The names of the sections inside one part: its data-more name, else its outermost section titles, else its heading. */
+  function morePartNames(node) {
+    if (node.hidden) { return []; }
+    if (node.dataset && node.dataset.more) { return [node.dataset.more]; }
+    if (node.saropaSection) {
+      const title = node.querySelectorAll(".kit-fold-title")[0];
+      return title && title.textContent ? [title.textContent] : [];
+    }
+    const inside = Array.prototype.slice.call(node.children || []).filter(function (c) { return c && c.nodeType === 1; });
+    // A part with a heading of its own is named by it alone; the sections under that heading are its content.
+    const heading = inside.filter(function (c) { return /^h[1-6]$/i.test(String(c.tagName)); })[0];
+    return heading ? [heading.textContent] : inside.reduce(function (all, c) { return all.concat(morePartNames(c)); }, []);
+  }
+
+  /** The worst warning severity marked anywhere inside node (0 none, 1 attention, 2 problem), closed parts included. */
+  function worstInside(node) {
+    return sectionChildren(node).reduce(function (worst, c) { return Math.max(worst, worstInside(c)); },
+      Math.max(levelSeverity(node), iconSeverity(node)));
+  }
+
+  /**
+   * The closed "More" section: spec {id, children}. Its header is kept by settleMore() after every redraw: how many
+   * sections are inside, their names, and the worst status in them, so a closed header never hides a warning.
+   */
+  function more(spec) {
+    const made = fold({ id: spec.id, title: t("kit.more.title"), count: 0, class: "kit-more", children: spec.children });
+    made.node.saropaMore = { id: spec.id, fold: made, shown: null, asked: null };
+    return made;
+  }
+
+  /** Bring every "More" header under scope up to date; writes only what changed, so the host's observer settles. */
+  function settleMore(scope) {
+    if (!scope || !scope.querySelectorAll) { return; }
+    Array.prototype.forEach.call(scope.querySelectorAll(".kit-more"), function (node) {
+      const own = node.saropaMore;
+      if (!own) { return; }
+      const shown = Array.prototype.filter.call(own.fold.body.children, morePartShown);
+      const list = shown.reduce(function (all, n) { return all.concat(morePartNames(n)); }, []);
+      const worst = shown.reduce(function (w, n) { return Math.max(w, worstInside(n)); }, 0);
+      const key = JSON.stringify([list, worst]);
+      if (node.hidden !== !shown.length) { node.hidden = !shown.length; }
+      if (key !== own.shown) {
+        own.shown = key;
+        own.fold.update({ count: list.length, countLabel: tp("kit.more.count", list.length),
+          level: worst === 2 ? "problem" : worst === 1 ? "attention" : null, note: list.join(", ") });
+      }
+      // A question waits for its answer, so it opens the section; once per question, so closing it again holds.
+      const ask = own.fold.body.querySelectorAll(".kit-confirm")[0];
+      const text = ask && !ask.hidden ? ask.textContent : null;
+      // A section inside that opened itself for a warning (no translation file yet) must be seen, until the person
+      // has opened or closed More themselves.
+      if (worst && foldChoice(own.id) === undefined && Array.prototype.some.call(own.fold.body.querySelectorAll(".kit-fold"), function (f) {
+        return !f.hidden && f.hasAttribute("open") && worstInside(f) > 0; })) { own.fold.setOpen(true); }
+      if (text !== own.asked) {
+        own.asked = text;
+        if (text) { own.fold.reveal(); }
+      }
+    });
+  }
+
   /** Apply the one-marker rule to everything under scope (a tab's panel). Returns scope. */
   function settleMarkers(scope) {
+    settleMore(scope);
     // The repeated "waits for the run" lines are folded to one per card in the same after-redraw pass.
     settleWhy(scope);
     if (scope && scope.children) {
@@ -2186,7 +2267,12 @@
       });
     }
     if (scope) { walk(scope); }
-    found.forEach(function (node) { node.saropaSection.open(); });
+    // The sections around it open too: a part inside "More" would otherwise open unseen.
+    found.forEach(function (node) {
+      for (let up = node; up && up !== scope; up = up.parentNode) {
+        if (up.saropaSection && up.saropaSection.closed()) { up.saropaSection.open(); }
+      }
+    });
     if (found.length && typeof found[0].scrollIntoView === "function") { found[0].scrollIntoView({ block: "nearest" }); }
     return found.length > 0;
   }
@@ -2239,7 +2325,7 @@
    * The context menu of a row: opened by right-click, by its "..." button, or by Shift+F10 or the
    * Menu key. Arrows, Home and End move; Enter or Space choose; Escape closes and returns focus.
    * spec: {label (the button's name, "More actions for German"), items: [{id, label, icon, hidden,
-   * disabled}], onSelect(id)}. Items that do not apply are passed hidden (or left out); with none the
+   * disabled, copyPath}], onSelect(id, copy)}. Items that do not apply are passed hidden (or left out); with none the
    * button is hidden. Returns {button, attach(row), open(x, y), close(), update(items), destroy()}.
    */
   function menu(spec) {
@@ -2273,7 +2359,11 @@
     /** Show the menu at (x, y), or beside its button when no point is given. */
     function open(x, y) {
       closeMenus();
-      const list = shownItems();
+      // An item that opens a file or folder (copyPath: true) carries its Copy Path twin right under it, as kit.button
+      // does, so no screen draws its own; choosing it calls onSelect(id, true).
+      const list = shownItems().reduce(function (all, item) {
+        return all.concat([item], item.copyPath ? [{ id: item.id, icon: "copy", label: t("kit.copy_path"), disabled: item.disabled, twin: true }] : []);
+      }, []);
       if (!list.length) { return; }
       origin = root.document.activeElement || button;
       const entries = list.map(function (item) {
@@ -2282,7 +2372,7 @@
         entry.disabled = Boolean(item.disabled);
         listen(entry, "click", "kit menu: entry click", function () {
           close(true);
-          if (typeof s.onSelect === "function") { s.onSelect(item.id); }
+          if (typeof s.onSelect === "function") { s.onSelect(item.id, Boolean(item.twin)); }
         });
         return entry;
       });
@@ -3306,7 +3396,7 @@
     icon: icon, spinner: spinner, button: button, copying: copying, copySent: copySent, primary: primary, iconButton: iconButton, explain: explain,
     setBusy: setBusy, clearBusy: clearBusy, optimistic: optimistic, optimisticUnchanged: optimisticUnchanged, settleOptimistic: settleOptimistic,
     chips: chips, filterChips: filterChips, roveInit: roveInit, roveKeys: roveKeys,
-    groupedList: groupedList, fold: fold, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections, openSection: openSection,
+    groupedList: groupedList, fold: fold, more: more, settleMore: settleMore, setFolds: setFolds, closedWarningSections: closedWarningSections, closedSections: closedSections, openSection: openSection,
     // The same kept on/off choices, for a tab's own view switch that must hold after the panel is closed.
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,

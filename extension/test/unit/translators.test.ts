@@ -115,6 +115,18 @@ function buttons(node: FakeElement, label: string): FakeElement[] {
   return node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
 }
 
+/** Choose a tool of a row's "..." menu by its words (every tool but the row's first is in it). */
+function pick(s: { win: FakeWindow }, r: FakeElement, label: string): void {
+  r.findAll((el) => el.classList.contains("kit-menu-button"))[0].click();
+  s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item") && el.textContent === label)[0].click();
+}
+
+/** Open every closed language section, as the person's click on its header does. */
+function openLanguages(node: FakeElement): void {
+  node.findAll((el) => el.classList.contains("tr-group") && !el.hasAttribute("open"))
+    .forEach((el) => el.findAll((e) => e.tagName === "summary")[0].fire("click"));
+}
+
 /** A loaded Check screen showing For Translators, and helpers to drive it. */
 function screen() {
   const win = new FakeWindow();
@@ -167,10 +179,13 @@ describe("For Translators: the screen", () => {
     s.show(model());
     assert.ok(s.panel().textContent.includes("For people who read the language. Most projects do not need this page."));
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
-    for (const label of ["Edit", "It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]) {
-      assert.equal(buttons(r, label).length, 1, label);
-    }
-    assert.ok(s.panel().findAll((el) => el.tagName === "h3" && /German: \d+ texts?/.test(el.textContent)).length > 0);
+    // One tool on the row, the others in its menu (screen density).
+    assert.equal(buttons(r, "Edit").length, 1);
+    for (const label of ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]) { assert.equal(buttons(r, label).length, 0, label); }
+    r.findAll((el) => el.classList.contains("kit-menu-button"))[0].click();
+    assert.deepEqual(s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent),
+      ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]);
+    assert.ok(s.panel().findAll((el) => el.tagName === "summary" && /^German\d+ texts?/.test(el.textContent)).length > 0);
   });
 
   it("Edit opens a field that survives a redraw and Save sends the typed text", () => {
@@ -192,7 +207,7 @@ describe("For Translators: the screen", () => {
   it("It's Fine asks why from a list with a default, then sends the reason", () => {
     const s = screen();
     s.show(model());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "It's Fine")[0].click();
+    pick(s, row(s.panel(), "p-07a8a3536d3d47fe"), "It's Fine");
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("Why is it fine?"));
     const radios = r.findAll((el) => el.tagName === "input" && el.getAttribute("type") === "radio");
@@ -206,7 +221,7 @@ describe("For Translators: the screen", () => {
   it("Allow This Difference opens a bar with a reason box, keeps typed text across a redraw, and sends the reason", () => {
     const s = screen();
     s.show(withSettings());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference")[0].click();
+    pick(s, row(s.panel(), "p-07a8a3536d3d47fe"), "Allow This Difference");
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     assert.ok(r.textContent.includes("Allowed differences in length"));
     assert.ok(r.textContent.includes("until you save it to the project"));
@@ -223,7 +238,7 @@ describe("For Translators: the screen", () => {
   it("a same-as-English row asks for no reason", () => {
     const s = screen();
     s.show(model());
-    buttons(row(s.panel(), "p-395ab343889d3764"), "Allow This Difference")[0].click();
+    pick(s, row(s.panel(), "p-395ab343889d3764"), "Allow This Difference");
     const r = row(s.panel(), "p-395ab343889d3764");
     assert.ok(r.textContent.includes("Allowed to match English"));
     assert.equal(r.findAll((el) => el.classList.contains("pr-bar-input")).length, 0);
@@ -234,7 +249,7 @@ describe("For Translators: the screen", () => {
   it("Add to Glossary prefills the English and the translation, and sends both", () => {
     const s = screen();
     s.show(withSettings());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Add to Glossary")[0].click();
+    pick(s, row(s.panel(), "p-07a8a3536d3d47fe"), "Add to Glossary");
     const r = row(s.panel(), "p-07a8a3536d3d47fe");
     const boxes = r.findAll((el) => el.tagName === "input" && el.classList.contains("pr-bar-input"));
     assert.deepEqual(boxes.map((b) => b.value), ["Hello {name}", "Hallo"]);
@@ -248,7 +263,7 @@ describe("For Translators: the screen", () => {
   it("Check Meaning with Model sends its op for the row", () => {
     const s = screen();
     s.show(model());
-    buttons(row(s.panel(), "p-07a8a3536d3d47fe"), "Check Meaning with Model")[0].click();
+    pick(s, row(s.panel(), "p-07a8a3536d3d47fe"), "Check Meaning with Model");
     assert.deepEqual(s.ops().pop(), { type: "op", tab: "translators", op: "meaning", args: { ids: ["p-07a8a3536d3d47fe"] } });
   });
 
@@ -256,6 +271,7 @@ describe("For Translators: the screen", () => {
     const s = screen();
     const m = model();
     s.show(m);
+    openLanguages(s.panel());
     buttons(s.panel(), "Select All Shown")[0].click();
     const fineRows = m.rows.filter((r) => (r.translatorActions || []).includes("fine"));
     assert.ok(fineRows.length > 1);
@@ -268,6 +284,18 @@ describe("For Translators: the screen", () => {
     assert.deepEqual((sent.args as { ids: string[] }).ids.slice().sort(), fineRows.map((r) => r.id).sort());
   });
 
+  it("Select All Shown covers open languages only, and is absent while every language is closed", () => {
+    const s = screen();
+    const m = model();
+    s.show(m);
+    assert.equal(buttons(s.panel(), "Select All Shown").length, 0);
+    const german = s.panel().findAll((el) => el.tagName === "summary" && el.textContent.startsWith("German"))[0];
+    german.fire("click");
+    buttons(s.panel(), "Select All Shown")[0].click();
+    const fine = m.rows.filter((r) => r.locale === "de" && (r.translatorActions || []).includes("fine"));
+    assert.ok(buttons(s.panel(), `Mark ${fine.length} as Fine`).length === 1, "only the open language's rows are ticked");
+  });
+
   it("Select All Shown ticks only the drawn rows: 400 rows, 50 drawn, 50 ticked", () => {
     const s = screen();
     const m = model();
@@ -275,6 +303,7 @@ describe("For Translators: the screen", () => {
     // 400 rows of one language that all offer It's Fine; only the first PAGE (50) are built.
     const rows = Array.from({ length: 400 }, (_v, i) => ({ ...template, id: `bulk-${i}`, key: `key${i}` }));
     s.show({ ...m, rows });
+    openLanguages(s.panel());
     buttons(s.panel(), "Select All Shown")[0].click();
     const mark = s.panel().findAll((el) => el.tagName === "button" && /^Mark [\d,]+ as Fine$/.test(el.textContent) && shown(el))[0];
     assert.equal(mark.textContent, "Mark 50 as Fine");
@@ -302,7 +331,7 @@ describe("For Translators: the screen", () => {
     const target = m.rows.find((r) => (r.translatorActions || []).includes("fine") && (r.translatorActions || []).includes("edit"))!;
     s.show(m);
     // Opening the tool is what the person did last on this row.
-    buttons(row(s.panel(), target.id), "It's Fine")[0].click();
+    pick(s, row(s.panel(), target.id), "It's Fine");
     s.show({ ...m, errors: { [target.id]: "The choice was refused." } });
     const r = row(s.panel(), target.id);
     assert.equal(buttons(r, "Reopen Edit").length, 0, "Edit is not the tool that failed");

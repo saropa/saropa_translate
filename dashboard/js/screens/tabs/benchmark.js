@@ -494,6 +494,8 @@
   let advanced = null;
   // The one closed section of everything about testing, and each model's section by its key (kept, so it stays open).
   let testing = null;
+  // The section of the models not in use (drawModels).
+  let otherModels = null;
   let sections = {};
   let drawn = {};
   let last = null;
@@ -645,7 +647,11 @@
     // The question goes into the slot of its card; the kit bar's "label" is the extension's "action".
     placeConfirm = kit.confirmPlacer(function () { return tabNode; }, function () { return parts.confirm; }, null);
     sections = {};
-    holder.replaceChildren(parts.problem, parts.confirm, parts.status, parts.models, testing.node);
+    // The models not in use: eight closed rows under the one in use were eight more headers on every visit.
+    otherModels = kit.fold({ id: "benchmark.others", title: outerCtx.t("benchmark.others"), count: 0, class: "bench-other-models" });
+    otherModels.node.hidden = true;
+    holder.replaceChildren(parts.problem, parts.confirm, parts.status, parts.models, otherModels.node);
+    (inner.tests() || holder).appendChild(testing.node);
   }
 
   /** Replace a place's content only when its data changed, keeping keyboard focus on the same control. */
@@ -1357,6 +1363,8 @@
       .sort(function (a, b) { return rank(a.e, state) - rank(b.e, state) || a.i - b.i; }).map(function (x) { return x.e; });
     const view = inner && state.engine ? inner.modelNodes() : null;
     const run = ctx.frame() && ctx.frame().run;
+    // True when a click inside one of the other models is being answered: their section opens with it.
+    let answered = false;
     const nodes = entries.map(function (e) {
       const s = sections[e.key] || (sections[e.key] = { fold: kit.fold({ id: "benchmark.model:" + e.key, class: "bench-model-section" }),
         own: el("div", { class: "bench-section-own" }), after: el("div", { class: "bench-section-own" }), drawn: null });
@@ -1395,10 +1403,19 @@
       const wanted = Array.prototype.slice.call(s.fold.body.querySelectorAll(".run-slot")).some(function (n) {
         return n.dataset.anchor === anchor || Boolean(run && run.anchor === n.dataset.anchor);
       });
-      if (wanted || note) { s.fold.reveal(); }
+      if (wanted || note) { s.fold.reveal(); if (!isUsed(e, state)) { answered = true; } }
       return s.fold.node;
     });
-    place(parts.models, (view ? view.top : []).concat(nodes));
+    // The models in use stand on the page; the others are one section. With none in use all of them are shown, since
+    // choosing one is then the next step.
+    const used = entries.map(function (e) { return isUsed(e, state); });
+    const any = used.indexOf(true) >= 0;
+    const rest = nodes.filter(function (_n, i) { return any && !used[i]; });
+    place(parts.models, (view ? view.top : []).concat(nodes.filter(function (_n, i) { return !any || used[i]; })));
+    place(otherModels.body, rest);
+    otherModels.node.hidden = !rest.length;
+    otherModels.update({ count: rest.length, countLabel: kit.tp("benchmark.others.count", rest.length) });
+    if (answered) { otherModels.reveal(); }
   }
 
   /** The stand-in for the comparison cards: no tool or Python, a failed check, or the first read. */
@@ -1442,7 +1459,7 @@
     // The three states with nothing to choose from stand in for the comparison cards only.
     const ready = state.status === "ready";
     parts.status.hidden = ready;
-    [parts.problem, parts.models, parts.setup, parts.results, parts.advanced].forEach(function (node) { node.hidden = !ready; });
+    [parts.problem, parts.models, otherModels.node, parts.setup, parts.results, parts.advanced].forEach(function (node) { node.hidden = !ready; });
     testing.node.hidden = !ready && !state.tryTexts;
     drawUsing(state, ctx, locked);
     if (!ready) {

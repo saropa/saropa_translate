@@ -1096,10 +1096,13 @@ describe("engines screen: Folders and disk", () => {
   const note = (l: ReturnType<typeof load>) => byClass(section(l, "folders"), "kit-fold-note")[0].textContent;
   const card = (l: ReturnType<typeof load>) => byClass(l.screen, "engines-blobs")[0];
 
-  it("is the last section, closed, and holds the model folder, program, cleanup and model list parts", () => {
+  it("is the last section of More, closed, and holds the model folder, program, cleanup and model list parts", () => {
     const l = showing("current", { blobs: blobsWith({ state: "unscanned", size: null }), folderRows: folderRows() });
     const tab = byClass(l.screen, "engines-tab")[0];
-    assert.ok((tab.children[tab.children.length - 1] as FakeElement).className.includes("engines-section-folders"));
+    const more = tab.children[tab.children.length - 1] as FakeElement;
+    assert.ok(more.classList.contains("kit-more") && !more.hasAttribute("open"), "More is last and closed");
+    const parts = (more.children[more.children.length - 1] as FakeElement).children;
+    assert.ok((parts[parts.length - 1] as FakeElement).className.includes("engines-section-folders"));
     assert.equal(isOpen(l, "folders"), false);
     // W4: the model list's background (licenses, list date, online lookup) moved to Setup > Models, "About the model list".
     for (const name of ["folderRows", "program", "blobs"]) {

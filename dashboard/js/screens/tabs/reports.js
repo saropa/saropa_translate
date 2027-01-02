@@ -148,20 +148,26 @@
   }
 
   /**
-   * What blocks a release, each row with its count and its status word. It sits open directly under the
-   * headline: it used to be a closed fold under the include options while the headline said "below".
+   * What blocks a release, each row with its count and its status word, in a closed section (screen density: the
+   * headline says the total; the split by kind is one click away). Every row opens the texts it counts.
    */
-  function blockers(r) {
+  function blockers(r, ctx) {
     if (r.state !== "blocked" || !r.blockers.length) { return null; }
-    return el("ul", { class: "reports-list", "aria-label": t("reports.blockers.title") }, r.blockers.map(function (b) {
+    const total = sum(r.blockers, function () { return true; });
+    return kit.fold({ id: "reports.blockers", title: t("reports.blockers.title"), titleClass: "reports-subtitle", class: "reports-part",
+      count: total, countLabel: tp("reports.release.blocked", total), children: el("ul", { class: "reports-list" }, r.blockers.map(function (b) {
       const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
+      const name = t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind));
       return kit.statusFrame(el("li", { class: "reports-row" }, [
-        el("span", { class: "reports-row-main", text: t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind)) }),
+        // A kind Problems can filter by opens exactly those texts; a kind this screen has no name for stays plain text.
+        KINDS.indexOf(b.kind) < 0 ? el("span", { class: "reports-row-main", text: name })
+          : el("span", { class: "reports-row-main" }, kit.button({ label: name, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () {
+            ctx.command("saropaTranslate.openScreen", ["problems", { kind: b.kind }]); } })),
         el("span", { class: "kit-count", text: kit.number(b.count) }),
         // The word is shown, not only read out: a color and an icon alone were not enough.
         kit.status({ level: level }).node
       ]), level);
-    }));
+    })) }).node;
   }
 
   /** Release readiness: skeleton, failure with the last good answer, or the headline. */
@@ -177,13 +183,7 @@
         fix: t(r.logRef ? "reports.release.failed_fix" : "reports.release.failed_fix_no_log") }), { log: r.log, lastGood: good,
         onOpenLog: r.logRef ? function () { ctx.openRef(r.logRef); } : null }));
     }
-    // What blocks a release is fixed on Problems, not here: this list only counts it, and the link opens that screen
-    // (one place for fixes; the blockers are the same texts the Problems list shows).
-    if (r.state === "blocked") {
-      return el("div", { class: "reports-blocked" }, [readinessHeadline(r),
-        el("div", { class: "kit-actions" }, kit.button({ label: t("reports.release.fix_in_problems"), kind: "link", icon: "arrow-right", busyOnClick: false,
-          onClick: function () { ctx.command("saropaTranslate.openScreen", "problems"); } }))]);
-    }
+    // The way to Problems is the one next-step link under the headline (nextStep); a second link here said the same.
     return readinessHeadline(r);
   }
 
@@ -240,17 +240,12 @@
 
   /** The next step, the format pick list, Export Report, Open Report in Browser and the developer report. */
   function exportRow(x, r, where, ctx) {
-    const select = el("select", { class: "reports-select" }, FORMATS.map(function (f) {
-      return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
-    }));
-    select.value = x.format;
-    kit.listen(select, "change", "reports exportRow: select change", function () { ctx.op("format", { format: select.value }); });
     const step = nextStep(r, ctx);
     // Export is the blue button when ready, and (W10) also when the next step is only a link to another tab and a
     // report can be written; a recheck step keeps the one blue button for itself.
     const primary = (!step && r.state === "ready") || Boolean(step && step.navigates && x.ready);
     const main = kit.button({ label: t("reports.export.button"), icon: "export", kind: primary ? "primary" : "secondary",
-      disabled: !x.ready, onClick: function () { ctx.op("export", { format: select.value }); } });
+      disabled: !x.ready, onClick: function () { ctx.op("export", { format: x.format }); } });
     const words = function (n, place) {
       // A report that leaves warnings out says how many and where they are, so its count never silently
       // differs from the Warnings chip (R-P12); otherwise the plain "saved" line.
@@ -266,14 +261,7 @@
       // The release's next step stands alone, directly under what blocks it; it used to share a row with the
       // export controls, where it read as one more way to export.
       step ? el("div", { class: "kit-actions" }, step) : null,
-      el("div", { class: "kit-actions" }, [
-        // A visible label: the bare drop-down did not say what it chose.
-        el("label", { class: "reports-tick" }, [el("span", { text: t("reports.export.format") }), select]), main,
-        x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
-          onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
-        x.dev ? kit.button({ label: t("reports.dev.all"), kind: "secondary", busyOnClick: true,
-          onClick: function () { ctx.op("exportAll", { format: select.value }); } }) : null
-      ]),
+      el("div", { class: "kit-actions" }, main),
       // Export progress, failure and result appear under the buttons that started them.
       kit.runSlot("export"),
       // A finished check with no translation files is not "after a finished check": it says its own reason.
@@ -287,6 +275,26 @@
         x.allNote.browse && x.allNote.code === "saved" ? kit.button({ label: t("reports.dev.browse"), kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.op("browse", { id: "all" }); } }) : null] : null
     ];
+  }
+
+  /**
+   * The rarer export choices, inside More: the file format (kept as soon as it is chosen, so Export Report uses it),
+   * the browser view and, in a developer build, the report of every project.
+   */
+  function exportChoices(x, ctx) {
+    const select = el("select", { class: "reports-select" }, FORMATS.map(function (f) {
+      return el("option", { value: f, selected: f === x.format, text: t("reports.export.format." + f) });
+    }));
+    select.value = x.format;
+    kit.listen(select, "change", "reports exportChoices: select change", function () { ctx.op("format", { format: select.value }); });
+    return el("div", { class: "kit-actions", dataset: { more: t("reports.export.format") } }, [
+        // A visible label: the bare drop-down did not say what it chose.
+        el("label", { class: "reports-tick" }, [el("span", { text: t("reports.export.format") }), select]),
+        x.canBrowse ? kit.button({ label: t("reports.export.browse"), icon: "link-external",
+          onClick: function () { ctx.op("browse", { id: "report.html" }); } }) : null,
+        x.dev ? kit.button({ label: t("reports.dev.all"), kind: "secondary", busyOnClick: true,
+          onClick: function () { ctx.op("exportAll", { format: x.format }); } }) : null
+    ]);
   }
 
   /** One tick with its words; the change is sent at once, so no tick is left without an outcome. */
@@ -488,23 +496,23 @@
       if (!slots) {
         slots = { blocked: slot("reports-slot"), release: slot("reports-slot"), export: slot("reports-slot"),
           list: slot("reports-slot"), files: slot("reports-slot"), readme: slot("reports-slot"),
-          include: slot("reports-slot"), gate: slot("reports-slot"), dev: slot("reports-slot") };
+          include: slot("reports-slot"), choices: slot("reports-slot"), gate: slot("reports-slot"), dev: slot("reports-slot") };
         // W9: the developer card (Check Every Project); its run bar's slot is kept across redraws of the card.
         slots.devRun = kit.runSlot("dev");
         slots.devCard = el("section", { class: "reports-card reports-next", "aria-label": t("reports.dev.title") },
           [el("h3", { class: "reports-title", text: t("reports.dev.title") }), slots.dev.node, slots.devRun]);
         slots.head = el("section", { class: "reports-card", "aria-label": t("reports.release.title") },
-          // The blocker list sits directly under the headline it explains, before the export controls.
-          [el("h3", { class: "reports-title", text: t("reports.release.title") }), slots.release.node, slots.list.node,
-            slots.export.node, slots.include.node]);
+          // No title of its own: the headline inside says it. The export choices and optional pages are in More.
+          [slots.release.node, slots.export.node, slots.list.node]);
         slots.keep = el("section", { class: "reports-card reports-next", "aria-label": t("reports.keep.title") },
           [el("h3", { class: "reports-title", text: t("reports.keep.title") }), slots.readme.node, slots.gate.node]);
-        holder.replaceChildren(slots.blocked.node, slots.head, slots.files.node, slots.keep, slots.devCard);
+        slots.more = kit.more({ id: "reports.more", children: [slots.choices.node, slots.include.node, slots.files.node, slots.keep, slots.devCard] });
+        holder.replaceChildren(slots.blocked.node, slots.head, slots.more.node);
       }
       const off = state.status === "unavailable";
       slots.blocked.draw(off ? state.prereq : null, function () { return off ? unavailable(state, ctx) : null; });
       // The other parts are hidden, not destroyed, so they return as they were.
-      [slots.blocked.node, slots.head, slots.files.node, slots.keep].forEach(function (n, i) {
+      [slots.blocked.node, slots.head, slots.files.node, slots.keep, slots.include.node, slots.choices.node].forEach(function (n, i) {
         n.hidden = i === 0 ? !off : off;
       });
       // W9: the developer card goes with the other parts while the tab is unavailable.
@@ -513,11 +521,12 @@
       slots.export.draw([state.export, state.release, state.files.where], function () {
         return exportRow(state.export, state.release, state.files.where, ctx);
       });
+      slots.choices.draw(state.export, function () { return exportChoices(state.export, ctx); });
       slots.include.draw(state.export, function () { return includePart(state.export, ctx); });
       // After a failed check the rows are the last good ones, under their "Last good check" headline.
       slots.list.draw(state.release, function () {
         const r = state.release.state === "failed" ? state.release.lastGood : state.release;
-        return r ? blockers(r) : null;
+        return r ? blockers(r, ctx) : null;
       });
       slots.files.draw(state.files, function () { return files(state.files, ctx); });
       slots.readme.draw([state.readme, state.approvalSwitch, state.approvalNote], function () { return readme(state, ctx); });

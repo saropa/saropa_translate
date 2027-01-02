@@ -480,8 +480,10 @@
   function cards(state, ctx) {
     // A failed read, or a project with no website, shows the intro alone: the other cards would have nothing to act on.
     if (state.read.state === "failed" || state.read.state === "not_applicable") { return [introCard(state, ctx)]; }
-    return [introCard(state, ctx), gateCard(state, ctx).node, textsCard(state, ctx).node, buildCard(state, ctx).node, sitemapCard(state, ctx).node,
-      generatorsCard(state, ctx).node, scopeCard(state, ctx).node, testCard(state, ctx).node];
+    // The languages, the page texts and the build are every visit's work; the rest is set up once or used now and then.
+    return [introCard(state, ctx), gateCard(state, ctx).node, textsCard(state, ctx).node, buildCard(state, ctx).node,
+      kit.more({ id: "website.more", children: [sitemapCard(state, ctx).node, generatorsCard(state, ctx).node, scopeCard(state, ctx).node,
+        testCard(state, ctx).node] }).node];
   }
 
   root.SaropaScreen.register("website", {

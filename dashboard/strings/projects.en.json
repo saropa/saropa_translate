@@ -25,6 +25,7 @@
   "projects.row.running_tip": "A background job for this project is running. Activity shows its progress.",
   "projects.row.saving": "Saving...",
   "projects.row.up": "Move {name} up",
+  "projects.row.menu": "Change the order of {name}",
   "projects.row.down": "Move {name} down",
   "projects.row.open": "Open Project",
   "projects.row.open_name": "Open Project {name} in a new window",

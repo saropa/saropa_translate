@@ -2161,6 +2161,7 @@
     let moreEngines = null;
     // Setup > Models only: the place between the top parts and the sections where the compare cards are mounted.
     let between = null;
+    let tests = null;
     // The last "show the model folders" request seen, so each request opens the section once.
     let shownFolders = 0;
     const menus = {};
@@ -2247,7 +2248,8 @@
         // a slot under a node this screen handed over (engines-owned) is still this screen's.
         for (let up = n; up; up = up.parentNode) {
           if (up.classList && up.classList.contains("engines-owned")) { return true; }
-          if (up === between) { return false; }
+          // The compare screen's own places: between the parts, and its output test inside More.
+          if (up === between || up === tests) { return false; }
         }
         return true;
       });
@@ -2813,6 +2815,7 @@
         shownFolders = 0;
         lastView = null;
         between = null;
+        tests = null;
         // Setup > Models sits inside the compare screen's own tab holder, so it adds no second tab wrapper.
         holder = el("div", { class: MODELS ? "engines-tab engines-models" : "kit-tab engines-tab" });
         node.appendChild(holder);
@@ -2846,7 +2849,14 @@
           ["error", "engineLine", "changed", "follow", "upgrade"].forEach(function (name) { holder.appendChild(part(name)); });
           between = el("div", { class: "engines-models-between" });
           holder.appendChild(between);
-          (hosted ? ["speed", "about"] : ["models", "checks", "speed", "about"]).forEach(function (name) { holder.appendChild(sections[name].node); });
+          // Hosted in the Models tab, what is not choosing a model (the output test the host puts in `tests`, the speed
+          // test, the list's background facts) is in the one More section (screen density).
+          tests = el("div", { class: "engines-models-tests" });
+          if (hosted) {
+            holder.appendChild(kit.more({ id: "benchmark.more", children: [tests, sections.speed.node, sections.about.node] }).node);
+          } else {
+            ["models", "checks", "speed", "about"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          }
           // The usable models, then the larger model under its own title, then the closed groups.
           if (hosted) {
             // Made now, drawn into by draw(), and placed by the host in its per-model sections.
@@ -2865,7 +2875,9 @@
         } else {
           // The headline and steps first, then what the person was just offered or told, then the closed sections.
           ["confirm", "unavailable", "error", "flow", "settingBanners", "llamaStatus"].forEach(function (name) { holder.appendChild(part(name)); });
-          ["how", "backup", "signin", "online", "folders"].forEach(function (name) { holder.appendChild(sections[name].node); });
+          // The headline and the three steps are the screen; every other part is in the one More section (screen density).
+          holder.appendChild(kit.more({ id: "engines.more", children: ["how", "backup", "signin", "online", "folders"]
+            .map(function (name) { return sections[name].node; }) }).node);
           sections.how.body.appendChild(part("ways"));
           sections.backup.body.appendChild(part("modelSettings"));
           sections.signin.body.appendChild(part("signin"));
@@ -2928,6 +2940,8 @@
       },
       /** Setup > Models: the node where its compare cards are mounted, between the top parts and the sections. */
       between: function () { return between; },
+      /** Setup > Models: the place inside More where the compare screen puts its output test. */
+      tests: function () { return tests; },
       /** Setup > Models: the nodes for the per-model sections; null before the first draw. */
       modelNodes: function () { return modelNodes; },
       /** Place the open question again, after the compare screen has put these nodes into the page. */

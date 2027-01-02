@@ -1080,8 +1080,12 @@
     const helper = h ? part(drawHelper(h), h.level === "attention") : null;
     // Fix: the window's times and days stood between the idle switch and its status with no title, so they read
     // as part of the switch. A row of the window that wants attention keeps the whole block in view.
-    const overnight = windowRows.length ? part([subheading("settings.schedule.window_title"), night ? draw.schedule()[0] : null,
-      el("ul", { class: "set-settings" }, windowRows)],
+    // Screen density: two time pickers and seven day boxes are set once, so they are a closed section whose header
+    // says the saved window.
+    const saved = groups && groups.schedule ? groups.schedule : null;
+    const overnight = windowRows.length ? part([kit.fold({ id: "settings.overnight", title: t("settings.schedule.window_title"), class: "set-overnight",
+      fact: saved ? t("settings.schedule.fact", { start: time12(saved.start), stop: time12(saved.stop) }) : t("settings.schedule.window_fact"),
+      children: [night ? draw.schedule()[0] : null, el("ul", { class: "set-settings" }, windowRows)] }).node],
       windowRows.some(function (node) { return node.classList.contains("set-wants"); })) : null;
     section.rows = found;
     section.text = section.title.toLowerCase();

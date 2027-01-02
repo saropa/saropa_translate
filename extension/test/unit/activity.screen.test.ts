@@ -584,7 +584,6 @@ describe("activity: the screen", () => {
     const row = { ...view.finished[0], note: "Press Fix and Translate.", noteLevel: "attention" as const, fixToken: "tok", actions: ["fixLists"] };
     const s = screen({ ...view, finished: [row] });
     const button = s.button("Fix and Translate")!;
-    assert.ok(button.classList.contains("activity-worded"));
     button.click();
     assert.equal(s.posted.at(-1)!.confirmId, "tok");
   });

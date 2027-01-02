@@ -60,7 +60,7 @@
   "activity.tab.control.gpuLimitConfig": "Configure GPU Hours Limit",
   "activity.tab.control.gpuLimitConfig.hint": "Opens PC Settings at Graphics card hours per day, where this limit is changed.",
   "activity.tab.open_project": "Open Project",
-  "activity.tab.show_button_labels": "Show button labels",
+  "activity.tab.row_menu": "More actions for {job}",
   "activity.tab.held": "The background helper stopped (a PC restart or a crash), so its line waits. Nothing runs until you resume it.",
   "activity.tab.resume_line": "Resume Line",
   "activity.tab.failed_fix": "No log was written for this job. Read the cause above, then start it again from the screen that began it.",

@@ -213,7 +213,7 @@ const drawn = (state: LanguagesState) => screen({ ...state, confirm: null });
 
 /** The fold's element. */
 const foldOf = (root: FakeElement): FakeElement => {
-  const found = root.findAll((e) => e.tagName === "details" && e.textContent.includes("Bring In Old Project Data"));
+  const found = root.findAll((e) => e.getAttribute("data-fold") === "languages.files" && e.textContent.includes("Bring In Old Project Data"));
   assert.equal(found.length, 1);
   return found[0];
 };

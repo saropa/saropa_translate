@@ -34,6 +34,8 @@
   "settings.schedule.title": "When translation runs",
   "settings.schedule.window_title": "Overnight window",
   "settings.schedule.off": "Translation jobs queued for overnight start only between these times, on these days.",
+  "settings.schedule.fact": "{start} to {stop}",
+  "settings.schedule.window_fact": "Times and days",
   "settings.idle.skip.not_included": "Background is off. Turn it on in [This PC > Projects](tab:projects).",
   "settings.idle.skip.read_only": "read-only, so it is never translated. Nothing needs doing.",
   "settings.idle.skip.changes_not_allowed": "changes not allowed. Allow changes on [its Languages page](tab:languages?project={ref}#files).",

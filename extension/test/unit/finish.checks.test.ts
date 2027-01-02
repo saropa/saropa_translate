@@ -360,7 +360,7 @@ describe("finish screen: Project Checks", () => {
 
   it("a failed run: the header names the worst status, each row has its verdict, files and fix", () => {
     const d = show(done());
-    const fold = d.screen.findAll((e) => e.tagName === "details" && e.textContent.includes("Project Checks"))[0];
+    const fold = d.screen.findAll((e) => e.tagName === "details" && e.getAttribute("data-fold") === "finish.gates")[0];
     const head = fold.children.filter((c) => (c as FakeElement).tagName === "summary")[0] as FakeElement;
     assert.match(head.textContent, /2 failed/);
     assert.ok((fold.getAttribute("class") || "").includes("level-problem"), "the fold carries the red level while closed");

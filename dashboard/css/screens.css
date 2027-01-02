@@ -1196,3 +1196,7 @@ body.vscode-high-contrast :is(.btn, .pick, .list-btn, .tool-btn, .screen-tab):fo
 .try-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .try-row p { margin: 2px 0 0; }
 .try-texts li { padding: 4px 0; }
+
+/* The one "More" section of a tab (kit.more): its header names what is inside on one line, cut with an ellipsis. */
+.kit-more > .kit-fold-head { flex-wrap: nowrap; }
+.kit-more > .kit-fold-head > .kit-fold-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
