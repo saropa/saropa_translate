@@ -89,13 +89,31 @@ the owner's project. Install the new extension first. An agent on the PC runs th
 
 - [ ] Open the project and wait for the check. The header line under "Saropa Translate" says "N left" and names its
       parts. The parts add up to N, and the first one is the number beside Problems in the sidebar.
-- [ ] Translate > Status: the project's row says the same N, then up to three lines that add up to N.
-- [ ] Press Show on each line. Problems (or Regional English) opens with a filter and lists that many texts.
-- [ ] Translate: the numbers in the Languages table add up to N. The Translate button's number is the "next translation
-      run" line, plus the texts named under the button as having changed US English.
+- [ ] Translate > Status: the project's row says the same N, then up to two lines that add up to N.
+- [ ] Press each line. Problems (or Regional English) opens with a filter and lists that many texts.
+- [ ] Translate: the numbers in the Languages table add up to N. Translate's number (in the menu) is the "for Translate"
+      line, plus the texts named under the button as having changed US English.
 - [ ] Status: press Export for AI. The row shows the full path. Copy Path gives that path.
 - [ ] Fill in `new_value` for two texts in the file, save, and press Import Filled File. The row says "Imported: 2", and
       after the check N is 2 lower everywhere. Press Undo: N is back.
 - [ ] Translate > Languages: open one language, then its "..." menu, then Export Open Texts for AI. Status opens with
       a file for that language only.
 - [ ] Write the project's N and its parts here: ____
+
+## D. One main button, second tries, the end time, and languages ready to ship
+
+Work: owner, 2027-01-02, "Do them all" (five suggestions to help users). Unit tests cover the logic with a fake model;
+these steps need the real extension, and steps 3 to 7 a real translation run, which needs the owner's go-ahead.
+
+- [ ] 1. Translate shows one blue button, Finish, and no blue Translate. The screen's menu has Translate N Texts, which
+      asks before it starts. With one language handed over from another screen, Translate is blue instead.
+- [ ] 2. Status says "X of Y languages are ready to ship". Open "Languages not ready": each language has a reason, and the
+      texts named add up to the number left. Press Finish This Language: the blue button now names that language.
+- [ ] 3. Press Finish on Translate. Status opens and shows the step. Translate says Finish is working, with Show Progress.
+- [ ] 4. Status shows how many texts are done and when the run ends. Note the time here and the real end: ____ / ____
+- [ ] 5. The run ends with a line that says how many held-back texts were tried again and how many are now translated.
+      The number on Status and on Translate are the same before and after the run. Run again: none is tried a second time.
+- [ ] 6. With a second model named for a language and installed, it loads once, after the main model, and the graphics
+      card's memory is freed in between. Press Pause during the second tries, then Resume: the run goes on.
+- [ ] 7. Close VS Code while a background job runs and let it end. Open VS Code: one notice says it finished. Do the same
+      with a PC restart during a job: one notice says it was cut off, with Open Activity.

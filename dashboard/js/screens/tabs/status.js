@@ -19,6 +19,8 @@
   let shown = null;
   let chart = null;
   let first = null;
+  /** The line with the time left: one node for as long as the tab is open, so a new number changes only its words. */
+  let timeLine = null;
 
   /** A quiet row button that only opens something. */
   function opener(label, icon, onClick) {
@@ -237,7 +239,13 @@
         ]) : null,
         row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,
         row.openFailed ? el("p", { class: "status-note", role: "alert", text: t("status.row.open_failed") }) : null,
+        row.here ? timeLine : null,
         partsBlock(row, ctx),
+        root.SaropaStatusReady.draw(row.ready, { id: row.name,
+          // No link while Finish works or may not write: it would offer a click that does nothing.
+          finish: row.finish && row.finish.status !== "running" && row.finish.status !== "waiting"
+            ? function (l) { ctx.op("finishOnly", { name: row.name, locale: l.locale }); } : null,
+          openFile: function () { ctx.command("saropaTranslate.openScreen", "problems"); } }),
         buttons(row, state, ctx),
         openTextsBlock(row, ctx),
         finishBlock(row, ctx),
@@ -272,6 +280,7 @@
       list = null;
       shown = null;
       chart = null;
+      timeLine = el("p", { class: "status-note", role: "status", hidden: true });
     },
     /** Redraw the list only when it changed; the chart keeps its node so it does not draw in again. */
     update: function (state, ctx) {
@@ -281,6 +290,9 @@
         list = el("div");
         holder.replaceChildren(list);
       }
+      timeLine.hidden = !state.timeLeft;
+      // Written only when it changed, so a screen reader is not told the same sentence again.
+      if (timeLine.textContent !== (state.timeLeft || "")) { timeLine.textContent = state.timeLeft || ""; }
       const key = JSON.stringify([state.status, state.error, state.rows, state.canOpen]);
       if (key !== shown) {
         shown = key;

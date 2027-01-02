@@ -19,7 +19,7 @@
   /** A text link, drawn only when the caller gave something for it to do (a read-only project gives nothing). */
   function link(row, actions) {
     const run = row.unreadable ? actions.openFile : actions.finish;
-    return run ? kit.button({ label: t(row.unreadable ? "status.ready.open_file" : "status.ready.finish"), kind: "link",
+    return run ? kit.button({ label: t(row.unreadable ? "status.ready.open_file" : "status.ready.finish"), kind: "link", icon: "arrow-right",
       busyOnClick: false, onClick: function () { run(row); } }) : null;
   }
 

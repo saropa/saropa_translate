@@ -11,7 +11,7 @@ import { t } from "./helpers";
 
 // A Saturday noon in the PC's zone, so the expected days and hours hold anywhere.
 const NOW = new Date(2027, 0, 2, 12, 0, 0).getTime();
-const FIRST = "The time left shows after the first texts.";
+const FIRST = "The end time shows after the first texts.";
 
 function input(over: Partial<TimeLeftInput> = {}): TimeLeftInput {
   return { project: "app", runs: [], jobs: [], lang: "en-US", now: NOW,
@@ -36,15 +36,15 @@ const withLeft = (ms: number) => line({ runs: [run(ms / 8300)] })!;
 describe("the time left", () => {
   it("says the language, the counts, the time and the end", () => {
     assert.equal(withLeft(48 * 3_600_000),
-      "Translating French: 1,000 of 9,300 texts. About 2 days left, done around Monday 12 PM.");
+      "Translating French: 1,000 of 9,300 texts. Ends about Monday 12 PM, in 2 days.");
   });
 
   it("rounds to minutes under an hour, hours under two days, then days", () => {
-    assert.match(withLeft(20_000), /About 1 minute left, done around 12:00 PM\./);
-    assert.match(withLeft(25 * 60_000), /About 25 minutes left, done around 12:25 PM\./);
-    assert.match(withLeft(61 * 60_000), /About 1 hour left, done around 1 PM\./);
-    assert.match(withLeft(47 * 3_600_000), /About 47 hours left, done around Monday 11 AM\./);
-    assert.match(withLeft(10 * 24 * 3_600_000), /About 10 days left, done around January 12/);
+    assert.match(withLeft(20_000), /Ends about 12:00 PM\./);
+    assert.match(withLeft(25 * 60_000), /Ends about 12:25 PM\./);
+    assert.match(withLeft(61 * 60_000), /Ends about 1 PM\./);
+    assert.match(withLeft(47 * 3_600_000), /Ends about Monday 11 AM\./);
+    assert.match(withLeft(10 * 24 * 3_600_000), /Ends about January 12.*, in 10 days/);
   });
 
   it("gives no number before one is measured", () => {
@@ -59,8 +59,8 @@ describe("the time left", () => {
 
   it("paused and waiting say so, with no time", () => {
     assert.equal(line({ runs: [run(1000, { phase: "paused" })] }),
-      "Translation paused at 1,000 of 9,300 texts. The time left shows again after you resume.");
-    const waiting = "Translation is waiting for its turn. The time left shows once it runs.";
+      "Translation paused at 1,000 of 9,300 texts. The end time shows again after you resume.");
+    const waiting = "Translation is waiting for its turn. The end time shows once it runs.";
     assert.equal(line({ runs: [run(null, { waiting: true })] }), waiting);
     assert.equal(line({ jobs: [job({ state: "queued" })] }), waiting);
     assert.match(line({ jobs: [job({ state: "paused" })] })!, /^Translation paused/);
@@ -76,9 +76,9 @@ describe("the time left", () => {
   it("times a background job by the helper's pace, then by what is seen here", () => {
     const samples: TimeLeftSamples = {};
     const paced = job({ progress: { done: 100, total: 700, item: null, pace: { per_minute: 10, ends_at: null } } });
-    assert.match(line({ jobs: [paced], samples })!, /About 1 hour left/);
+    assert.match(line({ jobs: [paced], samples })!, /Ends about 1 PM/);
     // 60 more texts in one minute: 540 left at 60 a minute.
-    assert.match(line({ jobs: [job({ done: 160 })], samples, now: NOW + 60_000 })!, /About 9 minutes left/);
+    assert.match(line({ jobs: [job({ done: 160 })], samples, now: NOW + 60_000 })!, /Ends about 12:10 PM/);
     assert.match(line({ jobs: [job()] })!, new RegExp(FIRST.replace(/\./g, "\\.")));
   });
 
@@ -97,7 +97,7 @@ describe("the time left", () => {
   it("a Finish under way keeps its own count with its run's speed", () => {
     // One second a text, 3,600 left over the whole Finish.
     const text = line({ runs: [run(1000)], finish: { runId: "r1", progress: { done: 1400, total: 5000 } } });
-    assert.ok(text!.startsWith("Translating French: 1,400 of 5,000 texts. About 1 hour left"));
+    assert.ok(text!.startsWith("Translating French: 1,400 of 5,000 texts. Ends about 1 PM"));
     assert.equal(line({ finish: { runId: null, progress: null } }), null);
     assert.equal(line({ runs: [run(1000, { phase: "paused", id: "old" })], finish: { runId: null, progress: null } }), null);
   });

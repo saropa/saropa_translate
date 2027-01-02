@@ -127,20 +127,14 @@ function whenWords(end: number, input: TimeLeftInput, toHour: boolean): string {
     : { month: "long", day: "numeric", ...time });
 }
 
-/** "About 2 days left, done around Monday 3 PM.": minutes under an hour, hours under two days, then days. */
-function leftWords(t: Translate, ms: number, input: TimeLeftInput): string {
-  const minutes = Math.max(1, Math.round(ms / MINUTE));
-  const when = whenWords(input.now + ms, input, minutes >= 60);
-  if (minutes < 60) {
-    return minutes === 1 ? t("About 1 minute left, done around {when}.", { when })
-      : t("About {count} minutes left, done around {when}.", { count: input.number(minutes), when });
-  }
-  const hours = Math.round(ms / HOUR);
-  if (hours < 48) {
-    return hours <= 1 ? t("About 1 hour left, done around {when}.", { when })
-      : t("About {count} hours left, done around {when}.", { count: input.number(hours), when });
-  }
-  return t("About {count} days left, done around {when}.", { count: input.number(Math.round(ms / (24 * HOUR))), when });
+/**
+ * "Ends about 4:12 PM.", or from two days on "Ends about Monday 3 PM, in 2 days.": a clock time, as Activity says it. A
+ * count of minutes or hours is not shown, since it reads as a promise and is old a minute later (style guide 6.2).
+ */
+function endWords(t: Translate, ms: number, input: TimeLeftInput): string {
+  const when = whenWords(input.now + ms, input, ms >= HOUR);
+  return ms < 48 * HOUR ? t("Ends about {when}.", { when })
+    : t("Ends about {when}, in {count} days.", { when, count: input.number(Math.round(ms / (24 * HOUR))) });
 }
 
 /** The line for the Status tab, or null when no translation of this project runs, waits or is paused. */
@@ -185,18 +179,18 @@ export function timeLeftLine(t: Translate, input: TimeLeftInput): string | null 
   const counted = done !== undefined && total !== undefined && total > 0;
   const counts = counted ? { done: input.number(done!), total: input.number(total!) } : { done: "", total: "" };
   if (pick.phase === "paused") {
-    return counted ? t("Translation paused at {done} of {total} texts. The time left shows again after you resume.", counts)
-      : t("Translation paused. The time left shows again after you resume.");
+    return counted ? t("Translation paused at {done} of {total} texts. The end time shows again after you resume.", counts)
+      : t("Translation paused. The end time shows again after you resume.");
   }
   if (pick.phase === "waiting") {
-    return t("Translation is waiting for its turn. The time left shows once it runs.");
+    return t("Translation is waiting for its turn. The end time shows once it runs.");
   }
-  const after = (): string => t("The time left shows after the first texts.");
+  const after = (): string => t("The end time shows after the first texts.");
   if (!counted) {
     return after();
   }
   const head = !pick.language ? t("Translating: {done} of {total} texts.", counts)
     : pick.several ? t("Translating, now {language}: {done} of {total} texts.", { ...counts, language: pick.language })
       : t("Translating {language}: {done} of {total} texts.", { ...counts, language: pick.language });
-  return `${head} ${ms === null ? after() : leftWords(t, ms, input)}`;
+  return `${head} ${ms === null ? after() : endWords(t, ms, input)}`;
 }

@@ -53,7 +53,7 @@ import { CleanedPass, FixedFile, FormattedPass, RegisteredPass, cleanedFromCause
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
 import { NextStep, coverageOf } from "../coverage";
-import { TabContext, TabController, TabGate } from "../tab";
+import { FinishOffer, TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offeredRun, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
 // The newer-check list the review check already reads (levels preview), counted as Review counts its group.
@@ -391,6 +391,11 @@ export interface TranslateState {
    * run cannot start now, or the host issues no tokens.
    */
   translateStart: { token: string; busy?: true; note?: string } | null;
+  /**
+   * Finish of the whole project, the blue button here while no language was handed over. Owner (2027-01-02): two main
+   * buttons, Finish on Status and Translate here, left people guessing which to press. Null where it cannot run.
+   */
+  finishAll: FinishOffer | null;
   /**
    * Create Regional English / Varieties as one click (plan 6b and 9.8: rules only, a backup is kept and the run
    * is undone from the card, so no confirm). Null when nothing waits, none is ticked or the project may not be
@@ -1244,6 +1249,8 @@ export function translateState(ctx: TabContext): TranslateState {
     holding: holdingView(ctx),
     holdingError: holdingFailure(ctx),
     translateStart: translateStart(ctx),
+    // Without model runs Finish would leave every text waiting here, so this version keeps its own sentence.
+    finishAll: ctx.translation === false ? null : ctx.finishOffer?.() ?? null,
     regionalWrite: regionalWrite(ctx),
     regionalUndo: undoLine(ctx, VARIETY_ANCHOR),
     panel: panelView(ctx, names),

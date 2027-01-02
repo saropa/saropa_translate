@@ -26,7 +26,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    with its step, done of total, failure and Undo lines; Progress over time sits under it, closed
    (Overview is no tab; its repair cards are on Problems, its project notes
    on Setup > Languages, its export and Check Every Project on Reports). In its healthy default state the home shows the
-   Translate button and closed section headers only (This run: languages, model, Background, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
+   Finish button and closed section headers only (This run: languages, model, Background, Preview Texts and model details; Languages: the table, whose header carries the worst status and says where to look; Regional English; Flutter text list); the waiting count stands on the button only. Commit commits the translation files (the tab once named Finish).
    Setup holds the open project's own setup: Languages (the project's languages and a model row per language), After
    Translating (the steps the project runs after a run, publishing and code generation: three visible lines per step,
    one Details toggle, at most six controls before any toggle opens) and Project Settings (the open project's
@@ -35,7 +35,8 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    languages), Projects (the tool-wide list of projects: Background on or off, priority, Open Project), Background Helper
    and PC Settings (tool-wide). The user meets Setup through the home's fix buttons.
    Each screen's title is its sidebar section's name. One editor tab per screen, reused.
-   Finish is the only bulk fix button on any screen. A warning about leftover texts carries `kit.finishLink`, which opens
+   Finish is the only bulk fix button on any screen. It is also the blue button of the Translate home while no single
+   language was handed over (owner, 2027-01-02: one button does the whole job); Translate alone is then in the menu. A warning about leftover texts carries `kit.finishLink`, which opens
    the Status row (for one language where the warning names one). Fixes of one text stay on that text.
 2. **The sidebar** has four sections in the same order, Translate, Check, Setup, This PC; Setup and This PC are
    collapsed by default. Entries are icon plus name. The only extra text is:
@@ -320,7 +321,7 @@ except a spinner. Under reduce motion nothing moves.
   with the step name. A job's bar is drawn on Activity only (4).
 - A running translation shows its measured speed and expected end as a 12-hour clock time, on its Activity row,
   from the one pace the background helper works out (`jobs.v2` progress), "Measuring speed..." until it has one.
-  No other screen shows a time estimate.
+  Status says the same end time in one line of the open project's row; no other screen shows a time estimate.
 - A translation offers **Pause** and **Pause After {language}** beside **Stop** on Activity; it waits in the
   helper's line, so Resume works after an editor reload or a restart (Resume Line after a helper stop). A Redo is
   a translation and shows the same.
