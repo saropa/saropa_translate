@@ -37,21 +37,22 @@ describe("screen density budget", () => {
     }
   });
 
-  it("counts what is in view: closed sections by their header, More by its header, rows apart", () => {
+  it("counts what is in view: closed sections by their header, More and menu buttons not at all, rows apart", () => {
     const seen = measure(panel(button, ["button", "btn hidden"],
       ["details", "", [["summary", ""], ["div", "", [button, button]]]],
       ["details", "open", [["summary", ""], ["div", "", [button]]]],
       ["details", "kit-more open", [["summary", ""], ["div", "", [button, button]]]],
+      ["button", "btn kit-overflow"], ["span", "kit-row-menu", [["span", "kit-tucked", [button, button]]]],
       ["ul", "", [["li", "", [button, button, button]]]],
       ["div", "kit-confirm", [button]]));
-    assert.equal(seen.controls.length, 5);
-    assert.equal(seen.sections.length, 3);
+    assert.equal(seen.controls.length, 4);
+    assert.equal(seen.sections.length, 2);
     assert.deepEqual([...seen.rows.values()].map((r) => r.length), [3]);
   });
 
   it("a button too many fails and the message names the screen, the limit and what to do", () => {
     const many = Array.from({ length: BUDGETS.reports.controls + 1 }, () => button);
-    assert.throws(() => checkDensity("reports", panel(...many)), /reports shows 6 controls at first sight, its limit is 5.*More section/);
+    assert.throws(() => checkDensity("reports", panel(...many)), new RegExp(`reports shows ${BUDGETS.reports.controls + 1} controls at first sight, its limit is ${BUDGETS.reports.controls}.*screen's menu`));
     assert.throws(() => checkDensity("reports", panel(["button", "btn btn-primary"], ["button", "btn btn-primary"])), /blue buttons/);
     assert.throws(() => checkDensity("new_screen", panel()), /no budget/);
     assert.doesNotThrow(() => checkDensity("reports", panel(...many.slice(1))));

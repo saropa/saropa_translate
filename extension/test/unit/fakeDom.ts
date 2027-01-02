@@ -335,6 +335,20 @@ export class FakeElement extends FakeNode {
   }
 }
 
+/**
+ * Open the tab's More section, as choosing one of its parts in the screen's menu does: closed, it is not on the page.
+ * False when there is none or it is open already.
+ */
+export function openMore(root: FakeElement): boolean {
+  const around: FakeElement[] = [];
+  // root can be a card inside the section.
+  for (let at: FakeElement | null = root; at; at = at.parentNode as FakeElement | null) { if (at.classList && at.classList.contains("kit-more")) { around.push(at); } }
+  const closed = around.concat(root.querySelectorAll(".kit-more")).map((n) => (n as unknown as { saropaSection?: { closed(): boolean; open(): void } }).saropaSection)
+    .filter((section) => section && section.closed());
+  closed.forEach((section) => section!.open());
+  return closed.length > 0;
+}
+
 /** The classes whose rows draw every non-primary .btn as text (dashboard/css/buttons.css). */
 const ROW_CLASSES = ["kit-row", "kit-group-head", "ov-row"];
 

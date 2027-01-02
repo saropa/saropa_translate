@@ -17,7 +17,7 @@ import { RunService, sampleModeText } from "../../src/screens/runService";
 import { TabContext } from "../../src/screens/tab";
 import { controller } from "../../src/screens/tabs/review";
 import * as m from "../../src/screens/tabs/reviewModel";
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const NOW = new Date(2026, 10, 30, 9, 10, 0).getTime();
@@ -155,6 +155,8 @@ describe("review screen", () => {
   it("lists one step per waiting group in More tools; Show switches the group", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
+    openMore(s.screen);
     const head = byClass(s.screen, "review-tools")[0];
     assert.equal(byClass(byClass(s.screen, "kit-headline")[0], "review-step").length, 0);
     const steps = byClass(head, "review-step");
@@ -193,6 +195,8 @@ describe("review screen", () => {
   it("a focused Show link keeps the focus when the counts change", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
+    openMore(s.screen);
     const link = buttons(byClass(s.screen, "review-step")[0], "Show")[0];
     link.focus();
     const v = viewOf(READY) as { total: number; chips: { id: string; count: number }[] };
@@ -205,6 +209,8 @@ describe("review screen", () => {
   it("pressing Show moves the focus to that group's fix", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
+    openMore(s.screen);
     const link = buttons(byClass(s.screen, "review-step")[0], "Show")[0];
     link.focus();
     link.click();
@@ -215,6 +221,8 @@ describe("review screen", () => {
   it("a Show link whose group stops waiting hands the focus to the primary", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
+    openMore(s.screen);
     buttons(byClass(s.screen, "review-step")[0], "Show")[0].focus();
     const v = viewOf(READY) as { total: number; chips: { id: string; count: number }[] };
     s.tab({ ...v, total: v.total - 1, chips: v.chips.map((c) => (c.id === "held_back" ? { ...c, count: 0 } : c)) });
@@ -309,6 +317,7 @@ describe("review screen", () => {
   it("the Language picker offers every listed language by name, shows the chosen one and sends a change", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
     const box = byClass(s.screen, "review-language")[0];
     assert.ok(shown(box));
     const select = byClass(box, "review-language-select")[0];
@@ -361,6 +370,7 @@ describe("review screen", () => {
   it("the model is a read-only line with Change Model, and the redo sends no model (UI plan 4.8)", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
     const line = byClass(s.screen, "review-model")[0];
     assert.ok(shown(line));
     // No picker: the line holds no select (the Made by and Found in filters keep theirs).
@@ -560,6 +570,7 @@ describe("review screen: projects picker and restore", () => {
   it("the picker is drawn without the developer option, inside the Filter fold", () => {
     const s = load();
     s.tab(viewOf(READY));
+    openMore(s.screen);
     assert.ok(shown(byClass(s.screen, "review-scope")[0]));
   });
 
@@ -580,6 +591,7 @@ describe("review screen: projects picker and restore", () => {
     const state = viewOf(READY) as Record<string, unknown>;
     s.tab({ ...state, restore: { runs: [{ run: "r1", savedAt: new Date(NOW).toISOString(), files: "app_de.arb" }], run: "r1",
       loading: false, refused: null, error: null, items: [{ id: "i1", key: "save", locale: "de", status: "ready", current: "x", before: "y" }] } });
+    openMore(s.screen);
     assert.ok(s.screen.textContent.includes("Restore From Backup"));
     buttons(s.screen, "Restore 1 Text")[0].click();
     const op = s.ops().pop()!;
@@ -612,6 +624,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     const s = load();
     s.tab({ ...(viewOf(READY) as Record<string, unknown>), restore: { runs: [RUN], run: "r1", loading: false, refused: null,
       error: "Another run is under way", items: null } });
+    openMore(s.screen);
     const before = s.ops().filter((o) => o.op === "restoreOpen").length;
     buttons(s.screen, "Read Backup Again")[0].click();
     const asked = s.ops().filter((o) => o.op === "restoreOpen");
@@ -745,6 +758,7 @@ describe("review screen: no warning without its fix (style guide 7.11)", () => {
     const s = load();
     const past = { runs: [], run: "", decision: "", loading: false, error: "Could not read", entries: null };
     s.tab({ ...(viewOf(READY) as Record<string, unknown>), past });
+    openMore(s.screen);
     const before = s.ops().filter((o) => o.op === "pastOpen").length;
     buttons(s.screen, "Read Redos Again")[0].click();
     assert.equal(s.ops().filter((o) => o.op === "pastOpen").length, before + 1);
@@ -855,10 +869,10 @@ describe("review screen: density limit", () => {
       assert.ok(controls.length <= 6, `${id}: ${controls.length} controls: ` + controls.map((c) => c.getAttribute("aria-label") || c.textContent || c.className).join(" | "));
       assert.ok(primaries(s.screen).length <= 1, id);
     }
-    // The state named in the audit (two or more groups waiting, several languages): primary, Show in Problems, group
-    // picker, the group's (i) tip (focusable, so counted), Filter header, More tools header.
+    // The state named in the audit (two or more groups waiting, several languages): primary, Show in Problems (drawn in
+    // the screen's menu), group picker, the group's (i) tip (focusable, so counted), the list's header. More tools is in the menu.
     pickGroup(s.screen, "old_engine");
-    assert.equal(visibleControls(tabOf(s)).length, 6);
+    assert.equal(visibleControls(tabOf(s)).length, 5);
     assert.equal(primaries(s.screen).length, 1);
   });
 
@@ -923,6 +937,8 @@ describe("review screen: density limit", () => {
     s.tab(withRestoreAndPast(viewOf(READY) as Record<string, unknown>));
     const tools = byClass(s.screen, "review-tools")[0];
     assert.equal(tools.hasAttribute("open"), false);
+    const closedNames = visibleControls(tabOf(s)).map((c) => c.textContent);
+    openMore(s.screen);
     const inside = (cls: string) => assert.equal(byClass(tools, cls).filter(shown).length, 1, cls);
     inside("review-steps-section");
     inside("review-redo");
@@ -941,19 +957,38 @@ describe("review screen: density limit", () => {
       assert.ok(note.includes(catalog[key]), `${key} missing from "${note}"`);
     }
     // None of those buttons is a visible control in the default state.
-    const names = visibleControls(tabOf(s)).map((c) => c.textContent);
+    const names = closedNames;
     for (const label of ["Change Model", "Import Corrections...", "Export for a Translator", "Restore 1 Text"]) {
       assert.ok(!names.includes(label), label);
     }
   });
 
-  it("a failed backup read marks the closed More tools header and keeps its fix inside", () => {
+  it("a failed backup read marks the screen's menu, and its fix is in the part the menu opens", () => {
     const s = load();
     s.tab(withRestoreAndPast(viewOf(READY) as Record<string, unknown>, true));
     const tools = byClass(s.screen, "review-tools")[0];
     assert.equal(tools.hasAttribute("open"), false);
-    assert.equal(byClass(tools.findAll((e) => e.tagName === "summary")[0], "level-problem").length, 1);
+    assert.equal(tools.hidden, true, "closed, it is not on the page");
+    const menu = byClass(s.screen, "screen-menu")[0];
+    assert.equal(byClass(menu, "screen-menu-mark")[0].hidden, false);
+    assert.match(menu.getAttribute("aria-label")!, /needs attention/);
+    menu.click();
+    const item = s.win.document.body.findAll((e) => e.classList.contains("kit-menu-item") && e.textContent === strings()["review.restore.title"])[0];
+    assert.ok(item, "the backups are named in the menu");
+    item.click();
+    assert.equal(tools.hidden, false);
+    assert.equal(tools.hasAttribute("open"), true);
     assert.equal(buttons(tools, "Read Backup Again").length, 1);
+  });
+
+  it("the screen's menu holds the button that is not critical and presses it", () => {
+    const s = load();
+    s.tab(viewOf(READY));
+    byClass(s.screen, "screen-menu")[0].click();
+    const items = s.win.document.body.findAll((e) => e.classList.contains("kit-menu-item"));
+    assert.equal(items[0].textContent, "Show in Problems");
+    items[0].click();
+    assert.deepEqual(s.posted.pop(), { type: "command", command: "saropaTranslate.openScreen", args: "problems" });
   });
 
   it("Edit is in the row's menu, with Keep and Redo inline", () => {

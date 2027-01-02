@@ -8,12 +8,15 @@ a real project. An agent on the PC runs these. No model run is needed. Install t
 - [ ] Translate: the numbers after "left" each open a list of exactly that many texts.
 - [ ] Translate, a language's "N left": opens that language's texts, and the count matches.
 - [ ] Reports: with a broken text in the project, each blocking reason opens exactly the texts it counts.
-- [ ] Commit: message, language files and Commit show. Push, Source Control and the checks are in More.
-- [ ] Review: choose a language in More tools > Filter. One line above the list says "1 filter", and More tools stays closed.
-      Clear it: the line goes back into More tools.
+- [ ] Commit: message, language files and Commit show. Push, Source Control and the checks are in the hamburger menu beside Refresh.
+- [ ] Review: open the hamburger menu, choose Filter the list, and choose a language. One line above the list says "1 filter".
+      Clear it: the line leaves the page and is in the menu again.
 - [ ] For Translators: one line per language; opening one shows its texts.
 - [ ] Engine: run the output test. Its question appears on the page.
-- [ ] Open each screen's More section, switch tabs and come back: it is as you left it.
+- [ ] Each screen: open the hamburger menu and choose every entry once. A button does its work; a section opens on the page,
+      and closing it puts it back in the menu. Switch tabs and come back: it is as you left it.
+- [ ] A screen with a warning in the menu: the menu has a dot, and the entry with the warning has a warning icon.
+- [ ] The menu works with the keyboard alone (Enter, arrow keys, Escape), and it stays inside a narrow window.
 - [ ] At a window about 400 px wide, no screen scrolls sideways.
 
 Record the outcome: tick the boxes here, and write each failure into `bugs/SCREEN_DENSITY_REVIEW.md` under "Known gaps".

@@ -82,12 +82,16 @@
     // The tooltip says what the click does; the accessible name stays the short label "Expand All".
     openWarnings.setAttribute("title", t("kit.header.expand_all_hint"));
     openWarnings.hidden = true;
+    // Owner ruling (2027-01-02): what is not critical is behind one hamburger menu, in the same place on every screen.
+    // Expand All is in it too.
+    kit.tuck(openWarnings);
+    const screenMenu = kit.screenMenu(function () { return active && tabs[active] ? [tabs[active].panel, where] : [where]; });
     const title = el("h1", { class: "screen-title" }, [
       el("span", { class: "screen-brand", text: t("kit.brand") }),
       el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }),
       el("span", { class: "screen-section", text: t("kit.section." + o.section) })
     ]);
-    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings]);
+    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings, screenMenu.button]);
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
     const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, tablist]);
 
@@ -257,6 +261,7 @@
     /** Show the button only while there is something for it to open. */
     function syncWarnings() {
       openWarnings.hidden = !warningSections().length;
+      screenMenu.sync();
     }
 
     /**

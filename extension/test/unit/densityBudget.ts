@@ -4,7 +4,7 @@
  * with warnings and failures, is held to it: a change that adds a button or a section to a full screen fails at once.
  *
  * What counts is what a person sees on opening the screen, before any click of theirs. To add a control to a screen at
- * its limit, put it in the tab's More section (kit.more) or a row's menu (kit.menu), or take another one away. Never
+ * its limit, put it in the screen's menu (kit.tuck, kit.more) or a row's menu (kit.rowMenu), or take another one away. Never
  * raise a number here to make room.
  */
 import * as fs from "fs";
@@ -19,39 +19,43 @@ export const PRIMARY = 1;
 
 /** Every screen's limits, set from the fullest state its tests draw after the density review (bugs/SCREEN_DENSITY_REVIEW.md). */
 export const BUDGETS: Record<string, Budget> = {
-  activity: { controls: 4, sections: 3, row: 4 },
-  after: { controls: 8, sections: 6, row: 2 },
+  activity: { controls: 3, sections: 2, row: 4 },
+  after: { controls: 4, sections: 2, row: 2 },
   // With no model in use yet, choosing one is the next step, so every model shows.
-  benchmark: { controls: 9, sections: 7, row: 2 },
-  engines: { controls: 6, sections: 2, row: 2 },
-  finish: { controls: 10, sections: 4, row: 2 },
+  benchmark: { controls: 8, sections: 6, row: 2 },
+  engines: { controls: 5, sections: 1, row: 2 },
+  finish: { controls: 8, sections: 3, row: 2 },
   helper: { controls: 4, sections: 2, row: 2 },
-  issues: { controls: 9, sections: 3, row: 2 },
-  languages: { controls: 8, sections: 4, row: 2 },
-  logs: { controls: 5, sections: 1, row: 2 },
-  problems: { controls: 9, sections: 4, row: 4 },
+  issues: { controls: 4, sections: 3, row: 2 },
+  languages: { controls: 7, sections: 3, row: 2 },
+  logs: { controls: 3, sections: 1, row: 1 },
+  problems: { controls: 8, sections: 3, row: 4 },
   projectSettings: { controls: 3, sections: 1, row: 3 },
-  projects: { controls: 2, sections: 1, row: 4 },
-  reports: { controls: 5, sections: 2, row: 2 },
-  review: { controls: 6, sections: 3, row: 3 },
-  settings: { controls: 3, sections: 1, row: 2 },
-  status: { controls: 9, sections: 3, row: 2 },
-  translate: { controls: 11, sections: 4, row: 4 },
-  translators: { controls: 2, sections: 1, row: 4 },
-  website: { controls: 8, sections: 4, row: 2 },
+  projects: { controls: 1, sections: 1, row: 4 },
+  reports: { controls: 4, sections: 1, row: 2 },
+  review: { controls: 4, sections: 2, row: 3 },
+  settings: { controls: 3, sections: 1, row: 1 },
+  // One section is kept free for the list of languages ready to ship.
+  status: { controls: 7, sections: 3, row: 2 },
+  translate: { controls: 9, sections: 3, row: 4 },
+  translators: { controls: 1, sections: 1, row: 1 },
+  website: { controls: 7, sections: 3, row: 1 },
 };
 
 /** No screen's own limit may pass these, so a limit is never raised to make room. */
-export const CEILING: Budget = { controls: 11, sections: 7, row: 4 };
+export const CEILING: Budget = { controls: 9, sections: 6, row: 4 };
 
 /** Answers to a person's own click (a question, a result with Undo, a run's line) come and go, so they are not counted. */
 const PASSING = ["kit-confirm", "kit-undo", "pr-notice", "run-bar", "run-slot", "kit-failure"];
 
+/** Buttons drawn only as entries of a menu (kit.tuck, kit.rowMenu): the menu's own button is what counts. */
+const TUCKED = ["kit-overflow", "kit-tucked"];
+
 /** List rows that are not list items: a list's group header, one language on For Translators. */
 const ROWS = ["kit-group-head", "tr-group"];
 
-/** The one More section of a tab; Review's reads its parts when it opens, so it has a class of its own. */
-const MORE = ["kit-more", "review-tools"];
+/** The one More section of a tab. */
+const MORE = ["kit-more"];
 
 const tag = (n: FakeElement) => String(n.tagName).toLowerCase();
 
@@ -61,7 +65,7 @@ export function measure(panel: FakeElement): { controls: FakeElement[]; sections
   /** Walk what is in view; row is the list row around the node, or null. */
   const walk = (node: FakeElement, row: FakeElement | null): void => {
     for (const child of node.children as unknown as FakeElement[]) {
-      if (!child.tagName || child.hidden || PASSING.some((c) => child.classList.contains(c))) { continue; }
+      if (!child.tagName || child.hidden || PASSING.concat(TUCKED).some((c) => child.classList.contains(c))) { continue; }
       const k = tag(child);
       const section = k === "summary";
       // An inline link inside a sentence names a place, and Copy Path is the second half of its own button.
@@ -74,13 +78,9 @@ export function measure(panel: FakeElement): { controls: FakeElement[]; sections
       // The blue look, as fakeDom.ts blueButtons tells it: .btn with none of the quiet kinds.
       if (k === "button" && child.classList.contains("btn") && (!row || child.classList.contains("btn-primary"))
         && !["btn-secondary", "btn-link", "btn-text-action"].some((c) => child.classList.contains(c))) { out.primaries.push(child); }
-      // What is inside More is not first sight: it opens by itself only for a question or a next step that waits in it.
-      if (MORE.some((c) => child.classList.contains(c))) {
-        const head = child.querySelectorAll("summary")[0];
-        out.sections.push(head);
-        out.controls.push(head);
-        continue;
-      }
+      // More is on the page only after the person chose a part in the screen's menu, or while its question or the next
+      // step waits in it, so it is not first sight.
+      if (MORE.some((c) => child.classList.contains(c))) { continue; }
       // A list item and a list's group header are rows, but not the open project on Status: it is the screen.
       const isRow = ROWS.some((c) => child.classList.contains(c)) || ["li", "tr"].includes(k) && !(child.classList.contains("status-row") && child.querySelectorAll("details")[0]?.hasAttribute("open"));
       const inner = isRow ? child : row;
@@ -118,7 +118,7 @@ export function checkDensity(tab: string, panel: FakeElement): void {
   const over = (what: string, got: FakeElement[], most: number) => {
     if (got.length > most) {
       throw new Error(`Screen density: ${tab} shows ${got.length} ${what} at first sight, its limit is ${most}. `
-        + `Move one into the More section or a row's menu, or take one away: ${got.map(nameOf).join(" | ")}`);
+        + `Move one into the screen's menu (kit.tuck, kit.more) or a row's menu (kit.rowMenu), or take one away: ${got.map(nameOf).join(" | ")}`);
     }
   };
   over("blue buttons", seen.primaries, PRIMARY);

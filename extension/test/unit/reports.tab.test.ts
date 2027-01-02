@@ -17,7 +17,7 @@ import { ConfirmRequest, TabContext } from "../../src/screens/tab";
 import { CONTROLS, ReportsView, browserCommand, makeController } from "../../src/screens/tabs/reports";
 import { gateOptionsOf, setGateOptions } from "../../src/screens/tabs/gateOptions";
 import { INCLUDE_FLAGS, IncludeFiles, JOBS_NOTE, includeDocument, stamp } from "../../src/screens/tabs/reportsInclude";
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { blueButtons, FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 
 const SCREENS = path.join(FIXTURES, "screens");
@@ -323,7 +323,9 @@ function screen(state: unknown) {
     return true;
   });
   return { win, root, posted, buttons, send, primaries: () => blueButtons(root),
-    button: (label: string) => buttons().find((b) => b.textContent === label) };
+    button: (label: string) => buttons().find((b) => b.textContent === label)
+      // Not on the page: it can be in a part the screen's menu opens.
+      || (openMore(root) ? buttons().find((b) => b.textContent === label) : undefined) };
 }
 
 const STATES = ["not-checked", "rechecking", "running", "ready", "blocked", "failed", "unavailable", "empty",
@@ -407,6 +409,7 @@ describe("reports: screen", () => {
       readme: { ...base.readme, state: "unknown" }, gate: { ...base.gate, state: "unknown", result: null },
       files: { ...base.files, state: "failed", error: "x", log: null, logRef: null } });
     // Three parts (README table, release rules, past reports) each draw their own button.
+    openMore(unreadable.root);
     assert.equal(unreadable.buttons().filter((b) => b.textContent === "Check Again").length, 3);
     unreadable.button("Check Again")!.click();
     assert.ok(unreadable.posted.some((m) => m.op === "recheckReports"));

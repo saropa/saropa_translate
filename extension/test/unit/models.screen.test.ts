@@ -16,7 +16,7 @@ import { CheckKind, CheckResult } from "../../src/checks/types";
 import { controller as engines } from "../../src/screens/tabs/engines";
 import { llamaView } from "../../src/screens/tabs/enginesLlamacpp";
 import { TabContext } from "../../src/screens/tab";
-import { FakeElement, FakeWindow, blueButtons, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, blueButtons, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, EXTENSION, FIXTURES, t } from "./helpers";
 
 const NOW = new Date(2026, 10, 30, 14, 20, 0).getTime();
@@ -111,6 +111,8 @@ describe("models screen: the model tools around the compare cards", () => {
     assert.equal(byClass(s.screen, "engines-upgrade").length, 1, "the upgrade offer is drawn here");
     // Every model section starts closed; Compare is still the screen's one blue button.
     assert.ok(byClass(s.screen, "bench-model-section").every((e) => !e.hasAttribute("open")));
+    // The comparison is in the part the screen's menu opens.
+    openMore(s.screen);
     assert.deepEqual(blueButtons(s.screen).map((b) => b.textContent), ["Compare Models"]);
   });
 
@@ -176,6 +178,7 @@ describe("models screen: the model tools around the compare cards", () => {
     const s = show(engineState("download"));
     buttons(byClass(s.screen, "engines-upgrade")[0], "Not Now")[0].click();
     assert.deepEqual(s.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "benchmark", op: "engine:notNow", args: { tag: "qwen3.5:9b" } });
+    openMore(s.screen);
     blueButtons(s.screen)[0].click();
     assert.deepEqual(s.posted.filter((m) => m.type === "op").pop(), { type: "op", tab: "benchmark", op: "compare", args: null });
   });
