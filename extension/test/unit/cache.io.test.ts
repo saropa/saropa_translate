@@ -152,7 +152,8 @@ describe("cacheBase", () => {
   });
 
   it("uses the data folder for the bundled tool and when there is no tool", () => {
-    const ext = path.join("C:", "ext");
+    // Absolute on every system: a relative folder is never taken for the tool ("C:" is relative off Windows).
+    const ext = path.resolve("/ext");
     const bundled = path.join(ext, "tool");
     // The bundled copy is recognised by its two marker files.
     const exists = (f: string): boolean => f.startsWith(bundled);

@@ -463,6 +463,19 @@ function viewOf(o: Parameters<typeof rig>[0]): ActivityView {
   return rig(o).view();
 }
 
+describe("activity: the daily graphics card limit", () => {
+  it("the gear on a job held by the limit opens PC Settings at that setting", () => {
+    const view = viewOf({ jobs: [job({ run_now_helps: false, reason_text: "Waiting for tomorrow: today's limit of 4 GPU hours is used up" } as Partial<JobRow>)] });
+    const s = screen(view);
+    const hint = JSON.parse(fs.readFileSync(path.join(DASHBOARD, "strings", "activity.en.json"), "utf8"))["activity.tab.control.gpuLimitConfig.hint"];
+    const gear = s.root.findAll((n) => n.tagName === "button" && n.getAttribute("title") === hint)[0];
+    assert.ok(gear, "the held row has the gear");
+    gear.click();
+    assert.ok(!s.button("Run Now"), "no Run Now: the helper would keep waiting for the limit");
+    assert.deepEqual(s.posted.at(-1), { type: "command", command: "saropaTranslate.openScreen", args: ["settings", { section: "row-B17" }] });
+  });
+});
+
 describe("activity: a log that is gone", () => {
   /** A reports folder holding one dated log, so "the logs that remain" has something to list. */
   function reports(): string {

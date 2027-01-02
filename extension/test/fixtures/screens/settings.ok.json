@@ -962,7 +962,11 @@
           4,
           6,
           8,
-          10
+          10,
+          12,
+          16,
+          20,
+          0
         ],
         "joint": null,
         "developer": false,
@@ -1112,7 +1116,11 @@
           2,
           4,
           6,
-          8
+          8,
+          12,
+          16,
+          20,
+          0
         ],
         "joint": "daily_cap",
         "developer": false,
@@ -1355,7 +1363,11 @@
           2,
           4,
           6,
-          8
+          8,
+          12,
+          16,
+          20,
+          0
         ],
         "joint": "daily_cap",
         "developer": false,

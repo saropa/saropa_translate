@@ -52,6 +52,7 @@
       "no_project": "कोई फ़ोल्डर खुला नहीं है",
       "not_checked": "अभी तक जाँचा नहीं गया",
       "refresh": "अब फिर से जाँचें",
+      "refresh_label": "रिफ्रेश करें",
       "sections_opened": {
         "one": "{count} सेक्शन खोला गया",
         "other": "{count} सेक्शन खोले गए"

@@ -120,6 +120,8 @@ body.vscode-high-contrast :is(.kit-row, .kit-group-head, .ov-row, .engines-size,
   line-height: 16px;
   cursor: pointer;
 }
+/* A toolbar button that also shows its word (the header's Refresh): same quiet look, wide enough for the label. */
+.tool-btn:has(.tool-btn-label) { width: auto; gap: 4px; padding-inline: 6px; white-space: nowrap; }
 .tool-btn:hover:enabled { background: var(--toolbar-hover-bg); }
 .tool-btn:active:enabled { background: var(--toolbar-active-bg); }
 .tool-btn:disabled { opacity: 0.4; cursor: default; }

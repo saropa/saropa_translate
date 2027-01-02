@@ -45,6 +45,11 @@ function hasSection(tab: string, name: string): boolean {
     /const BUCKET_OF = \{([^}]*)\}/.exec(code)?.[1] ?? "")) {
     return true;
   }
+  // PC Settings also takes one setting's row ("row-B17", showRow): the id must be a row of the tool's catalog.
+  if (tab === "settings" && name.startsWith("row-")) {
+    const fixture = fs.readFileSync(path.join(EXTENSION, "test", "fixtures", "screens", "settings.ok.json"), "utf8");
+    return /openSection: showRow,/.test(code) && fixture.includes(`"id": "${name.slice(4)}"`);
+  }
   return new RegExp(`(?:kit\\.fold|sectionFold)\\(\\{\\s*id:\\s*"${tab}\\.${n}"|(?:\\balso:|dataset\\.section\\s*=)\\s*"${n}"`).test(code);
 }
 

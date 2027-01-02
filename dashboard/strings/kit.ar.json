@@ -29,6 +29,7 @@
       "no_project": "لا يوجد مجلد مفتوح",
       "not_checked": "لم يتم التحقق بعد",
       "refresh": "تحقق مرة أخرى الآن",
+      "refresh_label": "تحديث",
       "sections_opened": {
         "one": "تم فتح قسم {count}",
         "other": "تم فتح {count} أقسام"

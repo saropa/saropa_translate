@@ -69,6 +69,10 @@
       refresh.setAttribute("aria-busy", "true");
       if (o.onRefresh) { o.onRefresh(); }
     }, { class: "screen-refresh" });
+    // Fix (owner: "how do I refresh the check for missing/translated?"): the icon alone was not found, so it carries its
+    // word, the same one every sentence on the screens uses. The accessible name is the visible word; the tooltip says what it does.
+    refresh.appendChild(el("span", { class: "tool-btn-label", text: t("kit.header.refresh_label") }));
+    refresh.setAttribute("aria-label", t("kit.header.refresh_label"));
     // Expand All (plan 7, renamed from Open Warnings): opens every closed section of the shown tab;
     // hidden with none. Nothing opens by itself on a warning any more (plan 5.3), so the header opens all.
     // Drawn as VS Code's own Expand All toolbar icon beside Refresh (style guide 5.2): a boxed text button

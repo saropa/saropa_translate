@@ -15,7 +15,7 @@ import { CheckResult } from "../../src/checks/types";
 import { TabContext } from "../../src/screens/tab";
 import { StatusView, controller } from "../../src/screens/tabs/status";
 import { parseAnswer } from "../../src/services/idleRuns";
-import { FakeWindow, blueButtons, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, blueButtons, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 
 /** A saved count with `left` missing texts of 100. */
@@ -40,6 +40,14 @@ function view(rows: Record<string, unknown>[], skipped: unknown[] = []): StatusV
   return controller.state(ctx) as StatusView;
 }
 
+/** True when neither a closed section nor a hidden box holds the node. */
+function seen(node: FakeElement): boolean {
+  for (let n = node, p = n.parentNode as FakeElement | null; p; n = p, p = p.parentNode as FakeElement | null) {
+    if (n.hidden || (p.tagName === "details" && !p.hasAttribute("open") && n.tagName !== "summary")) { return false; }
+  }
+  return true;
+}
+
 /** The screen booted with Status active, then given one state. */
 function show(state: StatusView) {
   const win = new FakeWindow();
@@ -61,8 +69,8 @@ function show(state: StatusView) {
   send({ type: "init", section: "run", tabs: [{ id: "status", label: "Status", count: null }], active: "status",
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
   send({ type: "tab", tab: "status", state, version: 1 });
-  const buttons = (text: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === text);
-  return { screen, posted, buttons };
+  const buttons = (text: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === text && seen(e));
+  return { screen, posted, buttons, send };
 }
 
 describe("status screen", () => {
@@ -88,6 +96,7 @@ describe("status screen", () => {
   it("draws each warning beside its fix, only the links that open something, and one blue button, Finish", () => {
     const l = show(view([saved("b", { config: "c.yaml", log: "a.log" }), saved("a")]));
     for (const label of ["Finish", "Languages", "Setup", "Config", "Last Log", "Open Project"]) {
+      // A closed section's header repeats the button that clears its warning; only one of the two is ever seen.
       assert.equal(l.buttons(label).length, 1, label);
     }
     for (const label of ["Report", "Handover", "Show Problems"]) {
@@ -99,6 +108,18 @@ describe("status screen", () => {
     assert.equal(blueButtons(l.screen).length, 1);
     l.buttons("Open Project")[0].click();
     assert.ok(l.posted.some((m) => m.type === "op" && m.op === "open"));
+  });
+
+  it("opens only this window's project; a click opens another and a redraw keeps it open", () => {
+    const state = view([saved("a"), saved("b"), saved("c", { coverage: null })]);
+    const l = show(state);
+    const open = () => l.screen.findAll((e) => e.tagName === "details" && /^status\.(here|project):/.test(e.dataset.fold ?? ""))
+      .map((e) => [e.dataset.fold, e.hasAttribute("open"), e.dataset.pill]);
+    assert.deepEqual(open(), [["status.here:b", true, "shown"], ["status.project:a", false, "shown"], ["status.project:c", false, "shown"]]);
+    l.screen.findAll((e) => e.tagName === "summary" && e.parentNode?.dataset.fold === "status.project:a")[0].click();
+    assert.ok(l.posted.some((m) => m.type === "fold" && m.id === "status.project:a" && m.open === true));
+    l.send({ type: "tab", tab: "status", state: { ...state, rows: state.rows.map((r) => ({ ...r, warnings: 1 })) }, version: 2 });
+    assert.deepEqual(open().map((f) => f[1]), [true, true, false]);
   });
 });
 

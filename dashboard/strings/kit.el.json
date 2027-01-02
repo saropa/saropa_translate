@@ -53,6 +53,7 @@
       "no_project": "Κανένα φάκελος ανοιχτό",
       "not_checked": "Δεν έχει ελεγχθεί ακόμη",
       "refresh": "Ελέγξτε ξανά τώρα",
+      "refresh_label": "Ανανέωση",
       "sections_opened": {
         "one": "Άνοιξε {count} ενότητα",
         "other": "Άνοιξαν {count} ενότητες"

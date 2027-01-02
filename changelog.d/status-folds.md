@@ -1,0 +1,1 @@
+- Made every project on the Translate screen's Status tab a collapsible section. Only the open project starts expanded, so a long project list stays short; a closed project still shows its percent, its status and the button that clears its warning.

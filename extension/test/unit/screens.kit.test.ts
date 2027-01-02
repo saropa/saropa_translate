@@ -359,6 +359,14 @@ describe("header", () => {
     assert.equal(one(l.screen, "screen-fresh").textContent, "Checked 1 hour ago");
   });
 
+  it("Refresh shows its word beside the icon, and the word is its accessible name", () => {
+    const l = audit();
+    const refresh = one(l.screen, "screen-refresh");
+    assert.equal(refresh.textContent, "Refresh");
+    assert.equal(refresh.getAttribute("aria-label"), "Refresh");
+    assert.equal(refresh.getAttribute("title"), "Check again now");
+  });
+
   it("Refresh asks for a check and turns at once until the check starts", () => {
     const l = audit();
     const refresh = one(l.screen, "screen-refresh");

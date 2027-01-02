@@ -50,12 +50,16 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(cfg.check({"daily_cap_hours": 2, "keep_awake": "never",
                                     "auto_pause": {"require_ac": False, "cpu_pct": 50},
                                     "alerts": {"progress_pct": 0}, "logs": {"level": "debug", "keep_days": 7}}), [])
-        bad = cfg.check({"nope": 1, "daily_cap_hours": 0, "keep_awake": "always", "auto_pause": {"x": 1, "cpu_pct": -1,
+        bad = cfg.check({"nope": 1, "daily_cap_hours": -1, "keep_awake": "always", "auto_pause": {"x": 1, "cpu_pct": -1,
                          "require_ac": 1}, "alerts": {"start": "yes", "progress_pct": 101, "z": 1},
                          "logs": {"level": "loud", "keep_days": 0, "q": 1}})
         self.assertEqual(len(bad), 12, bad)
         self.assertTrue(cfg.check([]))
         self.assertTrue(cfg.check({"daily_cap_hours": True}))
+        # 0 turns the daily and the nightly limit off.
+        self.assertEqual(cfg.resolve({"schedule": {"max_gpu_hours_per_night": 0}}).schedule.night_cap_hours, 0.0)
+        self.assertEqual(cfg.check({"daily_cap_hours": 0}), [])
+        self.assertEqual(cfg.resolve({"daemon": {"daily_cap_hours": 0}}).thresholds.daily_cap_hours, 0.0)
 
     def test_resolve_reads_every_section(self):
         shared = {"daemon": {"daily_cap_hours": 2, "keep_awake": "never", "auto_pause": {"require_ac": False},

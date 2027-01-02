@@ -50,6 +50,11 @@ STORE_EXTENSION = "extension"        # H: the extension's own memory
 STORES = (STORE_VSCODE, STORE_SHARED_TOP, STORE_SHARED, STORE_MODELS, STORE_PROJECT_TOOL,
           STORE_PROJECT_FILE, STORE_PROJECTS, STORE_KEYS, STORE_ENVIRONMENT, STORE_EXTENSION)
 
+# The daily graphics card limit (B17 and its twin B28). 0 is "No limit": a saved null would bring the default back.
+DAILY_CAP_CHOICES = (1, 2, 4, 6, 8, 12, 16, 20, 0)
+# The same for one night (B10), with the 10 hours it always offered.
+NIGHT_CAP_CHOICES = (1, 2, 4, 6, 8, 10, 12, 16, 20, 0)
+
 # Control types of plan section 4.2. "readonly" is a display, not a control, and always needs a reason.
 CONTROL_TOGGLE = "toggle"
 CONTROL_READONLY = "readonly"
@@ -343,7 +348,7 @@ def _shared_rows() -> list[Row]:
             "daemon.scheduler.DAYS", joint="overnight"),
         # Plan gap G4: the default is the 6 hours the helper applies, not "no limit".
         Row("B10", s, "schedule.max_gpu_hours_per_night", "schedule", "pick", scheduler.DEFAULT_NIGHT_CAP_HOURS,
-            "daemon.scheduler.DEFAULT_NIGHT_CAP_HOURS", choices=(1, 2, 4, 6, 8, 10)),
+            "daemon.scheduler.DEFAULT_NIGHT_CAP_HOURS", choices=NIGHT_CAP_CHOICES),
         # Null choice is "No limit".
         Row("B11", s, "limits.max_strings", "limits", "pick", None, "daemon.settings.DaemonSettings.limits",
             choices=(100, 500, 1000, 5000, 20000, None)),
@@ -357,7 +362,7 @@ def _shared_rows() -> list[Row]:
         Row("B16", s, "storage.tm", "folders", "folder", None, "hub.settings.fields.SHARED"),
         # B17 and B28 hold one choice in two places (plan 4.6 item 4); one control writes both.
         Row("B17", s, "daemon.daily_cap_hours", "schedule", "pick", daemon["daily_cap_hours"],
-            "daemon.settings.DEFAULTS['daily_cap_hours']", choices=(1, 2, 4, 6, 8), joint="daily_cap"),
+            "daemon.settings.DEFAULTS['daily_cap_hours']", choices=DAILY_CAP_CHOICES, joint="daily_cap"),
         Row("B18", s, "daemon.keep_awake", "schedule", CONTROL_TOGGLE, daemon["keep_awake"],
             "daemon.settings.DEFAULTS['keep_awake']", choices=daemon_settings.KEEP_AWAKE),
         pause("B19", "idle_seconds"),
@@ -370,7 +375,7 @@ def _shared_rows() -> list[Row]:
         pause("B26", "cpu_pct"),
         pause("B27", "cpu_window_seconds"),
         Row("B28", s, "daemon.auto_pause.daily_cap_hours", "schedule", "pick", thresholds.daily_cap_hours,
-            "daemon.admission.Thresholds.daily_cap_hours", choices=(1, 2, 4, 6, 8), joint="daily_cap"),
+            "daemon.admission.Thresholds.daily_cap_hours", choices=DAILY_CAP_CHOICES, joint="daily_cap"),
         Row("B29", s, "daemon.auto_pause.require_ac", "schedule", CONTROL_TOGGLE, thresholds.require_ac,
             "daemon.admission.Thresholds.require_ac"),
         alert("B30", "start", CONTROL_TOGGLE, joint="job_alerts"),

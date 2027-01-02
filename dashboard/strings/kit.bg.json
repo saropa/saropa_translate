@@ -53,6 +53,7 @@
       "no_project": "Няма отворена папка",
       "not_checked": "Още не е проверено",
       "refresh": "Проверете отново сега",
+      "refresh_label": "Обновяване",
       "sections_opened": {
         "one": "Отворен е {count} раздел",
         "other": "Отворени са {count} раздела"

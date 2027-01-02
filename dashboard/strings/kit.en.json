@@ -34,6 +34,7 @@
   "kit.header.try_again": "Try Again",
   "kit.header.check_done": "Check finished.",
   "kit.header.refresh": "Check again now",
+  "kit.header.refresh_label": "Refresh",
   "kit.header.stop": "Stop",
   "kit.header.stopped": "Stopped: {name}",
   "kit.header.stopped_at": "Stopped {time}",

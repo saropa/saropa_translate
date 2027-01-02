@@ -277,6 +277,8 @@
     }
     // The progress step saves "Never" as 0, the value the tool reads as no progress notifications.
     if (row.id === "B33" && value === 0) { return t("settings.value.never"); }
+    // The daily and nightly limits save "No limit" as 0: an empty value means the tool's default hours.
+    if ((row.id === "B10" || row.id === "B17" || row.id === "B28") && value === 0) { return t("settings.no_limit"); }
     // A message language reads as its name ("English"), not its tag.
     if (row.id === "B1" && typeof value === "string") { return languageName(value); }
     if (typeof value === "boolean") { return t(value ? "settings.on" : "settings.off"); }
@@ -1846,6 +1848,27 @@
   }
 
   /**
+   * Show one setting a link names ("row-B17"): its section opens, the row is brought into view and its control takes
+   * the keyboard. False while the row is not drawn (the settings are still being read), so the host asks again.
+   */
+  function showRow(name) {
+    const slot = built && /^row-/.test(name) ? rowSlots[name.slice(4)] : null;
+    const row = slot ? slot.parentNode : null;
+    if (!row) { return false; }
+    // A search or "Needs attention" left on could hide the row. The box is only cleared for this visit, not forgotten.
+    if (!ownSection() && (search.value || onlyBox.checked)) {
+      search.value = "";
+      onlyBox.checked = false;
+      filter();
+    }
+    revealHolding(row);
+    if (row.scrollIntoView) { row.scrollIntoView({ block: "center" }); }
+    const control = row.querySelectorAll("select")[0];
+    if (control && control.focus) { control.focus({ preventScroll: true }); }
+    return true;
+  }
+
+  /**
    * The line about the last click and the run bar of a setting with no row of its own (a language chip,
    * a time, a folder list). Every setting saves on its first use, so there is no save bar any more.
    */
@@ -2174,6 +2197,7 @@
       holder.appendChild(kit.firstCheck("cards", ctx.frame() && ctx.frame().rechecking).node);
     },
     update: update,
+    openSection: showRow,
     // A run starts, ends or moves without a new tab state, so the filter is applied again to keep its bar in view.
     frame: function (_frame, ctx) {
       context = ctx;

@@ -580,7 +580,9 @@
   function openPendingSection(tab) {
     const name = sections[tab];
     if (name === undefined || !frame || frame.active() !== tab || !mounted[tab] || !states[tab]) { return; }
-    if (kit.openSection(frame.panel(tab), tab, name)) { delete sections[tab]; }
+    // A tab may take a name that is no fold of its own (PC Settings: one setting's row).
+    const own = impls[tab] && typeof impls[tab].openSection === "function" && impls[tab].openSection(name);
+    if (own || kit.openSection(frame.panel(tab), tab, name)) { delete sections[tab]; }
   }
 
   /** section: remember the request, then act on it if the tab is already drawn. */
