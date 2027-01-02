@@ -292,7 +292,10 @@ def _row(config, resource, ref, entry, by_string, check: bool = True, accepted=N
     # read "translated", so the list and the write path disagreed. The level is derived again, so a text with a
     # hard finding reads "failed" as before the approval, and no undone record says which English it was based on.
     effective = lv.net_history(history)
-    if effective:
+    # Fix (owner report, "the numbers never resolve"): a text whose file holds no value read the level recorded for its
+    # old value ("translated"), so no run took it although every check counts it as missing. No value is missing,
+    # whatever was recorded; only a blocked text stays blocked.
+    if effective and (entry.value is not None or history[-1]["level_to"] == "blocked"):
         level, recorded = history[-1]["level_to"], True
     elif entry.value is None or entry.meta.get(base.ENGLISH_FALLBACK):
         # Owner ruling (saropa.com support, decision 2): a text the site's own tool kept in English (its made-by
@@ -366,6 +369,16 @@ def counts(rows: Iterable[Row]) -> dict[str, int]:
     for row in rows:
         out[row.level] += 1
     return out
+
+
+def work_level(level: str, findings: Iterable[str]) -> str:
+    """The level a translation run reads: a translated or outdated text that fails a must-pass check is ``failed``.
+
+    Fix (owner report): a text recorded as translated kept that level when a check added later failed it, so the
+    project check counted it as broken while no run ever took it again (1,193 of 1,195 in this repository). The
+    recorded level itself stays as it is: Review's newer-check list and the approval rules read it.
+    """
+    return "failed" if level in ("translated", "outdated") and findings else level
 
 
 @dataclass

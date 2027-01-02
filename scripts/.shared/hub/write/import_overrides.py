@@ -66,6 +66,8 @@ from . import commit
 # Statuses. APPLY and RECORD are the work; DONE needs none; the rest need the owner.
 APPLY, RECORD, DONE = "apply", "record", "done"
 ORPHAN, DRIFT, CONFLICT, REFUSED = "orphan", "drift", "conflict", "refused"
+# Detail code of a DRIFT item whose US English changed (the CLI words it); any other drift is the translation's own.
+ENGLISH_CHANGED = "english_changed"
 UNKNOWN_LOCALE, MISSING_FILE = "unknown_locale", "missing_file"
 UNKNOWN_RESOURCE = "unknown_resource"
 ATTENTION = (ORPHAN, DRIFT, CONFLICT, REFUSED, UNKNOWN_LOCALE, MISSING_FILE, UNKNOWN_RESOURCE)
@@ -120,6 +122,8 @@ class Decision:
     row: int = 0
     # The one locale file the answer is for (normalized path or resource name); None: every file.
     resource: str | None = None
+    # The US English the answer was written for, when its row names it (an export for an AI does).
+    english: str | None = None
 
 
 @dataclass(frozen=True)
@@ -227,7 +231,8 @@ def decisions_from_data(data: object, name: str) -> list[Decision]:
         # different files of one string are two decisions, so the file is part of the slot.
         slot = (fold(row["locale"]), row["key"], resource)
         decision = Decision(row["locale"], row["key"], row["new_value"], frozenset({row["from_value"]}),
-                            row["reason"], number, resource)
+                            row["reason"], number, resource,
+                            row["english"] if isinstance(row.get("english"), str) else None)
         folded[slot] = _merge(folded[slot], decision) if slot in folded else decision
     return list(folded.values())
 
@@ -393,6 +398,11 @@ def _classify(project, res, ref, entry, decision, protected, known_bad, levels,
         return Item(decision, CONFLICT, ref, f"reviewed value: {held.value!r}; file holds: {current!r}")
     if current != decision.value and current not in decision.starting:
         return Item(decision, DRIFT, ref, f"file holds: {current!r}")
+    # A file for an AI can come back days later. A text with no translation then still has none, so only the English
+    # shows that the answer is for an older wording. Spacing is ignored: an AI may reflow a line it copies.
+    if (origin == ORIGIN_AI and decision.english is not None and current != decision.value
+            and decision.english.split() != (entry.english or "").split()):
+        return Item(decision, DRIFT, ref, ENGLISH_CHANGED)
     level = levels.level(sid, "translated" if current is not None else "missing")
     if level == "blocked" or (current != decision.value and lv.is_approved(level)):
         return Item(decision, CONFLICT, ref, f"level: {level}")

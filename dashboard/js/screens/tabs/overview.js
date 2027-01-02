@@ -25,13 +25,13 @@
   // The row menu. Add to Project Languages and Remove Language moved to Setup > Languages (UI plan 4.3a);
   // Change Languages, always there, is the link to that page. W9: Translate Missing became the row's Translate Only
   // button, and the repair and cleanup items moved to Problems (its Repairs needed card and Remove Bad Translations).
-  const MENU_ITEMS = ["review_waiting", "show_problems", "export", "change_languages"];
+  const MENU_ITEMS = ["review_waiting", "show_problems", "export_open", "export", "change_languages"];
   /** Menu items whose work Finish does (one language: the row's Finish button), so the menu no longer draws them. */
   const MENU_FINISH = ["repair", "retranslate_broken", "cleanup_bad"];
   const MENU_ICONS = { translate_missing: "globe", repair: "wrench", retranslate_broken: "refresh", cleanup_bad: "trash",
-    review_waiting: "checklist", show_problems: "warning", export: "export", change_languages: "go-to-file" };
+    review_waiting: "checklist", show_problems: "warning", export_open: "export", export: "export", change_languages: "go-to-file" };
   // Menu items that open another place and write nothing: a run under way on this screen never holds them.
-  const MENU_NAVIGATION = ["review_waiting", "show_problems", "change_languages"];
+  const MENU_NAVIGATION = ["review_waiting", "show_problems", "export_open", "change_languages"];
   // The status filter's choices: All, then the two statuses a person works through. Each id but "all" is a
   // rowStatus() value, so a filter shows exactly the rows that carry that status word.
   const FILTERS = ["all", "problem", "untranslated"];
@@ -742,6 +742,12 @@
         [show("missing", t("overview.row.show_texts"), "checklist")], action));
     }
     const note = function (text) { lines.push(el("li", { class: "ov-row-line kit-muted", text: text })); };
+    // Part of the lines above, not more texts: why Translate's number can be smaller than what is left.
+    if (row.byHand > 0) {
+      lines.push(countLine("by_hand", tp("overview.row.by_hand", row.byHand, { count: kit.number(row.byHand) }), [
+        kit.button({ label: t("overview.row.show_texts"), icon: "checklist", busyOnClick: false,
+          onClick: function () { ctx.op("showProblems", { locale: row.locale, next: "by_hand" }); } })], null));
+    }
     if (overlaps) { note(t("overview.row.overlap")); }
     // Only Repair writes from a row now; untranslated texts are handed over to Translate.
     if (row.running) {
@@ -834,7 +840,7 @@
       const complete = row.broken === 0 && row.warnings === 0 && row.missing === 0 && row.total > 0;
       r.pct.textContent = row.total ? t("overview.row.complete", { pct: kit.pct(row.cleanPct, complete) }) : t("overview.row.no_texts");
       // The lines are rebuilt only when what they show changes, so keyboard focus stays on its button.
-      const countsKey = JSON.stringify([row.broken, row.warnings, row.missing, row.reasons, row.running, row.menu, row.off,
+      const countsKey = JSON.stringify([row.broken, row.warnings, row.missing, row.byHand, row.reasons, row.running, row.menu, row.off,
         row.listed, row.name, state.busy, state.approval, state.approvalSwitch || null, state.outdated || null, state.translation,
         Boolean(state.confirm) && state.confirmFor === "lang:" + row.locale, (state.only || {})[row.locale] || null]);
       if (countsKey !== r.countsKey) {
@@ -852,16 +858,17 @@
       const plan = state.plan && state.plan[row.locale];
       const planned = plan ? Number(plan.texts) || 0 : 0;
       // The language's own model is named after the count only when the languages use different ones (translate.js).
-      r.plan.textContent = planned ? tp("overview.row.to_translate", planned, { count: kit.number(planned) })
-        + (plan.modelLabel ? " · " + plan.modelLabel : "") : "";
+      // Fix: the row showed the run's number, which leaves out texts no run takes and adds ones whose English changed,
+      // so the rows never added up to the project's total. It shows what is left; the opened row has the parts.
+      const left = row.left === undefined ? row.broken + row.missing + (row.rulesPending || 0) : row.left;
+      r.plan.textContent = left ? tp("overview.row.left", left, { count: kit.number(left) })
+        + (planned && plan.modelLabel ? " · " + plan.modelLabel : "") : "";
       // The count sits in a fixed column that never wraps (overview.css), so a long model name is cut with an
       // ellipsis; the tooltip carries the whole text so nothing is lost.
       r.plan.setAttribute("title", r.plan.textContent);
       // A variant says who fills it, in the column a model run would name its texts.
       if (row.madeBy) {
-        r.plan.textContent = [planned ? r.plan.textContent : "", row.madeBy === "rules" && row.rulesPending
-          ? tp("overview.row.by_rules_waiting", row.rulesPending, { count: kit.number(row.rulesPending) })
-          : row.madeBy === "rules" ? t("overview.row.by_rules") : t("overview.row.by_model")].filter(Boolean).join(" · ");
+        r.plan.textContent = [r.plan.textContent, row.madeBy === "rules" ? t("overview.row.by_rules") : t("overview.row.by_model")].filter(Boolean).join(" · ");
         r.plan.setAttribute("title", r.plan.textContent);
       }
       r.plan.hidden = !r.plan.textContent;

@@ -200,18 +200,19 @@ class CapSurvivesFlips(unittest.TestCase):
         # Latest reading is "in use" (idle 5 s); most readings in the last 300 s were too.
         history = self._flipping(401)
         history.add(sg.Snapshot(time=history.last().time + timedelta(seconds=2), idle_seconds=5.0))
-        decision = adm.decide(history.last(), history, adm.Context(owner_ok=True), adm.Thresholds())
+        decision = adm.decide(history.last(), history, adm.Context(owner_ok=True), adm.Thresholds(idle_seconds=300.0))
         self.assertNotIn("user_input", decision.reasons)
         short = self._flipping(60)
         short.add(sg.Snapshot(time=short.last().time + timedelta(seconds=2), idle_seconds=5.0))
         self.assertIn("user_input", adm.decide(short.last(), short, adm.Context(owner_ok=True),
-                                               adm.Thresholds()).reasons)
+                                               adm.Thresholds(idle_seconds=300.0)).reasons)
 
     def test_run_now_exempts_busy_process_and_user_input(self):
         snap = sg.Snapshot(time=env.fake_clock().now(), idle_seconds=1.0, busy_processes=("flutter.exe",))
         history = sg.SignalHistory()
         history.add(snap)
-        decision = adm.decide(snap, history, adm.Context(owner_ok=True, run_now=True), adm.Thresholds())
+        decision = adm.decide(snap, history, adm.Context(owner_ok=True, run_now=True),
+                              adm.Thresholds(idle_seconds=300.0))
         self.assertNotIn("busy_process", decision.reasons)
         self.assertNotIn("user_input", decision.reasons)
 

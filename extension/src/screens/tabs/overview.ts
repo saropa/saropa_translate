@@ -78,7 +78,7 @@ export type OverviewView = "first_check" | "unavailable" | "no_files" | "only_en
 
 /** The context-menu items of a language row, in menu order. */
 export const MENU_ITEMS = ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
-  "show_problems", "export", "add_to_list", "remove_language"] as const;
+  "show_problems", "export_open", "export", "add_to_list", "remove_language"] as const;
 export type MenuItem = typeof MENU_ITEMS[number];
 
 /**
@@ -157,6 +157,10 @@ export interface LanguageRow {
   madeBy: "rules" | "model" | null;
   /** Texts the rules have still to write; no model translates them. */
   rulesPending: number;
+  /** Texts left: broken + missing + rulesPending, the number every screen shows. */
+  left: number;
+  /** How many of them no run takes. */
+  byHand: number;
   /** The clean and complete share from Python ("95.6"), or null when there is nothing to count. */
   cleanPct: string | null;
   /** "neutral": only missing texts, and this build cannot translate them (nothing to fix, so no warning). */
@@ -484,6 +488,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
     const row: LanguageRow = {
       locale: l.locale, name: l.name, total: l.total, clean: l.clean, warnings: l.warnings, broken: l.broken,
       missing: l.missing, fallback: l.english_fallback, madeBy: l.made_by ?? null, rulesPending: l.rules_pending || 0, cleanPct: l.clean_pct, reasons: l.reasons || [],
+      left: l.left ?? l.broken + l.missing + (l.rules_pending || 0), byHand: l.next?.by_hand ?? 0,
       level: languageLevel(l),
       listed: diskOnly.has(l.locale) ? "disk_only" : listOnly.has(l.locale) ? "list_only" : "both",
       review: review ? review[l.locale] || 0 : null,
@@ -526,7 +531,7 @@ export function languageRows(check: ProjectCheck, config: ProjectConfig | null, 
   for (const locale of diskOnly) {
     if (!rows.some((r) => r.locale === locale)) {
       rows.push({ locale, name: config?.names[locale] || locale, total: 0, clean: 0, warnings: 0, broken: 0, missing: 0,
-        fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
+        fallback: 0, madeBy: null, rulesPending: 0, left: 0, byHand: 0, cleanPct: null, reasons: [], level: "attention", listed: "disk_only", review: null, bad: bad[locale] || 0,
         menu: ["add_to_list"], off: {}, busy: !!m.busy?.includes("lang:" + locale), running: writing(locale),
         result: shownResult(ctx, "lang:" + locale) });
     }
@@ -544,6 +549,8 @@ export function menuFor(row: Pick<LanguageRow, "total" | "warnings" | "broken" |
     cleanup_bad: row.bad > 0,
     review_waiting: (row.review || 0) > 0,
     show_problems: row.broken + row.warnings + row.missing > 0,
+    // Every text left of the language in one file for an AI; the spelling rules write the others by themselves.
+    export_open: row.broken + row.missing > 0,
     export: row.total > 0,
     add_to_list: row.listed === "disk_only",
     remove_language: inSettings && row.listed !== "disk_only",
@@ -1331,6 +1338,10 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       case "show_problems":
         ctx.open?.("problems", { locale: row.locale });
         return;
+      case "export_open":
+        // The Status row writes the file, shows its path and imports it again, for one language as for all.
+        ctx.open?.("status", { locale: row.locale, export: true });
+        return;
       case "export":
         await exportLanguage(ctx, row, target);
         return;
@@ -1771,7 +1782,7 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
    * the texts behind a number are one click away. Only values the row itself shows are passed on.
    */
   function showProblems(ctx: TabContext, args: unknown): void {
-    const a = (args || {}) as { locale?: unknown; severity?: unknown; kind?: unknown };
+    const a = (args || {}) as { locale?: unknown; severity?: unknown; kind?: unknown; next?: unknown };
     // The Only English card's unused line opens Problems on the unused texts.
     if (a.severity === "unused") {
       ctx.open?.("problems", { severity: "unused" });
@@ -1781,7 +1792,12 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       ctx.open?.("problems", undefined);
       return;
     }
-    const filter: { locale: string; severity?: string; kind?: string } = { locale: a.locale };
+    const filter: { locale: string; severity?: string; kind?: string; next?: string } = { locale: a.locale };
+    // The texts no run takes, broken and missing ones alike.
+    if (a.next === "by_hand") {
+      ctx.open?.("problems", { ...filter, next: a.next });
+      return;
+    }
     // Merge of main's reason lines and fix/broken's cause buttons: "missing" stays a filter too, so a
     // row's untranslated texts can still be opened by severity, as main's Show Missing Texts did.
     if (a.severity === "broken" || a.severity === "warning" || a.severity === "missing") {

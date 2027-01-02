@@ -118,7 +118,7 @@ class FileTests(_Base):
         self.assertEqual((doc["schema"], doc["scope"], doc["overrides"]), ("problems-export.v1", "all", []))
         self.assertTrue(any("=1 together with one" in line for line in doc["instructions"]))
         fields = ["id", "language", "locale", "key", "file", "line", "kind", "severity", "checks", "detail",
-                  "english", "current", "suggested", "needs_review", "skip_reason", "known"]
+                  "english", "current", "suggested", "needs_review", "skip_reason", "known", "next"]
         for row in doc["problems"]:
             self.assertEqual(list(row), fields)
         raw = self.out.read_bytes().decode("utf-8")

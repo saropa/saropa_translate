@@ -149,7 +149,7 @@ def resolve(shared: Mapping) -> DaemonSettings:
     if check(daemon):
         daemon = {}
     out = DaemonSettings()
-    th = replace(out.thresholds, **{k: v for k, v in (daemon.get("auto_pause") or {}).items()})
+    th = replace(out.thresholds, **admission.upgraded(daemon.get("auto_pause") or {}))
     cap = daemon.get("daily_cap_hours")
     if cap is not None:
         th = replace(th, daily_cap_hours=float(cap))

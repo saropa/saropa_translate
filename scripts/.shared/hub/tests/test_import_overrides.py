@@ -310,6 +310,17 @@ class AiAnswerTests(unittest.TestCase):
         self.assertEqual((code, data["counts"]), (cli.EXIT_OK, {"apply": 1}))
         self.assertEqual(wp.locale_values(self.project, "de")["a"], "{0} öffnen")
 
+    def test_answer_for_an_older_english_text_is_left_out(self):
+        """A missing text has no translation to drift, so the row's own English shows the answer is out of date."""
+        self.export_file([dict(entry("de", "e", None, "Drucken"), english="Print page")])
+        code, data = self.report("--origin", "ai")
+        self.assertEqual((code, data["counts"]), (cli.EXIT_ATTENTION, {"drift": 1}))
+        self.assertIn("US English changed", json.dumps(data))
+        self.assertNotIn("e", wp.locale_values(self.project, "de"))
+        # The same English, spaced otherwise, is the same text.
+        self.export_file([dict(entry("de", "e", None, "Drucken"), english=" Print ")])
+        self.assertEqual(self.report("--origin", "ai")[1]["counts"], {"apply": 1})
+
     def test_ai_answers_are_machine_values(self):
         """AI answers are recorded as an agent's llm_api value, never manual or owner, and never protected."""
         self.export_file([entry("de", "a", "Offnen {0}", "{0} öffnen")])

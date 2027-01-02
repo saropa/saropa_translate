@@ -919,6 +919,21 @@ describe("Problems screen: the Missing view", () => {
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "refresh" });
   });
 
+  it("a count of texts no run takes opens those texts alone, with the file for an AI as their next step", () => {
+    const s = screen();
+    const m = model();
+    const mine = m.rows.filter((r) => r.severity === "missing")[0];
+    const rows = m.rows.map((r) => ({ ...r, ...(r.id === mine.id ? { next: "by_hand" } : r.severity === "missing" ? { next: "translate" } : {}) }));
+    s.show({ ...m, rows, languages: m.languages.map((l) => ({ ...l, missingByHand: l.locale === mine.locale ? 1 : 0 })),
+      focus: { next: "by_hand", seq: 1 } });
+    const lines = s.panel().findAll((el) => el.classList.contains("pr-miss-lang"));
+    assert.equal(lines.length, 1);
+    assert.ok(lines[0].textContent.includes(": 1 not translated"));
+    assert.equal(buttons(lines[0], "Translate These").length, 0);
+    buttons(s.panel().findAll((el) => el.classList.contains("pr-missing"))[0], "Export for AI")[0].click();
+    assert.deepEqual(s.posted.at(-1)!.args, ["status", { export: true }]);
+  });
+
   it("the Not translated yet chip shows the Missing view alone, never \"No problems match\" above it", () => {
     const s = screen();
     s.show(model());

@@ -247,7 +247,7 @@ class EffectiveTests(unittest.TestCase):
         self.assertEqual(effective["B13"], {"value": 3, "source": "default"})
         self.assertEqual(effective["B2"], {"value": ["fr"], "source": "default"})
         self.assertEqual(effective["B7"]["value"], "23:30")
-        self.assertEqual(effective["B19"]["value"], 300.0)
+        self.assertEqual(effective["B19"]["value"], 0.0)
         self.assertEqual(effective["B59"]["value"], "user_directed")
         self.assertEqual(effective["B3"], {"value": None, "source": "default"})
 

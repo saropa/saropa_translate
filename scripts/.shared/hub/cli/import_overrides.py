@@ -147,6 +147,9 @@ def _reason(item) -> str:
     from an answer equal to the English. Each failed check now has its own
     sentence, with the plural or select form it failed in.
     """
+    # The translation did not change here, so the drift sentence would name the wrong cause.
+    if item.detail == overrides.ENGLISH_CHANGED:
+        return t("write.import.reason.english_changed")
     parts: list[str] = []
     # Only a refusal by checks has check sentences; drift, conflict and the rest keep their status sentence.
     for check, form in getattr(item, "checks", ()):
@@ -247,6 +250,7 @@ def run(args) -> int:
     current: dict = {}
     run_id: str | None = None
     interrupted: overrides.ImportInterrupted | None = None
+    unanswered = 0
     try:
         root = _common.hub_root(args)
         target = _common.resolve_project(args.project, root)
@@ -259,7 +263,13 @@ def run(args) -> int:
         # Read before the project: a mistyped row list is a usage error, whatever the project.
         accept = accept_rows(args.accept_english)
         project = ProjectRef.load(target.root, target.name, args.backup_root, fallback=target.hub_config)
-        items = overrides.plan(project, overrides.load(args.file), args.origin, accept)
+        decisions = overrides.load(args.file)
+        # An AI fills in a file that lists every open text, often a part at a time. A row it has not answered yet is
+        # no answer, so it is counted and left open; it was refused as an empty translation, one line per row.
+        if args.origin == overrides.ORIGIN_AI:
+            answered = [d for d in decisions if d.value.strip()]
+            unanswered, decisions = len(decisions) - len(answered), answered
+        items = overrides.plan(project, decisions, args.origin, accept)
         # The old texts are read before any write, so the report shows what each write replaced.
         current = _current_values(project, items)
         if not args.dry_run:
@@ -283,6 +293,7 @@ def run(args) -> int:
         report = {"schema": "import.v1", "project": project.name, "dry_run": args.dry_run,
                   "origin": args.origin, "counts": counts, "problems": problems,
                   "changes": _changes(items, current), "restored": restored, "accepted": accepted,
+                  "unanswered": unanswered,
                   "summary": _summary(counts, problems, restored, args.dry_run, interrupted, accepted)}
         # Only a real run that wrote a text has a backup to restore from (restore --run, the screen's Undo).
         # Fix: a run that only recorded or wrote nothing named its run id too, and Undo on it failed with

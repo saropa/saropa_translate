@@ -22,10 +22,12 @@
 import { OverviewHistory, ProjectCheck } from "../../checks/types";
 import { ProjectStatus, StatusData } from "../../checks/kinds/status";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
+import { NextStep } from "../coverage";
 import { projectKey } from "../runService";
 import { stepped } from "../steps";
 import { ControlSpec, TabContext, TabController } from "../tab";
 import { UndoLine, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
+import { OpenTextsView, exportOpenTexts, importOpenTexts, openTextsView } from "./openTexts";
 import { FinishView, allowFinish, copyFinish, finishView, finishing, importFinish, runFinish, stopFinish, undoRule } from "./statusFinish";
 
 /** What a row says in one icon and a few words; the screen words each code. */
@@ -54,6 +56,13 @@ export interface StatusRow {
   opening: boolean;
   /** Finish's button, progress and outcome; the open project's row only. */
   finish: FinishView | null;
+  /**
+   * What is left and its parts, which add up to it: the whole project, or the one language another screen asked for.
+   * The open project's row only; null with nothing left or from a tool that gives no parts.
+   */
+  parts: { left: number; next: NextStep; locale: string | null } | null;
+  /** The file of every open text for an AI (openTexts.ts); the open project's row only. */
+  openTexts: OpenTextsView | null;
 }
 
 /** The view model of the tab. */
@@ -119,6 +128,15 @@ function setAsideOf(ctx: TabContext, name: string): number {
   return view?.on ? view.skipped.find((s) => s.project === name)?.set_aside ?? 0 : 0;
 }
 
+/** What is left of the project, or of the one language asked for, with the parts that add up to it. */
+function partsOf(ctx: TabContext, count: ProjectStatus["coverage"], locale: string | null): StatusRow["parts"] {
+  // One language's numbers are in the project check's row of it, from the same count as the whole.
+  const row = locale ? ctx.check<ProjectCheck>("project")?.data?.languages?.find((l) => l.locale === locale) : null;
+  const left = locale ? row?.left : count?.left;
+  const next = locale ? row?.next : count?.next;
+  return left && next ? { left, next, locale } : null;
+}
+
 /** One row from the saved result. */
 function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRow {
   const count = project.coverage;
@@ -142,14 +160,19 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
       links[kind] = ctx.ref(file);
     }
   }
-  return { name: project.name, here, state, level, pct: count?.pct ?? null, left: count?.left ?? 0, broken: count?.broken ?? 0,
+  const writable = here && !readOnly(ctx, project.name);
+  const only = (ctx.memory[ONLY] as string | null | undefined) ?? null;
+  const parts = here ? partsOf(ctx, count, only) : null;
+  return { name: project.name, here, state, level, parts,
+    openTexts: writable && (only ? parts : count?.left)
+      ? openTextsView(ctx, project.name, only, parts ? parts.left - parts.next.rules : null) : null, pct: count?.pct ?? null, left: count?.left ?? 0, broken: count?.broken ?? 0,
     warnings: count?.warnings ?? 0, checkedAt: project.checked_at, setAside: setAsideOf(ctx, project.name), links,
     undo: undoLine(ctx, cardOf(project.name)), openFailed: ctx.memory[FAILED] === project.name,
     opening: ctx.memory[OPENING] === project.name,
     // Finish writes only the open project, and never one the tool may not write.
-    finish: here && !readOnly(ctx, project.name)
+    finish: writable
       ? finishView(ctx, project.name, state === "left" || state === "unreadable" || state === "unchecked",
-        (ctx.memory[ONLY] as string | null | undefined) ?? null) : null };
+        only) : null };
 }
 
 /** Progress over time of the open project: the history check's points and the languages' names. */
@@ -240,6 +263,16 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
     await importFinish(ctx, name);
     return;
   }
+  const only = (ctx.memory[ONLY] as string | null | undefined) ?? null;
+  if (op === "openExport") {
+    await exportOpenTexts(ctx, name, only);
+    return;
+  }
+  // Finish writes the same files, so an import waits for it; the row says what runs.
+  if ((op === "openImport" || op === "openPick") && !finishing(ctx)) {
+    await importOpenTexts(ctx, name, only, op === "openPick");
+    return;
+  }
   const id = (args as { id?: unknown } | null)?.id;
   if (op === "finishUndo" && typeof id === "string" && !finishing(ctx)) {
     await undoRule(ctx, id);
@@ -275,6 +308,9 @@ const controls: ControlSpec[] = [
   { fn: "projects.status", label: "Status", gate: "auto" },
   // Progress over time, moved here from the Translate home.
   { fn: "status.progress", label: "Progress over time", gate: "auto" },
+  // Every open text in one file for an AI, and the filled file back in.
+  { fn: "failed_report.export", label: "Export for AI", gate: "read" },
+  { fn: "import_overrides", label: "Import Filled File", gate: "write" },
 ];
 
 export const controller: TabController = {
@@ -285,10 +321,18 @@ export const controller: TabController = {
   watches: ["project", "history", "settings", "review"],
   controls,
   state,
-  /** Opened by another screen's Finish link: {locale} is one language, none is the whole project. */
+  /**
+   * Opened by another screen's link: {locale} is one language, none is the whole project. {export: true} is that
+   * screen's Export for AI: the file is written at once, and this row shows its path.
+   */
   focus(focus, ctx) {
-    const locale = (focus as { locale?: unknown } | null | undefined)?.locale;
-    ctx.memory[ONLY] = typeof locale === "string" && locale ? locale : null;
+    const asked = focus as { locale?: unknown; export?: unknown } | null | undefined;
+    const only = typeof asked?.locale === "string" && asked.locale ? asked.locale : null;
+    ctx.memory[ONLY] = only;
+    const name = ctx.project ? rowsOf(ctx)?.find((p) => projectKey(p.path) === projectKey(ctx.project!.folder))?.name ?? ctx.project.name : null;
+    if (asked?.export === true && name) {
+      void exportOpenTexts(ctx, name, only);
+    }
   },
   // The sidebar shows the count on the Translate row and in this row's tooltip, so no number is repeated here.
   count: () => null,
@@ -314,6 +358,6 @@ export const controller: TabController = {
         return rest[0] === "rule" ? rest.join(":") : mine;
       }
     }
-    return op.startsWith("finish") ? mine : null;
+    return op.startsWith("finish") || op.startsWith("open") && op !== "open" ? mine : null;
   },
 };

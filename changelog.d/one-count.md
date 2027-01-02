@@ -1,0 +1,9 @@
+- Made every total add up. What is left is now one number on every screen, in total and per language, and it is always the sum of its named parts: texts translated wrongly, texts not translated, and regional English.
+- Split what is left by what closes it: the next translation run, the spelling rules, or an AI for the texts no run takes. The Translate button's number is the first part. Each part on Status opens exactly the texts it counts.
+- Fixed translations that failed a check but were recorded as translated: they were counted as wrong and no run ever took them. The next run now translates them again.
+- Fixed regional English still to be written, which counted as done, and US English a website left in place, which counted as done while a run translated it.
+- Fixed "Every language is translated" on Translate while texts no run takes were still open.
+- Added Export for AI on Status and in each language's menu: one file with every open text, with its full path and Copy Path.
+- Added Import Filled File: it reads the file back from the same path through the usual checks, with a backup and Undo. Texts the AI did not answer yet stay open.
+- Stopped an AI answer from being imported when the US English changed after the file was made.
+- Made the failed-translations report faster: it reuses the project check's saved result.

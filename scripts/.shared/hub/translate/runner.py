@@ -38,7 +38,7 @@ from __future__ import annotations
 import dataclasses
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from hub import adapters
@@ -123,6 +123,9 @@ class WorkItem:
     # The text on disk when the run was planned (None: missing). A preview keeps it, so accepting the
     # preview later writes only where the text is still what the preview was made against (UI plan 4.8).
     previous: str | None = None
+    # True for a text the project check counts as left (missing or broken); False for one that is done and is only
+    # translated again (its English changed). The dry run counts them apart, so "to translate" is a part of "left".
+    left: bool = True
 
 
 @dataclass
@@ -202,7 +205,7 @@ class RunPlan:
         for item in self.items:
             req = item.request
             out.append({"resource": item.ref.path, "key": item.key, "locale": item.locale, "level": item.level,
-                        "model": req.model, "adapter": req.adapter, "mode": req.mode,
+                        "left": item.left, "model": req.model, "adapter": req.adapter, "mode": req.mode,
                         "kind_modes": dict(sorted(req.kind_modes.items())), "structured": req.structured,
                         "num_ctx": req.options["num_ctx"], "est_prompt_tokens": item.est_prompt_tokens})
         return out
@@ -393,7 +396,10 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
     for row in audit_levels.select(all_rows, flt):
         if row.locale not in wanted_locales:
             continue
-        reason = _skip_reason(row, wanted_levels, skip, project.config)
+        # Redo names its own rows and levels; every other run takes a broken text whatever level it has on record.
+        if rows is None:
+            row = replace(row, level=audit_levels.work_level(row.level, row.findings))
+        reason = skip_reason(row, wanted_levels, skip, project.config)
         if reason:
             plan.skipped[reason] = plan.skipped.get(reason, 0) + 1
             continue
@@ -404,7 +410,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         # hold does not apply there; it is the way to try a held text once more on purpose.
         # The plan contacts nothing, so the model's digest is unknown here: the hold is judged by tag
         # (held_reason degrades that way); release_held checks the digest once a run has loaded the model.
-        if hold and model and not keys and held_reason(park, row.english, model, has_brand=_brand_probe(project.config, row.english)):
+        if hold and model and not keys and held_reason(park, row.english, model, has_brand=brand_probe(project.config, row.english)):
             plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
             mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
             work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
@@ -429,7 +435,7 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
             # The dry run counts the string instead (same fields as request_list, model None).
             if count_unassigned:
                 plan.unassigned.append({"resource": row.resource, "key": row.key, "locale": row.locale,
-                                        "level": row.level, "model": None})
+                                        "level": row.level, "left": is_left(row), "model": None})
                 continue
             raise RunRefused(f"no model chosen for {row.locale}; choose one with '{CHOOSE_MODEL_COMMAND}' "
                              "or the engine.model setting")
@@ -487,7 +493,7 @@ def _singular_refused(project: ProjectRef, item: WorkItem, value: str) -> bool:
         return False
 
 
-def _brand_probe(config, english: str) -> Callable[[], bool]:
+def brand_probe(config, english: str) -> Callable[[], bool]:
     """A lazy test: does *english* hold a term of the project's effective brand list (or its own dnt terms).
 
     A plain substring test, wider than the parser's whole-word match, so a doubtful text counts as holding a brand
@@ -614,7 +620,7 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
     models: dict[str, str] = {}
     # Present values are not validated: no validation result can make a text "missing".
     for row in audit_levels.collect(project.root, project.config, check=False):
-        if row.locale not in wanted or _skip_reason(row, {"missing"}, skip, project.config) is not None:
+        if row.locale not in wanted or skip_reason(row, {"missing"}, skip, project.config) is not None:
             continue
         park = parks.get((row.resource, row.key, row.locale))
         # Held texts are not sent by the run, so they are not counted for it either; only a parked text can be held.
@@ -622,13 +628,18 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
             if row.locale not in models:
                 models[row.locale] = model_for(row.locale) or ""
             if held_reason(park, row.english, models[row.locale],
-                           has_brand=_brand_probe(project.config, row.english)):
+                           has_brand=brand_probe(project.config, row.english)):
                 continue
         out[row.locale] = out.get(row.locale, 0) + 1
     return out
 
 
-def _skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -> str | None:
+def is_left(row) -> bool:
+    """True when the project check counts *row* as left: no translation, or one that fails a must-pass check."""
+    return row.value is None or row.level == "missing" or bool(row.findings)
+
+
+def skip_reason(row, wanted_levels: set[str], skip_locales: set[str], config) -> str | None:
     """Why a row is not translated in this run, or None.
 
     *skip_locales* holds plain tags (WS24 English rule tags, every resource)
@@ -758,7 +769,8 @@ def _item(project: ProjectRef, row, refs, entries, known_bad, settings: EngineSe
     # The reference block's own size, so the preview's token count includes what the model will read.
     if nearby:
         est_prompt += 40 + sum(builder.estimate_tokens(en) + builder.estimate_tokens(tr) for en, tr in nearby)
-    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name, row.value)
+    return WorkItem(ref, row.key, row.locale, row.level, req, est_prompt, est_out, row.resource_name, row.value,
+                    left=is_left(row))
 
 
 def engine_provenance(model: str, model_digest: str | None, prompt_version: str = PROMPT_VERSION) -> Provenance:

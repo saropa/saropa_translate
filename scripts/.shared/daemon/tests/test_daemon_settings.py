@@ -341,6 +341,7 @@ class ServiceTests(unittest.TestCase):
 
     def test_user_input_yields_and_backs_off(self):
         self.make(n=50)
+        self.shared["daemon"] = {"auto_pause": {"idle_seconds": 300}}
         job_id = self.add()
         self.warm()
 

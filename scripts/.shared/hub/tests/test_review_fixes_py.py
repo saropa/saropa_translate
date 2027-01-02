@@ -57,7 +57,7 @@ class PassthroughTests(unittest.TestCase):
             {"name": "app", "adapter": "arb", "source": "en.arb", "pattern": "{file_tag}.arb"}]}, "x")
         row = SimpleNamespace(level="missing", locale="fr", resource_name="app", key="carpentryJoinerTitle",
                               english="Joiner Services")
-        self.assertIsNone(runner._skip_reason(row, {"missing"}, set(), cfg))
+        self.assertIsNone(runner.skip_reason(row, {"missing"}, set(), cfg))
 
 
 class RepeatLengthTests(unittest.TestCase):

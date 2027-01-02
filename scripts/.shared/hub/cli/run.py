@@ -308,7 +308,8 @@ def summary_document(document: dict, all_held: bool = False) -> dict:
     kept: list[dict] = []
     for row in document["requests"]:
         slot = by_locale.setdefault(row["locale"], {"missing": 0, "changed": 0, "broken": 0, "model": row.get("model")})
-        slot[_LEVEL_COUNT.get(row.get("level"), "missing")] += 1
+        # Done but translated again (its English changed, or it was queued): never part of what is left.
+        slot[_LEVEL_COUNT.get(row.get("level"), "missing") if row.get("left", True) else "changed"] += 1
         # A language's model is named once any of its rows names one (no_model rows carry null).
         if slot["model"] is None and row.get("model"):
             slot["model"] = row["model"]

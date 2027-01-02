@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from hub import adapters
-from hub.health import catalogs, document, labels, oldchecks, outdated, project, store
+from hub.health import catalogs, document, labels, outdated, project, store
 from hub.health import kinds as K
 from hub.l10n import t
 from hub.locale_tags import fold
@@ -111,7 +111,7 @@ def snapshot(hub: Path, folder: Path) -> Snapshot:
     from hub.health.check import _language_names  # noqa: PLC0415
 
     # The same cache stamp as the check (health.check): a stale stamp reuses nothing, never a wrong verdict.
-    stamp = f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
+    stamp = catalogs.cache_stamp(found.config_stamp)
     try:
         previous = store.load_files(hub, found.folder, stamp)
         judged = catalogs.read(found.folder, found.config, previous=previous, incremental=True,

@@ -1395,7 +1395,7 @@ describe("settings catalog groups", () => {
   it("a list whose values are not the setting's kind is shown, never offered (the pause presets)", () => {
     const pause = rowOf(rig().state(), "B19");
     assert.equal(pause.kind, "value");
-    assert.equal(pause.value, 300);
+    assert.equal(pause.value, 0);
   });
 
   it("Set on this PC lists only the variables that are set, yellow when one replaces a choice", () => {

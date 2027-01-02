@@ -196,7 +196,8 @@ class ClickedBehindTests(Rig):
 
     def test_run_now_helps_only_where_it_would_start_the_job(self):
         head, later = self.add(), self.add()
-        # A person at the PC is what Run Now lifts.
+        # A person at the PC is what Run Now lifts, where the settings wait for the keyboard and mouse.
+        self.svc.load_settings = lambda: cfg.resolve({"daemon": {"auto_pause": {"idle_seconds": 300}}})
         self.signals.set(idle_seconds=0)
         self.svc.tick()
         self.assertEqual([self.rows()[j]["run_now_helps"] for j in (head, later)], [True, True])

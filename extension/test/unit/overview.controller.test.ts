@@ -235,7 +235,7 @@ describe("overview state from the checks", () => {
     assert.equal(de.review, 2);
     assert.equal(de.bad, 1);
     assert.deepEqual(de.menu, ["translate_missing", "repair", "retranslate_broken", "cleanup_bad", "review_waiting",
-      "show_problems", "export", "remove_language"]);
+      "show_problems", "export_open", "export", "remove_language"]);
     assert.deepEqual(s.cards.map((c) => c.id), ["finish", "repairs", "cleanup"]);
     assert.equal(s.cards[0].total, 48, "every language misses 6 of 1,380 texts: almost finished");
     assert.deepEqual(s.cards[1].languages.map((l) => [l.locale, l.count]), [["de", 7], ["fr", 1], ["ja", 1]]);
@@ -342,7 +342,7 @@ describe("overview state from the checks", () => {
     const base = { total: 10, warnings: 0, broken: 0, missing: 0, review: 0, bad: 0, listed: "both" as const };
     assert.deepEqual(menuFor(base, true), ["export", "remove_language"]);
     assert.deepEqual(menuFor({ ...base, listed: "disk_only" }, false), ["export", "add_to_list"]);
-    assert.deepEqual(menuFor({ ...base, missing: 2 }, true), ["translate_missing", "show_problems", "export", "remove_language"]);
+    assert.deepEqual(menuFor({ ...base, missing: 2 }, true), ["translate_missing", "show_problems", "export_open", "export", "remove_language"]);
     assert.deepEqual(menuFor({ ...base, total: 0 }, false), []);
   });
 

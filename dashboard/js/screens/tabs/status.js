@@ -115,6 +115,61 @@
     }), f.undos.map(function (u) { return kit.undoLine(u, ctx); })));
   }
 
+  /** One part of what is left: its count in words and the button that shows exactly those texts. */
+  function partLine(id, count, tab, args, ctx) {
+    if (!count) { return null; }
+    const text = tp("status.left." + id, count, { count: kit.number(count) });
+    return el("li", { class: "status-line", dataset: { part: id } }, [el("span", { text: text }),
+      kit.button({ label: t("status.left.show"), kind: "link", busyOnClick: false, ariaLabel: t("status.left.show_aria", { what: text }),
+        onClick: function () { ctx.command("saropaTranslate.openScreen", [tab, args]); } })]);
+  }
+
+  /** What is left, as parts that add up to it, so no number on another screen needs explaining. */
+  function partsBlock(row, ctx) {
+    const p = row.parts;
+    if (!p) { return null; }
+    const only = p.locale ? { locale: p.locale } : {};
+    return el("div", { class: "status-left" }, [
+      el("p", { class: "status-note", text: tp(p.locale ? "status.left.language" : "status.left.total", p.left,
+        { count: kit.number(p.left), language: (row.finish && row.finish.localeName) || p.locale }) }),
+      el("ul", { class: "status-parts" }, [
+        partLine("translate", p.next.translate, "problems", Object.assign({ next: "translate" }, only), ctx),
+        // These have no rows on Problems: the rules write them from the regional card of Translate.
+        partLine("rules", p.next.rules, "translate", { section: "regional" }, ctx),
+        partLine("by_hand", p.next.by_hand, "problems", Object.assign({ next: "by_hand" }, only), ctx)])]);
+  }
+
+  /** The file of every open text: write it, hand its path to an AI, import it once it is filled in. */
+  function openTextsBlock(row, ctx) {
+    const o = row.openTexts;
+    if (!o) { return null; }
+    const busy = Boolean(o.busy) || Boolean(row.finish && (row.finish.status === "running" || row.finish.status === "waiting"));
+    const act = function (label, icon, op) {
+      const button = action(label, icon, function () { ctx.op(op, { name: row.name }); });
+      if (busy) { button.disabled = true; }
+      return button;
+    };
+    const note = o.note;
+    return el("div", { class: "status-finish", dataset: { part: "open-texts" } }, [
+      el("div", { class: "kit-actions" }, [
+        // With only texts the rules write there is nothing for an AI to do.
+        o.count === 0 ? null : act(o.count ? tp("status.button.export_ai", o.count, { count: kit.number(o.count) }) : t("status.button.export_ai_all"), "export", "openExport"),
+        o.file ? act(t("status.button.import_file"), "cloud-download", "openImport") : null,
+        act(t(o.file ? "status.button.import_other" : "status.button.import_pick"), "folder-opened", "openPick")]),
+      o.file ? el("p", { class: "status-note kit-muted", text: t("status.open_texts.how") }) : null,
+      // Owner rule: a report is handed to an AI by its path, so the whole path shows with Copy Path.
+      o.file ? el("div", { class: "status-line" }, [el("code", { class: "kit-path", text: o.file.path }),
+        kit.fixButton({ isPath: true, copy: o.file.path }, {}),
+        opener(t("status.button.open_file"), "go-to-file", function () { ctx.openRef(o.file.ref); })]) : null,
+      note ? el("p", { class: "status-note", role: note.tone === "bad" ? "alert" : "status" }, [
+        note.tone === "neutral" ? null : kit.status({ level: note.tone === "bad" ? "problem" : "ok", compact: true }).node, el("span", { text: note.text }),
+        note.logRef ? opener(t("status.failed.log"), "go-to-file", function () { ctx.openRef(note.logRef); }) : null]) : null,
+      note && note.refused.length ? kit.fold({ id: "status.open_texts.refused", title: t("status.open_texts.refused"), count: note.refused.length + note.more,
+        countLabel: tp("status.open_texts.answers", note.refused.length + note.more), children: [el("ul", { class: "status-parts" }, note.refused.map(function (r) {
+          return el("li", { class: "status-note" }, [el("code", { text: r.label }), el("span", { text: " " + r.reason })]);
+        })), note.more ? el("p", { class: "status-note kit-muted", text: tp("status.open_texts.more", note.more, { count: kit.number(note.more) }) }) : null] }).node : null]);
+  }
+
   /** The buttons that clear the row's warning, then the links. A button with nothing to open is not drawn. */
   function buttons(row, state, ctx) {
     const screen = function (tab, args) { ctx.command("saropaTranslate.openScreen", args ? [tab, args] : tab); };
@@ -160,7 +215,9 @@
         ]) : null,
         row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,
         row.openFailed ? el("p", { class: "status-note", role: "alert", text: t("status.row.open_failed") }) : null,
+        partsBlock(row, ctx),
         buttons(row, state, ctx),
+        openTextsBlock(row, ctx),
         finishBlock(row, ctx),
         kit.undoLine(row.undo, ctx)
       ]

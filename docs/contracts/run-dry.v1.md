@@ -23,7 +23,7 @@ Exit `0`; `2` cannot plan, for example a source that does not parse (nothing on 
 |---|---|
 | `requests` | only the first 50 rows of each language, in plan order (so a preview of any chosen languages has rows) |
 | `requests_total` | number: every request row before the cut, the `no_model` ones included |
-| `by_locale` | `{tag: {missing, changed, broken, model}}`, sorted by tag, counting every request row: `missing` level `missing`, `changed` level `outdated`, `broken` level `failed`; `model` is the language's model tag, or null for a `no_model` language |
+| `by_locale` | `{tag: {missing, changed, broken, model}}`, sorted by tag, counting every request row: `missing` level `missing`, `changed` level `outdated`, `broken` level `failed`. A row of a text that is done already (its US English changed, or a level asked for by name) counts as `changed`, so `missing + broken` is the `next.translate` of the project check; `model` is the language's model tag, or null for a `no_model` language |
 | `held` | only the first 50 rows; every row with `--all-held` (the editor's check passes it, so Audit > Problems can list every held text) |
 | `held_total` | number: every held row before the cut (also given with `--all-held`) |
 

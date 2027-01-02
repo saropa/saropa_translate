@@ -4,6 +4,10 @@ Command (``scripts/translate.py failed_report ...``)::
 
     failed_report <project> [--no-save] [--json]
     failed_report <project> --left [--json]
+    failed_report <project> --export [--locale TAG]... [--json]
+
+``--export`` writes every text left into one file an AI fills in and ``import_overrides`` reads back
+(``hub.failed_report.open_texts``; contract ``docs/contracts/open-texts.v1.md``).
 
 ``--left`` (Finish) lists every text left, plain missing ones included, and saves ``ai.md`` and
 ``left-for-person.md`` under ``<hub>/finish/<project>/`` (``hub.failed_report.left``).
@@ -30,7 +34,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from hub import failed_report as fr
-from hub.failed_report import left
+from hub.failed_report import left, open_texts
 from hub.audit import utc_stamp
 from hub.l10n import t
 from hub.settings import registry
@@ -48,6 +52,7 @@ def configure(parser) -> None:
     parser.add_argument("project", help=t("problems_export.opt.project"))
     parser.add_argument("--no-save", dest="no_save", action="store_true", help=t("problems_export.failed.opt.no_save"))
     parser.add_argument("--left", action="store_true", help=t("problems_export.failed.opt.left"))
+    parser.add_argument("--export", action="store_true", help=t("problems_export.open.opt.export"))
     # Finish for one language: its two pages list that language only.
     parser.add_argument("--locale", action="append", default=[], metavar="TAG", help=t("problems_export.failed.opt.locale"))
     parser.add_argument("--json", action="store_true", help=t("problems_export.opt.json"))
@@ -96,6 +101,24 @@ def _left(hub: Path, project: str, doc: dict, as_json: bool) -> int:
     return _common.OK
 
 
+def _export(hub: Path, snap: fr.Snapshot, doc: dict, args) -> int:
+    """``--export``: save the file with every text left and say where it is."""
+    try:
+        pairs = snap.judged.pairs if snap.judged is not None else []
+        saved = open_texts.save(hub, snap.found.name, open_texts.document(doc, pairs, args.locale), args.locale)
+    except fr.StoreError as exc:
+        _common.err(t("problems_export.open.error.save", error=str(exc)))
+        return _common.FAILED
+    if args.json:
+        _common.print_json(saved)
+        return _common.OK
+    print(t("problems_export.open.done", left=saved["left"], listed=saved["listed"], rules=saved["by_rules"]))
+    # With nothing to translate there is no file to name.
+    if saved["file"]:
+        print(t("problems_export.open.file", file=saved["file"]))
+    return _common.OK
+
+
 def run(args) -> int:
     """Build, save when new, and say the result; see the module text for the exit codes."""
     hub = _common.hub_root(args)
@@ -111,7 +134,7 @@ def run(args) -> int:
     _common.progress(t("problems_export.progress.read"), step="read")
     try:
         snap = fr.snapshot(hub, folder)
-        doc = fr.build(snap, generated_at=utc_stamp(), hub=hub, everything=args.left)
+        doc = fr.build(snap, generated_at=utc_stamp(), hub=hub, everything=args.left or args.export)
         # Finish for one language hands over that language's texts only.
         if args.left and args.locale:
             doc = {**doc, "items": [i for i in doc["items"] if i["locale"] in args.locale]}
@@ -120,6 +143,8 @@ def run(args) -> int:
         # The catalog line for the person, the technical cause after it for the log.
         _common.err(t("problems_export.error.read", error=" ".join(p for p in (t(exc.reason_key), exc.detail) if p)))
         return _common.FAILED
+    if args.export:
+        return _export(hub, snap, doc, args)
     if args.left:
         return _left(hub, snap.found.name, doc, args.json)
     try:
