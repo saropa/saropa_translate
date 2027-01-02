@@ -37,7 +37,7 @@ Each file says why, the exact steps, the expected result and where to record it.
 | [FIRST_REAL_MODEL_RUNS.md](../bugs/human/FIRST_REAL_MODEL_RUNS.md) | Model runs that each wait for "run it": pilot, French UI, English variants, regional varieties, benchmark round 2, engine upgrade trial, plural and wrong-script checks, Ollama offload speed |
 | [WINDOWS_AND_REAL_CLIENT_CHECKS.md](../bugs/human/WINDOWS_AND_REAL_CLIENT_CHECKS.md) | Daemon signals, locks and soak; DPAPI keys; drive profile; Setup fixes; agent clients; Saropa Suite |
 | [QWEN4_LLAMACPP_8GB_PC_CHECKS.md](../bugs/human/QWEN4_LLAMACPP_8GB_PC_CHECKS.md) | Qwen4-35B-A3B on an 8 GB card |
-| [PROBLEMS_PAGE_PC_CHECKS.md](../bugs/human/PROBLEMS_PAGE_PC_CHECKS.md) | Check > Problems on a real project: always remove broken translations, Removed translations card, Reject Meaning, the Failed translations report |
+| [PROBLEMS_PAGE_PC_CHECKS.md](../bugs/human/PROBLEMS_PAGE_PC_CHECKS.md) | Check > Problems on a real project: always remove broken translations, Removed translations card, Reject Meaning, the Failed translations report, the one count and Export for AI |
 | [HISTORY_REWRITE_TAGS_AND_CLONE.md](../bugs/human/HISTORY_REWRITE_TAGS_AND_CLONE.md) | Re-sync the local clone after the history rewrite, then move the 17 release tags |
 | [README_REVIEW_PUBLIC_RELEASE.md](../bugs/human/README_REVIEW_PUBLIC_RELEASE.md) | Owner review of the public README (no PC needed) |
 | [FINDINGS_SURFACING_ROLLOUT.md](../bugs/human/FINDINGS_SURFACING_ROLLOUT.md) | Problems panel, note links, gate lines and publish check in a real window; commit and publish checks installed per project (archived `findings_surfacing.md` item 7) |

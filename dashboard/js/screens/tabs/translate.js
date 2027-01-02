@@ -713,6 +713,19 @@
     return button ? el("div", { class: "kit-actions" }, button) : null;
   }
 
+  /**
+   * "1,800 left: 1,350 for the next translation run, 200 regional texts, ...": the number every screen shows and the
+   * parts that add up to it, so the Translate button's smaller number is read as one of them. Null with nothing left,
+   * or while the parts are not known.
+   */
+  function leftText() {
+    const left = state.left;
+    if (!left || !left.left || !left.next) { return null; }
+    const parts = ["translate", "rules", "by_hand"].filter(function (id) { return left.next[id] > 0; })
+      .map(function (id) { return kit.tp("status.left." + id, left.next[id], { count: kit.number(left.next[id]) }); });
+    return t("translate.head.left", { count: kit.number(left.left), parts: parts.join(", ") });
+  }
+
   /** The headline above the list: how much waits, or that nothing does. */
   function drawHeadline() {
     view.headline.replaceChildren();
@@ -723,6 +736,8 @@
       return;
     }
     const done = state.total === 0;
+    // Fix: with texts left that no run takes, the headline said every language is translated.
+    const rest = done && Boolean(leftText());
     // "Nothing to do" is only true when the regional files and the text list are current too.
     const filesWait = Boolean((state.regional && (state.regional.writes > 0 || state.regional.create.length)) ||
       (state.manifest && state.manifest.stale));
@@ -732,14 +747,16 @@
       // the headline is a plain fact (info), not a warning with no fix.
       // Fix: a read-only project can never be written, so its waiting texts are a plain fact as well; the
       // yellow headline had nothing to clear it.
-      tone: done ? "ok" : state.translation && state.approval !== "read_only" ? "warn" : "info",
-      title: done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
+      tone: rest ? "info" : done ? "ok" : state.translation && state.approval !== "read_only" ? "warn" : "info",
+      title: rest ? t("translate.head.rest") : done ? t("translate.head.done") : kit.tp("translate.head.waiting", state.total),
       // Fix: "Nothing to do here." stood above a waiting Review of the changed files; it is said only when
       // there is truly no next step.
       // W3: while steps block the first run, the detail says how many are left (UX redesign 7.2).
-      detail: done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
-        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null
+      detail: rest ? leftText() : done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
+        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : leftText()
     });
+    // What no run takes is closed on Status, where the file for an AI is written and imported.
+    if (rest) { headline.appendChild(kit.finishLink(ctx)); }
     // Inside the headline card, beside what it holds back.
     kit.append(headline, [approval]);
     view.headline.appendChild(headline);
@@ -837,6 +854,11 @@
     // says it started nothing (the host's sentence), so the click is never without an outcome.
     const start = state.translateStart;
     if (!blocked && start) { line = start.note || line + " " + t("translate.go.undo"); }
+    // Texts done again because their US English changed are in the button's number and are not left: said, so the two
+    // numbers can be compared.
+    if (!blocked && counted() && state.left && state.left.changed) {
+      line += " " + kit.tp("translate.go.changed", state.left.changed, { count: kit.number(state.left.changed) });
+    }
     // The run's progress and controls moved from this page to the sidebar (owner request: always in view, no layout
     // shift), so while a translation goes or waits paused the line under the button says where they are. It changes
     // the line's text only, so the page keeps its layout.

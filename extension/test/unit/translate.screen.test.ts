@@ -173,7 +173,7 @@ describe("translate screen states", () => {
     const l = show("ready");
     assert.match(l.panel.textContent, /Qwen 3 8B · qwen3:8b · 5\.2 GB/);
     // W9: each language row of the table says what the next run translates there.
-    assert.match(l.panel.textContent, /55 to translate/);
+    assert.match(l.panel.textContent, /51 left/);
   });
 
   it("Translate only asks; Preview and Fix Broken Texts are ops; rows have no ticks; held-back texts open Problems", () => {

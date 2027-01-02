@@ -50,6 +50,10 @@ function hasSection(tab: string, name: string): boolean {
     const fixture = fs.readFileSync(path.join(EXTENSION, "test", "fixtures", "screens", "settings.ok.json"), "utf8");
     return /openSection: showRow,/.test(code) && fixture.includes(`"id": "${name.slice(4)}"`);
   }
+  // Translate's cards are folds named "translate." plus the card's name.
+  if (tab === "translate" && /id: "translate\." \+ id/.test(code) && new RegExp(`\\bcard\\("${n}"`).test(code)) {
+    return true;
+  }
   return new RegExp(`(?:kit\\.fold|sectionFold)\\(\\{\\s*id:\\s*"${tab}\\.${n}"|(?:\\balso:|dataset\\.section\\s*=)\\s*"${n}"`).test(code);
 }
 

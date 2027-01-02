@@ -104,7 +104,7 @@ def gather(project: ProjectRef, settings: EngineSettings, hub: Path, *, locales:
             continue
         mine = by_locale.get(locale, [])
         # The run's own skip rules (blocked, kept in English, base-covered), with every level allowed.
-        usable = [r for r in mine if runner._skip_reason(r, {r.level}, skip, project.config) is None]  # noqa: SLF001
+        usable = [r for r in mine if runner.skip_reason(r, {r.level}, skip, project.config) is None]
         if not usable:
             if locale in damaged:
                 language.reason, language.detail = FILE_UNREADABLE, damaged[locale].path

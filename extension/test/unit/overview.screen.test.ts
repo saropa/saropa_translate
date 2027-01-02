@@ -305,7 +305,7 @@ describe("overview screen", () => {
     // Remove Language moved to Setup > Languages; Change Languages links there (UI plan 4.3a). W9: Translate Missing
     // became the row's Translate Only, and the repair and cleanup items moved to Problems.
     // Every item names the row's language, so it reads on its own.
-    assert.deepEqual(items, ["Show German in Review", "Open Problems for German", "Export German Report", "Change Languages"]);
+    assert.deepEqual(items, ["Show German in Review", "Open Problems for German", "Export Open German Texts for AI", "Export German Report", "Change Languages"]);
     l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem")[1].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "menu", args: { locale: "de", item: "show_problems" } });
     one(de, "kit-menu-button").click();
@@ -315,7 +315,7 @@ describe("overview screen", () => {
     const it_ = rows[3];
     one(it_, "kit-menu-button").click();
     const itItems = l.win.document.body.findAll((el) => el.getAttribute("role") === "menuitem").map((el) => el.textContent);
-    assert.deepEqual(itItems, ["Open Problems for Italian", "Export Italian Report", "Change Languages"]);
+    assert.deepEqual(itItems, ["Open Problems for Italian", "Export Open Italian Texts for AI", "Export Italian Report", "Change Languages"]);
   });
 
   // Owner report: "Broken texts" said nothing. The row names what is wrong by cause, opens those texts
@@ -375,22 +375,22 @@ describe("overview screen", () => {
   });
 
   // W9 (UX redesign 7.2): Translate Only {language} on a row with texts to translate, by its one-click token.
-  it("offers Translate Only on the closed row with the run plan's count, sent by its token or as the op that asks", () => {
+  it("offers Translate Only on the closed row with what is left, sent by its token or as the op that asks", () => {
     const l = load();
     const base = state();
-    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 0, missing: 4, running: false,
+    const german = { ...base.languages.find((r) => r.locale === "de")!, broken: 0, warnings: 0, missing: 4, left: 4, running: false,
       level: "attention" as const, menu: ["export"] as OverviewState["languages"][number]["menu"], off: {}, reasons: [] };
     l.tab({ ...base, approval: "ok_or_unknown", busy: false, languages: [german], only: { de: { token: "tok:only:de" } },
       plan: { de: { texts: 6, missing: 4, changed: 2, broken: 0, model: null, modelLabel: "" } } });
     const row = () => byClass(l.panel, "ov-row")[0];
-    assert.equal(one(row(), "ov-row-plan").textContent, "6 to translate");
+    assert.equal(one(row(), "ov-row-plan").textContent, "4 left");
     const only = one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0];
     // Owner report: the label is "Translate"; hover and a screen reader still name the language.
     assert.equal(only.textContent.trim(), "Translate");
     assert.equal(only.getAttribute("aria-label"), "Translate Only German");
     assert.equal(only.getAttribute("title"), "Translate Only German");
     // The count column carries its whole text as a tooltip, since a long model name is cut there.
-    assert.equal(one(row(), "ov-row-plan").getAttribute("title"), "6 to translate");
+    assert.equal(one(row(), "ov-row-plan").getAttribute("title"), "4 left");
     only.click();
     assert.deepEqual(l.posted.at(-1), { type: "confirm", tab: TAB, confirmId: "tok:only:de" });
     // No token (the gear option asks first): the op opens the question; an out-of-date click's line sits under the row.
@@ -398,7 +398,7 @@ describe("overview screen", () => {
     one(row(), "ov-row-fix").findAll((el) => el.tagName === "button")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "translateOnly", args: { locale: "de" } });
     assert.match(row().textContent, /That click was out of date\./);
-    assert.ok(!visible(one(row(), "ov-row-plan")), "no plan count without texts in the plan");
+    assert.equal(one(row(), "ov-row-plan").textContent, "4 left", "what is left does not depend on the run's plan");
   });
 
   // Owner report (contacts: "i can't individually translate!"): a row with wrong translations showed only Fix in
@@ -455,7 +455,7 @@ describe("overview screen", () => {
   it("a disk-only language shows Change Languages alone, also while changes are not allowed", () => {
     const l = load();
     const base = state();
-    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, madeBy: null, rulesPending: 0, cleanPct: null,
+    const diskOnly = { locale: "pl", name: "Polish", total: 0, clean: 0, warnings: 0, broken: 0, missing: 0, fallback: 0, madeBy: null, rulesPending: 0, left: 0, byHand: 0, cleanPct: null,
       reasons: [], level: "attention" as const, listed: "disk_only" as const, review: null, bad: 0,
       menu: ["add_to_list"] as OverviewState["languages"][number]["menu"], off: {}, busy: false, running: false, result: null };
     for (const approval of ["needed", "read_only", "ok_or_unknown"]) {

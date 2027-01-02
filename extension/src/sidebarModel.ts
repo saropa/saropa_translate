@@ -15,7 +15,7 @@
  * Pure data and pure functions, no vscode import, so the unit tests check it and package.json
  * against each other.
  */
-import { coverageLine, coverageOf } from "./screens/coverage";
+import { coverageDetail, coverageOf } from "./screens/coverage";
 import type { RepairsData } from "./checks/kinds/repairs";
 import { CheckKind, CheckResult, EnginesStatus, PrereqData, ProjectCheck } from "./checks/types";
 import { GEAR_OPTIONS, RETIRED_TABS, RUN_VIEW, SECTION_TABS, SectionId, TabId, TAB_IDS } from "./screens/protocol";
@@ -498,7 +498,9 @@ export function sidebarState(input: SidebarInput, t: Translate): SidebarState {
       shown && !(tab === "translate" && counted) ? unitLine(tab, count, own?.languages, tab === "problems" && warnings, input, t)
         : judged?.reason || entry.hint || "",
       // The same words as the Status screen, the tab header and the status bar.
-      (tab === "status" || tab === "translate") && counted ? coverageLine(t, input.number, counted) : "",
+      (tab === "status" || tab === "translate") && counted ? coverageDetail(t, input.number, counted) : "",
+      // Problems counts only the wrong ones, so its number is named as part of the one every screen calls left.
+      tab === "problems" && shown && counted ? t("Part of the whole: {line}", { line: coverageDetail(t, input.number, counted) }) : "",
       // The count line hides the reason, so the doubled-plural sentence (with its fix) is its own line on Problems.
       tab === "problems" && shown && input.folder && doubledPluralTexts(input.check("repairs")) > 0
         ? pluralReason(doubledPluralTexts(input.check("repairs")), t) : "",

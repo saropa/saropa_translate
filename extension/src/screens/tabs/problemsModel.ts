@@ -215,6 +215,8 @@ export interface RowView {
    */
   blowup?: { limit: number; length: number };
   known: boolean;
+  /** What closes a broken or missing text (coverage.ts NextStep); absent on warnings and from an older tool. */
+  next?: string;
   /** Places the app uses this text: a label ("lib/home.dart:42") and a token for openRef. */
   where: { label: string; ref: string }[];
   /** The translation file holding the text, with its line when known ("lib/l10n/app_de.arb:12"). */
@@ -523,7 +525,7 @@ export interface ProblemsState {
    */
   rowsTrimmed?: boolean;
   /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
-  languages: { locale: string; name: string; missing: number }[];
+  languages: { locale: string; name: string; missing: number; missingByHand?: number }[];
   groups: GroupView[];
   rows: RowView[];
   /** Problems already on the known list (hidden by default). */
@@ -620,7 +622,12 @@ export interface FocusArgs {
   locale?: string;
   kind?: string;
   severity?: string;
+  /** What closes the texts to show (coverage.ts NextStep), or "left" for every text left; a count opens its own rows. */
+  next?: string;
 }
+
+/** The values a focus request's `next` may have. Texts the spelling rules write have no rows, so `rules` is not one. */
+const NEXT_FILTERS: readonly string[] = ["left", "translate", "by_hand"];
 
 /** A focus request with its sequence number, so the screen applies each one once. */
 export interface FocusView extends FocusArgs {
@@ -644,7 +651,7 @@ export function parseFocus(args: unknown): FocusArgs | null {
   const a = args as Record<string, unknown>;
   const out: FocusArgs = {};
   // Each field is optional; a wrong type or an overlong value is dropped, never passed on.
-  for (const name of ["problemId", "key", "locale", "kind", "severity"] as const) {
+  for (const name of ["problemId", "key", "locale", "kind", "severity", "next"] as const) {
     const v = a[name];
     if (typeof v === "string" && v.length > 0 && v.length <= 200) {
       out[name] = v;
@@ -655,6 +662,9 @@ export function parseFocus(args: unknown): FocusArgs | null {
   }
   if (out.severity && !(SEVERITIES as readonly string[]).includes(out.severity)) {
     delete out.severity;
+  }
+  if (out.next && !NEXT_FILTERS.includes(out.next)) {
+    delete out.next;
   }
   return Object.keys(out).length ? out : null;
 }
@@ -915,6 +925,7 @@ export function buildRows(check: ProjectCheck, repairs: RepairsData | null, ref:
     return {
       id: p.id, group: groupId(p.severity, p.kind), severity: p.severity, kind: p.kind, key: p.key, locale: p.locale,
       resource: p.resource, english: p.english, value: p.value, detail: p.detail || "", known: !!p.known,
+      ...(p.next ? { next: p.next } : {}),
       // Only a row whose check list holds length.blowup and whose numbers the tool sent is a long text; any other
       // row has no such field, so the list never guesses a limit.
       ...(p.blowup && (p.checks || []).includes(BLOWUP_CHECK) ? { blowup: { limit: p.blowup.limit, length: p.blowup.length } } : {}),
@@ -1146,6 +1157,7 @@ export function snapshotProblems(json: unknown): ProjectCheck["problems"] | null
     value: (typeof p.current === "string" ? p.current : null) as unknown as string,
     detail: String(p.detail || ""), known: p.known === true, where: [],
     ...(Array.isArray(p.checks) ? { checks: p.checks.map(String) } : {}),
+    ...(typeof p.next === "string" ? { next: p.next as "translate" | "by_hand" } : {}),
     file: typeof p.file === "string" ? p.file : undefined, line: typeof p.line === "number" ? p.line : null,
   }));
 }
@@ -1261,6 +1273,8 @@ export function buildHeldRows(held: readonly HeldText[], ref: RefMaker, translat
       // value: the text the file holds now, which the card shows (it said "Not translated yet" over a kept text) and
       // Edit starts from, as on every other row; null only when the file holds none or the tool did not say.
       key: h.key, locale: h.locale, resource: h.resource, english: h.english, value: current, detail: h.why, known: false,
+      // A run leaves a held text alone, so it is one of the texts for an AI or for Edit.
+      next: "by_hand",
       where: [], file: translationPlace({ file: h.file, resource: h.resource, line: h.line } as Problem, ref),
       repair: null, dynamic: false, words: [], allow: null,
       actions, issue: null,
@@ -1955,7 +1969,7 @@ export function screenRows(state: ProblemsState): ProblemsState {
     if (keep.has(r.id) || r.severity === "unused") {
       return true;
     }
-    const slot = r.severity === "missing" ? `missing:${r.locale}` : r.group;
+    const slot = r.severity === "missing" ? `missing:${r.locale}:${r.next ?? ""}` : r.group;
     const n = used.get(slot) || 0;
     if (n >= (r.severity === "missing" ? SCREEN_MISSING_ROWS : SCREEN_GROUP_ROWS)) {
       trimmed = true;

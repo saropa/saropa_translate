@@ -150,7 +150,7 @@ describe("translate density: nothing was removed, only moved behind a labeled se
     const l = show("ready");
     const text = l.panel.textContent;
     for (const name of ["French", "German", "Japanese", "Portuguese (Brazil)"]) { assert.ok(text.includes(name), name); }
-    for (const part of ["All", "Needs repair", "Needs translation", "Sort by", "A to Z", "Completeness", "55 to translate"]) {
+    for (const part of ["All", "Needs repair", "Needs translation", "Sort by", "A to Z", "Completeness", "51 left"]) {
       assert.ok(text.includes(part), part);
     }
     for (const label of ["Finish Japanese", "Show in Problems", "More actions for French", "More actions for German", "More actions for Japanese"]) {

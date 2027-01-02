@@ -198,7 +198,7 @@
     // fix: null, or "none" (broken texts without a safe fix, from the "Show N Without a Fix" link, plan 4.7a R-P15)
     // or "check" (plural suggestions to read, flagged for review, R-P14).
     // step: null, or one step of the guided path shown as a ticked list ({level, id, ids}, from Show as List).
-    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", fix: null, step: null,
+    const view = { severity: null, locale: null, kind: null, search: "", showKnown: false, groupBy: "kind", fix: null, step: null, next: null,
       // The one History toggle: closed, the screen is a sentence, one Fix button and the collapsed groups. Open, it adds the
       // record of earlier problems (Open, Back Again, Fixed, Ignored) and the tools (filters, export, repair cards).
       history: false };
@@ -285,6 +285,8 @@
       if (view.severity && row.severity !== view.severity) { return false; }
       if (view.locale && row.locale !== view.locale && row.severity !== "unused") { return false; }
       if (view.kind && row.kind !== view.kind) { return false; }
+      // A count of texts left opened this list: only the texts in that count.
+      if (view.next && !(view.next === "left" ? Boolean(row.next) : row.next === view.next)) { return false; }
       if (!view.showKnown && row.known) { return false; }
       // The fix filters: broken texts with no safe fix, or the suggestions that wait for a person's check.
       if (view.fix === "none" && !(row.severity === "broken" && !row.repair)) { return false; }
@@ -301,7 +303,7 @@
 
     /** True when any filter is in force (counts then come from the rows shown, not the check). */
     function filtered() {
-      return Boolean(view.severity || view.locale || view.kind || view.search || view.fix || view.step);
+      return Boolean(view.severity || view.locale || view.kind || view.search || view.fix || view.step || view.next);
     }
 
     /** True for a row whose suggested fix a person must read first (a plural suggestion, R-P14). */
@@ -524,6 +526,7 @@
       if (id === "search") { view.search = ""; parts.search.value = ""; }
       if (id === "fix") { view.fix = null; }
       if (id === "step") { view.step = null; }
+      if (id === "next") { view.next = null; }
       draw();
     }
 
@@ -538,6 +541,7 @@
       view.kind = null;
       view.fix = null;
       view.step = null;
+      view.next = null;
       view.search = "";
       parts.search.value = "";
       // Still nothing to list after clearing, but known problems are hidden: those are what the reader asked for.
@@ -582,6 +586,7 @@
       view.locale = focus.locale || null;
       view.kind = focus.kind || null;
       view.severity = focus.severity || null;
+      view.next = focus.next || null;
       // A row asked for by name must not stay hidden behind a fix or step filter set earlier.
       view.fix = null;
       view.step = null;
@@ -2296,6 +2301,7 @@
       if (view.fix) { items.push({ id: "fix", label: t(view.fix === "none" ? "problems.filter.no_fix" : "problems.filter.check") }); }
       // The step shown as a list (Show as List), removable like every other filter.
       if (view.step) { items.push({ id: "step", label: t("problems.filter.step", { step: stepName(view.step.level, view.step.id) }) }); }
+      if (view.next) { items.push({ id: "next", label: t("problems.filter.next." + view.next) }); }
       parts.filters.update(items);
     }
 
@@ -3197,7 +3203,10 @@
           const hiddenKnown = view.showKnown ? 0 : (state.rows || []).filter(function (r) {
             return isMissing(r) && r.known && r.locale === l.locale;
           }).length;
-          const count = view.search ? rows.length : Math.max(0, (l.missing || 0) - hiddenKnown);
+          // The check's own split, so a cut list of rows never makes the number smaller than the one that opened it.
+          const whole = view.next === "by_hand" ? l.missingByHand || 0
+            : (l.missing || 0) - (view.next === "translate" ? l.missingByHand || 0 : 0);
+          const count = view.search ? rows.length : Math.max(0, whole - hiddenKnown);
           return { locale: l.locale, name: l.name, count: count, rows: rows };
         })
         .filter(function (l) { return l.count > 0; });
@@ -3225,7 +3234,12 @@
           }
         });
       }
-      const next = el("p", { class: "pr-miss-next" }, [
+      // No run takes these texts, so Translate is not their next step: the file for an AI is.
+      const next = view.next === "by_hand" ? el("p", { class: "pr-miss-next" }, [
+        el("span", { text: t("problems.missing.by_hand") }),
+        kit.button({ label: t("problems.missing.export_ai"), kind: "secondary", icon: "export", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", ["status", view.locale ? { locale: view.locale, export: true } : { export: true }]); } })
+      ]) : el("p", { class: "pr-miss-next" }, [
         el("span", { text: t("problems.missing.next") }),
         // The recheck shows in the screen header (spinner and step); the button turns busy at once. Fix (item 8): it
         // was blue beside the tab's primary; it is a gray secondary step now, named without "Check" (style guide 7.1).
@@ -3279,7 +3293,7 @@
           // Fix (item 20): the line drew the yellow "Needs attention" status and frame; not translated is the gray
           // missing look (style guide 5.1), one plain icon, with Translate These beside it as its next step.
           kit.icon("circle-outline", { tone: "missing" }),
-          translate, toggle]),
+          view.next === "by_hand" ? null : translate, toggle]),
         area]);
       setLanguageOpen(lang, area, toggle, Boolean(missingOpen[lang.locale]));
       return item;

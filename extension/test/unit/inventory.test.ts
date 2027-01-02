@@ -302,6 +302,8 @@ describe("flags a screen passes (inventory flags)", () => {
     repair: "repair",
     // handover: Problems' Brief for AI Tool passes --group, --locale, --part, --from-brief and --brief (problemsHandover.ts).
     handover: "handover",
+    // failed_report: Status' Export for AI passes --export (openTexts.ts).
+    failed_report: "failed_report",
     // backups: Setup > Settings > Backups' Clean Up Old Backups passes --apply and one --keep-run per Undo still on screen.
     backups: "backups" };
   const flagged = INVENTORY.filter((e) => e.flags?.length);

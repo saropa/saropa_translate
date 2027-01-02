@@ -60,6 +60,7 @@
   "write.import.opt.origin": "who wrote the answers: person (kept as your own text and protected) or ai (kept as machine text, never protected)",
   "write.import.reason.orphan": "No English text has this ID.",
   "write.import.reason.drift": "The translation changed since the answer was written; the answer was left out.",
+  "write.import.reason.english_changed": "The US English changed since this file was made, so the answer is for an older text. Export again.",
   "write.import.reason.conflict": "This text is protected, approved or blocked; the answer was left out.",
   "write.import.reason.refused": "The answer failed a check, such as a missing placeholder.",
   "write.import.reason.unknown_locale": "The project has no file for this language.",

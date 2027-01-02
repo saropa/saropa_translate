@@ -68,9 +68,9 @@ class HeldAcrossPromptBumpTests(unittest.TestCase):
         class Config:
             name = "fake"
             dnt_terms = ("Zorblax",)
-        self.assertTrue(runner._brand_probe(Config, BRANDED)())  # noqa: SLF001
-        self.assertTrue(runner._brand_probe(Config, "Open Zorblax now")())  # noqa: SLF001
-        self.assertFalse(runner._brand_probe(Config, PLAIN)())  # noqa: SLF001
+        self.assertTrue(runner.brand_probe(Config, BRANDED)())
+        self.assertTrue(runner.brand_probe(Config, "Open Zorblax now")())
+        self.assertFalse(runner.brand_probe(Config, PLAIN)())
 
 
 
