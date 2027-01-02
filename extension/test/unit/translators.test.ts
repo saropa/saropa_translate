@@ -185,7 +185,7 @@ describe("For Translators: the screen", () => {
     r.findAll((el) => el.classList.contains("kit-menu-button"))[0].click();
     assert.deepEqual(s.win.document.body.findAll((el) => el.classList.contains("kit-menu-item")).map((el) => el.textContent),
       ["It's Fine", "Allow This Difference", "Add to Glossary", "Check Meaning with Model"]);
-    assert.ok(s.panel().findAll((el) => el.tagName === "summary" && /^German\d+ texts?/.test(el.textContent)).length > 0);
+    assert.ok(s.panel().findAll((el) => el.tagName === "summary" && /^German\d+/.test(el.textContent)).length > 0);
   });
 
   it("Edit opens a field that survives a redraw and Save sends the typed text", () => {

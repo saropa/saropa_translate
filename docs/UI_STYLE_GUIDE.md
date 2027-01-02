@@ -263,6 +263,13 @@ drop-downs share one rule at 26 px with the input and dropdown colors. Focus is 
   stays in the section as a labeled expander (`kit.fold`, class `engines-more` on Setup > Engine) whose header says
   what is inside, with a count where there is one. This is the one allowed fold inside a fold, and nothing is
   removed to make room. An expander starts open while its content holds a warning, a question or a running step.
+- **Density limit on a whole screen**: a tab shows only the actions of the workflow (translate, clean up, hand over by file
+  path, report, commit). Everything else goes into the tab's one More section (`kit.more`) or a row's menu (`kit.menu`).
+  `extension/test/unit/densityBudget.ts` holds each screen's limit (controls, sections, controls on a row) and checks every
+  state a screen test draws. A full screen takes a new control only when another one moves or goes; never raise a limit to
+  make room. Why: `bugs/SCREEN_DENSITY_REVIEW.md`.
+- **A number on a summary screen opens exactly what it counts.** Filter the list it opens by the same rule that made the
+  number. A number with no such list stays plain text.
 - **A chevron means "opens and closes", nothing else.** Never draw one as a separator or a "then" arrow
   between steps or cards; numbered steps say their own order.
 - **A card's values are body text.** A version, model name or count inside a step, card or tile uses

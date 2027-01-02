@@ -70,7 +70,7 @@ function show(state: StatusView) {
     frame: { project: null, checkedAt: null, rechecking: null, run: null, tabs: [] }, dev: false, features: {}, strings });
   send({ type: "tab", tab: "status", state, version: 1 });
   const buttons = (text: string) => screen.findAll((e) => e.tagName === "button" && e.textContent === text && seen(e));
-  return { screen, posted, buttons, send };
+  return { win, screen, posted, buttons, send };
 }
 
 describe("status screen", () => {
@@ -95,10 +95,17 @@ describe("status screen", () => {
 
   it("draws each warning beside its fix, only the links that open something, and one blue button, Finish", () => {
     const l = show(view([saved("b", { config: "c.yaml", log: "a.log" }), saved("a")]));
-    for (const label of ["Finish", "Languages", "Setup", "Config", "Last Log", "Open Project"]) {
+    for (const label of ["Finish", "Open Project"]) {
       // A closed section's header repeats the button that clears its warning; only one of the two is ever seen.
       assert.equal(l.buttons(label).length, 1, label);
     }
+    // The two other tabs and the project's files are in the row's menu, only the ones that open something (screen density).
+    const menuOf = (name: string) => l.screen.findAll((e) => e.getAttribute("aria-label") === "More for " + name)[0];
+    const items = () => l.win.document.body.findAll((e) => e.classList.contains("kit-menu-item"));
+    menuOf("b").click();
+    assert.deepEqual(items().map((e) => e.textContent), ["Languages", "Setup", "Config", "Copy Path", "Last Log", "Copy Path"]);
+    items()[3].click();
+    assert.deepEqual(l.posted.at(-1), { type: "openRef", ref: "ref:c.yaml", copy: true });
     for (const label of ["Report", "Handover", "Show Problems"]) {
       assert.equal(l.buttons(label).length, 0, label);
     }
@@ -151,7 +158,9 @@ describe("Status > Finish for one language", () => {
     assert.equal(state.rows[1].parts, null, "another project's parts need its own window");
     const l = show(state);
     assert.match(l.screen.textContent, /15 texts are left:/);
-    for (const link of l.buttons("Show")) { link.click(); }
+    for (const label of ["11 for Translate", "4 for the AI export (Translate cannot do them)"]) {
+      l.buttons(label)[0].click();
+    }
     assert.deepEqual(l.posted.filter((m) => m.type === "command").map((m) => m.args), [
       ["problems", { next: "translate" }], ["problems", { next: "by_hand" }]]);
     // Translate writes regional English too, so the screen names two parts, not how the tool works inside.
@@ -165,7 +174,7 @@ describe("Status > Finish for one language", () => {
   it("with regional English alone left, its part opens the regional card and there is no export", () => {
     const l = show(view([saved("b", { coverage: { ...counted(2), next: { translate: 0, rules: 2, by_hand: 0 } } })]));
     assert.match(l.screen.textContent, /2 for Translate/);
-    l.buttons("Show")[0].click();
+    l.buttons("2 for Translate")[0].click();
     assert.deepEqual(l.posted.at(-1)!.args, ["translate", { section: "regional" }]);
     assert.equal(l.buttons("Export for AI").length, 0);
   });

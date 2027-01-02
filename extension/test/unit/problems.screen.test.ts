@@ -1263,8 +1263,11 @@ describe("Problems screen: walk fixes", () => {
     s.show(model());
     openGroups(s.panel());
     const li = s.panel().findAll((el) => el.tagName === "li" && el.getAttribute("data-id") === "p-49665fd5d8e4caa7")[0];
-    const what = li.findAll((el) => el.classList.contains("pr-compact-what"))[0].textContent;
-    assert.equal(what, "Placeholder changed");
+    // The kind is the title of the row's cause, so the row does not repeat it (screen density).
+    assert.equal(li.findAll((el) => el.classList.contains("pr-compact-what")).length, 0);
+    let group: FakeElement | null = li;
+    while (group && !group.classList.contains("kit-group")) { group = group.parentNode; }
+    assert.ok(group!.textContent.startsWith("Placeholder changed"), group!.textContent.slice(0, 60));
     const fix = lineAction(s.panel(), "p-d68b22b2b420118f");
     assert.equal(fix.textContent, "Fix");
     assert.equal(fix.getAttribute("title"), "Fix by fixed rules. It does not translate again. A backup is kept.");

@@ -861,13 +861,25 @@
       // Fix: the row showed the run's number, which leaves out texts no run takes and adds ones whose English changed,
       // so the rows never added up to the project's total. It shows what is left; the opened row has the parts.
       const left = row.left === undefined ? row.broken + row.missing + (row.rulesPending || 0) : row.left;
-      r.plan.textContent = left ? tp("overview.row.left", left, { count: kit.number(left) })
-        + (planned && plan.modelLabel ? " · " + plan.modelLabel : "") : "";
+      const words = left ? tp("overview.row.left", left, { count: kit.number(left) }) : "";
+      // Owner rule: a number on a summary opens exactly what it counts. The next: "left" list is the same texts; a row
+      // with regional English alone has none there, so its number opens the regional card. Kept while it says the same.
+      const counted = JSON.stringify([words, planned && plan.modelLabel, row.locale, row.broken + row.missing > 0]);
+      if (r.planKey !== counted) {
+        r.planKey = counted;
+        r.plan.replaceChildren.apply(r.plan, !left ? [] : [kit.button({ label: words, kind: "link", icon: "arrow-right", busyOnClick: false,
+          ariaLabel: t("overview.row.left_show", { left: words, language: row.name }),
+          onClick: function () {
+            if (row.broken + row.missing > 0) { ctx.op("showProblems", { locale: row.locale, next: "left" }); }
+            else { ctx.command("saropaTranslate.openScreen", ["translate", { section: "regional" }]); }
+          } }), planned && plan.modelLabel ? el("span", { text: " · " + plan.modelLabel }) : null].filter(Boolean));
+      }
       // The count sits in a fixed column that never wraps (overview.css), so a long model name is cut with an
       // ellipsis; the tooltip carries the whole text so nothing is lost.
       r.plan.setAttribute("title", r.plan.textContent);
       // A variant says who fills it, in the column a model run would name its texts.
       if (row.madeBy) {
+        r.planKey = null;
         r.plan.textContent = [r.plan.textContent, row.madeBy === "rules" ? t("overview.row.by_rules") : t("overview.row.by_model")].filter(Boolean).join(" · ");
         r.plan.setAttribute("title", r.plan.textContent);
       }

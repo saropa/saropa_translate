@@ -119,9 +119,10 @@
   function partLine(id, count, tab, args, ctx) {
     if (!count) { return null; }
     const text = tp("status.left." + id, count, { count: kit.number(count) });
-    return el("li", { class: "status-line", dataset: { part: id } }, [el("span", { text: text }),
-      kit.button({ label: t("status.left.show"), kind: "link", busyOnClick: false, ariaLabel: t("status.left.show_aria", { what: text }),
-        onClick: function () { ctx.command("saropaTranslate.openScreen", [tab, args]); } })]);
+    // The number itself is the link, so a count and its "Show" are one thing to read, not two.
+    return el("li", { class: "status-line", dataset: { part: id } },
+      kit.button({ label: text, kind: "link", icon: "arrow-right", busyOnClick: false, ariaLabel: t("status.left.show_aria", { what: text }),
+        onClick: function () { ctx.command("saropaTranslate.openScreen", [tab, args]); } }));
   }
 
   /** What is left, as parts that add up to it, so no number on another screen needs explaining. */
@@ -140,23 +141,33 @@
         partLine("by_hand", p.next.by_hand, "problems", Object.assign({ next: "by_hand" }, only), ctx)])]);
   }
 
-  /** The file of every open text: write it, hand its path to an AI, import it once it is filled in. */
-  function openTextsBlock(row, ctx) {
+  /** True while a job of the row's open texts or Finish works: the file's buttons wait for it. */
+  function openTextsBusy(row) {
+    return Boolean(row.openTexts && row.openTexts.busy) || Boolean(row.finish && (row.finish.status === "running" || row.finish.status === "waiting"));
+  }
+
+  /** Export and Import, beside Finish: the two ends of handing the open texts to an AI. */
+  function openTextsButtons(row, ctx) {
     const o = row.openTexts;
-    if (!o) { return null; }
-    const busy = Boolean(o.busy) || Boolean(row.finish && (row.finish.status === "running" || row.finish.status === "waiting"));
+    if (!o) { return []; }
     const act = function (label, icon, op) {
       const button = action(label, icon, function () { ctx.op(op, { name: row.name }); });
-      if (busy) { button.disabled = true; }
+      if (openTextsBusy(row)) { button.disabled = true; }
       return button;
     };
+    return [
+      // With only texts the rules write there is nothing for an AI to do.
+      o.count === 0 ? null : act(o.count ? tp("status.button.export_ai", o.count, { count: kit.number(o.count) }) : t("status.button.export_ai_all"), "export", "openExport"),
+      // Once a file was exported, importing another one is the rarer choice: it is in the row's menu.
+      o.file ? act(t("status.button.import_file"), "cloud-download", "openImport") : act(t("status.button.import_pick"), "folder-opened", "openPick")];
+  }
+
+  /** The exported file's path to hand to an AI, and how the last export or import ended. */
+  function openTextsBlock(row, ctx) {
+    const o = row.openTexts;
+    if (!o || (!o.file && !o.note)) { return null; }
     const note = o.note;
     return el("div", { class: "status-finish", dataset: { part: "open-texts" } }, [
-      el("div", { class: "kit-actions" }, [
-        // With only texts the rules write there is nothing for an AI to do.
-        o.count === 0 ? null : act(o.count ? tp("status.button.export_ai", o.count, { count: kit.number(o.count) }) : t("status.button.export_ai_all"), "export", "openExport"),
-        o.file ? act(t("status.button.import_file"), "cloud-download", "openImport") : null,
-        act(t(o.file ? "status.button.import_other" : "status.button.import_pick"), "folder-opened", "openPick")]),
       o.file ? el("p", { class: "status-note kit-muted", text: t("status.open_texts.how") }) : null,
       // Owner rule: a report is handed to an AI by its path, so the whole path shows with Copy Path.
       o.file ? el("div", { class: "status-line" }, [el("code", { class: "kit-path", text: o.file.path }),
@@ -185,15 +196,22 @@
       row.finish && row.finish.token && row.finish.locale
         ? opener(t("status.button.finish_every"), "list-unordered", function () { ctx.op("finishEvery"); }) : null,
       row.state === "unreadable" ? opener(t("status.button.open_translate"), "arrow-right", function () { screen("translate"); }) : null,
-      row.broken ? opener(t("status.button.problems"), "arrow-right", function () { screen("problems"); }) : null,
-      opener(t("status.button.languages"), "list-unordered", function () { screen("translate"); }),
-      opener(t("status.button.setup"), "settings-gear", function () { screen("languages"); })
-    ] : [open];
-    const file = function (kind, icon) {
-      return row.links[kind] ? opener(t("status.button." + kind), icon, function () { ctx.openRef(row.links[kind]); }) : null;
-    };
-    return el("div", { class: "kit-actions" }, here.concat([
-      file("config", "go-to-file"), file("log", "output"), file("report", "file"), file("handover", "account")]));
+      row.broken ? opener(t("status.button.problems"), "arrow-right", function () { screen("problems"); }) : null
+    ].concat(openTextsButtons(row, ctx)) : [open];
+    // Screen density: the places to look something up (two tabs, four files) were up to six more buttons on every
+    // project; they are in the row's "..." menu, and a file there keeps its Copy Path.
+    const places = { languages: "translate", setup: "languages" };
+    const files = [["config", "go-to-file"], ["log", "output"], ["report", "file"], ["handover", "account"]].filter(function (f) { return row.links[f[0]]; });
+    const items = (row.here ? [{ id: "languages", icon: "list-unordered", label: t("status.button.languages") },
+      { id: "setup", icon: "settings-gear", label: t("status.button.setup") }] : [])
+      .concat(row.openTexts && row.openTexts.file ? [{ id: "other", icon: "folder-opened", label: t("status.button.import_other"), disabled: openTextsBusy(row) }] : [])
+      .concat(files.map(function (f) { return { id: f[0], icon: f[1], label: t("status.button." + f[0]), copyPath: true }; }));
+    const menu = kit.menu({ label: t("status.button.more", { name: row.name }), items: items, onSelect: function (id, copy) {
+      if (places[id]) { screen(places[id]); return; }
+      if (id === "other") { ctx.op("openPick", { name: row.name }); return; }
+      if (copy) { ctx.send({ type: "openRef", ref: row.links[id], copy: true }); } else { ctx.openRef(row.links[id]); }
+    } });
+    return el("div", { class: "kit-actions" }, here.concat(items.length ? [menu.button] : []));
   }
 
   /** One project: a section, open for this window's project and closed for the others until the user chooses. */
@@ -211,7 +229,10 @@
       children: [
         row.warnings || row.checkedAt ? el("div", { class: "status-line" }, [
           // Warnings are their own number: a text with only a warning is done.
-          row.warnings ? el("span", { class: "kit-muted", text: tp("status.row.warnings", row.warnings) }) : null,
+          // In this window's project the number opens exactly those warnings; another project opens in its own window first.
+          !row.warnings ? null : row.here ? kit.button({ label: tp("status.row.warnings", row.warnings), kind: "link", icon: "arrow-right", busyOnClick: false,
+            onClick: function () { ctx.command("saropaTranslate.openScreen", ["problems", { severity: "warning" }]); } })
+            : el("span", { class: "kit-muted", text: tp("status.row.warnings", row.warnings) }),
           row.checkedAt ? el("span", { class: "kit-muted" }, [kit.relTime(row.checkedAt, "status.row.checked")]) : null
         ]) : null,
         row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,

@@ -159,10 +159,11 @@
       const level = SOFT_KINDS.indexOf(b.kind) < 0 ? "problem" : "attention";
       const name = t("reports.blocker." + (KINDS.indexOf(b.kind) < 0 ? "other" : b.kind));
       return kit.statusFrame(el("li", { class: "reports-row" }, [
-        // A kind Problems can filter by opens exactly those texts; a kind this screen has no name for stays plain text.
+        // A kind Problems can filter by opens exactly those texts (warnings of the kind
+        // never block a release, so the severity is named too); a kind this screen has no name for stays plain text.
         KINDS.indexOf(b.kind) < 0 ? el("span", { class: "reports-row-main", text: name })
           : el("span", { class: "reports-row-main" }, kit.button({ label: name, kind: "link", icon: "arrow-right", busyOnClick: false, onClick: function () {
-            ctx.command("saropaTranslate.openScreen", ["problems", { kind: b.kind }]); } })),
+            ctx.command("saropaTranslate.openScreen", ["problems", { kind: b.kind, severity: SOFT_KINDS.indexOf(b.kind) < 0 ? "broken" : b.kind }]); } })),
         el("span", { class: "kit-count", text: kit.number(b.count) }),
         // The word is shown, not only read out: a color and an icon alone were not enough.
         kit.status({ level: level }).node

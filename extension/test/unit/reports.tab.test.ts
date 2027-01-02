@@ -491,6 +491,24 @@ describe("reports: handover walk fixes", () => {
     assert.ok(none.root.textContent.includes("Check again to list what blocks it."));
   });
 
+  it("each blocker opens exactly the texts it counts on Problems", () => {
+    const v = base();
+    const s = screen(v);
+    const rows = [...projectCheck().problems, ...(projectCheck().unused || [])] as { kind: string; severity: string }[];
+    const list = s.root.findAll((e) => e.classList.contains("reports-list"))[0];
+    const links = list.findAll((e) => e.tagName === "button");
+    assert.equal(links.length, v.release.blockers.length);
+    links.forEach((link, i) => {
+      link.click();
+      const [tab, filter] = s.posted.at(-1)!.args as [string, { kind: string; severity: string }];
+      assert.deepEqual([tab, filter.kind], ["problems", v.release.blockers[i].kind]);
+      // A warning of the same kind never blocks a release, so the filter names the severity as well.
+      assert.ok(["broken", "missing", "unused"].includes(filter.severity));
+      const shown = rows.filter((r) => r.kind === filter.kind && r.severity === filter.severity).length;
+      if (filter.severity === "broken") { assert.equal(shown, v.release.blockers[i].count, filter.kind); }
+    });
+  });
+
   it("only English offers Choose Languages, which opens Setup > Languages", () => {
     const v = base();
     const s = screen({ ...v, release: { ...v.release, state: "only_english", blockers: [] } });

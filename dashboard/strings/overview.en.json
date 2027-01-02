@@ -112,6 +112,7 @@
   "overview.row.warnings.other": "{count} texts may be wrong",
   "overview.row.missing.one": "{count} text is not translated yet",
   "overview.row.missing.other": "{count} texts are not translated yet",
+  "overview.row.left_show": "Show {left}: {language}",
   "overview.row.by_hand.one": "{count} of these is for an AI: no run takes it",
   "overview.row.by_hand.other": "{count} of these are for an AI: no run takes them",
   "overview.row.left.one": "{count} left",

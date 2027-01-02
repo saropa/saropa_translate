@@ -11,7 +11,6 @@
   "reports.release.blocked.other": "{count} texts block a release",
   "reports.release.blocked_unlisted": "Not ready to release",
   "reports.release.blocked_detail": "They are fixed on [Problems](tab:problems). Release once that list is clear.",
-  "reports.release.fix_in_problems": "Fix on Problems",
   "reports.release.unlisted_detail": "Check again to list what blocks it.",
   "reports.release.warnings.one": "{count} text that may be wrong does not stop a release.",
   "reports.release.warnings.other": "{count} texts that may be wrong do not stop a release.",

@@ -27,7 +27,7 @@
   "translate.head.done": "Every language is translated",
   "translate.head.done_detail": "Nothing to do here.",
   "translate.head.rest": "Translate has nothing left to do",
-  "translate.head.left": "{count} left: {parts}.",
+  "translate.head.left": "{count} left:",
   "translate.engine.title": "Model details",
   "translate.engine.word_not_ready": "Not ready",
   "translate.read_only_word": "Read-only",
