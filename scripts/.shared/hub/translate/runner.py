@@ -61,10 +61,10 @@ from hub.validate.passthrough import is_grammar_fragment
 from hub.variants import script_edit, varieties
 from hub.write.commit import MISSING_FILE, ProjectRef, RefusedWrite, blocking_findings, end_run, singular_refusal
 
-from . import holding_store, ladder, nearby as nearby_texts, tm_reuse
+from . import holding_store, ladder, nearby as nearby_texts, second_tries, tm_reuse
 # newest_parks: the one reading of the park store by time (third review round, item 4), shared with set and the dry run.
 from .parking import (HOLD_CODES, HOLD_NUMBER_OUTSIDE, HOLD_REPEAT, HOLD_SINGULAR_KEPT, ParkingLot, hold_in,
-                      newest_parks)
+                      newest_parks, tries_of)
 
 ENGINE_NAME = "ollama"
 # C12 levels a run translates by default (the queueable ones, WS11 schema).
@@ -86,6 +86,10 @@ HELD_SHARED = "plural_number_held"
 HELD_SINGULAR = "plural_singular_held"
 # The cause of texts held because their answer said a word twice or more (parking.HOLD_REPEAT).
 HELD_REPEAT = "repeated_words_held"
+# The `why` of a held row whose refusal has no hold code of its own: its second tries failed too (second_tries).
+TRIES_USED = "tries_used"
+# The cause of texts held for that reason.
+HELD_TRIES = "second_tries_held"
 
 
 class RunRefused(RuntimeError):
@@ -126,6 +130,9 @@ class WorkItem:
     # True for a text the project check counts as left (missing or broken); False for one that is done and is only
     # translated again (its English changed). The dry run counts them apart, so "to translate" is a part of "left".
     left: bool = True
+    # Set when this item is a second try of a held text (hub.translate.second_tries); None for the normal request.
+    # The request itself stays the normal one until it is sent (second_tries.prepared).
+    second_try: second_tries.SecondTry | None = None
 
 
 @dataclass
@@ -169,6 +176,9 @@ class RunPlan:
     # run id its recovered texts were written under, so one Undo covers them and the run.
     holding: object = None
     run_id: str | None = None
+    # (language, its model) -> the other models the settings name for it (engine.settings.other_models), for the
+    # second tries; None: a run without them asks no other model.
+    other_models: Callable[[str, str], list[str]] | None = None
 
     def no_model_locales(self) -> list[str]:
         """Locales that have strings to translate but no model chosen (sorted)."""
@@ -207,7 +217,9 @@ class RunPlan:
             out.append({"resource": item.ref.path, "key": item.key, "locale": item.locale, "level": item.level,
                         "left": item.left, "model": req.model, "adapter": req.adapter, "mode": req.mode,
                         "kind_modes": dict(sorted(req.kind_modes.items())), "structured": req.structured,
-                        "num_ctx": req.options["num_ctx"], "est_prompt_tokens": item.est_prompt_tokens})
+                        "num_ctx": req.options["num_ctx"], "est_prompt_tokens": item.est_prompt_tokens,
+                        # Additive, only on a text held back before that is tried once more in another way.
+                        **({"second_try": item.second_try.id} if item.second_try else {})})
         return out
 
 
@@ -410,17 +422,21 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
         # hold does not apply there; it is the way to try a held text once more on purpose.
         # The plan contacts nothing, so the model's digest is unknown here: the hold is judged by tag
         # (held_reason degrades that way); release_held checks the digest once a run has loaded the model.
-        if hold and model and not keys and held_reason(park, row.english, model, has_brand=brand_probe(project.config, row.english)):
+        action = (next_action(park, row.english, model, has_brand=brand_probe(project.config, row.english))
+                  if hold and model and not keys else second_tries.MAIN)
+        if action == second_tries.HELD:
             plan.skipped[HELD_SHARED] = plan.skipped.get(HELD_SHARED, 0) + 1
             mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
             work = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
             plan.held.append({"resource": row.resource, "key": row.key, "locale": row.locale, "model": model,
                               "english": row.english, "file": work.ref.path,
                               "line": _line_of(project, row.resource_name, work.ref, row.key, lines),
-                              "why": hold_in(park or {}) or HOLD_NUMBER_OUTSIDE,
+                              "why": hold_in(park or {}) or TRIES_USED,
                               # Feature (owner-approved): the rejected answer with the fixed number taken out,
                               # the start of Write by Hand on Problems; null without a stored answer.
                               "draft": _held_draft(park or {}, row.locale, work.request.parsed.profile)})
+            # Marked for the other-model try, which a run makes only once it knows one is installed.
+            work = replace(work, second_try=second_tries.SecondTry(second_tries.OTHER_MODEL, park or {}))
             plan.held_work.append((work, (park or {}).get("model_digest") or None))
             continue
         if limit is not None and len(plan.items) + len(plan.unassigned) >= limit:
@@ -441,7 +457,12 @@ def _plan_run(project: ProjectRef, *, locales: Iterable[str], settings: EngineSe
                              "or the engine.model setting")
         plan.models[row.locale] = model
         mplan = model_plans.setdefault(model, settings.plan_for(model, project_modes))
-        plan.items.append(_item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool))
+        item = _item(project, row, refs, entries, known_bad, settings, mplan, model, glossary, pool)
+        # A held text with its first second try left is part of the plan like any other, so every count, the
+        # limit and the progress total take it; the run sends it after the model's main pass.
+        if action == second_tries.CONTEXT:
+            item = replace(item, second_try=second_tries.SecondTry(second_tries.CONTEXT, park or {}))
+        plan.items.append(item)
     return plan
 
 
@@ -548,7 +569,8 @@ def held_reason(park: Mapping | None, english: str, model: str, digest: str | No
     # Same prompt for this text: the current version, or an older one whose prompt is unchanged for a brand-free text.
     same_prompt = version == PROMPT_VERSION or (
         version in PLAIN_TEXT_SAME_AS and has_brand is not None and not has_brand())
-    if not same_prompt or park.get("reason") != eb.REASON_FINDINGS:
+    # Hold codes belong to a park on findings; a park of any other reason is held only by its used second tries.
+    if not same_prompt or (park.get("reason") != eb.REASON_FINDINGS and not tries_of(park)):
         return False
     # The same tag now names another build of the model: a new request in all but name.
     if digest and park.get("model_digest") and park.get("model_digest") != digest:
@@ -556,7 +578,25 @@ def held_reason(park: Mapping | None, english: str, model: str, digest: str | No
     # Only the hold codes: the number-outside case, the one the ladder retries once with the defect named, and an
     # answer the write path refused for dropping a plural form's own words (HOLD_SINGULAR_KEPT, review fix: it was
     # refused and sent again on every run).
-    return hold_in(park) in HOLD_CODES
+    # Also a text whose second tries were made and failed, whatever its first answer failed on: asking the same
+    # again would only start the same tries over on every run.
+    return hold_in(park) in HOLD_CODES or bool(tries_of(park))
+
+
+def next_action(park: Mapping | None, english: str, model: str, *,
+                has_brand: Callable[[], bool] | None = None) -> str:
+    """What a run does with a text: ``second_tries.MAIN``, ``CONTEXT`` or ``HELD``.
+
+    The one rule of the plan, the count of missing texts and the project check's split
+    (``health.next_step.Router``), so "to translate" is the same number everywhere.
+
+    Only the same-model try is counted here: planning contacts nothing, so it cannot know whether another model
+    is installed. A text with only that try left therefore counts as held; a run that finds such a model still
+    tries it (``hub.cli.run``), and the text leaves the count once its answer is written.
+    """
+    if not held_reason(park, english, model, has_brand=has_brand):
+        return second_tries.MAIN
+    return second_tries.HELD if second_tries.context_used(park) else second_tries.CONTEXT
 
 
 def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, room: int | None = None) -> list[WorkItem]:
@@ -589,7 +629,8 @@ def release_held(plan: RunPlan, asked: str, loaded: str, digest: str | None, roo
         full = plan.per_language is not None and plan.taken.get(work.locale, 0) >= plan.per_language
         # Past the limit's room the text stays held, as any text the limit leaves out waits for a later run.
         if other and not full and (room is None or len(released) < room):
-            released.append(work)
+            # Sent as the normal request: this model has not answered it yet.
+            released.append(replace(work, second_try=None) if work.second_try else work)
             plan.taken[work.locale] = plan.taken.get(work.locale, 0) + 1
         else:
             kept_rows.append(row)
@@ -627,8 +668,8 @@ def count_missing(project: ProjectRef, *, locales: Iterable[str],
         if park is not None and model_for is not None:
             if row.locale not in models:
                 models[row.locale] = model_for(row.locale) or ""
-            if held_reason(park, row.english, models[row.locale],
-                           has_brand=brand_probe(project.config, row.english)):
+            if models[row.locale] and next_action(park, row.english, models[row.locale],
+                                                  has_brand=brand_probe(project.config, row.english)) == second_tries.HELD:
                 continue
         out[row.locale] = out.get(row.locale, 0) + 1
     return out
@@ -831,7 +872,7 @@ def _with_nearby(plan: RunPlan, group: list[WorkItem]) -> list[WorkItem]:
         return group
     out = []
     for item in group:
-        refs = pool.references(item.resource_name, item.key, item.locale)
+        refs = pool.references(item.resource_name, item.key, item.locale, wide=item.request.prior is not None)
         # Only a changed list makes a new request; most items keep their planned one.
         out.append(item if refs == item.request.references
                    else dataclasses.replace(item, request=dataclasses.replace(item.request, references=refs)))

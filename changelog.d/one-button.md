@@ -1,0 +1,1 @@
+- Made Finish the one main button: on Translate it now does the whole job for every language, as on Status, and shows its steps there. Translate stays the button for one language, and is in the menu for all of them.

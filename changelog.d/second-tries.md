@@ -1,0 +1,3 @@
+- Fewer texts are left for the AI export. When a check holds a translation back, the run now tries that text again by itself: first with more context and the mistake named, then with a second model if you have chosen one and it is installed. Only what still fails goes to the export.
+- Each text gets each try once. It is tried again only when its US English, the model or the tool's instructions to the model change.
+- The end of a run says how many held-back texts the extra tries translated.

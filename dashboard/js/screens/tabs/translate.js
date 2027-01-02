@@ -860,6 +860,34 @@
     return state.selected.texts + (!state.focus && state.selected.texts === state.total ? regionalLeft() : 0);
   }
 
+  /** True when Finish leads: every language is meant, and a click on Translate would work too. */
+  function finishLeads() {
+    const offer = state.finishAll;
+    return Boolean(offer && (offer.running || (!paused() && blockedReason() === null)) && counted() && state.total > 0 && !state.focus &&
+      !state.run.picked && !writeBlocked() && !stepsShown());
+  }
+
+  /** Start Finish on Status's own token and show it there, where its steps and Stop are. */
+  function startFinish(event) {
+    const offer = state.finishAll;
+    if (offer && offer.token) { kit.tokenClick(event, offer.token, function (token) { ctx.send({ type: "confirm", tab: "status", confirmId: token }); }); }
+    ctx.command("saropaTranslate.openScreen", ["status", {}]);
+  }
+
+  /** Finish beside Translate: with it shown, Translate alone is the rarer choice and sits in the screen's menu. */
+  function drawFinish() {
+    const leads = finishLeads();
+    view.finishAll.hidden = !leads;
+    view.go.classList.toggle("kit-overflow", leads);
+    if (!leads) { return; }
+    const running = state.finishAll.running;
+    view.finishAll.querySelectorAll("span.btn-label")[0].textContent = t(running ? "translate.finish.show" : "kit.finish");
+    // Two runs on the same files would fight, so Translate waits for the Finish under way.
+    if (running) { view.go.disabled = true; }
+    view.goLine.textContent = t(running ? "translate.finish.running" : "translate.finish.line") +
+      (!running && state.left && state.left.changed ? " " + kit.tp("translate.go.changed", state.left.changed, { count: kit.number(state.left.changed) }) : "");
+  }
+
   /** The Translate button, its model line and Preview. */
   function drawActions() {
     // With nothing waiting anywhere there is nothing to translate or preview. Only a count that worked can say so: while
@@ -909,6 +937,7 @@
       line = said ? said + " " + where : where;
     }
     view.goLine.textContent = line;
+    drawFinish();
     // Fix: a button held back by the model had a sentence and nothing to press; the line now has its fix. With
     // the steps shown, or writes blocked, the line is not drawn, so neither is the button.
     // Made only when needed, so the tab never holds a second, unseen Open Engine button.
@@ -2125,12 +2154,13 @@
     // Fix: a disabled Translate stayed primary (a finished one-language run, an engine still being checked), and
     // it stayed primary beside Resume while a run was paused.
     // Without a count Translate is still offered (owner ruling, contacts report), so it can be the primary then too.
-    const go = (state.total > 0 || !counted() || regionalOnly()) && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
+    const go = (state.total > 0 || !counted() || regionalOnly()) && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() && !finishLeads() ? view.go : null;
+    const finishAll = finishLeads() && !state.finishAll.running ? view.finishAll : null;
     // The handed-over language has nothing left while others wait: the way back to them is the next step.
     const all = state.total > 0 && !stepsShown() && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
     // Fix: after a run that left nothing, no button was primary while its changes waited on Finish.
     const finish = state.total === 0 ? view.finish : null;
-    const order = [stepFix, go, all, finish, view.regionalButton, view.listButton];
+    const order = [stepFix, finishAll, go, all, finish, view.regionalButton, view.listButton];
     const failureButtons = Array.prototype.slice.call(view.failure.querySelectorAll("button"));
     // Owner report (contacts): a failed count made Open Log the blue button and Translate was off. The count is
     // information now, so the usual order stands (a step's fix, then Translate); the failure card's own buttons are
@@ -2142,7 +2172,7 @@
     // A run has only Stop. Fix: an open question no longer demotes the primary (a button never changes look because
     // another prompt is open); its click replaces the open question with its own.
     if (busy()) { chosen = null; }
-    [view.approvalButton, view.go, view.allButton, view.finish]
+    [view.approvalButton, view.finishAll, view.go, view.allButton, view.finish]
       .concat(failureButtons)
       .forEach(function (node) { setPrimary(node, node === chosen, false); });
     // Fix (UX redesign 5.2, one blue button per tab): the two file updates and the first step's fix stayed blue as
@@ -2296,9 +2326,12 @@
         label: t("translate.go.none"), kind: "primary", onClick: function (event) {
           if (regionalOnly()) { writeRegional(event); return; }
           const start = state && state.translateStart;
-          if (start && start.token) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
+          // From the screen's menu the click is made by the menu, which cannot carry the one-click go-ahead: it asks.
+          if (start && start.token && !finishLeads()) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
         }
       });
+      view.finishAll = kit.button({ label: t("kit.finish"), icon: "check-all", kind: "primary", busyOnClick: false, onClick: startFinish });
+      view.finishAll.hidden = true;
       view.previewButton = kit.button({ label: t("translate.preview.open"), onClick: function () { ctx.op("preview"); } });
       view.goLine = el("p", { class: "kit-muted" });
       view.engineFix = el("span", { class: "translate-engine-fix" });
@@ -2313,7 +2346,7 @@
       view.readiness.appendChild(view.readyFold.node);
       // The small batch and the model for one run left this card (UI plan 4.8): the run uses the model line.
       view.actions = el("div", { class: "translate-actions" }, [
-        el("div", { class: "kit-actions" }, [view.go, view.engineFix, view.readyFix]), view.goLine]);
+        el("div", { class: "kit-actions" }, [view.finishAll, view.go, view.engineFix, view.readyFix]), view.goLine]);
       // Preview Texts moved into "This run": it shows what the run would translate, so it belongs with the run's settings.
       // The run's pill is its key fact (a form-like section: languages, model, engine), set by drawSummary; until the
       // first draw it says the count is still being made, so the header never shows without a pill.

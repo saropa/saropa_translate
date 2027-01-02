@@ -43,6 +43,7 @@ import { reportError, safe } from "../errorReport";
 import { ReadOnlyWhy, readOnlyWhy } from "./approval";
 import { handleProtection, ProtectionLine, protectionLines, UNDO_UNPROTECT_OP, UNPROTECT_OP } from "./unprotect";
 import { ConfirmRequest, FinishGit, JobFailure, KeptStore, PickFileRequest, Repeat, TabContext, TabController, TabGate } from "./tab";
+import { finishOffer } from "./tabs/status";
 
 /** One open webview panel, as the host sees it. */
 export interface PanelHandle {
@@ -610,6 +611,8 @@ export class ScreenHost {
     // Activity lists every screen's runs, so any run change redraws it where it is shown (an unchanged state posts
     // nothing). Its rows change numbers in place (style guide 7.16).
     this.sendTab("activity", true);
+    // Status shows the time left and Finish's progress; the run's numbers change both.
+    this.sendTab("status", true);
     // W7: the home draws the finished state of a translation or redo (its verdict, next step and Undo This Run) from
     // the run itself, whichever tab started it, so its state is sent again when a run of the Translate screen ends.
     if (section === "run" && !this.deps.runs.busy(section)) {
@@ -1072,6 +1075,8 @@ export class ScreenHost {
     this.sendTab("translate", true);
     // Activity shows the helper's line, so every poll that changed it redraws the tab.
     this.sendTab("activity", true);
+    // Status shows the time left of a background job.
+    this.sendTab("status", true);
     // Finish says when a helper job is writing this project's files, so it follows the jobs too.
     this.sendTab("finish", true);
     // Setup > Projects badges the row whose job is running (jobs.v2 project), so it follows the same polls.
@@ -1607,6 +1612,8 @@ export class ScreenHost {
       // No redraw here: the token is asked for while the tab's state is built, and goes out with it.
       oneClick: (key, data) => this.oneClicks.standing(tab, key, data),
       oneClickStatus: (key) => this.oneClicks.status(tab, key),
+      // Built for Status, so its memory and its token are the ones used: one Finish, whichever tab starts it.
+      finishOffer: () => finishOffer(this.ctx("status", false, null)),
       fixNote: (key) => this.fixNote(tab, key),
       clicked,
       // A tab's failed action is recorded beside the host's own failures.

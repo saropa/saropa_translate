@@ -36,6 +36,9 @@ SETTING = "nearby_texts"
 DEFAULT = True
 # At most this many nearby texts go with one string.
 MAX_REFERENCES = 3
+# A second try shows up to this many, looked for this far before and after the text in its file.
+WIDE_REFERENCES = 5
+WIDE_WINDOW = 25
 # A nearby text (English or translation) longer than this is not used: long texts cost prompt room
 # and say little about the wording of a short label.
 MAX_CHARS = 120
@@ -103,6 +106,8 @@ class Pool:
     _order: dict[str, dict[str, int]] = field(default_factory=dict)
     # Keys per (resource name, screen prefix), in file order.
     _members: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    # Keys per resource in file order, built when a second try first looks past its own screen.
+    _in_order: dict[str, list[str]] = field(default_factory=dict)
     # English per (resource name, key).
     _english: dict[tuple[str, str], str] = field(default_factory=dict)
     # Trusted translation per (resource name, locale, key).
@@ -119,6 +124,7 @@ class Pool:
         if key in order:
             return
         order[key] = len(order)
+        self._in_order.pop(resource_name, None)
         self._english[(resource_name, key)] = english
         prefix = screen_prefix(key)
         # A key with no screen prefix is never anyone's neighbor.
@@ -144,21 +150,33 @@ class Pool:
         else:
             self._fresh.discard(slot)
 
-    def references(self, resource_name: str, key: str, locale: str) -> tuple[Reference, ...]:
-        """Up to ``MAX_REFERENCES`` (English, translation) pairs of the key's screen, nearest in the file first."""
+    def references(self, resource_name: str, key: str, locale: str, *, wide: bool = False) -> tuple[Reference, ...]:
+        """Up to ``MAX_REFERENCES`` (English, translation) pairs of the key's screen, nearest in the file first.
+
+        *wide* (a second try, ``second_tries``) allows ``WIDE_REFERENCES`` pairs and fills the places the
+        screen leaves free with the nearest texts of the same file, so a lone text gets context too.
+        """
         prefix = screen_prefix(key)
         order = self._order.get(resource_name, {})
         # No screen, or a key the English file does not hold: sent alone, as before.
-        if prefix is None or key not in order:
+        if key not in order or (prefix is None and not wide):
             return ()
         here = order[key]
         members = self._members.get((resource_name, prefix), [])
         # Nearest first; at equal distance the earlier text first, so the choice is stable.
         ranked = sorted((k for k in members if k != key), key=lambda k: (abs(order[k] - here), order[k]))
+        # The screen's own texts stay first; the file's nearest others follow (bounded, so a large file costs little).
+        if wide:
+            if resource_name not in self._in_order:
+                self._in_order[resource_name] = sorted(order, key=order.__getitem__)
+            near = self._in_order[resource_name][max(0, here - WIDE_WINDOW):here + WIDE_WINDOW + 1]
+            screen = {key, *ranked}
+            ranked += sorted((k for k in near if k not in screen), key=lambda k: (abs(order[k] - here), order[k]))
+        most = WIDE_REFERENCES if wide else MAX_REFERENCES
         out: list[Reference] = []
         total = 0
         for other in ranked:
-            if len(out) >= MAX_REFERENCES:
+            if len(out) >= most:
                 break
             value = self._good.get((resource_name, locale, other))
             if value is None or not self._trusted(resource_name, locale, other, value):

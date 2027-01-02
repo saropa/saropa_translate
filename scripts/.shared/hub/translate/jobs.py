@@ -56,7 +56,7 @@ from hub.write.commit import ProjectRef, end_run
 
 from hub.variants import script_edit
 
-from . import holding, holding_store, loading, nearby, runner
+from . import holding, holding_store, loading, nearby, runner, second_tries
 from .ladder import LadderEngine
 from .parking import ParkingLot
 
@@ -104,6 +104,8 @@ class _JobState:
     # The project's holding database, and per string the stored row of its answer (holding.stage's entry).
     store: holding_store.HoldingStore | None = None
     stored: dict[tuple[str, str], tuple[int | None, str | None]] = field(default_factory=dict)
+    # The plan's nearby texts, for a second try's wider request (None: turned off for the project).
+    nearby: object = None
 
 
 class JobRunner:
@@ -182,7 +184,7 @@ class JobRunner:
         # Fix (owner-approved hardening): the daemon recorded each park's model digest but never released a held
         # text, so a job reported it "not planned" even after the model was updated under the same tag.
         work.update({(i.locale, i.key): i for i in _released(plan, backend)})
-        state = _JobState(project, settings, work, backend, engine, store=store)
+        state = _JobState(project, settings, work, backend, engine, store=store, nearby=plan.nearby)
         self._jobs[job_id] = state
         return state
 
@@ -316,12 +318,19 @@ class JobRunner:
             for line in profiles.describe(asked, profiles.profile_for(asked), int(state.settings.batch_size)):
                 _log.info("run log: %s", line)
         project_modes = (state.project.config.extra or {}).get("placeholder_modes")
-        return loading.retarget(work, state.loaded[asked], state.settings, project_modes)
+        # A held text with a second try left is sent its different request (second_tries). A job makes only this
+        # first kind of try; the other-model one belongs to a run, which loads each model once.
+        if work.second_try is not None:
+            loaded = state.loaded[asked].model
+            work = second_tries.still_same(work, loaded, _known_digest(state.backend, loaded))
+        return second_tries.prepared(loading.retarget(work, state.loaded[asked], state.settings, project_modes),
+                                     state.settings, state.nearby)
 
     def _companions(self, job: Mapping, state: _JobState, work: runner.WorkItem) -> list[runner.WorkItem]:
         """The next strings of the job's order that can share *work*'s request (same locale and model)."""
         size = int(state.settings.batch_size)
-        if size <= 1 or not state.engine.batchable(work.request):
+        # A second try goes alone: its request differs from the others (ladder.batchable).
+        if size <= 1 or work.second_try is not None or not state.engine.batchable(work.request):
             return []
         order = self._order.get(job["job_id"]) or []
         here = (work.locale, work.key)
@@ -334,7 +343,7 @@ class JobRunner:
             if other is None or pos in state.ready or pos in state.sent or other.locale != work.locale \
                     or other.request.model != work.request.model:
                 continue
-            if state.engine.batchable(other.request):
+            if other.second_try is None and state.engine.batchable(other.request):
                 out.append(other)
         return out
 

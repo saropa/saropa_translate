@@ -20,6 +20,7 @@ from __future__ import annotations
 import dataclasses
 
 from hub.engines import base as eb
+from hub.l10n import t
 from hub.memory._common import StringId, value_hash
 from hub.memory.echoes import EchoStore
 from hub.memory.provenance import Provenance
@@ -30,7 +31,7 @@ from hub.variants import script_edit
 from hub.write.commit import (BASE_CHANGED, CHANGED_SINCE_PLAN, SINGULAR_LOST, ProjectRef, RefusedWrite,
                               commit_value, judge)
 
-from . import runner
+from . import runner, second_tries
 from .holding_store import HELD, PASSED, PENDING, REPAIR, RETRY, REVIEW, HoldingStore, Row, StagedAnswer
 from .parking import (HOLD_NUMBER_OUTSIDE, HOLD_REPEAT, HOLD_SINGULAR_KEPT, NO_TEXT, ParkingLot, hold_of)
 
@@ -114,6 +115,9 @@ def stage(store: HoldingStore, project: ProjectRef, pairs, run_id: str, writer: 
         # before the write parked it as english_copy on the next run.
         if not parked and result.meta.get("echo_accepted"):
             extra = {**extra, ECHO_ACCEPTED: True}
+        # Which second try this answer is travels with the row too, so a stop before it is judged still counts it.
+        if item.second_try is not None:
+            extra = {**extra, second_tries.EXTRA_KEY: item.second_try.as_extra()}
         digest = result.meta.get("model_digest")
         version = result.meta.get("prompt_version") or PROMPT_VERSION
         # A translation-memory hit (hub.translate.tm_reuse) names the model that first made the value,
@@ -201,14 +205,32 @@ def way_out_for(project: ProjectRef, row: Row, findings, ref=None) -> tuple[str,
     return (REVIEW, None) if check.blocking else (REPAIR, suggestion)
 
 
+def _record_try(parking: ParkingLot, row: Row, reason: str | None, run_id: str) -> bool:
+    """Record a failed second try with its text; False when *row* is a normal answer, which the caller parks.
+
+    The first refusal stays the text's park (its answer, hold code and pinned text), so Problems and Accept as Is
+    read it as before; only the try is added.
+    """
+    chance = row.commit_extra.get(second_tries.EXTRA_KEY)
+    if not chance:
+        return False
+    parking.record_try(chance["park"], second_tries.entry(
+        chance["id"], model=row.model, model_digest=row.model_digest, prompt_version=row.prompt_version,
+        run_id=run_id, reason=reason))
+    return True
+
+
 def hold(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: Row, verdict: Verdict,
          run_id: str, ref=None) -> tuple[str, str]:
     """Keep a failed answer: record it as held and park it, so Problems and the next run see it."""
     sid = StringId(row.resource, row.key, row.locale)
     if verdict.singular:
-        detail = runner.park_singular_kept(parking, sid, row.english, row.value, attempts=row.attempts,
-                                           model=row.model, prompt_version=row.prompt_version, run_id=run_id,
-                                           model_digest=row.model_digest, previous=verdict.current)
+        if _record_try(parking, row, HOLD_SINGULAR_KEPT, run_id):
+            detail = t("engine.run.singular_kept")
+        else:
+            detail = runner.park_singular_kept(parking, sid, row.english, row.value, attempts=row.attempts,
+                                               model=row.model, prompt_version=row.prompt_version, run_id=run_id,
+                                               model_digest=row.model_digest, previous=verdict.current)
         store.set_verdict(row.id, HELD, VALIDATOR_VERSION, [], _dicts(verdict.soft()), HOLD_SINGULAR_KEPT, REVIEW)
         return runner.PARKED, detail
     hard = verdict.hard()
@@ -218,9 +240,10 @@ def hold(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: Row
     reason = eb.REASON_FINDINGS if hard else builder.ENGLISH_COPY
     # The pin only matters where Accept as Is exists.
     pin = _pin(verdict.current) if code == HOLD_REPEAT else None
-    parking.park(sid, row.english, reason, verdict.findings, attempts=row.attempts, model=row.model,
-                 prompt_version=row.prompt_version, run_id=run_id, model_digest=row.model_digest,
-                 answer=row.value, suggestion=suggestion, previous_hash=pin)
+    if not _record_try(parking, row, reason, run_id):
+        parking.park(sid, row.english, reason, verdict.findings, attempts=row.attempts, model=row.model,
+                     prompt_version=row.prompt_version, run_id=run_id, model_digest=row.model_digest,
+                     answer=row.value, suggestion=suggestion, previous_hash=pin)
     why = ", ".join(verdict.blocking)
     store.set_verdict(row.id, HELD, VALIDATOR_VERSION, _dicts(hard), _dicts(verdict.soft()), code or why,
                       way_out, suggestion)
@@ -235,15 +258,16 @@ def hold_engine_park(project: ProjectRef, store: HoldingStore, parking: ParkingL
     code = hold_of(result.findings)
     way_out, suggestion = way_out_for(project, row, result.findings, ref)
     reason = result.reason or "parked"
-    parking.park(StringId(row.resource, row.key, row.locale), row.english, reason, result.findings,
-                 attempts=result.attempts, model=row.model, prompt_version=row.prompt_version, run_id=run_id,
-                 # Recorded so a later run can tell an updated model under the same tag (release_held).
-                 model_digest=row.model_digest,
-                 # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
-                 answer=result.meta.get("answer"), suggestion=suggestion,
-                 previous_hash=_pin(row.previous) if code == HOLD_REPEAT else None,
-                 # The format problems behind a 'format' park, so the park row says what failed.
-                 problems=result.meta.get("problems"))
+    if not _record_try(parking, row, reason, run_id):
+        parking.park(StringId(row.resource, row.key, row.locale), row.english, reason, result.findings,
+                     attempts=result.attempts, model=row.model, prompt_version=row.prompt_version, run_id=run_id,
+                     # Recorded so a later run can tell an updated model under the same tag (release_held).
+                     model_digest=row.model_digest,
+                     # The rejected answer, kept for a held text only (the start of Write by Hand on Problems).
+                     answer=result.meta.get("answer"), suggestion=suggestion,
+                     previous_hash=_pin(row.previous) if code == HOLD_REPEAT else None,
+                     # The format problems behind a 'format' park, so the park row says what failed.
+                     problems=result.meta.get("problems"))
     store.set_verdict(row.id, HELD, VALIDATOR_VERSION, _dicts(hard), _dicts(soft), code or reason, way_out,
                       suggestion)
     return runner.PARKED, result.reason
@@ -255,6 +279,7 @@ def migrate(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: 
     extra = dict(row.commit_extra)
     # The row's echo mark is for this module; commit_value does not take it.
     extra.pop(ECHO_ACCEPTED, None)
+    extra.pop(second_tries.EXTRA_KEY, None)
     if "rule_rows" in extra:
         extra["rule_rows"] = tuple(extra["rule_rows"])
     try:
@@ -292,7 +317,20 @@ def _settle_echo(project: ProjectRef, row: Row, written: bool) -> None:
 
 def process(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: Row, run_id: str,
             ref=None) -> tuple[str, str | None]:
-    """Audit one waiting row, then write it or keep it; ``(outcome, detail)`` in a run's own words."""
+    """Audit one waiting row, then write it or keep it; ``(outcome, detail)`` in a run's own words.
+
+    A second try the write refused (not because the text changed meanwhile) is used up like a failed one, so it
+    is not sent again on every run.
+    """
+    outcome, detail = _process(project, store, parking, row, run_id, ref)
+    if outcome == runner.REFUSED and not {CHANGED_SINCE_PLAN, BASE_CHANGED} & set((detail or "").split(", ")):
+        _record_try(parking, row, detail, run_id)
+    return outcome, detail
+
+
+def _process(project: ProjectRef, store: HoldingStore, parking: ParkingLot, row: Row, run_id: str,
+             ref) -> tuple[str, str | None]:
+    """``process`` without the second-try record."""
     ref = ref or _ref(project, row)
     # The write gate must see the row's acceptance, whether this process or a stopped one staged it.
     if row.commit_extra.get(ECHO_ACCEPTED):
@@ -329,7 +367,8 @@ def settle(project: ProjectRef, store: HoldingStore, parking: ParkingLot, item, 
     """
     row_id, why = staged or stage(store, project, [(item, result)], run_id, create_missing=create_missing)[0]
     if row_id is None:
-        # A broken rule table stops this string (never "no rules"); it stays to do for a later run.
+        # A broken rule table stops this string (never "no rules"); it stays to do for a later run. A second try
+        # is not recorded either: the rule table, not the answer, was at fault.
         return runner.REFUSED, why
     row = store.get(row_id)
     if result.status == eb.PARKED:

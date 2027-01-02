@@ -302,3 +302,16 @@ def model_for(settings: EngineSettings, locale: str, models_dir) -> str | None:
     from hub.models import model_settings  # noqa: PLC0415 - model table, loaded on use
     choice = model_settings.selection_for_locale(models_dir, locale)
     return (choice or {}).get("version") or None
+
+
+def other_models(settings: EngineSettings, locale: str, models_dir, main: str) -> list[str]:
+    """The models besides *main* the settings already name for *locale*, in the order a second try asks them.
+
+    The hub never picks a model on its own (plan 3.9), so only these count: the owner's ``step_down`` list of
+    *main*, then the model table's choice for the language and the global one, which an ``engine.model``
+    setting or a per-language choice would otherwise hide. Whether one is installed is for the backend to say.
+    """
+    from hub.models import model_settings  # noqa: PLC0415 - model table, loaded on use
+    chosen = (model_settings.selection_for_locale(models_dir, locale), model_settings.load_selection(models_dir))
+    tags = [*step_down_chain(settings, main)[1:], *((c or {}).get("version") for c in chosen)]
+    return [tag for tag in dict.fromkeys(tags) if tag and tag != main]

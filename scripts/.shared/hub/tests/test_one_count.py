@@ -34,6 +34,7 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory import levels as lv  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
+from hub.translate import second_tries  # noqa: E402
 from hub.translate.parking import HOLD_REPEAT, ParkingLot  # noqa: E402
 
 MODEL = "fake-model:9b"
@@ -66,9 +67,13 @@ class OneCountTests(unittest.TestCase):
                       mock.patch.object(engine_settings, "model_for", return_value=MODEL)):
             patch.start()
             self.addCleanup(patch.stop)
-        ParkingLot.for_project(self.project.root).park(
+        # Its second try was made and failed too; test_second_tries holds the count while one is still open.
+        lot = ParkingLot.for_project(self.project.root)
+        park = lot.park(
             StringId("l10n/bundle.l10n.de.json", "held", "de"), ENGLISH["held"], eb.REASON_FINDINGS, [], attempts=2,
             model=MODEL, prompt_version=PROMPT_VERSION, run_id="r1", answer="Seite Seite", hold=HOLD_REPEAT)
+        lot.record_try(park, second_tries.entry(second_tries.CONTEXT, model=MODEL, model_digest=None,
+                                                prompt_version=PROMPT_VERSION, run_id="r2", reason="findings"))
 
     def tearDown(self):
         """Remove the temp folder."""

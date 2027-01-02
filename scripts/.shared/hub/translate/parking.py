@@ -35,6 +35,10 @@ are read as before):
 * ``suggestion``: on a ``HOLD_REPEAT`` park, the answer with the repeated words
   said once, already re-checked (null when no clean one exists). It is the
   start of Write by Hand; a run never writes it.
+* ``tries``: the second tries already made for this park (``second_tries``), one
+  ``{id, time, model, model_digest, prompt_version, run_id, reason}`` each.
+  Absent: not tried yet. Each failed try appends the park again with the try
+  added (``record_try``), so the newest record holds them all.
 """
 from __future__ import annotations
 
@@ -97,6 +101,12 @@ def hold_of(findings: Sequence[Finding]) -> str | None:
         return HOLD_REPEAT
     # Any other hard defect is not this case: the run asks again as for any park.
     return HOLD_NUMBER_OUTSIDE if all(outside_case(f) for f in hard) else None
+
+
+def tries_of(record: Mapping | None) -> list[dict]:
+    """The second tries a park record names; empty for a record from before the field (not tried yet)."""
+    tries = (record or {}).get("tries")
+    return [one for one in tries if isinstance(one, Mapping)] if isinstance(tries, list) else []
 
 
 def loop_ids_of(record: Mapping) -> list[str]:
@@ -169,6 +179,18 @@ class ParkingLot:
         # Additive: only a park that carries problem codes gets the field.
         if problems:
             record["problems"] = problems
+        _jsonl.append_record(self.path, record)
+        return record
+
+    def record_try(self, park: Mapping, tried: Mapping) -> dict:
+        """Append *park* again with the failed second try *tried* (``second_tries.entry``) added; returns the record.
+
+        Everything else stays as it was, the time included: the answer a person
+        may accept and the text it is pinned to are still the first refusal's, and
+        ``kept_text_refusal`` places that time in the text's history. ``ordered``
+        puts records of one time in file order, so this one is the newest.
+        """
+        record = {**park, "id": new_id(), "tries": [*tries_of(park), dict(tried)]}
         _jsonl.append_record(self.path, record)
         return record
 

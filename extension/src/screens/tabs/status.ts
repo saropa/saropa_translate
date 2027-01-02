@@ -23,10 +23,14 @@ import { OverviewHistory, ProjectCheck } from "../../checks/types";
 import { ProjectStatus, StatusData } from "../../checks/kinds/status";
 import { ListedProject, SettingsData } from "../../checks/kinds/settings";
 import { NextStep } from "../coverage";
+import { ReadyLanguages, readyLanguages } from "../readyLanguages";
+import { approvalState } from "../approval";
 import { projectKey } from "../runService";
 import { stepped } from "../steps";
-import { ControlSpec, TabContext, TabController } from "../tab";
+import { ControlSpec, FinishOffer, TabContext, TabController } from "../tab";
+import { TimeLeftSamples, timeLeftLine } from "../timeLeft";
 import { UndoLine, isUndoData, offerUndo, runUndo, undoLine } from "../undo";
+import { languageName } from "./overview";
 import { OpenTextsView, exportOpenTexts, importOpenTexts, openTextsView } from "./openTexts";
 import { FinishView, allowFinish, copyFinish, finishView, finishing, importFinish, runFinish, stopFinish, undoRule } from "./statusFinish";
 
@@ -63,6 +67,8 @@ export interface StatusRow {
   parts: { left: number; next: NextStep; locale: string | null } | null;
   /** The file of every open text for an AI (openTexts.ts); the open project's row only. */
   openTexts: OpenTextsView | null;
+  /** Which languages can ship and why the others cannot; the open project's row only, null before its check. */
+  ready: ReadyLanguages | null;
 }
 
 /** The view model of the tab. */
@@ -72,6 +78,8 @@ export interface StatusView {
   error: { line: string; logRef: string | null } | null;
   rows: StatusRow[];
   canOpen: boolean;
+  /** The open project's translation under way and its time left, as one sentence; null while none runs. Kept out of the row, so a new number never redraws the list. */
+  timeLeft: string | null;
   /** Progress over time of the open project; null while there is none to draw. */
   progress: { name: string; history: { name: string; progress: unknown } | null;
     languages: { locale: string; name: string; cleanPct: number | null }[] } | null;
@@ -181,10 +189,43 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
     warnings: count?.warnings ?? 0, checkedAt: project.checked_at, setAside: setAsideOf(ctx, project.name), links,
     undo: undoLine(ctx, cardOf(project.name)), openFailed: ctx.memory[FAILED] === project.name,
     opening: ctx.memory[OPENING] === project.name,
+    ready: here ? readyLanguages(ctx.t, (n) => n.toLocaleString("en-US"), ctx.check<ProjectCheck>("project")?.data) : null,
     // Finish writes only the open project, and never one the tool may not write.
     finish: writable
       ? finishView(ctx, project.name, state === "left" || state === "unreadable" || state === "unchecked",
         only) : null };
+}
+
+/**
+ * The line with the time left, for a run of any tab, a background job or a Finish under way. Owner (2027-01-02): a full
+ * translation takes days, and nothing on Status said when it ends.
+ */
+function timeLeftOf(ctx: TabContext, name: string): string | null {
+  const flow = (ctx.memory as { finishRun?: { flow: { runId: string | null; progress: { done: number; total: number } | null } } | null }).finishRun?.flow;
+  return timeLeftLine(ctx.t, {
+    project: name, runs: ctx.allRuns?.() ?? [], jobs: ctx.jobs?.() ?? [], finish: flow ? { runId: flow.runId, progress: flow.progress } : null,
+    languageName: (code) => languageName(ctx, code), number: (n) => n.toLocaleString("en-US"), now: Date.now(),
+    samples: (ctx.memory.timeLeft ??= {}) as TimeLeftSamples });
+}
+
+/**
+ * Finish as Translate offers it: one click for every language. Null where Finish may not write (a read-only project, or
+ * Allow Changes still needed), so Translate never shows a button that would fail. Its own key: the row's button may be
+ * for one language, and two meanings under one key would retire each other's token.
+ */
+export function finishOffer(ctx: TabContext): FinishOffer | null {
+  if (!ctx.project) {
+    return null;
+  }
+  const folder = projectKey(ctx.project.folder);
+  const name = rowsOf(ctx)?.find((p) => projectKey(p.path) === folder)?.name ?? ctx.project.name;
+  if (finishing(ctx)) {
+    return { token: null, running: true };
+  }
+  if (readOnly(ctx, name) || approvalState(ctx) !== "ok_or_unknown" || !ctx.oneClick) {
+    return null;
+  }
+  return { token: ctx.oneClick(`finishAll:${name}`, { kind: "finish", name }), running: false };
 }
 
 /** Progress over time of the open project: the history check's points and the languages' names. */
@@ -201,7 +242,7 @@ function progressOf(ctx: TabContext): StatusView["progress"] {
 
 /** The view model. */
 function state(ctx: TabContext): StatusView {
-  const base: StatusView = { status: "loading", prereq: null, error: null, rows: [], canOpen: !!ctx.openProject, progress: null };
+  const base: StatusView = { status: "loading", prereq: null, error: null, rows: [], canOpen: !!ctx.openProject, timeLeft: null, progress: null };
   // Without Python or the tool files the read never runs, so the screen would stay a skeleton.
   const pre = ctx.check<{ state: string }>("prereq");
   const prereq = pre?.ok && pre.data ? pre.data.state : null;
@@ -222,7 +263,8 @@ function state(ctx: TabContext): StatusView {
   const here = (p: ProjectStatus): boolean => mine !== null && projectKey(p.path) === mine;
   // The open project first; the others keep the owner's priority order.
   const ordered = [...projects.filter(here), ...projects.filter((p) => !here(p))];
-  return { ...base, status: "ok", error, rows: ordered.map((p) => rowOf(ctx, p, here(p))), progress: progressOf(ctx) };
+  const own = projects.find(here);
+  return { ...base, status: "ok", error, timeLeft: own ? timeLeftOf(ctx, own.name) : null, rows: ordered.map((p) => rowOf(ctx, p, here(p))), progress: progressOf(ctx) };
 }
 
 /** One click from the screen; every op ends in a visible change. */
@@ -260,6 +302,13 @@ async function handle(op: string, args: unknown, ctx: TabContext): Promise<void>
   // The row's way back from one language to Finish for every language.
   if (op === "finishEvery") {
     ctx.memory[ONLY] = null;
+    ctx.refresh();
+    return;
+  }
+  // A language of the not-ready list: the row's blue button becomes Finish for it. Nothing starts here.
+  if (op === "finishOnly") {
+    const locale = (args as { locale?: unknown } | null)?.locale;
+    ctx.memory[ONLY] = typeof locale === "string" && locale ? locale : null;
     ctx.refresh();
     return;
   }
@@ -362,7 +411,7 @@ export const controller: TabController = {
     const mine = typeof ctx?.memory[HERE] === "string" ? `rule:${ctx.memory[HERE]}` : null;
     if (op === "oneClick" && typeof args === "string") {
       const [kind, ...rest] = args.split(":");
-      if (kind === "finish" || kind === "finishAllow") {
+      if (kind === "finish" || kind === "finishAll" || kind === "finishAllow") {
         return `rule:${rest.join(":")}`;
       }
       // Finish's own Undo cards name no project; the background job's card is the row itself.
