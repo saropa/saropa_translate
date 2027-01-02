@@ -146,8 +146,8 @@ def _schedule(value: object, where: str) -> list[str]:
                 problems.append(f"{where}.overnight.days: must be distinct days from {', '.join(DAYS)}")
     hours = value.get("max_gpu_hours_per_night")
     if hours is not None and (isinstance(hours, bool) or not isinstance(hours, (int, float))
-                              or not 0 < hours <= 24):
-        problems.append(f"{where}.max_gpu_hours_per_night: must be a number above 0 and at most 24")
+                              or not 0 <= hours <= 24):
+        problems.append(f"{where}.max_gpu_hours_per_night: must be a number of 0 (no limit) or more and at most 24")
     return problems
 
 

@@ -52,6 +52,8 @@ STORES = (STORE_VSCODE, STORE_SHARED_TOP, STORE_SHARED, STORE_MODELS, STORE_PROJ
 
 # The daily graphics card limit (B17 and its twin B28). 0 is "No limit": a saved null would bring the default back.
 DAILY_CAP_CHOICES = (1, 2, 4, 6, 8, 12, 16, 20, 0)
+# The same for one night (B10), with the 10 hours it always offered.
+NIGHT_CAP_CHOICES = (1, 2, 4, 6, 8, 10, 12, 16, 20, 0)
 
 # Control types of plan section 4.2. "readonly" is a display, not a control, and always needs a reason.
 CONTROL_TOGGLE = "toggle"
@@ -346,7 +348,7 @@ def _shared_rows() -> list[Row]:
             "daemon.scheduler.DAYS", joint="overnight"),
         # Plan gap G4: the default is the 6 hours the helper applies, not "no limit".
         Row("B10", s, "schedule.max_gpu_hours_per_night", "schedule", "pick", scheduler.DEFAULT_NIGHT_CAP_HOURS,
-            "daemon.scheduler.DEFAULT_NIGHT_CAP_HOURS", choices=(1, 2, 4, 6, 8, 10)),
+            "daemon.scheduler.DEFAULT_NIGHT_CAP_HOURS", choices=NIGHT_CAP_CHOICES),
         # Null choice is "No limit".
         Row("B11", s, "limits.max_strings", "limits", "pick", None, "daemon.settings.DaemonSettings.limits",
             choices=(100, 500, 1000, 5000, 20000, None)),

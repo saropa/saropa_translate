@@ -277,8 +277,8 @@
     }
     // The progress step saves "Never" as 0, the value the tool reads as no progress notifications.
     if (row.id === "B33" && value === 0) { return t("settings.value.never"); }
-    // The daily limit saves "No limit" as 0: an empty value means the tool's default hours.
-    if ((row.id === "B17" || row.id === "B28") && value === 0) { return t("settings.no_limit"); }
+    // The daily and nightly limits save "No limit" as 0: an empty value means the tool's default hours.
+    if ((row.id === "B10" || row.id === "B17" || row.id === "B28") && value === 0) { return t("settings.no_limit"); }
     // A message language reads as its name ("English"), not its tag.
     if (row.id === "B1" && typeof value === "string") { return languageName(value); }
     if (typeof value === "boolean") { return t(value ? "settings.on" : "settings.off"); }

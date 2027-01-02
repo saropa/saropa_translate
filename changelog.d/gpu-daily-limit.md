@@ -2,3 +2,4 @@
 - Fixed buttons that lead to a tab of another screen (such as Open Project on Activity), whose clicks were dropped.
 - Added 12, 16 and 20 hours and No limit to Graphics card hours per day.
 - Removed the Run Now button from jobs held by the daily graphics card limit, because it could not start them. The gear button changes the limit instead.
+- Added 12, 16 and 20 hours and No limit to Graphics card hours per night.

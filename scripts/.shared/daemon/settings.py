@@ -10,7 +10,7 @@ Where each value lives in the C15 shared block:
 | Setting | C15 path | Default |
 |---|---|---|
 | overnight window | ``schedule.overnight`` (``start``, ``stop_by``, ``days``) | 23:30-06:30, every day (plan 9.3) |
-| overnight GPU-hours | ``schedule.max_gpu_hours_per_night`` | 6 |
+| overnight GPU-hours (0: no limit) | ``schedule.max_gpu_hours_per_night`` | 6 |
 | job limits | ``limits.max_strings``, ``limits.max_hours``, ``limits.max_validation_failures`` | none, none, 3 (plan 8.2 ``max_attempts``) |
 | daily GPU-hours cap (0: no limit) | ``daemon.daily_cap_hours`` | 4 |
 | keep the PC awake | ``daemon.keep_awake`` (``while_running`` or ``never``) | ``while_running``; the display may sleep (D25) |
