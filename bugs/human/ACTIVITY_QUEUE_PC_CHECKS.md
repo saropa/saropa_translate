@@ -67,6 +67,15 @@ or a download: do them only when you mean to run one.
 - [ ] If a row still says "not translated yet", press Fix and Translate on it. The row says "Fixed." and a new job for
       those languages appears in the list.
 
+### Graphics card limits and waiting jobs (PRs #56, #58, #60)
+- [ ] On a job waiting because today's GPU hours are used up, click the gear. This PC > PC Settings opens at
+      "Graphics card hours per day", with its list ready to change.
+- [ ] Set "Graphics card hours per day" to No limit. The waiting job no longer names the daily limit. The nightly
+      setting offers No limit too.
+- [ ] **run it** With nothing heavy running, leave a background job waiting and keep using the mouse and keyboard. About 5
+      minutes after the helper starts, the job starts, and it goes on while you type. If it still waits, copy the
+      exact words on its row into Results.
+
 ## Expected
 
 Every step behaves as written. Note anything else below: wording, a second blue button, a slow update, a screen that
