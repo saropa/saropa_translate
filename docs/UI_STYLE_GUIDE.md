@@ -58,7 +58,7 @@ Every rule below can be checked by looking at a screen, reading the strings or r
    open project only (its languages and their models); This PC > Projects is the one tool-wide list.
 4. **Every screen header** reads "Saropa Translate · Section", then "This PC" on machine-wide screens (the This PC
    section) or the project name on project screens (Translate, Check, Setup), then the project folder, the last check time, a
-   Refresh icon and an Expand All icon (hidden when nothing is closed). That is the only "Checked {time}" on the
+   Refresh button (icon and word) and an Expand All icon (hidden when nothing is closed). That is the only "Checked {time}" on the
    screen: no headline or card repeats it. It is the time of the check behind the tab's numbers. Only an older
    result shown under a failure carries its own "Last good check" time.
 5. **No pop-up dialogs.** Confirmations are inline bars. The only exception is VS Code's own file or folder
@@ -234,8 +234,8 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
    - Text action (`.btn-text-action`, kind `text-action`): the same text-only look for a button that RUNS an op in a
      list row (Use This Size). It never carries the `arrow-right` icon and keeps its busy state. Naming the
      kind `link` to pass the guard is a defect: the guard fails a constant that holds `"link"` used as a kind.
-   - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x, Refresh,
-     Expand All. Never a filled square.
+   - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x,
+     Expand All. Never a filled square. The header's Refresh has the same quiet look with its word beside the icon.
    - Info mark (an (i) icon, a tooltip and the same words as its accessible name): holds a sentence that explains a
      section or row and opens nothing; it is not a control. Setup > Languages uses it so a section's explanation
      leaves the surface without leaving the page. Anything that expands uses a fold or **Explain**, never (i).
@@ -326,7 +326,7 @@ except a spinner. Under reduce motion nothing moves.
 ## 7. Behavior rules
 
 1. **Checks run by themselves** on opening and on file changes, with a spinner and what is checked. No
-   "Check ..." or "Show ..." buttons; one Refresh icon per header.
+   "Check ..." or "Show ..." buttons; one Refresh button per header.
 2. **Buttons only change, download or run a model**, each only on its own click.
 3. **One click, then Undo**: a reversible write, a translation run included, acts on its one click and keeps
    a backup; the result offers **Undo** (**Undo This Run** for a run). The line under the button says so

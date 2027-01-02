@@ -1,0 +1,1 @@
+- Every screen: the Refresh button at the top now shows the word "Refresh" beside its icon. The icon alone was easy to miss, so people could not find how to count missing and translated texts again.

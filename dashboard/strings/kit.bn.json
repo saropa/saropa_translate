@@ -53,6 +53,7 @@
       "no_project": "কোনো ফোল্ডার খোলা নেই",
       "not_checked": "এখনও পরীক্ষা করা হয়নি",
       "refresh": "এখন আবার পরীক্ষা করুন",
+      "refresh_label": "রিফ্রেশ করুন",
       "sections_opened": {
         "one": "{count}টি সেকশন খোলা হয়েছে",
         "other": "{count}টি সেকশন খোলা হয়েছে"
