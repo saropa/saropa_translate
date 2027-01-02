@@ -137,6 +137,11 @@ const NAMED = /((?:api[_-]?key|auth[_-]?key|access[_-]?token|token|secret|passwo
 /** Environment variables whose values are secrets whatever their shape. */
 const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i;
 
+/** Only the secret-named variables of an environment: reading all of process.env for every line is slow on many lines. */
+export function secretVariables(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(env).filter(([name, value]) => value && value.length >= 8 && SECRET_NAME.test(name)));
+}
+
 /** Replace keys and secrets in a text; *env* adds the values of secret-named variables. */
 export function redact(text: string, env: Record<string, string | undefined> = {}): string {
   let out = text;

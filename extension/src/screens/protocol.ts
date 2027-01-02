@@ -533,6 +533,9 @@ export const OPEN_LAST_LOG_COMMAND = "saropaTranslate.openLastLog";
 /** The newest log of a repair run, in an editor tab (Problems' Repairs needed card). */
 export const OPEN_LAST_REPAIR_LOG_COMMAND = "saropaTranslate.openLastRepairLog";
 
+/** Save Diagnostics, in every screen's menu: all the tool knows, to a JSON and a Markdown file (diagnosticsDump.ts). */
+export const SAVE_DIAGNOSTICS_COMMAND = "saropaTranslate.saveDiagnostics";
+
 /** Copy Path twins of the two "open the newest log" commands: the same log, its path on the clipboard. Host-run only, not in SCREEN_COMMANDS. */
 export const COPY_LAST_LOG_COMMAND = "saropaTranslate.copyLastLogPath";
 export const COPY_LAST_REPAIR_LOG_COMMAND = "saropaTranslate.copyLastRepairLogPath";
@@ -569,6 +572,8 @@ export const SCREEN_COMMANDS: readonly string[] = [
   // Show It of a Resume or start refused by this window's translation run: it selects that run's row in the sidebar
   // (where its progress, Pause and Stop are) and writes nothing. It takes no arguments from a screen.
   SHOW_RUN_COMMAND,
+  // Save Diagnostics in every screen's menu: it writes two files in the tool's own data folder, nothing in the project.
+  SAVE_DIAGNOSTICS_COMMAND,
 ];
 
 /** The one allowed command that takes arguments: a tab or screen id and an optional focus object. */

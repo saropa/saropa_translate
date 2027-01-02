@@ -32,6 +32,9 @@ import * as vscode from "vscode";
 import { MCP_PROVIDER_ID, OPEN_FINDING_TOOL, Proposal, SHOW_PAGE_TOOL, decisionText, findingLine, openFindingTarget,
   proposalItem, serverSpec, showPageTarget } from "./agents";
 import { Bridge } from "./bridge";
+import { TROUBLE_PART, saveDiagnostics } from "./diagnosticsDump";
+import type { DumpFolder, DumpPart, DumpResult } from "./diagnosticsDump";
+import { checkParts, environmentPart, gitPart, readMissing, settingKeys, systemPart, whatFailed } from "./diagnosticsParts";
 import { DIAGNOSTIC_SOURCE, RULE_SETTINGS_UNREADABLE } from "./diagnosticCodes";
 import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
@@ -71,12 +74,13 @@ import { FIX_COMMAND, PanelController, readChoices, registerProblemsPanel } from
 import { FindingFix, FindingFixTarget } from "./services/findingFix";
 import { problemsFiles } from "./screens/tabs/problems";
 import { LOG_FOLDER, LiveLog, findOtherLogs, isProtectedFolder, lastLine, logFolders, logRoot, openLiveLog, setDiagnosticSink, writeLog } from "./logFile";
+import { OLD_PROJECT_FOLDER, PROJECT_FOLDER } from "./projectFolder";
 import { childEnvFor, withDisplayLanguage } from "./pageGate";
 import { PROGRESS_ENV, PROGRESS_VALUE, ProgressEvent } from "./progressLine";
 import { RatePrompt } from "./ratePrompt";
 import { loadFixtures } from "./screens/fixtures";
 import { GEAR_OPTIONS, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TAB_IDS, TabId, isSectionId, isTabId, panelTab, SHOW_RUN_COMMAND,
-  tabOfLink, COPY_LAST_LOG_COMMAND, COPY_LAST_REPAIR_LOG_COMMAND } from "./screens/protocol";
+  tabOfLink, COPY_LAST_LOG_COMMAND, COPY_LAST_REPAIR_LOG_COMMAND, SAVE_DIAGNOSTICS_COMMAND } from "./screens/protocol";
 import { controllerOf } from "./screens/registry";
 import { QueuedJob, RunQueue, RunService, killTree, projectKey } from "./screens/runService";
 import { PanelFactory, ScreenHost } from "./screens/screenPanel";
@@ -1461,6 +1465,10 @@ class Extension {
   /** A run changed: the screen's run bar, the sidebar, and a notification when it ends unseen (C11). */
   private runChanged(section: SectionId, run: RunState): void {
     this.screens.runChanged(section);
+    // A line that only says a click finished (Save Diagnostics) is no run: nothing follows it.
+    if (run.reported && run.phase === "done") {
+      return;
+    }
     this.multiLanguageContext();
     this.suite.runChanged(run);
     // A translation run that ended well may leave files to commit (only if the project asked).
@@ -1764,6 +1772,105 @@ class Extension {
       return;
     }
     await (copy ? this.copyPath(folder) : vscode.env.openExternal(vscode.Uri.file(folder)));
+  }
+
+  /** The dump under way, so a second click waits for it instead of reading everything twice. */
+  private dumping: Promise<void> | null = null;
+
+  /**
+   * Save Diagnostics (owner: "dump all the information for debugging to JSON or markdown or both"): everything this
+   * window, the tool's data folder and the project's translation records hold, as one JSON and one Markdown file in the
+   * hub data folder's reports. `tab` is the screen tab it was pressed on.
+   */
+  private saveDiagnostics(tab?: unknown): Promise<void> {
+    this.dumping ??= this.dumpDiagnostics(isTabId(tab) ? tab : null).finally(() => { this.dumping = null; });
+    return this.dumping;
+  }
+
+  /** The work of saveDiagnostics: progress while it reads, then where the files are, on the screen and as a notification. */
+  private async dumpDiagnostics(tab: TabId | null): Promise<void> {
+    const label = t("Save Diagnostics");
+    let saved: DumpResult;
+    try {
+      saved = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t("Saving diagnostics...") }, async (progress) => {
+        // Quick checks nobody opened yet run first; the long ones are saved as they are.
+        if (!this.scheduler.frozen) {
+          await readMissing(this.scheduler, KINDS, 30_000);
+        }
+        return saveDiagnostics({ reports: path.join(this.data(), LOG_FOLDER), now: new Date(), env: process.env, ...this.diagnosticsSources(),
+          onStep: (title) => progress.report({ message: title }) });
+      });
+    } catch (err) {
+      const reason = lastLine(String((err as Error)?.message || err));
+      if (tab) {
+        this.screens.notice(tab, label, t("Diagnostics could not be saved: {reason}", { reason }));
+      }
+      // Rethrown: the command's own trap writes it to the errors log and tells the person.
+      throw err;
+    }
+    const line = t("Diagnostics saved: {file}. It names the JSON file that holds everything.", { file: saved.markdown });
+    if (tab) {
+      this.runs.reportDone(tab, label, line, { label: t("Copy Path"), copy: saved.markdown, isPath: true });
+    }
+    const open = t("Open");
+    const copy = t("Copy Path");
+    const copyJson = t("Copy JSON Path");
+    // Not awaited: the notification can stay open, and the next dump must not wait for it.
+    void safe("extension diagnostics saved", async () => {
+      const pick = await vscode.window.showInformationMessage(line, open, copy, copyJson);
+      if (pick === open) {
+        await this.openFile(saved.markdown);
+      } else if (pick) {
+        await this.copyPath(pick === copy ? saved.markdown : saved.json);
+      }
+    });
+  }
+
+  /** The sections and folders of Save Diagnostics. Each section is read on its own, so one that fails costs only itself. */
+  private diagnosticsSources(): { parts: DumpPart[]; folders: DumpFolder[]; files: DumpFolder[] } {
+    const folder = this.projectFolder();
+    const manifest = this.context.extension.packageJSON as { version?: string; contributes?: { configuration?: unknown } };
+    /** Every value the editor keeps for the extension in one store. */
+    const stored = (store: vscode.Memento) => Object.fromEntries(store.keys().map((key) => [key, store.get(key)]));
+    const parts: DumpPart[] = [
+      { id: "versions", title: "Versions and folders", read: () => ({
+        extension: manifest.version, build: this.buildStamp(), translation_functions: TRANSLATION_FEATURES,
+        vscode: vscode.version, app: vscode.env.appName, host: vscode.env.appHost, remote: vscode.env.remoteName ?? null, display_language: vscode.env.language,
+        outdated_window: this.outdated, tool: this.repo(),
+        python: this.python(), data_folder: this.data(), extension_folder: this.context.extensionPath, project: folder,
+        open_folders: this.openFolders(), registered_names: this.projectNames(folder), reports_folders: this.logFoldersNow(), trusted: vscode.workspace.isTrusted,
+      }) },
+      systemPart(),
+      environmentPart(process.env),
+      { id: "settings", title: "Extension settings", read: () => Object.fromEntries(settingKeys(manifest.contributes?.configuration).map((key) => {
+        const s = vscode.workspace.getConfiguration().inspect(key);
+        return [key, { in_use: vscode.workspace.getConfiguration().get(key), default: s?.defaultValue, user: s?.globalValue, workspace: s?.workspaceValue, folder: s?.workspaceFolderValue }];
+      })) },
+      { id: "remembered", title: "What the editor remembers for the extension", read: () => ({
+        everywhere: stored(this.context.globalState), this_workspace: stored(this.context.workspaceState) }) },
+      { id: "other_extensions", title: "Other extensions", read: () => Object.fromEntries(vscode.extensions.all
+        .filter((e) => !e.id.startsWith("vscode.")).map((e) => [e.id, { version: String((e.packageJSON as { version?: string }).version ?? ""), active: e.isActive }])) },
+      gitPart(gitRunner(), folder),
+      { id: "helper", title: "Background helper", read: () => ({ state: this.helperMonitor.state(), last_answer: this.lastStatus }) },
+      { id: "processes", title: "Saropa processes on this PC", read: () => readProcesses() },
+      { id: "runs", title: "Runs of this window", read: () => ({ ...this.runs.diagnostics(), ended: this.ended, broken_by_language: this.broken, broken_counted_at: this.brokenAt }) },
+      ...checkParts(this.scheduler),
+      ...this.screens.diagnostics(),
+      // Read last, so it knows a check that failed while the rest was read; the Markdown file still shows it first.
+      { id: TROUBLE_PART, title: "What failed", read: () => whatFailed(this.scheduler, this.runs.knownRuns(), this.lastStatus?.jobs ?? []) },
+    ];
+    const { data, legacy } = this.logPlacesNow();
+    // Only folders that are there: most projects have one of the two record folders.
+    const folders = [
+      ...(folder ? [{ role: "project translation records", folder: path.join(folder, PROJECT_FOLDER) },
+        { role: "project translation records (old place)", folder: path.join(folder, OLD_PROJECT_FOLDER) }] : []),
+      ...this.logFoldersNow().map((f) => ({ role: "reports and logs", folder: f })),
+      { role: "tool data", folder: data }, ...legacy.map((f) => ({ role: "tool data (old place)", folder: f })),
+      { role: "VS Code log of this extension", folder: this.context.logUri.fsPath },
+    ].filter((f) => fs.existsSync(f.folder));
+    const files = [{ role: "VS Code extension host log", folder: path.join(path.dirname(this.context.logUri.fsPath), "exthost.log") }]
+      .filter((f) => fs.existsSync(f.folder));
+    return { parts, folders, files };
   }
 
   /** Every log of the project's and the tool's reports folders, their date folders included. */
@@ -2331,6 +2438,8 @@ class Extension {
     register("saropaTranslate.copyToolLogsPath", () => this.openLogFolder("engines", true));
     register("saropaTranslate.copyLogsPath", () => this.openLogFolder("translate", true));
     register("saropaTranslate.openDataFolder", () => this.openDataFolder());
+    // Every screen's menu and the command palette: a screen passes its tab, so the result is said there too.
+    register(SAVE_DIAGNOSTICS_COMMAND, (tab?: unknown) => this.saveDiagnostics(tab));
     register("saropaTranslate.openReport", () => this.openReport());
     register("saropaTranslate.openLastLog", () => this.openLastLog());
     // Copy Path twins of the two "open the newest log" buttons (screenPanel COPY_TWIN_COMMANDS): run by the host, never named by a screen.

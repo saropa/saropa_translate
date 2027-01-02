@@ -137,6 +137,46 @@ function of<T extends ToScreen["type"]>(posted: ToScreen[], type: T): Extract<To
   return posted.filter((m) => m.type === type) as Extract<ToScreen, { type: T }>[];
 }
 
+describe("Save Diagnostics on the screens", () => {
+  it("runs the command with the tab it was pressed on", async () => {
+    const r = rig();
+    r.host.open("problems");
+    await r.panels.of("audit").send({ type: "ready" });
+    await r.panels.of("audit").send({ type: "command", command: "saropaTranslate.saveDiagnostics" });
+    assert.deepEqual(r.commands, ["saropaTranslate.saveDiagnostics problems"]);
+  });
+
+  it("says on the screen where the file is, with Copy Path, and leaves a running run's bar alone", async () => {
+    const r = rig();
+    r.host.open("problems");
+    await r.panels.of("audit").send({ type: "ready" });
+    const fix = { label: "Copy Path", copy: "/d/x.md", isPath: true as const };
+    assert.equal(r.runs.reportDone("problems", "Save Diagnostics", "Diagnostics saved: /d/x.md.", fix), true);
+    const run = of(r.panels.of("audit").posted, "frame").at(-1)!.frame.run!;
+    assert.deepEqual([run.phase, run.reported, run.fix], ["done", true, fix]);
+    void r.runs.start({ label: "Check", script: "translate", args: ["x"], tab: "problems", repeat: "never", log: "onFailure" } as never);
+    assert.equal(r.runs.reportDone("problems", "Save Diagnostics", "again", fix), false);
+    assert.equal(r.runs.state("audit")?.label, "Check");
+  });
+
+  it("reads every tab's state without opening it, starting a check or posting to the open screen", async () => {
+    const r = rig();
+    r.host.open("problems");
+    await r.panels.of("audit").send({ type: "ready" });
+    await flush();
+    const [checksBefore, postedBefore] = [r.checkRuns.length, r.panels.of("audit").posted.length];
+    const parts = r.host.diagnostics();
+    for (const part of parts) {
+      // The rig's project check answers nothing real, so some tabs cannot build a state: each is its own part, and the
+      // dump writes that part's error.
+      await Promise.resolve().then(() => part.read()).catch(() => undefined);
+    }
+    assert.deepEqual(parts.find((p) => p.id === "screen_problems")!.read(), { hello: "problems" });
+    assert.ok(parts.length >= 10 && parts[0].id === "screens");
+    assert.deepEqual([r.checkRuns.length, r.panels.of("audit").posted.length], [checksBefore, postedBefore]);
+  });
+});
+
 describe("out-of-date window (R-P16)", () => {
   it("the frame carries the sentence with Reload Window, and only while it holds", () => {
     let old: { running: string; installed: string } | null = null;

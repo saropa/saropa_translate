@@ -117,3 +117,16 @@ describe("header button: Expand All opens every closed section", () => {
     assert.equal(s.button().hidden, false);
   });
 });
+
+describe("Save Diagnostics in every screen's menu", () => {
+  it("is offered on an empty screen, not drawn in the header, and runs the command", () => {
+    const s = screen(() => []);
+    s.redraw(1);
+    const menu = s.holder.findAll((el) => el.classList.contains("screen-menu"))[0];
+    assert.equal(menu.hidden, false, "the menu is there with nothing else in it");
+    const button = s.holder.findAll((el) => String(el.tagName).toLowerCase() === "button" && el.textContent.includes("Save Diagnostics"))[0];
+    assert.ok(button.classList.contains("kit-overflow"));
+    button.click();
+    assert.deepEqual({ ...s.sent.at(-1) }, { type: "command", command: "saropaTranslate.saveDiagnostics" });
+  });
+});
