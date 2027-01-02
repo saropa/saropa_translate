@@ -35,6 +35,45 @@ Saropa Translate is the translation hub for Saropa projects: the VS Code extensi
 Published version: "version" in extension/package.json.
 -->
 
+## [0.16.5] - Unreleased
+
+Puts non-critical buttons behind one menu per screen, makes every count add up, makes Finish the main button, adds Save Diagnostics and AI export of open texts, and stops background jobs waiting for an idle keyboard and mouse. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-5)
+
+### Added
+
+- Export for AI writes every open text to one file, and Import Filled File reads it back through the usual checks, with a backup and Undo.
+- Save Diagnostics, in every screen's menu and the command palette, writes everything the tool knows to a JSON file and a shorter Markdown file, with keys and secrets replaced.
+- Status shows a run's progress with the clock time it is expected to end, and lists the languages ready to ship with the reason for each of the others.
+- A translation run asks again for a text that a check held back, first with a different request and then with another configured model already on the PC.
+- The next VS Code window says once when closing the editor cut a translation off.
+- A notice reports background jobs that ended while the window was closed.
+
+### Fixed
+
+- The remaining-work counts add up per language and in total, split into what Translate does (regional English included) and what it cannot do.
+- Broken texts recorded as translated are taken by a run, regional English still owed or left in place no longer counts as done, and held, blocked and approved texts are shown.
+- Background jobs start and pause by PC load instead of waiting for five idle minutes without keyboard or mouse input; Pause sooner still waits for idle input.
+- A run keeps the likeliest language list when several files list a project's languages, and Fix and Translate settles and translates any language a list that cannot be written holds back.
+- The gear beside a job held by the daily graphics card limit opens PC Settings at that setting, and Run Now is no longer offered on a held job.
+
+### Updated
+
+- Each screen shows its core actions, with other buttons and sections in one menu beside Refresh and extra row buttons in the row's own menu.
+- Finish is the one main button on Status and Translate while every language is selected.
+- Counts on Status, Translate, the language list and Reports open exactly the texts they count, and an active filter on Review shows as one line above the list.
+- Explanations sit behind an (i) in their section header, and repeated information is said once per screen.
+- The nightly and daily graphics card limits also offer 12, 16 and 20 hours and No limit.
+- Status expands only the open project and remembers which projects are expanded or collapsed.
+- The header's refresh button shows the word Refresh.
+
+### Internal
+
+- Each screen has a tested limit on controls, sections and controls per row.
+- Added PC check steps for the graphics card limits and waiting jobs.
+- Fixed two extension tests that failed off Windows and two lint errors.
+
+---
+
 ## [0.16.4] - 2026-12-29
 
 Groups repeated skipped-language notices in Activity, adds a Copy as JSON button and icon-only label toggle to Activity rows, links GPU daily-cap warnings to settings, and collapses extra Activity sections by default. [log](https://saropa.com/developers/saropa-translate/changelog/0.x/#v0-16-4)
