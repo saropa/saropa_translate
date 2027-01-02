@@ -1083,7 +1083,7 @@ function fill(ctx: TabContext, mem: Memory, base: ProblemsState, data: ProjectCh
     // when only the first 500 rows were listed.
     languages: (data.languages || []).map((l) => ({ locale: l.locale, name: l.name,
       missing: Math.max(0, (l.missing || 0) - all.filter((r) => gone.has(r.id) && r.severity === "missing" && r.locale === l.locale).length),
-      missingByHand: l.missing_by_hand ?? 0 })),
+      missingByHand: l.missing_by_hand ?? 0, regional: l.next?.rules ?? 0 })),
     groups, rows, known,
     removals: removalsView(data.removals, data.languages || []),
     // Language files that are not valid JSON: each is its own card with its fix in it (never counted as clean or missing).

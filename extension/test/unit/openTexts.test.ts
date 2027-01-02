@@ -48,12 +48,12 @@ describe("every open text in one file", () => {
     assert.equal(openTextsView(context(data, null).ctx, "my_app", null, 1).file, null);
   });
 
-  it("makes no file, and says why, when only the spelling rules have work", async () => {
+  it("makes no file, and says why, when only regional English is left", async () => {
     const { ctx } = context(tempDir("open-texts-"), { schema: "open-texts-export.v1", file: null, left: 3, listed: 0, by_rules: 3 });
     await exportOpenTexts(ctx, "my_app", null);
     const view = openTextsView(ctx, "my_app", null, 0);
     assert.deepEqual([view.file, view.note?.tone], [null, "neutral"]);
-    assert.match(view.note!.text, /spelling rules/);
+    assert.match(view.note!.text, /Translate writes it/);
   });
 
   it("imports the filled file from the same path, lists what was left out and checks again", async () => {

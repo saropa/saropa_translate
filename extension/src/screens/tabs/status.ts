@@ -137,6 +137,18 @@ function partsOf(ctx: TabContext, count: ProjectStatus["coverage"], locale: stri
   return left && next ? { left, next, locale } : null;
 }
 
+/**
+ * The number on Export for AI: the texts the file lists. With regional English left it lists fewer than are left, so
+ * the button has no number then (null) rather than one that matches nothing beside it; 0 means there is no file to make.
+ */
+function exportCount(parts: StatusRow["parts"]): number | null {
+  if (!parts) {
+    return null;
+  }
+  const listed = parts.left - parts.next.rules;
+  return listed && parts.next.rules ? null : listed;
+}
+
 /** One row from the saved result. */
 function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRow {
   const count = project.coverage;
@@ -165,7 +177,7 @@ function rowOf(ctx: TabContext, project: ProjectStatus, here: boolean): StatusRo
   const parts = here ? partsOf(ctx, count, only) : null;
   return { name: project.name, here, state, level, parts,
     openTexts: writable && (only ? parts : count?.left)
-      ? openTextsView(ctx, project.name, only, parts ? parts.left - parts.next.rules : null) : null, pct: count?.pct ?? null, left: count?.left ?? 0, broken: count?.broken ?? 0,
+      ? openTextsView(ctx, project.name, only, exportCount(parts)) : null, pct: count?.pct ?? null, left: count?.left ?? 0, broken: count?.broken ?? 0,
     warnings: count?.warnings ?? 0, checkedAt: project.checked_at, setAside: setAsideOf(ctx, project.name), links,
     undo: undoLine(ctx, cardOf(project.name)), openFailed: ctx.memory[FAILED] === project.name,
     opening: ctx.memory[OPENING] === project.name,
