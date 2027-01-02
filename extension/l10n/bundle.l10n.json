@@ -1915,6 +1915,7 @@
   "Translation runs are off in this build.": "Translation runs are off in this build.",
   "Translation setup: {fix} item(s) can be fixed with a click, {manual} need steps by hand.": "Translation setup: {fix} item(s) can be fixed with a click, {manual} need steps by hand.",
   "Translation stopped at a limit: {project}. Everything written is kept. Translate again to do the rest.": "Translation stopped at a limit: {project}. Everything written is kept. Translate again to do the rest.",
+  "Translation stopped at {done} of {total} texts because VS Code closed. Everything written is kept. Open Activity and press Resume to go on.": "Translation stopped at {done} of {total} texts because VS Code closed. Everything written is kept. Open Activity and press Resume to go on.",
   "Translation stopped: {project}. The PC restarted or the background helper closed. Everything written is kept. Open Activity to go on.": "Translation stopped: {project}. The PC restarted or the background helper closed. Everything written is kept. Open Activity to go on.",
   "Translations": "Translations",
   "Translations put back: {count}.": "Translations put back: {count}.",

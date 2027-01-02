@@ -40,7 +40,7 @@ import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, TallyAction, TallyRow, ToastLimiter, brokenByLanguage, endedJobLabel,
-  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice,
+  cutOffEvent, jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice,
   GoneWatch, KeptJobs, holdJobs, keptBefore, keptJobs } from "./notifier";
 import { helperJobOn } from "./running";
 import { realProbe, setTempRoot } from "./rootProbe";
@@ -2829,6 +2829,10 @@ class Extension {
     // Both polls are trapped: an uncaught throw would end the poll's work every turn with nothing said (identical repeats
     // are counted by the error facility, not shown again).
     this.timers.push(setInterval(safeHandler("status poll", () => this.refresh(false)), seconds * 1000));
+    // A translation this window's last session was running without the helper: told once, with the way to go on.
+    for (const run of this.runs.takeCutOff()) {
+      this.showToast(this.limiter.offer(cutOffEvent(run, t, (n) => n.toLocaleString("en-US"))));
+    }
     this.timers.push(setInterval(safeHandler("toast flush", () => this.showToast(this.limiter.flush())), FLUSH_MS));
   }
 

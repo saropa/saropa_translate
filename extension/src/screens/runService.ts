@@ -635,6 +635,8 @@ export interface PausedRun {
   tally?: Record<string, LanguageTally>;
   /** W7: the backup run id of every part so far (RunState.parts), so Undo This Run also takes back the paused parts. */
   parts?: string[];
+  /** True when closing the editor cut the run off, not a click on Pause; taken off once the person was told (takeCutOff). */
+  cutOff?: true;
 }
 
 /** Remove files a run owned (RunRequest.files); one already gone or held open is left to the system's temp cleanup. */
@@ -1616,7 +1618,7 @@ export class RunService {
       // A run in the helper's line goes on without this window (Activity plan 5.5): nothing to keep or stop here.
       if (run.state.phase === "running" && !run.state.jobId) {
         if (run.pauseFile && run.request) {
-          run.paused = this.pausedRecord(run, run.request, this.deps.now());
+          run.paused = { ...this.pausedRecord(run, run.request, this.deps.now()), cutOff: true };
           this.paused.set(this.keyOf(run.paused), run);
           kept = true;
         }
@@ -1626,6 +1628,24 @@ export class RunService {
     if (kept) {
       this.savePaused();
     }
+  }
+
+  /**
+   * The open project's runs that closing the editor cut off and nobody was told about; each is given once, also across
+   * sessions. A run the person paused is never one of them, and another project's waits until that project is open.
+   */
+  takeCutOff(): PausedRun[] {
+    const open = this.deps.project?.() ?? null;
+    const found = [...this.paused.values()].map((run) => run.paused)
+      .filter((rec): rec is PausedRun => !!rec?.cutOff && (!rec.project || (!!open && samePlace(rec.project, open))));
+    for (const rec of found) {
+      delete rec.cutOff;
+    }
+    // Saved at once, so a second restart does not say it again.
+    if (found.length) {
+      this.savePaused();
+    }
+    return found;
   }
 
   /** Start one run. Never rejects; a refused start resolves with its reason. */

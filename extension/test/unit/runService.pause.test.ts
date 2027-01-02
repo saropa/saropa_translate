@@ -7,6 +7,7 @@ import * as assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { cutOffEvent } from "../../src/notifier";
 import { describe, it } from "node:test";
 
 import { describeLog } from "../../src/logFile";
@@ -577,6 +578,22 @@ describe("translation run pause and resume", () => {
     await flush();
     const rec = readPaused(keptRun(kept))!;
     assert.equal(rec.done, 4);
+  });
+
+  it("a translation cut off by closing the editor is told once, a paused one never", async () => {
+    const first = service();
+    void first.s.start({ tab: "translate", label: "L", script: "translate", args: RUN_ARGS, log: "always" });
+    first.spawn.last.child.err(progress(4, 10, 9));
+    first.s.dispose();
+    await flush();
+    const next = service(first.kept);
+    const told = next.s.takeCutOff();
+    assert.deepEqual(told.map((r) => [r.done, r.total]), [[4, 10]]);
+    assert.match(cutOffEvent(told[0], (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => String(v![k])), String).text, /stopped at 4 of 10 texts because VS Code closed/);
+    assert.deepEqual(next.s.takeCutOff(), []);
+    assert.deepEqual(service(first.kept).s.takeCutOff(), [], "a second restart says nothing");
+    // It still resumes, and the record a click on Pause leaves has no mark.
+    assert.ok(next.s.pausedState("run"));
   });
 
   // Review fix: a part the editor cut off never sends run_tally, so its texts were missing from the finish count. Each

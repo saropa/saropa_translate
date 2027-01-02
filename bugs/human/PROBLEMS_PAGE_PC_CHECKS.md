@@ -117,3 +117,5 @@ these steps need the real extension, and steps 3 to 7 a real translation run, wh
       card's memory is freed in between. Press Pause during the second tries, then Resume: the run goes on.
 - [ ] 7. Close VS Code while a background job runs and let it end. Open VS Code: one notice says it finished. Do the same
       with a PC restart during a job: one notice says it was cut off, with Open Activity.
+- [ ] 8. Stop the background helper, start a translation, and close VS Code while it runs. Open VS Code: one notice says
+      how many texts were done, with Open Activity. Resume goes on from there. Open VS Code once more: no notice.
