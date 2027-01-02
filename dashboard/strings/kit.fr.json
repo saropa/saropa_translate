@@ -29,6 +29,7 @@
       "no_project": "Aucun dossier ouvert",
       "not_checked": "Pas encore vérifié",
       "refresh": "Vérifier à nouveau maintenant",
+      "refresh_label": "Actualiser",
       "expand_all": "Tout Développer",
       "expand_all_hint": "Ouvrir toutes les sections fermées sur cet onglet",
       "sections_opened": {
