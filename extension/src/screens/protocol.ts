@@ -169,6 +169,8 @@ export interface RunFix {
   /** The copied text is a file's path: drawn as the icon-only Copy Path button (causes.ts Fix.isPath). */
   isPath?: true;
   op?: string;
+  /** The languages Fix and Translate translates (causes.ts Fix.locales). */
+  locales?: string[];
   fallback?: RunFix;
   token?: string;
   /** Why the last click on this button started nothing, shown under it. */

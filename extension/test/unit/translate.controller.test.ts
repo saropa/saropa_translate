@@ -2624,11 +2624,12 @@ describe("registered languages carry an Undo button", () => {
     assert.equal(offeredRun(c, "lang:bg"), null);
   });
 
-  it("says a refused language of a job and its way out", () => {
-    // Match the current locale_not_registered wording (refused language reason + locale_lists fix).
-    const line = jobSkipped({ t }, { skipped: [{ locale: "bg", code: "locale_not_registered" }] }) ?? "";
-    assert.match(line, /Skipped bg:.*language lists could not be matched automatically or do not list it/);
-    assert.match(line, /locale_lists/);
+  it("says a left-out language in plain words with the button that fixes it, never a settings file to edit", () => {
+    const skipped = ["de", "pt-BR"].map((locale) => ({ locale, code: "locale_not_registered", file: "app/build.gradle" }));
+    const many = jobSkipped({ t }, { skipped }) ?? "";
+    assert.equal(many, "2 languages are not translated yet (de, pt-BR), because the tool cannot add them to the language list in app/build.gradle. Press Fix and Translate.");
+    assert.doesNotMatch(many, /locale_lists|config\.yaml/);
+    assert.match(jobSkipped({ t }, { skipped: skipped.slice(0, 1) }, undefined, false) ?? "", /^de is not translated yet.*Open that project in VS Code/);
   });
 
   it("shows the line only when the pass kept no Undo record", () => {

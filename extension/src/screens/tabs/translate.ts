@@ -45,9 +45,10 @@ import { FOLDER_PREVIEW_MAX, FolderPreviewFact, LanguagePlan, PlannedText, Regio
 import { ApprovalState, ApprovalSwitch, approvalOpLine, approvalRefusal, approvalState, approvalStaleFor, approvalSwitch,
   changeApproval } from "../approval";
 import { CauseCard, CauseText, REMOVE_DUPLICATES_KEY_PREFIX, RESOLVE_CONFLICT_KEY_PREFIX, RemoveDuplicatesData, ResolveConflictData, ScreenFix,
-  causeCard, causeText, fileToken, isRemoveDuplicates, isResolveConflict, outcomeCard, removeDuplicatesLocale, resolveConflictLocale,
+  FIX_LISTS_KEY_PREFIX, FixListsData, causeCard, causeText, fileToken, isFixLists, isRemoveDuplicates, isResolveConflict, outcomeCard, removeDuplicatesLocale, resolveConflictLocale,
   screenFix } from "../../causes";
 import { resolveConflict, resolveUndoText } from "../conflicts";
+import { settleLanguageLists } from "../languageLists";
 import { CleanedPass, FixedFile, FormattedPass, RegisteredPass, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, formattedFromCauses, formattedLine, formattedUndoText, registeredFromCauses, registeredFromRows, registeredLine, registeredUndoText, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
@@ -1305,9 +1306,10 @@ function workMs(startedAt: string | undefined, endedAt: string, priorMs: number 
  * blocked, so the job runs the rest). One sentence per language and cause, each naming the language as the table does
  * (*name*: tag to name) and its fix. Fix (review): one sentence for every skipped language read "on the ar, de row" and
  * asked for Remove Duplicate Texts on languages that only had other read errors. Undefined when there is nothing to say.
+ * *fixHere*: the row draws Fix and Translate (the job belongs to the open project); else the sentence says to open it.
  */
-export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string }[]; fixed?: unknown },
-  name: (locale: string) => string = (locale) => locale): string | undefined {
+export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale: string; code: string; file?: string }[]; fixed?: unknown },
+  name: (locale: string) => string = (locale) => locale, fixHere = true): string | undefined {
   const rows = Array.isArray(job.skipped) ? job.skipped.filter((r) => r && typeof r.locale === "string") : [];
   const parts: string[] = [];
   // Owner decision: duplicates are fixed, not skipped. The fix is said here and, once the job ends, on the row with Undo.
@@ -1327,6 +1329,8 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     list.push(name(r.locale));
     byCode.set(r.code, list);
   }
+  const fileOf = (code: string): string => rows.find((r) => r.code === code && r.file)?.file || ctx.t("the project");
+  const fixWords = fixHere ? ctx.t("Press Fix and Translate.") : ctx.t("Open that project in VS Code, then press Fix and Translate here.");
   for (const [code, languages] of byCode) {
     const language = languages.join(", ");
     if (languages.length === 1) {
@@ -1337,8 +1341,8 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
         // Git conflict markers in the file: Resolve Conflict on the language's row fixes it in place.
         parts.push(ctx.t("Skipped {language}: its translation file still holds git merge-conflict markers. Press Resolve Conflict on the {language} row of the language table.", { language }));
       } else if (code === "locale_not_registered") {
-        // A language the project's own language lists cannot take: tell the user what to configure directly.
-        parts.push(ctx.t("Skipped {language}: the project's own language lists could not be matched automatically or do not list it. Set `locale_lists` in `.saropa/translate/config.yaml` (or edit the list file named in [the job's log](log:last)), then queue the language again.", { language }));
+        // A list the tool cannot change: the row's Fix and Translate button settles it (screens/languageLists.ts).
+        parts.push(`${ctx.t("{language} is not translated yet, because the tool cannot add it to the language list in {file}.", { language, file: fileOf(code) })} ${fixWords}`);
       } else if (code === "duplicate_keys") {
         // A duplicate still skipped is one whose fix failed: Finish's third step tries it again.
         parts.push(ctx.t("Skipped {language}: its translation file cannot be read. Press Finish on [Status](tab:status).", { language }));
@@ -1351,7 +1355,7 @@ export function jobSkipped(ctx: Pick<TabContext, "t">, job: { skipped?: { locale
     } else if (code === "merge_conflict") {
       parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files still hold git merge-conflict markers. Press Resolve Conflict on each row of the language table.", { count: languages.length, languages: language }));
     } else if (code === "locale_not_registered") {
-      parts.push(ctx.t("Skipped {count} languages ({languages}): the project's own language lists could not be matched automatically or do not list them. Set `locale_lists` in `.saropa/translate/config.yaml` (or edit the list file named in [the job's log](log:last)), then queue them again.", { count: languages.length, languages: language }));
+      parts.push(`${ctx.t("{count} languages are not translated yet ({languages}), because the tool cannot add them to the language list in {file}.", { count: languages.length, languages: language, file: fileOf(code) })} ${fixWords}`);
     } else if (code === "duplicate_keys") {
       parts.push(ctx.t("Skipped {count} languages ({languages}): their translation files cannot be read. Press Finish on [Status](tab:status).", { count: languages.length, languages: language }));
     } else {
@@ -1939,6 +1943,24 @@ async function resolveConflictHere(ctx: TabContext, data: ResolveConflictData): 
       ...(data.locale ? { locales: [data.locale] } : {}), ...resolveUndoText(ctx.t) });
   }
   ctx.refresh();
+}
+
+/**
+ * A Fix and Translate click (the notice of languages a run left out): settle the language lists, then translate those
+ * languages. A failure is said on the first language's row; the run reports in the run panel like any other.
+ */
+async function fixListsHere(ctx: TabContext, data: FixListsData): Promise<void> {
+  // More than one run in this action: a Stop on one ends the rest (steps.ts).
+  ctx = stepped(ctx);
+  const done = await settleLanguageLists(ctx);
+  if (!done.ok) {
+    if (!done.stopped) {
+      setTargetLine(ctx, "lang:" + data.locales[0], { level: "problem", line: done.line || "", ...(done.log ? { ref: ctx.ref(done.log) } : {}) });
+    }
+    ctx.refresh();
+    return;
+  }
+  await startRun(ctx, { kind: "translate", locales: data.locales, total: 0, narrow: { keys: [] } });
 }
 
 /** The home's language table: Overview's rows (overview.languageTableView) and this tab's run plan per language. */
@@ -2771,6 +2793,10 @@ export const controller: TabController = {
           const locale = resolveConflictLocale(args);
           return locale ? "lang:" + locale : PANEL_CARD;
         }
+        // Fix and Translate starts a translation, so it reports where the Translate button does.
+        if (args.startsWith(FIX_LISTS_KEY_PREFIX)) {
+          return "translate";
+        }
         if (args.startsWith(undoKey("lang:"))) {
           return args.slice("undo:".length);
         }
@@ -2957,6 +2983,11 @@ export const controller: TabController = {
     // Resolve Conflict (owner bug report, contacts): the same fix for a language file with git conflict markers.
     if (isResolveConflict(data)) {
       await resolveConflictHere(ctx, data);
+      return;
+    }
+    // Fix and Translate: the languages a run left out because of a language list the tool cannot change.
+    if (isFixLists(data)) {
+      await fixListsHere(ctx, data);
       return;
     }
     if (data.kind === "approve") {

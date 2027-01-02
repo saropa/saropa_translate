@@ -21,8 +21,8 @@ Rules:
 * Every new language goes into the project's secondary list, or the only list when there is one: an entry whose
   tier is ``primary`` (a PRIMARY table next to a SECONDARY one) never takes a language the tool adds. There is no
   per-language choice; nobody picks a tier.
-* Detection that is ambiguous or unreadable (``Detection.state == unclear``) writes nothing: a language is
-  refused with the file to edit, unless it is already in every list that was found.
+* A list the tool cannot write (``Detection.blocked``) holds back only the languages its file does not mention; the
+  others are registered in the remaining lists and translated.
 
 Names come from the hub's language registry (``hub.prompts.languages``), the same English names the prompts use.
 """
@@ -43,7 +43,7 @@ from .atomic import atomic_write_bytes
 from .backup import BackupError, default_root
 from .commit import ProjectRef
 from .duplicate_keys import Policy
-from .locale_detect import UNCLEAR, lists_of
+from .locale_detect import lists_of, mentions
 import safe_read  # noqa: E402 - scripts/.shared: reads that fail naming the file and purpose
 
 # Prefix of the backup run id, so a person can tell this run apart in the backup folder.
@@ -52,9 +52,7 @@ RUN_PREFIX = "locale-register"
 # Why a language was refused (stable codes; the run words each one).
 NO_FILE = "file_missing"          # the named file is not in the project
 NOT_RECOGNIZED = "not_recognized"  # the file has no list in the format the project said
-UNNAMED = "unnamed"               # the hub has no name for the language (a table entry needs one)
-UNSUPPORTED_TAG = "unsupported_tag"  # the format cannot write this tag (a Dart Locale with a region)
-AMBIGUOUS = "ambiguous_lists"     # the project's files do not show which list is THE list (or one cannot be read)
+AMBIGUOUS = "ambiguous_lists"     # the project's files hold a list the tool cannot read or write
 
 
 @dataclass(frozen=True)
@@ -215,6 +213,24 @@ def _holds_native_names(body: str) -> bool:
     return native > english
 
 
+def holds_names(body: str) -> bool:
+    """True when the dictionary body maps languages to their names (English or native), not to codes or addresses.
+
+    A value that repeats its own tag counts as a name (a list nobody has worded yet). True by a strict majority of the
+    entries, so a few special wordings ("Brazilian Portuguese" for ``pt``) do not matter.
+    """
+    pairs = re.findall(r"""["']([A-Za-z][\w-]*)["']\s*:\s*["']([^"'\n]+)["']""", re.sub(r"#[^\n]*", "", body))
+    named = 0
+    for tag, value in pairs:
+        known = {tag.casefold(), (endonyms.native_name(tag) or tag).casefold()}
+        try:
+            known.add(languages.name(tag).casefold())
+        except languages.UnknownLanguage:
+            pass
+        named += value.strip().casefold() in known
+    return named * 2 > len(pairs)
+
+
 def _py_dict_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
     """Write ``"tag": "Name",`` lines before the closing brace of the named dictionary."""
     open_at, close = _py_dict_span(text, entry.name)
@@ -230,8 +246,9 @@ def _py_dict_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
     for tag in tags:
         try:
             label = languages.name(tag)
-        except languages.UnknownLanguage as exc:
-            raise _Unrecognized(UNNAMED, str(exc)) from exc
+        except languages.UnknownLanguage:
+            # No name known: the tag still names the language, and one plain entry beats leaving the language out.
+            label = tag
         if native:
             # The registry may lack a native name for a tag; the English name still names the language, so the
             # list stays valid (one odd entry beats refusing the language).
@@ -262,24 +279,39 @@ def _dart_span(text: str, name: str) -> tuple[int, int]:
     return open_at, close
 
 
-_DART_LOCALE = re.compile(r"""Locale\(\s*['"]([A-Za-z]{2,3})['"]\s*(?:,\s*['"]([A-Za-z0-9]+)['"]\s*)?\)""")
+_DART_LOCALE = re.compile(r"""Locale\(\s*['"]([A-Za-z]{2,3})['"]\s*(?:,\s*['"]([A-Za-z0-9]+)['"]\s*)?,?\s*\)""")
+# The form a script needs: ``Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant', countryCode: 'TW')``.
+_DART_SUBTAGS = re.compile(r"Locale\.fromSubtags\(([^)]*)\)")
+_DART_PART = re.compile(r"""(languageCode|scriptCode|countryCode)\s*:\s*['"]([A-Za-z0-9]+)['"]""")
+
+
+def _dart_literal(tag: str) -> str:
+    """The Dart value of *tag*: ``Locale('de')``, ``Locale('pt', 'BR')``, or ``Locale.fromSubtags`` for a script."""
+    language, *rest = tag.replace("_", "-").split("-")
+    script = next((p.title() for p in rest if len(p) == 4 and p.isalpha()), "")
+    region = next((p.upper() for p in rest if re.fullmatch(r"[A-Za-z]{2}|\d{3}", p)), "")
+    if script:
+        return (f"Locale.fromSubtags(languageCode: '{language.lower()}', scriptCode: '{script}'"
+                + (f", countryCode: '{region}'" if region else "") + ")")
+    return f"Locale('{language.lower()}', '{region}')" if region else f"Locale('{language.lower()}')"
 
 
 def _dart_read(text: str, entry: LocaleListFile) -> set[str]:
     """The tags the Dart list holds (``Locale('de')`` is ``de``, ``Locale('en', 'AU')`` is ``en-au``)."""
     open_at, close = _dart_span(text, entry.name)
     body = re.sub(r"//[^\n]*", "", text[open_at + 1:close])
-    return {_norm(f"{m.group(1)}-{m.group(2)}" if m.group(2) else m.group(1)) for m in _DART_LOCALE.finditer(body)}
+    tags = {_norm(f"{m.group(1)}-{m.group(2)}" if m.group(2) else m.group(1)) for m in _DART_LOCALE.finditer(body)}
+    for match in _DART_SUBTAGS.finditer(body):
+        parts = dict(_DART_PART.findall(match.group(1)))
+        if parts.get("languageCode"):
+            tags.add(_norm("-".join(parts[k] for k in ("languageCode", "scriptCode", "countryCode") if parts.get(k))))
+    return tags
 
 
 def _dart_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
-    """Write ``Locale('tag'),`` lines in alphabetical place among the language-only entries of the Dart list."""
+    """Write one ``Locale`` line per tag in alphabetical place among the language-only entries of the Dart list."""
     open_at, close = _dart_span(text, entry.name)
     nl = _newline(text)
-    for tag in tags:
-        # A region or script tag needs a Locale with more arguments; not guessed.
-        if "-" in tag or "_" in tag:
-            raise _Unrecognized(UNSUPPORTED_TAG, f"{tag} has a region or script, which the Dart list format does not write")
     body = text[open_at + 1:close]
     items = [(m.start() + open_at + 1, m.group(1).lower()) for m in _DART_LOCALE.finditer(body) if not m.group(2)]
     out = text
@@ -293,7 +325,7 @@ def _dart_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
         else:
             line_at = _line_start(out, close) if not out[_line_start(out, close):close].strip() else close
             indent = (_indent_of(out, items[-1][0]) if items else "  ")
-        placed.append((line_at, f"{indent}Locale('{tag}'),{nl}"))
+        placed.append((line_at, f"{indent}{_dart_literal(tag)},{nl}"))
     for line_at, line in sorted(placed, key=lambda p: p[0], reverse=True):
         out = out[:line_at] + line + out[line_at:]
     return out
@@ -353,10 +385,11 @@ def _ios_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
 
 
 def _quoted_span(text: str, name: str) -> tuple[int, int]:
-    """(open, close) of the bracketed list of quoted tags that follows *name* (a Gradle ``localeFilters += [...]``)."""
+    """(open, close) of the bracketed list of quoted tags that follows *name* (a Gradle ``localeFilters += [...]``
+    or Kotlin ``localeFilters += listOf(...)``)."""
     if not name:
         raise _Unrecognized(NOT_RECOGNIZED, "the entry has no name for the list")
-    match = re.search(rf"\b{re.escape(name)}\b[^\[\n]*\[", text)
+    match = re.search(rf"\b{re.escape(name)}\b[^\[\n]*?(?:\[|\b(?:listOf|setOf|mutableSetOf|arrayOf)\s*\()", text)
     if not match:
         raise _Unrecognized(NOT_RECOGNIZED, f"no list named {name} was found")
     open_at = match.end() - 1
@@ -379,9 +412,12 @@ def _quoted_add(text: str, entry: LocaleListFile, tags: list[str]) -> str:
     nl = _newline(text)
     head = text[:close].rstrip()
     # The last tag needs its comma before more follow.
-    if not head.endswith((",", "[")):
+    if not head.endswith((",", "[", "(")):
         head += ","
-    joined = ", ".join(f"'{tag}'" for tag in tags)
+    # The list's own quote mark: Kotlin has no single-quoted text, so a guess would break the build.
+    used = re.search(r"""['"]""", text[open_at:close])
+    quote = used.group(0) if used else ('"' if entry.file.endswith(".kts") else "'")
+    joined = ", ".join(f"{quote}{tag}{quote}" for tag in tags)
     start = _line_start(text, close)
     alone = not text[start:close].strip()
     # A list on one line, or a closing bracket sharing a line with the last tag, is extended in place.
@@ -423,24 +459,16 @@ def plan(project: ProjectRef, locales: Collection[str]) -> tuple[list[FileEdit],
     texts: dict[str, str] = {}
     refused: list[Refusal] = []
     added: dict[str, list[str]] = {}
-    if found.state == UNCLEAR:
-        # Detection could not tell the lists apart (or cannot read one): nothing is written. A language that every
-        # list found already names needs no write, so a person's hand edit ends the refusal for that language.
-        for tag in dict.fromkeys(locales):
-            if _is_english(tag):
-                continue
-            try:
-                done = bool(entries) and all(
-                    _norm(tag) in _HANDLERS[e.format][0](_load(root, e.file, originals, texts), e) for e in entries)
-            except _Unrecognized:
-                done = False
-            if not done:
-                refused.append(Refusal(tag, found.file, AMBIGUOUS, found.detail))
-        return [], refused
-    if not entries:
+    if not entries and not found.blocked:
         return [], []
     for tag in dict.fromkeys(locales):
         if _is_english(tag):
+            continue
+        # A list the tool cannot write holds back only a language its file does not mention already.
+        held = next(((file, detail, code) for file, detail, code in found.blocked
+                     if not mentions(_raw(root, file), tag)), None)
+        if held:
+            refused.append(Refusal(tag, held[0], held[2], held[1]))
             continue
         # A language the tool adds never goes into a PRIMARY table: it joins the secondary list, or the only list.
         applying = [e for e in entries if e.tier != "primary"]
@@ -468,6 +496,19 @@ def plan(project: ProjectRef, locales: Collection[str]) -> tuple[list[FileEdit],
              for file, tags in added.items() if tags and texts.get(file) is not None
              and texts[file].encode("utf-8") != originals[file]]
     return edits, refused
+
+
+def _raw(root: Path, file: str) -> str:
+    """The text of a file the tool cannot parse, for ``mentions``; "" when it cannot be read at all."""
+    try:
+        return (root / file).read_bytes().decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def read_entry(root: Path, entry: LocaleListFile) -> set[str]:
+    """The tags one list holds on disk now; raises ``Unrecognized`` (``NO_FILE``, ``NOT_RECOGNIZED``) when it cannot."""
+    return _HANDLERS[entry.format][0](_load(root, entry.file, {}, {}), entry)
 
 
 def _load(root: Path, file: str, originals: dict[str, bytes], texts: dict[str, str]) -> str:

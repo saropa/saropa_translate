@@ -38,6 +38,8 @@
   "activity.tab.pace.words": "{n} words a minute",
   "activity.tab.pace.texts": "{n} texts a minute",
   "activity.tab.pace_ends": "{pace}, ends about {time}",
+  "activity.tab.control.fixLists": "Fix and Translate",
+  "activity.tab.control.fixLists.hint": "Settles which language lists the tool keeps up to date, then translates the languages that were left out.",
   "activity.tab.control.pause": "Pause",
   "activity.tab.control.pauseAfter": "Pause After This Language",
   "activity.tab.control.stop": "Stop",

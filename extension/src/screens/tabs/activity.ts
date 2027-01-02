@@ -24,11 +24,14 @@ import { describeLog, findLogs, readFrom } from "../../logFile";
 import { processRows } from "../../running";
 import { JobRow } from "../../types";
 import { nothingSet } from "../../services/afterRunAuto";
+import { FIX_LISTS_KEY_PREFIX, FixListsData, isFixLists } from "../../causes";
+import { settleLanguageLists } from "../languageLists";
 import { RunState } from "../protocol";
 import { JobFailure, TabContext, TabController } from "../tab";
 import { FilesView, fileOp, filesView, processLogs } from "./activityFiles";
-import { languageName } from "./overview";
-import { jobSkipped } from "./translate";
+import { ProjectCheck } from "../../checks/types";
+import { languageName, projectArg } from "./overview";
+import { jobSkipped, runArgs } from "./translate";
 
 /** Most characters of one log kept for the screen; a long log keeps its newest part (the same cap as Logs). */
 export const KEEP_TEXT = 256 * 1024;
@@ -110,6 +113,8 @@ export interface ActivityItem {
    * where their fix is, or the last attempt's cause and when it tries again by itself. Null when it has none.
    */
   note: string | null;
+  /** The one-click token of Fix and Translate (languages left out over a language list), or null without that button. */
+  fixToken: string | null;
   /** The note's level: attention while a language is left out, else neutral information. */
   noteLevel: "attention" | "neutral";
 }
@@ -280,7 +285,7 @@ function fromRun(run: RunState, ctx: TabContext, logsOf: () => LogLeft[]): Activ
     startedAt: run.startedAt ?? null, endedAt: run.endedAt ?? null,
     pace: perMinute > 0 ? { perMinute: Math.round(perMinute), unit: speed!.words > 0 ? "words" : "texts", endsAt } : null,
     translation, actions, verdict: run.summary ?? null, logRef: null, logGone, logsLeft: logGone ? logsOf() : [],
-    position: null, order: null, behind: null, note: null, noteLevel: "neutral",
+    position: null, order: null, behind: null, note: null, fixToken: null, noteLevel: "neutral",
   };
 }
 
@@ -399,6 +404,59 @@ function waitingControls(job: JobRow, state: "queued" | "paused", why: string | 
   return actions;
 }
 
+/** The languages a job left out because the tool could not add them to a language list, each once. */
+function leftOverLists(job: JobRow): string[] {
+  const rows = Array.isArray(job.skipped) ? job.skipped : [];
+  return [...new Set(rows.filter((r) => r?.code === "locale_not_registered" && typeof r.locale === "string").map((r) => r.locale))];
+}
+
+/** True when the job belongs to the project open in this window, the only one whose settings a click here may change. */
+function ofOpenProject(ctx: TabContext, job: JobRow): boolean {
+  if (!ctx.project || !job.project) {
+    return false;
+  }
+  const check = ctx.check<ProjectCheck>("project");
+  const data = check ? (check.ok ? check.data : check.lastGood?.data ?? null) : null;
+  // The registered name once the check has read it; the folder name before that.
+  const name = data?.project?.registered && data.project.name ? data.project.name : ctx.project.name;
+  return name.toLowerCase() === job.project.toLowerCase();
+}
+
+/** The jobs whose left-out languages were fixed in this window, so their rows say so instead of warning again. */
+function fixedJobs(ctx: TabContext): Set<string> {
+  const held = ctx.memory.listsFixed as Set<string> | undefined;
+  const set = held ?? new Set<string>();
+  ctx.memory.listsFixed = set;
+  return set;
+}
+
+/** Fix and Translate on a job's row: settle the language lists, then queue the left-out languages as a new job. */
+async function fixLists(ctx: TabContext, data: FixListsData): Promise<void> {
+  const done = await settleLanguageLists(ctx);
+  if (!done.ok) {
+    if (!done.stopped) {
+      ctx.notice?.(done.line || "");
+    }
+    ctx.refresh();
+    return;
+  }
+  const fixed = fixedJobs(ctx);
+  if (data.jobId) {
+    fixed.add(data.jobId);
+  }
+  // Drawn before the run, whose promise ends only with the translation.
+  ctx.refresh();
+  const check = ctx.check<ProjectCheck>("project");
+  const project = projectArg(check ? (check.ok ? check.data : check.lastGood?.data ?? null) : null, ctx);
+  const outcome = await ctx.run({ label: ctx.t("Translating"), script: "translate", args: runArgs(project, data.locales, { keys: [] }),
+    ownerGo: true, repeat: "confirm", writesProject: true, writesLocales: "args", log: "always", itemName: (item) => languageName(ctx, item) });
+  // A start that never ran left the languages out still: the row offers the button again beside the run bar's reason.
+  if (data.jobId && (outcome.reason === "busy" || outcome.reason === "no_tool" || outcome.reason === "disabled")) {
+    fixed.delete(data.jobId);
+  }
+  ctx.refresh();
+}
+
 /** A row of one background helper job (jobs.v2, or an older helper's jobs.v1). */
 function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => LogLeft[], open: readonly JobRow[]): ActivityItem {
   // A job's log that is no longer on disk: no Open Log link, the row says so in place (see fromRun).
@@ -441,7 +499,16 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     endsAt: progress.pace.ends_at } : null;
   const result = job.result as { verdict?: string } | null | undefined;
   // Languages left out or fixed, each named as the language table names it; else why a waiting job last stopped.
-  const skipped = jobSkipped(ctx, job, (locale) => languageName(ctx, locale));
+  const left = leftOverLists(job);
+  const here = left.length > 0 && ofOpenProject(ctx, job);
+  const skipped = fixedJobs(ctx).has(job.job_id)
+    ? ctx.t("Fixed. {languages} will be translated in a new job.", { languages: left.map((l) => languageName(ctx, l)).join(", ") })
+    : jobSkipped(ctx, job, (locale) => languageName(ctx, locale), here);
+  const fixToken = here && !fixedJobs(ctx).has(job.job_id) && ctx.oneClick
+    ? ctx.oneClick(FIX_LISTS_KEY_PREFIX + job.job_id, { kind: "fixLists", locales: left, jobId: job.job_id } satisfies FixListsData) : null;
+  if (fixToken) {
+    actions.unshift("fixLists");
+  }
   const cause = state !== "failed" && typeof job.cause === "string" ? job.cause.replace(/\s+/g, " ").trim() : "";
   const retry = job.retry_at ? new Date(job.retry_at) : null;
   const tried = !cause ? null : retry && !Number.isNaN(retry.getTime())
@@ -460,7 +527,8 @@ function fromJob(job: JobRow, ctx: TabContext, first: boolean, logsOf: () => Log
     moveTo: job.run_now_helps === false ? { ...moves, front: 0 } : moves,
     // Only a queued row says who is ahead; behindOf is the run bar's own count (jobBehind.ts), so both word it alike.
     behind: state === "queued" ? behindOf(job, open) : null,
-    note: [skipped, tried].filter(Boolean).join(" ") || null, noteLevel: job.skipped?.length ? "attention" : "neutral",
+    note: [skipped, tried].filter(Boolean).join(" ") || null, fixToken,
+    noteLevel: job.skipped?.length && !fixedJobs(ctx).has(job.job_id) ? "attention" : "neutral",
   };
 }
 
@@ -683,7 +751,9 @@ export const controller: TabController = {
   // The prerequisite check comes first on every tab (plan 4A.2); the list itself comes from the runs and the helper.
   checks: ["prereq"],
   // No command-line function of its own: the rows' controls are the helper's jobs.* actions and the run service's.
-  controls: [],
+  // The one exception is Fix and Translate: it settles the project's language lists and translates what was left out.
+  controls: [{ fn: "projconf.change", label: "Fix and Translate", gate: "write" }, { fn: "projconf.save", label: "Fix and Translate", gate: "write" },
+    { fn: "run.real", label: "Fix and Translate", gate: "model" }],
   state: (ctx) => activityView(ctx),
   // The tab names what runs; it asks for nothing by number.
   count: () => null,
@@ -695,7 +765,20 @@ export const controller: TabController = {
       const id = idOf(args);
       return id && allItems(ctx).some((i) => i.id === id) ? `row:${id}` : "jobs";
     }
+    // A row's one-click button reports in that row.
+    if (op === "oneClick" && typeof args === "string" && args.startsWith(FIX_LISTS_KEY_PREFIX)) {
+      return `row:job:${args.slice(FIX_LISTS_KEY_PREFIX.length)}`;
+    }
     return op === "resumeLine" ? "jobs" : null;
+  },
+  confirm: async (_id, ctx) => {
+    const data = ctx.confirmData();
+    // Only a redeemed click carries data; anything else runs nothing.
+    if (ctx.clicked && isFixLists(data)) {
+      await fixLists(ctx, data);
+    } else {
+      ctx.refresh();
+    }
   },
   handle: async (op, args, ctx) => {
     ctx.memory.note = undefined;

@@ -286,7 +286,8 @@
       `classes(":not(.codicon)")` extracts `codicon` (a QUIETABLE class) with higher specificity than `.codicon.kit-quiet`.
       Visually hiding the label with the screens.css `.kit-copy-label` / `.sr-only` recipe avoids `display` and keeps
       screen-reader labels intact. */
-.activity-tab.activity-icons-only .activity-actions .btn> :not(.codicon) {
+/* The note above the buttons names Fix and Translate, so that button (.activity-worded) keeps its words. */
+.activity-tab.activity-icons-only .activity-actions .btn:not(.activity-worded)> :not(.codicon) {
    position: absolute;
    width: 1px;
    height: 1px;

@@ -276,7 +276,8 @@ def language_lists(folder: Path, config: object) -> dict:
     """What the check says about the project's own language lists: ``{state, text, file, files, choices}``.
 
     ``state`` is ``found`` (new languages are added to them automatically), ``none`` (the project names its
-    languages in no list the tool knows, so there is nothing to add) or ``unclear`` (a person edits ``file``).
+    languages in no list the tool knows, so there is nothing to add) or ``unclear`` (``file`` holds a list the tool
+    cannot write).
     The text is the plain sentence the card shows; for ``unclear`` it names the file and why, and the fix
     sentence (``health.fix.setup.language_lists_unclear``) says what to do about it. Reads files only.
     """
@@ -286,11 +287,12 @@ def language_lists(folder: Path, config: object) -> dict:
     found = locale_detect.lists_for(folder, config)
     files = sorted({entry.file for entry in found.entries})
     if found.state == locale_detect.FOUND:
-        return {"state": found.state, "text": t("health.lists.found", files=", ".join(files)), "file": "", "files": files}
+        return {"state": found.state, "text": t("health.lists.found", files=", ".join(files)), "file": "", "files": files,
+                "choices": [{"kind": c.kind, "files": list(c.files), "best": c.best} for c in found.choices]}
     if found.state == locale_detect.NONE:
         return {"state": found.state, "text": t("health.lists.none"), "file": "", "files": []}
-    # ``choices``: the competing files a person can pick between (Setup > Languages shows the picker with ``best``
-    # preselected); empty when the cause is not a competition, where the sentence's fix is to edit ``file``.
+    # ``choices``: the files that competed (Setup > Languages shows the picker with ``best``, the tool's own choice,
+    # preselected), also in the found state, so a person can correct the choice.
     choices = [{"kind": c.kind, "files": list(c.files), "best": c.best} for c in found.choices]
     return {"state": found.state, "text": t("health.lists.unclear", file=found.file, why=found.detail),
             "file": found.file, "files": files, "choices": choices}
@@ -338,4 +340,9 @@ def fix_for_rule(rule: str, folder: Path, config: object, found: Sequence[detect
         if not tags:
             return None
         return {"op": "add-locales", "value": "\n".join(tags), "label": _language_label(config, tags)}
+    if rule == RULE_LISTS_UNCLEAR:
+        # The same automatic choice as the Fix button of a skipped language.
+        if language_lists(folder, config)["state"] != "unclear":
+            return None
+        return {"op": "set-locale-lists", "value": "auto", "label": t("issues.setup.lists")}
     return None

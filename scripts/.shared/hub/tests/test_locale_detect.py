@@ -3,9 +3,8 @@
 Pins: a contacts-shaped project (PRIMARY/SECONDARY Python tables next to a derived union, a Dart list beside a
 generated one, Android, two iOS-style plists, a Gradle filter) is found whole and a new language lands in the
 secondary table and every platform list, never the primary table or generated code; a project that names no
-list is left alone; an ambiguous project (two Python tables, a table built from others, a filter the tool
-cannot read) refuses with the file to edit and writes nothing, and ends the refusal once a person has added the
-language by hand; an explicit ``locale_lists`` block still overrides detection; the project check says plainly
+list is left alone; competing tables are settled by the tool itself (one is kept, maps of codes never are); a list in a
+shape the tool cannot write holds back only a language its file does not mention; an explicit ``locale_lists`` block still overrides detection; the project check says plainly
 what will happen. Temp folders copy the SHAPES of the real project; no real project and no real cache is read.
 No model, no engine, no owner go-ahead.
 """
@@ -226,7 +225,7 @@ class NoLists(Base):
 
 
 class Ambiguous(Base):
-    """A project whose files do not show which list is THE list: the tool refuses and names the file."""
+    """Several lists, or a list the tool cannot write: the tool settles what it can and holds back as little as possible."""
 
     # Two different Python files each hold a table of the project's languages.
     TWO_PY = {
@@ -234,17 +233,40 @@ class Ambiguous(Base):
         "tools/b.py": 'LOCALES = {\n' + "".join(f'    "{c}": "{c}",\n' for c in SHIPPED[:6]) + '}\n',
     }
 
-    def test_two_python_tables_refuse_with_the_file_to_edit(self):
-        """No guess between two tables: every new language is refused whole, naming the second file; nothing is written."""
+    def test_two_python_tables_are_settled_without_a_question(self):
+        """The likeliest table gets every new language, no language is refused and the other table is left alone."""
         project = make(self.tmp, self.TWO_PY)
-        before = {n: self.read(project, n) for n in self.TWO_PY}
-        found = ld.lists_of(project)
-        self.assertEqual((found.state, found.file), (ld.UNCLEAR, "tools/b.py"))
+        other = self.read(project, "tools/a.py")
+        self.assertEqual(ld.lists_of(project).state, ld.FOUND)
         result = lr.apply(project, self.tmp / "backups", NEW)
-        self.assertEqual([(r.locale, r.file, r.code) for r in result.refused],
-                         [("bg", "tools/b.py", lr.AMBIGUOUS), ("fi", "tools/b.py", lr.AMBIGUOUS)])
-        self.assertEqual(result.files, ())
-        self.assertEqual(before, {n: self.read(project, n) for n in self.TWO_PY})
+        self.assertEqual((result.refused, result.added), ((), tuple(NEW)))
+        self.assertEqual([f.file for f in result.files], ["tools/b.py"])
+        self.assertEqual(self.read(project, "tools/a.py"), other)
+
+    def test_website_shaped_file_with_code_maps_is_settled(self):
+        """One file holds the names beside maps of codes and addresses: only the names table takes the language."""
+        tags = ["de", "es", "fr", "it", "pt-BR"]
+        names = dict(zip(tags, ["German", "Spanish", "French", "Italian", "Brazilian Portuguese"]))
+        table = lambda name, values: name + " = {\n" + "".join(f'    "{k}": "{v}",\n' for k, v in values.items()) + "}\n"
+        text = (table("URL_SEGMENTS", {k: k.lower() + "-x" for k in tags}) + table("LANGUAGE_NAMES", names)
+                + table("OG_LOCALES", {k: k[:2] + "_XX" for k in tags}))
+        project = make(self.tmp, {"tools/i18n_config.py": text}, locales=[*tags, "bg"])
+        self.assertEqual([e.name for e in ld.lists_of(project).entries], ["LANGUAGE_NAMES"])
+        result = lr.apply(project, self.tmp / "backups", [*tags, "bg"])
+        self.assertEqual((result.refused, result.added), ((), ("bg",)))
+        self.assertEqual(self.read(project, "tools/i18n_config.py").count('"bg"'), 1)
+
+    def test_only_maps_of_codes_means_no_list_to_keep(self):
+        """Two maps to codes and no table of names: nothing is written and nothing is refused."""
+        files = {n: "M = {\n" + "".join(f'    "{c}": "{c}_X",\n' for c in SHIPPED[:6]) + "}\n" for n in ("a.py", "b.py")}
+        self.assertIsNone(lr.apply(make(self.tmp, files), self.tmp / "backups", NEW))
+
+    def test_the_supported_dart_list_beats_a_right_to_left_list(self):
+        """Two hand-kept Dart lists: the supported languages get the new one, the right-to-left list never does."""
+        rtl = "const List<Locale> rtlLocales = [Locale('ar'), Locale('fa'), Locale('he')];\n"
+        project = make(self.tmp, {"lib/a.dart": rtl, "lib/z.dart": DART})
+        result = lr.apply(project, self.tmp / "backups", ["bg"])
+        self.assertEqual([f.file for f in result.files], ["lib/z.dart"])
 
     def test_competing_files_are_offered_as_a_choice_with_a_default(self):
         """Two Python files competing give one python choice listing both, with the likeliest file preselected."""
@@ -270,23 +292,22 @@ class Ambiguous(Base):
         self.assertEqual(found.choices[0].best, "setup/config.py")
 
     def test_picking_one_file_settles_the_competition(self):
-        """Detection run with a pick keeps only that file's list and is then found; no pick leaves it unclear."""
+        """Detection run with a pick keeps only that file's list."""
         project = make(self.tmp, self.TWO_PY)
         picked = ld.resolve(project.root, project.config.locales, ["tools/a.py"])
         self.assertEqual(picked.state, ld.FOUND)
         self.assertEqual([e.file for e in picked.entries], ["tools/a.py"])
-        # A pick that names no competing file changes nothing: still unclear.
+        # A pick that names no competing file changes nothing: the tool's own choice stands.
         stale = ld.resolve(project.root, project.config.locales, ["tools/gone.py"])
-        self.assertEqual(stale.state, ld.UNCLEAR)
+        self.assertEqual([e.file for e in stale.entries], ["tools/b.py"])
 
-    def test_a_hand_edit_ends_the_refusal_for_that_language(self):
-        """A language every found list already names needs no write, so it is not refused."""
-        project = make(self.tmp, self.TWO_PY)
-        for name in self.TWO_PY:
-            path = Path(project.root) / name
-            path.write_text(path.read_text(encoding="utf-8").replace("}\n", '    "bg": "Bulgarian",\n}\n'), encoding="utf-8")
-        result = lr.apply(project, self.tmp / "backups", ["bg", "fi"])
-        self.assertEqual([r.locale for r in result.refused], ["fi"])
+    def test_a_language_the_unreadable_file_mentions_goes_ahead(self):
+        """Only a language the unreadable file does not mention is held back; the rest join the other lists."""
+        gradle = 'def langs = ["de": 1, "pt-rBR": 1, "bg": 1]\nlocaleFilters.addAll(langs.keySet())\n'
+        project = make(self.tmp, {**self.TWO_PY, "app/build.gradle": gradle})
+        result = lr.apply(project, self.tmp / "backups", ["bg", "fi", "pt-BR"])
+        self.assertEqual([(r.locale, r.file) for r in result.refused], [("fi", "app/build.gradle")])
+        self.assertEqual(result.added, ("bg", "pt-BR"))
 
     def test_a_table_built_from_others_next_to_literal_entries_is_not_guessed(self):
         """``{**A, "x": ...}`` is not wholly literal: refused with its file."""
@@ -310,7 +331,7 @@ class Ambiguous(Base):
         files = {**self.TWO_PY, "checks/validate.py": meta}
         project = make(self.tmp, files)
         found = ld.lists_of(project)
-        self.assertEqual((found.state, found.file), (ld.UNCLEAR, "tools/b.py"))
+        self.assertEqual(found.state, ld.FOUND)
         self.assertEqual(found.choices[0].files, ("tools/a.py", "tools/b.py"))
 
     def test_a_lone_non_name_metadata_dict_still_refuses(self):
@@ -322,22 +343,31 @@ class Ambiguous(Base):
         self.assertIn("holds more than names", found.detail)
 
     def test_a_filter_the_tool_cannot_read_refuses(self):
-        """``localeFilters`` written as ``listOf(...)`` is named, not guessed."""
-        gradle = 'android {\n  androidResources {\n    localeFilters.addAll(listOf("de", "en", "fr"))\n  }\n}\n'
+        """``localeFilters`` filled from a variable is named, not guessed."""
+        gradle = 'android {\n  androidResources {\n    localeFilters.addAll(appLanguages)\n  }\n}\n'
         project = make(self.tmp, {"app/build.gradle.kts": gradle})
         found = ld.lists_of(project)
         self.assertEqual((found.state, found.file), (ld.UNCLEAR, "app/build.gradle.kts"))
         result = lr.apply(project, self.tmp / "backups", ["bg"])
         self.assertEqual(result.refused[0].code, lr.AMBIGUOUS)
 
+    def test_a_kotlin_filter_keeps_double_quotes(self):
+        """``listOf("de", ...)`` takes the language in the file's own quotes (Kotlin has no single-quoted text)."""
+        project = make(self.tmp, {"app/build.gradle.kts": 'localeFilters.addAll(listOf("de", "en", "fr"))\n'})
+        lr.apply(project, self.tmp / "backups", ["bg"])
+        self.assertEqual(self.read(project, "app/build.gradle.kts"),
+                         'localeFilters.addAll(listOf("de", "en", "fr", "bg"))\n')
+
     def test_the_project_check_gives_the_file_and_its_fix(self):
         """The unclear case is a settings note that names the file, with a fix sentence in the same card."""
         configure(locale="en")
-        project = make(self.tmp, self.TWO_PY)
+        project = make(self.tmp, {"app/build.gradle.kts": "localeFilters.addAll(appLanguages)\n"})
         notes = [n for n in setupchecks.notes(Path(project.root), project.config, [])
                  if n["rule_id"] == setupchecks.RULE_LISTS_UNCLEAR]
         self.assertEqual(len(notes), 1)
-        self.assertEqual(notes[0]["evidence"], "tools/b.py")
+        self.assertEqual(notes[0]["evidence"], "app/build.gradle.kts")
+        fix = setupchecks.fix_for_rule(setupchecks.RULE_LISTS_UNCLEAR, Path(project.root), project.config, [])
+        self.assertEqual((fix or {}).get("op"), "set-locale-lists")
         self.assertIn("automatically", notes[0]["detail"])
         from hub.configcheck import notefix  # noqa: PLC0415
         self.assertNotEqual(notefix.fix_for(setupchecks.RULE_LISTS_UNCLEAR), t("health.fix._generic"))
@@ -347,7 +377,7 @@ class ExplicitOverride(Base):
     """An explicit ``locale_lists`` block still wins, and is not required."""
 
     def test_the_explicit_block_beats_detection(self):
-        """Detection would be ambiguous here; the project's own block names the one table, so bg is written there."""
+        """Detection would choose the other table here; the project's own block names the one table, so bg is written there."""
         files = dict(Ambiguous.TWO_PY)
         project = make(self.tmp, files, extra={"locale_lists": [{"file": "tools/a.py", "format": "py_dict", "name": "LANGS"}]})
         found = ld.lists_of(project)
@@ -355,6 +385,12 @@ class ExplicitOverride(Base):
         result = lr.apply(project, self.tmp / "backups", ["bg"])
         self.assertEqual([f.file for f in result.files], ["tools/a.py"])
         self.assertNotIn('"bg"', self.read(project, "tools/b.py"))
+
+    def test_a_stale_block_is_replaced_by_what_is_found_now(self):
+        """The listed file was renamed: the tool finds the list again instead of holding the languages back."""
+        project = make(self.tmp, dict(Ambiguous.TWO_PY), extra={"locale_lists": [{"file": "old.py", "format": "py_dict", "name": "X"}]})
+        result = lr.apply(project, self.tmp / "backups", ["bg"])
+        self.assertEqual((result.refused, [f.file for f in result.files]), ((), ["tools/b.py"]))
 
 
 if __name__ == "__main__":

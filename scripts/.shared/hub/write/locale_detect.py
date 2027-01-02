@@ -15,15 +15,23 @@ language list when it holds a list in one of the known formats that names at lea
 * ``ios_localizations``: ``CFBundleLocalizations`` in an ``Info.plist``;
 * ``quoted_list``: Gradle ``localeFilters`` / ``resourceConfigurations`` / ``resConfigs`` with a bracketed list.
 
-Conservative on purpose (a wrong guess writes into a file nobody asked for): the result is "found" only when
-every list is in a known format and nothing is ambiguous. Otherwise the result is "unclear" and names the file
-a person must edit; the caller turns that into the in-card refusal with an Open File button. Ambiguous means:
+Several files that each look like THE list never stop a run (owner report: five languages were skipped with an
+instruction to edit a settings file). The tool settles it itself and keeps ONE list up to date, with a backup and Undo:
 
-* two Python or two Dart files (or two dictionaries that are not a PRIMARY/SECONDARY pair) each look like THE list.
-  A Python file that names clearly fewer of the project's languages than the best one (under 80% of its count) is
-  other data (a script's own language map), not a competing list, and is ignored;
-* a dictionary that is built from others (``**OTHER``) next to literal entries, so the literal part is not all of it;
+* a table that holds no language names (``{"de": "deu_Latn"}``, a code or address map) never competes, because the
+  tool writes ``"tag": "Name"`` entries; several of them and no table of names means there is no Python list to keep;
+* a Python file that names clearly fewer of the project's languages than the best one (under 80% of its count) is
+  a script's own map and is ignored;
+* of the rest, the likeliest one is kept (``_rank``). The competing files are returned as ``choices``, so a person
+  can still pick another on Setup > Languages.
+
+The result is "unclear" only when a list exists in a shape the tool cannot write (``blocked``):
+
+* the only table is built from others (``**OTHER``) next to literal entries, or holds more than names;
 * a file that names a platform list (``<locale-config>``, ``CFBundleLocalizations``, ``localeFilters``) the tool cannot read.
+
+Even then a language the unreadable file already mentions goes ahead (``mentions``); only a language it does not
+mention is left out, and the screen's Fix button (``projconf change --op set-locale-lists --value auto``) settles that.
 
 Several Android, iOS or Gradle files are NOT ambiguous: each is a separate declaration of the same languages
 (``ios`` and ``macos`` each have an Info.plist), and every one of them must name a new language.
@@ -46,7 +54,7 @@ from hub.project_config.vendored import VENDORED_PARTS
 # Detection states.
 FOUND = "found"      # every list is known and unambiguous: new languages are added automatically
 NONE = "none"        # the project names its languages in no list the tool knows: nothing to add
-UNCLEAR = "unclear"  # a list is ambiguous or unreadable: a person edits the named file
+UNCLEAR = "unclear"  # a list exists in a shape the tool cannot write (``Detection.blocked``)
 
 # Source of the lists: the project's explicit settings, or what detection found.
 FROM_CONFIG = "config"
@@ -75,8 +83,8 @@ _GENERATED = re.compile(r"GENERATED CODE|DO NOT EDIT|@generated", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class ListChoice:
-    """One ambiguity a person settles by picking a file: *kind* (``python`` or ``dart``), the competing *files*
-    (sorted) and *best*, the file detection would choose, which the picker preselects.
+    """Several files that each list the languages: *kind* (``python`` or ``dart``), the competing *files* (sorted)
+    and *best*, the file detection chose, which the picker on Setup > Languages preselects.
     """
 
     kind: str
@@ -88,8 +96,9 @@ class ListChoice:
 class Detection:
     """What the project's language lists are, and whether the tool may write them.
 
-    *entries* are the lists found (also when unclear, so a language already in every one of them is not refused).
-    *file* and *detail* say what to edit when the state is ``unclear``; *source* says where the lists came from.
+    *entries* are the lists the tool writes into (also when unclear: a language that is not held back still joins
+    them). *blocked* are the lists it cannot write, as ``(file, detail, refusal code)``; *file* and *detail* repeat the
+    first one. *source* says where the lists came from.
     """
 
     state: str
@@ -97,9 +106,9 @@ class Detection:
     source: str = FROM_FILES
     file: str = ""
     detail: str = ""
-    # The competing files a person can pick between when the state is ``unclear`` because several files each look
-    # like THE list (empty for any other cause: nothing to pick, the person edits ``file``).
+    # The files that competed; the tool chose ``best``, and a person may pick another.
     choices: tuple["ListChoice", ...] = ()
+    blocked: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def usable(self) -> bool:
@@ -115,6 +124,16 @@ def _posix(path: str) -> str:
 def _norm(tag: str) -> str:
     """A tag as lists compare it: lower case, ``-`` between subtags."""
     return tag.strip().lower().replace("_", "-")
+
+
+def mentions(text: str, tag: str) -> bool:
+    """True when *text* names the language *tag* as a whole quoted word (or XML value).
+
+    For a list the tool cannot parse: a language the file already names needs no write, so it must not be held
+    back. Android spellings of a region (``pt-rBR``, ``b+pt+BR``) count as the same language.
+    """
+    parts = [re.escape(p) for p in _norm(tag).split("-")]
+    return re.search(r"""["'>](?:b\+)?""" + r"(?:[-_+]|-r)".join(parts) + r"""["'<]""", text, re.IGNORECASE) is not None
 
 
 def _walk(root: Path):
@@ -146,9 +165,9 @@ def _read(path: Path) -> str | None:
 def detect(root: Path, languages: Collection[str], picks: Collection[str] = ()) -> Detection:
     """The language lists of the project at *root*, anchored on *languages* (the project's own language tags).
 
-    *picks* are project-relative files a person chose to settle an ambiguity (``ListChoice``): among the Python
-    tables (or the Dart lists) only those in a picked file count, so the competing files stop competing. A pick
-    that names no table or list found is ignored (the ambiguity then stays and is reported as before).
+    *picks* are project-relative files a person chose instead of the tool's own choice (``ListChoice``): among the
+    Python tables (or the Dart lists) only those in a picked file count. A pick that names no table or list found is
+    ignored.
     """
     # Imported here: ``locale_register`` imports this module for ``lists_of``; its readers are the one parser.
     from . import locale_register as lr  # noqa: PLC0415
@@ -157,7 +176,7 @@ def detect(root: Path, languages: Collection[str], picks: Collection[str] = ()) 
     # Three shared languages tell a language list from any other table; a project with fewer needs all it has.
     need = min(3, len(anchors))
     py_hits: list[_PyTable] = []
-    dart_hits: list[tuple[str, LocaleListFile]] = []
+    dart_hits: list[tuple[str, LocaleListFile, int]] = []
     platform: list[LocaleListFile] = []
     problems: list[tuple[str, str]] = []
 
@@ -174,7 +193,7 @@ def detect(root: Path, languages: Collection[str], picks: Collection[str] = ()) 
             if suffix == ".py":
                 _scan_py(rel, text, lr, shares, py_hits, problems)
             elif suffix == ".dart":
-                _scan_dart(rel, text, lr, shares, dart_hits)
+                _scan_dart(rel, text, lr, shares, anchors, dart_hits)
             elif suffix == ".xml" and "<locale-config" in text:
                 _scan_platform(rel, text, "android_locale_config", "", lr, shares, platform, problems)
             elif suffix == ".plist" and "CFBundleLocalizations" in text:
@@ -190,30 +209,32 @@ def detect(root: Path, languages: Collection[str], picks: Collection[str] = ()) 
     wanted = {_posix(p) for p in picks}
     if wanted and any(tb.file in wanted for tb in py_hits):
         py_hits = [tb for tb in py_hits if tb.file in wanted]
-    if wanted and any(rel in wanted for rel, _entry in dart_hits):
-        dart_hits = [(rel, entry) for rel, entry in dart_hits if rel in wanted]
+    if wanted and any(hit[0] in wanted for hit in dart_hits):
+        dart_hits = [hit for hit in dart_hits if hit[0] in wanted]
     choices: list[ListChoice] = []
-    entries = _py_entries(py_hits, anchors, problems, choices) + _single(dart_hits, "Dart", problems, choices) + platform
+    entries = _py_entries(py_hits, anchors, problems, choices) + _single(dart_hits, choices) + platform
     if problems:
         file, detail = problems[0]
-        return Detection(UNCLEAR, tuple(entries), FROM_FILES, file, detail, tuple(choices))
+        return Detection(UNCLEAR, tuple(entries), FROM_FILES, file, detail, tuple(choices),
+                         tuple((f, d, lr.AMBIGUOUS) for f, d in problems))
     if not entries:
         return Detection(NONE)
-    return Detection(FOUND, tuple(entries))
+    return Detection(FOUND, tuple(entries), choices=tuple(choices))
 
 
 @dataclass(frozen=True)
 class _PyTable:
     """One Python dictionary that looks like a table of the project's languages, before ambiguity is judged.
 
-    *issue* is why the tool must not write into it ("" when it can); an issue only matters when the table's file
-    turns out to be a real candidate (a script's own small map with an odd shape is ignored, see ``_py_entries``).
+    *issue* is why the tool must not write into it ("" when it can); an issue only matters when no clean table of
+    names exists. *names* is True when the values are the languages' names (see ``_py_entries``).
     """
 
     file: str
     entry: LocaleListFile
     tags: frozenset[str]
     issue: str = ""
+    names: bool = False
 
 
 def _scan_py(rel: str, text: str, lr, shares, hits: list, problems: list) -> None:
@@ -242,10 +263,10 @@ def _scan_py(rel: str, text: str, lr, shares, hits: list, problems: list) -> Non
             pairs = len(re.findall(r"""["'][A-Za-z][\w-]*["']\s*:\s*["']""", re.sub(r"#[^\n]*", "", body)))
             if pairs != len(keys):
                 issue = f"{name} holds more than names"
-        hits.append(_PyTable(rel, entry, frozenset(keys), issue))
+        hits.append(_PyTable(rel, entry, frozenset(keys), issue, lr.holds_names(body)))
 
 
-def _scan_dart(rel: str, text: str, lr, shares, hits: list) -> None:
+def _scan_dart(rel: str, text: str, lr, shares, anchors: set[str], hits: list) -> None:
     """Record every ``List<Locale>`` of a hand-kept Dart file that names the project's languages."""
     # Tool-written files are overwritten on the next generation: never offered as a list to edit.
     if _GENERATED.search(text[:600]):
@@ -257,7 +278,7 @@ def _scan_dart(rel: str, text: str, lr, shares, hits: list) -> None:
         except lr.Unrecognized:
             continue
         if shares(tags):
-            hits.append((rel, entry))
+            hits.append((rel, entry, len(tags & anchors)))
 
 
 def _scan_platform(rel: str, text: str, fmt: str, name: str, lr, shares, out: list, problems: list) -> None:
@@ -273,7 +294,7 @@ def _scan_platform(rel: str, text: str, fmt: str, name: str, lr, shares, out: li
 
 
 def _scan_gradle(rel: str, text: str, lr, shares, out: list, problems: list) -> None:
-    """Record a Gradle language filter written as a bracketed list; any other shape is reported, never guessed."""
+    """Record a Gradle language filter written as a list (``[...]`` or ``listOf(...)``); any other shape is reported, never guessed."""
     found = False
     for match in _GRADLE_NAME.finditer(text):
         entry = LocaleListFile(rel, "quoted_list", match.group(1))
@@ -285,22 +306,27 @@ def _scan_gradle(rel: str, text: str, lr, shares, out: list, problems: list) -> 
         if shares(tags):
             out.append(entry)
             return
-    # A filter is named but not written as a list the tool reads (``listOf(...)``, ``"en", "de"``): not guessed.
+    # A filter is named but not written as a list the tool reads (a variable, ``"en", "de"``): not guessed.
     if not found and re.search(r"\blocaleFilters\b", text):
-        problems.append((rel, "localeFilters is not written as a bracketed list"))
+        problems.append((rel, "localeFilters is not written as a list of languages"))
 
 
 def _py_entries(tables: list[_PyTable], anchors: set[str], problems: list,
                 choices: list | None = None) -> list[LocaleListFile]:
-    """The Python tables, kept only when they are one table or one PRIMARY/SECONDARY pair in one file."""
+    """The one Python table (or PRIMARY/SECONDARY pair in one file) to keep up to date; none when nothing fits."""
     if not tables:
         return []
-    # A dict whose values are not quoted strings (e.g. a validator's ``_LOCALE_SCRIPTS = {'ar': {'arabic'}}``)
-    # is metadata, not a table of language names. When at least one valid name table is present, drop those
-    # metadata maps before measuring coverage so they cannot inflate ``best``, block detection, or appear as
-    # competing language-list files; if no valid table exists, keep them so the refusal still names the file.
-    if any(not tb.issue for tb in tables):
-        tables = [tb for tb in tables if not tb.issue.endswith(" holds more than names")]
+    # A dict the tool cannot write into (a validator's ``_LOCALE_SCRIPTS = {'ar': {'arabic'}}``, a union of other
+    # tables) is not THE list when a clean table exists. Dropped before measuring coverage, so it cannot inflate
+    # ``best`` or block the run; with no clean table at all it stays, so the refusal still names the file.
+    clean = [tb for tb in tables if not tb.issue]
+    tables = clean or tables
+    # A map from language to code or address is no list of names: writing a name into it would break the program
+    # that reads it. It only counts when it is the only table there is.
+    if clean and len(clean) > 1:
+        tables = [tb for tb in clean if tb.names]
+        if not tables:
+            return []
     # Per file, how many of the project's languages its tables name together. A file far below the best one is a
     # script's own small map of languages (a tool's table), not a competing list: it is ignored, issues and all.
     cover: dict[str, int] = {}
@@ -308,68 +334,96 @@ def _py_entries(tables: list[_PyTable], anchors: set[str], problems: list,
         cover[table.file] = len({t for tb in tables if tb.file == table.file for t in tb.tags} & anchors - {"en"})
     best = max(cover.values())
     kept = [tb for tb in tables if cover[tb.file] * 5 >= best * 4]
-    for table in kept:
-        if table.issue:
-            problems.append((table.file, table.issue))
-    entries = [tb.entry for tb in kept]
-    if len(kept) == 1:
-        return entries
-    files = {tb.file for tb in kept}
-    names = [e.name.upper() for e in entries]
-    pair = (len(kept) == 2 and len(files) == 1
-            and sum("PRIMARY" in n for n in names) == 1 and sum("SECONDARY" in n for n in names) == 1)
+    if kept[0].issue:
+        # No clean table: nothing is written into any of them, and each file is named.
+        problems.extend((tb.file, tb.issue) for tb in kept)
+        return []
+    files = sorted({tb.file for tb in kept})
+    best_file = min(files, key=lambda file: _rank(file, kept, cover))
+    # Several files compete: the likeliest is kept; the others are offered so a person may pick another.
+    if choices is not None and len(files) > 1:
+        choices.append(ListChoice("python", tuple(files), best_file))
+    mine = [tb for tb in kept if tb.file == best_file]
+    pair = _pair(mine)
     if pair:
         # The tier only picks the table a new language goes into (the secondary one); it is never shown.
-        return [LocaleListFile(e.file, e.format, e.name, "primary" if "PRIMARY" in e.name.upper() else "secondary")
-                for e in entries]
-    # Several files compete: a person can pick one (the picker's default is the likeliest, see _best_file).
-    if choices is not None and len(files) > 1:
-        ordered = sorted(files)
-        choices.append(ListChoice("python", tuple(ordered), _best_file(kept, cover, ordered)))
-    # The second table's file is the one a person has to look at: the first is where detection started.
-    problems.append((kept[1].file,
-                     "more than one Python table lists the project's languages: "
-                     + ", ".join(f"{tb.file} ({tb.entry.name})" for tb in kept)))
-    return entries
+        return [LocaleListFile(tb.entry.file, tb.entry.format, tb.entry.name, tier)
+                for tb, tier in zip(pair, ("primary", "secondary"))]
+    # Several tables in one file: the one named as the list, else the fullest, else the first in the file.
+    return [min(mine, key=lambda tb: (not _LISTY.search(tb.entry.name.upper()), -len(tb.tags & anchors))).entry]
 
 
-def _best_file(tables: list[_PyTable], cover: dict[str, int], files: list[str]) -> str:
-    """The file detection would choose among competing Python files: the picker's preselected default.
+# Words in a table's name that say it is the language list.
+_LISTY = re.compile(r"LANGUAGES|LOCALES")
 
-    Ranked by, in order: a PRIMARY/SECONDARY pair in the file (the shape the tool writes into, and what a project's
-    own language setup looks like); a table whose name says it is the language list (LANGUAGES, LOCALES); the most
-    of the project's languages named; then the path, so the answer never depends on disk order.
+
+def _pair(tables: list[_PyTable]) -> tuple[_PyTable, _PyTable] | None:
+    """The (primary, secondary) tables when *tables* hold exactly one of each, else None."""
+    first = [tb for tb in tables if "PRIMARY" in tb.entry.name.upper()]
+    second = [tb for tb in tables if "SECONDARY" in tb.entry.name.upper()]
+    return (first[0], second[0]) if len(first) == 1 and len(second) == 1 else None
+
+
+def _rank(file: str, tables: list[_PyTable], cover: dict[str, int]) -> tuple:
+    """Sort key of one competing Python file (smaller is likelier).
+
+    In order: a PRIMARY/SECONDARY pair in the file (what a project's own language setup looks like); a table whose
+    name says it is the language list (LANGUAGES, LOCALES); the most of the project's languages named; then the
+    path, so the answer never depends on disk order.
     """
-    def rank(file: str):
-        """Sort key of one file: smaller is better."""
-        names = [tb.entry.name.upper() for tb in tables if tb.file == file]
-        pair = any("PRIMARY" in n for n in names) and any("SECONDARY" in n for n in names)
-        listy = any(re.search(r"LANGUAGES|LOCALES", n) for n in names)
-        return (not pair, not listy, -cover.get(file, 0), file)
-
-    return min(files, key=rank)
+    mine = [tb for tb in tables if tb.file == file]
+    listy = any(_LISTY.search(tb.entry.name.upper()) for tb in mine)
+    return (_pair(mine) is None, not listy, -cover.get(file, 0), file)
 
 
-def _single(hits: list[tuple[str, LocaleListFile]], kind: str, problems: list,
-            choices: list | None = None) -> list[LocaleListFile]:
-    """The Dart lists, kept only when exactly one list names the project's languages."""
-    if len(hits) > 1:
-        files = sorted({rel for rel, _entry in hits})
-        # Two lists in ONE file cannot be settled by picking a file; several files can.
-        if choices is not None and len(files) > 1:
-            choices.append(ListChoice("dart", tuple(files), files[0]))
-        problems.append((hits[1][0], f"more than one {kind} list names the project's languages: "
-                         + ", ".join(f"{f} ({e.name})" for f, e in hits)))
-    return [entry for _file, entry in hits]
+def _single(hits: list[tuple[str, LocaleListFile, int]], choices: list) -> list[LocaleListFile]:
+    """The one Dart list to keep up to date: the list named as the supported languages, else the fullest one.
+
+    A list of some of the languages (right-to-left ones) must never be chosen over the full list, so the number of
+    the project's languages a list names ranks right after its name.
+    """
+    if not hits:
+        return []
+    rel, entry, _count = min(hits, key=lambda h: ("supported" not in h[1].name.lower(), -h[2], h[0]))
+    files = sorted({h[0] for h in hits})
+    if len(files) > 1:
+        choices.append(ListChoice("dart", tuple(files), rel))
+    return [entry]
 
 
 def lists_for(root: Path, config) -> Detection:
-    """The lists to keep for the project at *root* with settings *config*: explicit ``locale_lists``, else the files."""
+    """The lists to keep for the project at *root* with settings *config*: explicit ``locale_lists``, else the files.
+
+    Explicit entries that went stale (the file was moved or the list renamed) are replaced by what detection finds
+    now, so a refactoring of the project never stops its languages. A stale entry detection cannot replace is dropped
+    when its file is gone (a file that is not there rejects nothing) and blocks when the file is there.
+    """
+    from . import locale_register as lr  # noqa: PLC0415 - see detect()
+
     explicit = config.locale_lists
-    # The project's own statement wins over any guess.
-    if explicit:
-        return Detection(FOUND, tuple(explicit), FROM_CONFIG)
-    return detect(Path(root), config.locales)
+    if not explicit:
+        # An explicit empty list is the stored answer of the Fix button: the tool keeps no list in this project.
+        return Detection(NONE, source=FROM_CONFIG) if config.locale_lists_none else detect(Path(root), config.locales)
+    good: list[LocaleListFile] = []
+    blocked: list[tuple[str, str, str]] = []
+    gone = False
+    for entry in explicit:
+        try:
+            lr.read_entry(Path(root), entry)
+            good.append(entry)
+        except lr.Unrecognized as exc:
+            if exc.code == lr.NO_FILE:
+                gone = True
+            else:
+                blocked.append((entry.file, exc.detail, exc.code))
+    if not blocked and not gone:
+        return Detection(FOUND, tuple(good), FROM_CONFIG)
+    now = detect(Path(root), config.locales)
+    if now.state == FOUND:
+        return now
+    if blocked:
+        return Detection(UNCLEAR, tuple(good), FROM_CONFIG, blocked[0][0], blocked[0][1], (), tuple(blocked))
+    return Detection(FOUND if good else NONE, tuple(good), FROM_CONFIG)
 
 
 def lists_of(project) -> Detection:

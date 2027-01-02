@@ -114,7 +114,7 @@
   "languages.defaults.line": "These are your default languages for new projects. This project has no list of its own yet.",
   "languages.defaults.keep": "Keep This List",
   "languages.lists.title": "Language lists",
-  "languages.lists.pick": "Several files list the project's languages. Choose the one to keep up to date; new languages are then added to it automatically.",
+  "languages.lists.pick": "Several files list the project's languages, so the tool keeps the suggested one up to date. To use another file instead, choose it here.",
   "languages.lists.python": "Python language tables",
   "languages.lists.dart": "Dart language lists",
   "languages.lists.suggested": "Suggested",

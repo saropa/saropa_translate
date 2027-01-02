@@ -203,21 +203,25 @@ class Refuse(unittest.TestCase):
             self.assertEqual(result.files, ())
             self.assertEqual((Path(project.root) / "l.dart").read_bytes(), before)
 
-    def test_missing_file_refuses(self):
-        """A list file that is not in the project refuses with the file code."""
+    def test_missing_file_holds_nothing_back(self):
+        """A settings entry whose file was deleted rejects nothing, so the language is translated."""
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             project = make(tmp, entries=[{"file": "gone.xml", "format": "android_locale_config"}])
-            result = lr.apply(project, tmp / "backups", ["bg"])
-            self.assertEqual(result.refused[0].code, lr.NO_FILE)
+            self.assertIsNone(lr.apply(project, tmp / "backups", ["bg"]))
 
-    def test_dart_region_tag_refused(self):
-        """A region tag cannot be written as a language-only Locale."""
+    def test_dart_region_and_script_tags_are_written(self):
+        """Brazilian Portuguese and Traditional Chinese join the Dart list; a second pass finds them there."""
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             project = make(tmp, entries=[ENTRIES[2]])
-            result = lr.apply(project, tmp / "backups", ["pt-BR"])
-            self.assertEqual(result.refused[0].code, lr.UNSUPPORTED_TAG)
+            tags = ["pt-BR", "zh-Hant", "zh-Hant-TW"]
+            self.assertEqual(lr.apply(project, tmp / "backups", tags).added, tuple(tags))
+            text = (Path(project.root) / "l.dart").read_text(encoding="utf-8")
+            self.assertIn("  Locale('pt', 'BR'),\n  Locale('zh'),", text)
+            self.assertIn("  Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),\n", text)
+            self.assertIn("scriptCode: 'Hant', countryCode: 'TW'),\n", text)
+            self.assertIsNone(lr.apply(project, tmp / "backups", tags))
 
     def test_read_only_policy_writes_nothing(self):
         """Changes not allowed: nothing is written; a refusal is still reported."""
