@@ -70,10 +70,12 @@ class RegisterForJobs(unittest.TestCase):
         self.assertEqual((Path(self.project.root) / "cfg.py").read_text(encoding="utf-8"), before)
 
     def test_a_refused_language_is_a_skipped_row_with_its_file(self):
-        """A Dart list takes no region tag: the job gets a row naming the file to edit, and the rest still registers."""
+        """A list the tool cannot read holds a new language back: the job gets a row naming that file."""
         self.allow(True)
-        rows = self.runner._register(JOB, self.project, ["pt-BR"])
-        self.assertEqual([(r["locale"], r["code"], r["file"]) for r in rows], [("pt-BR", "locale_not_registered", "l.dart")])
+        path = Path(self.project.root) / "l.dart"
+        path.write_text("const x = 1;\n", encoding="utf-8")
+        rows = self.runner._register(JOB, self.project, ["bg"])
+        self.assertEqual([(r["locale"], r["code"], r["file"]) for r in rows], [("bg", "locale_not_registered", "l.dart")])
         self.assertTrue(rows[0]["detail"])
 
     def test_end_forgets_the_pass_and_the_parts_carry_the_hook(self):

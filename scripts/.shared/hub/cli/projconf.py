@@ -1780,22 +1780,44 @@ def _apply_op(data: dict, op: str, value: str, folder: Path, found: list[detect.
 def _set_locale_lists(data: dict, value: str, folder: Path) -> None:
     """Store the language lists detection finds once the person picked *value* (one project file per line).
 
-    Why: when several files each look like THE language list, the tool refuses to write into any (a wrong guess
-    edits a file nobody asked for). The picker on Setup > Languages sends the chosen file(s); detection is run
+    Why: when several files each look like THE language list, the tool keeps the likeliest one; a person who wants
+    another one says so here. The picker on Setup > Languages sends the chosen file(s); detection is run
     again with them settled, and only a clean answer is stored, as the project's explicit ``locale_lists``
     (the existing override, which wins over detection from then on). Anything still unclear is refused with
     the file to edit, so a pick can never store a list the tool would not write into.
+
+    The value ``auto`` is the Fix button of a skipped language: the lists the tool can write are stored and a list it
+    cannot write is left out, so that list no longer holds languages back. Nothing is stored when nothing holds them
+    back any more (the caller then only translates again).
     """
     from hub.write import locale_detect  # noqa: PLC0415 - the write layer's reader, loaded on use only
+    if value.strip() == LISTS_AUTO:
+        now = locale_detect.lists_for(folder, project_config.parse(data, folder.name, label=NAME))
+        if now.state == locale_detect.UNCLEAR:
+            data["locale_lists"] = _list_rows(now.entries)
+        return
     picks = _resource_lines(value)
     # An empty pick is a mistake, not "already so": nothing would be stored and nothing said.
     if not picks:
         raise _Invalid(value)
     found = locale_detect.resolve(folder, data.get("locales", []), picks)
-    if found.state != locale_detect.FOUND:
+    if found.state == locale_detect.UNCLEAR:
         raise _Refused("projconf.refused.lists_unclear", file=found.file or picks[0], why=found.detail)
+    # A pick that is not one of the files found would be ignored in silence: refused, naming it.
+    missed = next((p for p in picks if p.replace("\\", "/").removeprefix("./") not in {e.file for e in found.entries}), None)
+    if missed:
+        raise _Refused("projconf.refused.not_a_list", file=missed)
+    data["locale_lists"] = _list_rows(found.entries)
+
+
+# The ``set-locale-lists`` value that lets the tool settle the lists by itself (the Fix button).
+LISTS_AUTO = "auto"
+
+
+def _list_rows(entries) -> list[dict]:
+    """Detected lists as ``locale_lists`` settings rows."""
     rows = []
-    for entry in found.entries:
+    for entry in entries:
         row = {"file": entry.file, "format": entry.format}
         # Optional keys are written only when set, so the file holds what the schema reads and nothing else.
         if entry.name:
@@ -1803,7 +1825,7 @@ def _set_locale_lists(data: dict, value: str, folder: Path) -> None:
         if entry.tier:
             row["tier"] = entry.tier
         rows.append(row)
-    data["locale_lists"] = rows
+    return rows
 
 
 def _resource_lines(value: str) -> list[str]:
@@ -2061,7 +2083,9 @@ _CHOICE_DIFFS = (
     ("echo_key_patterns", lambda d: [str(p) for p in d.get("echo_key_patterns") or []]),
     # The language list files a person settled (Setup > Languages); one line per file and list.
     ("locale_lists", lambda d: [f"{r.get('file', '')} ({r.get('name') or r.get('format', '')})"
-                                for r in d.get("locale_lists") or [] if isinstance(r, Mapping)]),
+                                for r in d.get("locale_lists") or [] if isinstance(r, Mapping)]
+     # An explicit empty list is a choice of its own (keep no list); without a line the save would drop it.
+     or (["[]"] if d.get("locale_lists") == [] else [])),
     ("glossary", lambda d: [r.get("term", "") for r in _glossary_view(d)]),
     # WS27 task 11: the regional variety choices, one line per setting.
     ("varieties", lambda d: _variety_lines(d)),

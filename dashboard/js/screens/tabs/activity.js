@@ -94,7 +94,7 @@
   // The icon of each control (style guide 5.2: a quiet row button carries its icon, the at-rest cue that it is an action).
   // Fix (shared button base-class guard): openProject joins the row action icons using a bundled codicon (folder-opened).
   const CONTROL_ICONS = {
-    pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
+    fixLists: "wrench", pause: "debug-pause", pauseAfter: "debug-pause", stop: "debug-stop", forceStop: "debug-stop",
     cancel: "close", remove: "close", resume: "debug-continue", runNow: "debug-start", runNext: "arrow-up", up: "chevron-up",
     down: "chevron-down", openLog: "go-to-file", openProject: "folder-opened", copyJson: "json", gpuLimitConfig: "gear"
   };
@@ -102,7 +102,7 @@
   // The controls whose effect the label alone does not say: a tooltip says it before the click (there is no Undo for
   // Remove: a removed job has ended and the helper has no action that brings it back).
   const CONTROL_HINTS = {
-    forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
+    fixLists: "activity.tab.control.fixLists.hint", forceStop: "activity.tab.control.forceStop.hint", runNow: "activity.tab.control.runNow.hint",
     remove: "activity.tab.control.remove.hint", copyJson: "activity.tab.control.copyJson.hint",
     gpuLimitConfig: "activity.tab.control.gpuLimitConfig.hint"
   };
@@ -145,7 +145,12 @@
   }
 
   /** What one control does when clicked: a window run's message, or the helper job op. */
-  function act(item, control, ctx, btn) {
+  function act(item, control, ctx, btn, event) {
+    // Starts a translation, so it redeems the row's one-click token, and only for a person's click.
+    if (control === "fixLists") {
+      if (item.fixToken) { kit.tokenClick(event, item.fixToken, ctx.confirm); }
+      return;
+    }
     // Fix (shared button base-class guard): route the row's Open Projects button to the Projects tab without a nested <button>.
     if (control === "openProject") {
       ctx.send({ type: "switchTab", tab: "projects" });
@@ -313,7 +318,7 @@
             const labelText = controlLabel(control);
             let btn = null;
             btn = kit.button({
-              label: labelText, kind: control === "runNow" ? "primary" : "secondary",
+              label: labelText, kind: control === "runNow" || control === "fixLists" ? "primary" : "secondary",
               icon: CONTROL_ICONS[control],
               // Fix (7.9 busy state): tab-switching and local clipboard/file openers complete synchronously without a host reply,
               // so openProject joins openLog, copyJson and gpuLimitConfig in skipping the busy spinner.
@@ -322,8 +327,10 @@
               copyPath: control === "openLog",
               ariaLabel: labelText,
               title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : labelText,
-              onClick: function () { act(item, control, ctx, btn); }
+              onClick: function (event) { act(item, control, ctx, btn, event); }
             });
+            // The row's note names this button, so its words stay when the others show icons only.
+            if (control === "fixLists") { btn.classList.add("activity-worded"); }
             return btn;
           }));
         }

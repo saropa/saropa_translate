@@ -1,0 +1,4 @@
+- Fixed languages being skipped because several files of a project list its languages. The tool now picks the likeliest list itself, never writes names into a map of codes or addresses, and keeps the change undoable.
+- Fixed languages with a region or script (Brazilian Portuguese, Traditional Chinese) being refused by a Dart language list, Kotlin `listOf(...)` filters not being read, and a moved list file blocking every language.
+- Added Fix and Translate to a job that left languages out on Translate > Activity and to the run's notice on Translate. One click settles the language lists, saves the setting and translates those languages.
+- Replaced the warning that told people to edit `locale_lists` in `config.yaml` with plain words that name the button.

@@ -18,7 +18,7 @@
 /** The screen tabs (the same ids as TabId in screens/protocol.ts). */
 // W9: no "overview": its functions moved to Translate, Problems, Languages and Reports (rows below).
 // "logs" offers no command-line function: it reads the run logs the other tabs' runs write.
-export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports",
+export const INVENTORY_TABS = ["engines", "languages", "after", "settings", "projects", "problems", "issues", "reports", "activity",
   "translate", "review", "finish", "benchmark", "logs", "website", "translators", "helper", "projectSettings", "status"] as const;
 export type InventoryTab = (typeof INVENTORY_TABS)[number];
 
@@ -233,7 +233,7 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Audit > Problems sends one held text once more (Translate Again: --resource and --key for exactly that text).
   // Compare Models with "This project's texts" (owner ruling: preview only) runs --preview on the first --limit
   // texts with each ticked --model, then --accept-preview writes one result with a backup for the shared Undo.
-  control("run.real", "translate", { also: ["problems", "benchmark", "website"], note: "a real run: only the user's click gives the go-ahead",
+  control("run.real", "translate", { also: ["problems", "benchmark", "website", "activity"], note: "a real run: only the user's click gives the go-ahead",
     flags: [{ flag: "--key", by: "screens/tabs/translate.ts" },
       { flag: "--preview", by: "screens/tabs/benchmarkTrial.ts" },
       { flag: "--accept-preview", by: "screens/tabs/benchmarkTrial.ts" },
@@ -377,8 +377,9 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Review adds glossary entries with it too (settings UI plan 4.5: Add to Glossary on a reviewed text);
   // Setup > Languages sets the tone per language with it (settings UI plan 4.5, D8; moved off Translate by item 8),
   // and adds and removes languages and saves the list with them (UI plan 4.3a).
-  control("projconf.change", "languages", { also: ["problems", "review", "issues", "translators"] }),
-  control("projconf.save", "languages"),
+  control("projconf.change", "languages", { also: ["problems", "review", "issues", "translators", "activity"] }),
+  // Translate > Activity: Fix and Translate settles the language lists and saves them before it translates.
+  control("projconf.save", "languages", { also: ["activity"] }),
   // The note card for literal package.json text (Setup > Languages since W9): preview the %key% fix, then write it.
   control("projconf.manifest_text", "languages"),
   // Bring In Old Project Data (a closed fold): choose the old project's folder and read its files, preview what each kind

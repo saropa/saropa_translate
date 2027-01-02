@@ -287,12 +287,12 @@ const MANIFEST_RULE = "settings.manifest_not_listed";
 export const DISK_LIST_RULE = "locales.discovered_from_disk";
 
 /**
- * The tool's `setup_fix` when it is whole (one of the two known ops, a value and the button's words), else null: a half-sent fix would
+ * The tool's `setup_fix` when it is whole (one of the known ops, a value and the button's words), else null: a half-sent fix would
  * draw a button that runs nothing, so it counts as no fix and the card keeps its sentence.
  */
 function validSetupFix(raw: Issue["setup_fix"]): IssueRowView["setupFix"] {
-  // Only the two settings changes a setup card offers may run from its button, whatever the document says.
-  if (!raw || (raw.op !== "point-resource" && raw.op !== "add-locales") || typeof raw.value !== "string" || !raw.value
+  // Only the settings changes a setup card offers may run from its button, whatever the document says.
+  if (!raw || (raw.op !== "point-resource" && raw.op !== "add-locales" && raw.op !== "set-locale-lists") || typeof raw.value !== "string" || !raw.value
     || typeof raw.label !== "string" || !raw.label) {
     return null;
   }

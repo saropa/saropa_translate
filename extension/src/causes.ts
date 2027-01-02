@@ -42,6 +42,8 @@ export interface Fix {
   fallback?: Fix;
   /** The language whose file `file` is (Remove Duplicate Texts): its row shows the result and Undo. */
   locale?: string;
+  /** The languages a run left out (Fix and Translate). */
+  locales?: string[];
 }
 
 /**
@@ -130,6 +132,24 @@ export function resolveConflictFile(key: string): string {
 export function resolveConflictLocale(key: string): string {
   const rest = key.slice(RESOLVE_CONFLICT_KEY_PREFIX.length);
   return rest.slice(0, Math.max(0, rest.indexOf(":")));
+}
+
+/** The op of Fix and Translate: settle the project's language lists, then translate the languages a run left out. */
+export const FIX_LISTS_OP = "fixLists";
+/** The one-click key prefix of a Fix and Translate button; the languages (or the job) follow. */
+export const FIX_LISTS_KEY_PREFIX = `${FIX_LISTS_OP}:`;
+
+/** What a Fix and Translate token carries back to the controller's confirm(); `jobId` only from an Activity row. */
+export interface FixListsData {
+  kind: "fixLists";
+  locales: string[];
+  jobId?: string;
+}
+
+/** True for the data of a Fix and Translate token. */
+export function isFixLists(data: unknown): data is FixListsData {
+  const d = data as Partial<FixListsData> | null;
+  return !!d && typeof d === "object" && d.kind === FIX_LISTS_OP && Array.isArray(d.locales) && d.locales.length > 0;
 }
 
 /** A cause as a card says it. */
@@ -652,11 +672,12 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
           open("status", t("Finish")));
       }
       // A language the tool could not add to the project's own language lists (hub.write.locale_register): the run left
-      // it out. The file to edit is named and opened by the button.
+      // it out. Fix and Translate settles the lists and translates it; the person edits no file.
       if (reason === "locale_not_registered") {
-        return made(t("Not translated: {languages}. The project's own language lists do not name it, and the tool could not add it.", { languages }),
-          file ? t("Edit {file} so it lists the language, then translate again.", { file }) : t("Edit the project's language lists, then translate again."),
-          openFile());
+        const locales = languages.split(",").map((l) => l.trim()).filter(Boolean);
+        return made(t("Not translated yet: {languages}. The tool cannot add new languages to the language list in {file}.", { languages, file: file || t("the project") }),
+          t("Press Fix and Translate on [Translate](tab:translate)."),
+          { label: t("Fix and Translate"), op: FIX_LISTS_OP, locales, fallback: open("translate", t("Open Translate")) });
       }
       return made(line, file ? (raw ? t("Correct {file}: {detail} Then translate again.", { file, detail }) : t("Correct {file}, then translate again.", { file }))
         : t("Correct the file named in [the log](log:last), then translate again."), openFile());
@@ -822,6 +843,13 @@ export function screenFix(action: Fix | undefined, where: FixWhere, anchor: stri
     if (action.op === RESOLVE_CONFLICT_OP && action.file && where.oneClick && !!where.tab && RESOLVE_CONFLICT_TABS.has(where.tab)) {
       const data: ResolveConflictData = { kind: "resolveConflict", file: action.file, locale: action.locale ?? null };
       const key = resolveConflictKey(action.file, action.locale ?? null);
+      const token = where.oneClick(key, data);
+      const note = where.fixNote?.(key);
+      return { label: action.label, token, ...(note ? { note } : {}) };
+    }
+    if (action.op === FIX_LISTS_OP && action.locales?.length && where.oneClick && where.tab === "translate") {
+      const data: FixListsData = { kind: "fixLists", locales: action.locales };
+      const key = FIX_LISTS_KEY_PREFIX + action.locales.join(",");
       const token = where.oneClick(key, data);
       const note = where.fixNote?.(key);
       return { label: action.label, token, ...(note ? { note } : {}) };

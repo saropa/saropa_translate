@@ -390,8 +390,9 @@
     const choices = l.choices || [];
     const picks = [];
     const body = [];
-    if (unclear && choices.length) {
-      // One sentence says what is wrong and what the buttons do; the check's own text would repeat the file.
+    if (choices.length) {
+      // The tool already keeps the suggested file; the picker lets a person use another one.
+      if (unclear) { body.push(el("p", { text: l.text })); }
       body.push(el("p", { text: t("languages.lists.pick") }));
       choices.forEach(function (c, i) { body.push(listChoice(c, i, picks, Boolean(state.busy || l.busy))); });
       const use = kit.button({ label: t(choices.length > 1 ? "languages.lists.use_many" : "languages.lists.use_one"), kind: "secondary",

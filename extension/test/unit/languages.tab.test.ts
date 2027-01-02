@@ -541,8 +541,8 @@ describe("languages: the language lists card", () => {
     return { ...r, project: passed("project", { ...check, language_lists: lists }) };
   };
   const FOUND: LanguageListsCheck = { state: "found", text: "New languages are added to your language lists automatically (a.py).", file: "", files: ["a.py"] };
-  const COMPETING: LanguageListsCheck = { state: "unclear", text: "New languages cannot be added to your language lists automatically (b.py: two tables).",
-    file: "b.py", files: ["a.py"], choices: [{ kind: "python", files: ["a.py", "b.py"], best: "b.py" }] };
+  const COMPETING: LanguageListsCheck = { state: "found", text: "New languages are added to your language lists automatically (b.py).",
+    file: "", files: ["b.py"], choices: [{ kind: "python", files: ["a.py", "b.py"], best: "b.py" }] };
   const UNREADABLE: LanguageListsCheck = { state: "unclear", text: "New languages cannot be added to your language lists automatically (x.gradle: not a list). Add them there yourself.",
     file: "x.gradle", files: [], choices: [] };
   const stateOf = (r: Partial<Record<CheckKind, CheckResult>>) => ({ ...languagesState(fakeCtx(r).ctx), confirm: null });
@@ -558,14 +558,14 @@ describe("languages: the language lists card", () => {
     assert.equal(s.buttons("Use This File").length, 0);
   });
 
-  it("competing files: a warning card with the picker, the suggested file checked, and Use This File as its fix", () => {
+  it("competing files: the picker with the file the tool keeps checked, and Use This File to use another", () => {
     const s = screen(stateOf(withLists(COMPETING)));
     const text = s.root.textContent;
-    assert.ok(text.includes("Several files list the project's languages."));
+    assert.ok(text.includes("Several files list the project's languages, so the tool keeps the suggested one up to date."));
     assert.ok(text.includes("a.py") && text.includes("b.py"));
     assert.ok(text.includes("Suggested"));
     // The check's own sentence is not repeated beside the picker.
-    assert.ok(!text.includes("two tables"));
+    assert.ok(!text.includes("added to your language lists automatically"));
     s.buttons("Use This File")[0].click();
     // Nothing was changed by hand: the suggested file is what is sent.
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "languages", op: "chooseLists", args: { files: ["b.py"] } });

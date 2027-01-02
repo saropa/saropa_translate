@@ -505,6 +505,8 @@ class ProjectConfig:
     # ``locale_lists``: optional explicit override of the project's language list files (normally detected from the
     # project's own files); kept in step by ``hub.write.locale_register``.
     locale_lists: tuple[LocaleListFile, ...] = ()
+    # True for an explicit empty ``locale_lists``: the tool keeps no language list in this project and looks for none.
+    locale_lists_none: bool = False
     # ``gates``: block name -> key -> the project's own lists (see ``GATE_SETTINGS``); absent blocks use the gate's defaults.
     gates: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)
     # ``identical_allowed_values``: English texts that may stay the same (by value, where ``identical_allowed`` is by key).
@@ -653,7 +655,7 @@ def parse(data: Mapping, default_name: str, *, label: str = "config") -> Project
                          register_rules=tuple(rules), language_names=names,
                          english_only=tuple(english_only), varieties=variety_blocks,
                          after_run=tuple(after_run), app_description=description, app_audience=audience,
-                         echo_key_patterns=echo_patterns, locale_lists=tuple(lists), identical_values=values,
+                         echo_key_patterns=echo_patterns, locale_lists=tuple(lists), locale_lists_none=data.get("locale_lists") == [], identical_values=values,
                          gates=gate_settings)
 
 

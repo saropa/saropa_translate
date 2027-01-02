@@ -165,6 +165,55 @@ describe("activity: the lists", () => {
     }
   });
 
+  // Owner report: a warning told the person to edit a settings file. The row now fixes it and translates on one click.
+  it("fixes the language lists and translates the left-out languages on one click", async () => {
+    const skipped = ["de", "pt-BR"].map((locale) => ({ locale, code: "locale_not_registered", file: "app/build.gradle" }));
+    const r = rig({ ended: [job({ job_id: "d", state: "done", updated_at: "2026-12-13T11:00:00Z", skipped })] });
+    let data: unknown = null;
+    const ran: { args: string[]; ownerGo?: boolean }[] = [];
+    Object.assign(r.ctx, {
+      oneClick: (_key: string, given: unknown) => { data = given; return "tok"; }, confirmData: () => data,
+      run: async (request: { args: string[]; ownerGo?: boolean }) => {
+        ran.push(request);
+        return { ok: true, code: 0, log: null, summary: "", json: request.args.includes("change") ? { applied: true, needs_save: true, refused: [] } : { refused: [] } };
+      },
+    });
+    const row = r.view().finished[0];
+    assert.deepEqual([row.actions[0], row.fixToken, row.noteLevel], ["fixLists", "tok", "attention"]);
+    assert.equal(controller.anchor!("oneClick", "fixLists:d", r.ctx), "row:job:d");
+    await controller.confirm!("tok", r.ctx);
+    assert.deepEqual(ran.map((x) => x.args.slice(2)), [["change", "--op", "set-locale-lists", "--value", "auto", "--json"],
+      ["save", "--apply", "--json"], ["--locale", "de", "--locale", "pt-BR"]]);
+    assert.deepEqual(ran.map((x) => !!x.ownerGo), [false, false, true]);
+    const after = r.view().finished[0];
+    assert.equal(after.fixToken, null);
+    assert.equal(after.noteLevel, "neutral");
+    assert.match(after.note!, /^Fixed\./);
+  });
+
+  it("says why when the lists could not be fixed, and starts no translation", async () => {
+    const skipped = [{ locale: "de", code: "locale_not_registered", file: "a.gradle" }];
+    const r = rig({ ended: [job({ job_id: "d", state: "done", updated_at: "2026-12-13T11:00:00Z", skipped })] });
+    const said: string[] = [];
+    let runs = 0;
+    Object.assign(r.ctx, { oneClick: () => "tok", confirmData: () => ({ kind: "fixLists", locales: ["de"], jobId: "d" }),
+      notice: (line: string) => said.push(line),
+      run: async () => { runs += 1; return { ok: false, code: 1, log: null, summary: "", json: { refused: [{ reason: "No backup could be made." }] } }; } });
+    await controller.confirm!("tok", r.ctx);
+    assert.deepEqual([runs, said], [1, ["No backup could be made."]]);
+    assert.equal(r.view().finished[0].fixToken, "tok");
+  });
+
+  it("offers no fix for a job of another project, and says where to press it", () => {
+    const skipped = [{ locale: "de", code: "locale_not_registered", file: "a.gradle" }];
+    const r = rig({ jobs: [job({ project: "other", skipped })] });
+    Object.assign(r.ctx, { oneClick: () => "tok" });
+    const row = r.view().waiting[0];
+    assert.equal(row.fixToken, null);
+    assert.ok(!row.actions.includes("fixLists"));
+    assert.match(row.note!, /Open that project in VS Code/);
+  });
+
   it("answers a row's refused button in that row, and a row that left in the list", () => {
     const r = rig({ jobs: [job({ job_id: "a" })] });
     assert.equal(controller.anchor!("job", { id: "job:a", control: "remove" }, r.ctx), "row:job:a");
@@ -528,6 +577,16 @@ describe("activity: the screen", () => {
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "runNow" } });
     s.button("Remove")!.click();
     assert.deepEqual(s.posted.at(-1), { type: "op", tab: "activity", op: "job", args: { id: "job:a", control: "remove" } });
+  });
+
+  it("draws Fix and Translate with its words and sends its one-click token", () => {
+    const view = viewOf({ ended: [job({ job_id: "a", state: "done" })] });
+    const row = { ...view.finished[0], note: "Press Fix and Translate.", noteLevel: "attention" as const, fixToken: "tok", actions: ["fixLists"] };
+    const s = screen({ ...view, finished: [row] });
+    const button = s.button("Fix and Translate")!;
+    assert.ok(button.classList.contains("activity-worded"));
+    button.click();
+    assert.equal(s.posted.at(-1)!.confirmId, "tok");
   });
 
   it("changes a row's numbers in place: the same node and the same buttons stay", () => {

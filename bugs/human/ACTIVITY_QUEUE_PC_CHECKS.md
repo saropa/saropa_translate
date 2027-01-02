@@ -61,6 +61,12 @@ or a download: do them only when you mean to run one.
       add yours". With the line idle it runs in the terminal as before.
 - [ ] Without the go-ahead variable, `run` refuses as it always did and nothing is added to the line.
 
+### Fix and Translate (languages left out over a language list)
+- [ ] Translate the project that showed "Skipped 5 languages (German, Spanish, French, Italian, Brazilian Portuguese)".
+      The languages are translated with no warning.
+- [ ] If a row still says "not translated yet", press Fix and Translate on it. The row says "Fixed." and a new job for
+      those languages appears in the list.
+
 ## Expected
 
 Every step behaves as written. Note anything else below: wording, a second blue button, a slow update, a screen that

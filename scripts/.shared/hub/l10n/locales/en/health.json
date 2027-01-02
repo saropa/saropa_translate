@@ -217,8 +217,8 @@
   "health.fix.setup.resource_in_vendored_folder": "On [Problems](tab:problems), open this problem and click Point Resource at the folder it names. A backup is kept, and Undo puts the old setting back. Nothing is translated.",
   "health.fix.setup.languages_not_listed": "On [Problems](tab:problems), open this problem and click Add to This Project. A backup is kept, and Undo takes the languages out again. Adding a language never starts a translation.",
   "health.fix.setup.language_file_missing": "Translate this language on the [Translate tab](tab:translate): a run creates its file. Nothing is created until you start that run.",
-  "health.title.setup.language_lists_unclear": "The tool cannot tell which file lists the project's languages",
-  "health.fix.setup.language_lists_unclear": "Open the file named here and add each new language to its list yourself. When every list names the language, this problem closes.",
+  "health.title.setup.language_lists_unclear": "The tool cannot change one of the project's language lists",
+  "health.fix.setup.language_lists_unclear": "Press Leave This List Out. The tool then translates new languages without changing this list and keeps the project's other lists up to date.",
   "health.setup.folder_moved": "The old folder {old} was moved to {new}: {count} files moved, {saved} older copies saved beside them.",
   "health.setup.folder_moved_git": "The old folder {old} was moved to {new}: {count} files moved, {saved} older copies saved beside them. Git shows the move as a rename.",
   "health.setup.folder_left": "{count} files could not be moved from {old} to {new}. They are still in use.",
@@ -229,5 +229,5 @@
   "health.fix.setup.project_folder_left_behind": "Close any program that has a file from the old folder open. The next check finishes the move by itself. For a read-only project, allow changes in Setup first.",
   "health.lists.found": "New languages are added to your language lists automatically ({files}).",
   "health.lists.none": "The project keeps no language list the tool knows, so there is nothing to add new languages to.",
-  "health.lists.unclear": "New languages cannot be added to your language lists automatically ({file}: {why}). Add them there yourself."
+  "health.lists.unclear": "New languages cannot be added to the language list in {file} automatically: {why}."
 }
