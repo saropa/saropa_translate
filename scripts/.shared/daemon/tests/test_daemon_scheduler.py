@@ -75,6 +75,22 @@ class WindowTests(unittest.TestCase):
         self.assertIsNone(sched.seconds_to_stop(at(1, 12, 0)))
 
 
+class NoNightLimitTests(unittest.TestCase):
+    """A night cap of 0 is "No limit", not a cap of no hours."""
+
+    def test_zero_never_uses_up_the_night(self):
+        class FullNight:
+            """A queue whose window was spent translating throughout."""
+
+            def gpu_seconds_between(self, start, end):
+                return (end - start).total_seconds()
+
+        job = {"window": "overnight"}
+        for hours, left in ((0.0, True), (6.0, False)):
+            sched = sch.Schedule(sch.Window.parse("23:30-06:30"), night_cap_hours=hours)
+            self.assertEqual(sched.job_window_open(job, at(1, 2, 0), FullNight()), (True, left))
+
+
 class Rig:
     """A queue, fake signals and the should_yield the daemon would build for one overnight job."""
 

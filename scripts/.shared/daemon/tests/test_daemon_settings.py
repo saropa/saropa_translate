@@ -56,7 +56,8 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(len(bad), 12, bad)
         self.assertTrue(cfg.check([]))
         self.assertTrue(cfg.check({"daily_cap_hours": True}))
-        # 0 turns the daily limit off.
+        # 0 turns the daily and the nightly limit off.
+        self.assertEqual(cfg.resolve({"schedule": {"max_gpu_hours_per_night": 0}}).schedule.night_cap_hours, 0.0)
         self.assertEqual(cfg.check({"daily_cap_hours": 0}), [])
         self.assertEqual(cfg.resolve({"daemon": {"daily_cap_hours": 0}}).thresholds.daily_cap_hours, 0.0)
 

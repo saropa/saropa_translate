@@ -132,7 +132,8 @@ class Schedule:
         if found is None:
             return False, True
         used = queue.gpu_seconds_between(found[0], found[1])
-        return True, used < self.night_cap_hours * 3600
+        # 0 is the "No limit" choice: only the window ends the night.
+        return True, self.night_cap_hours <= 0 or used < self.night_cap_hours * 3600
 
     def seconds_to_stop(self, now: datetime) -> float | None:
         """Seconds until the current window's stop-by, or None outside a window."""

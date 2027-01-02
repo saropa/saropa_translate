@@ -1380,6 +1380,8 @@ describe("settings catalog groups", () => {
     const row = l.root.findAll((e) => e.getAttribute("data-row") === "B17")[0];
     const list = row.querySelectorAll("select")[0];
     assert.deepEqual(list.querySelectorAll("option").map((o) => o.textContent).slice(-4), ["12 hours", "16 hours", "20 hours", "No limit"]);
+    const night = l.root.findAll((e) => e.getAttribute("data-row") === "B10")[0].querySelectorAll("select")[0];
+    assert.ok(night.querySelectorAll("option").some((o) => o.textContent === "No limit"), "the nightly limit can be off too");
     const search = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-search"))[0] as FakeElement & { value: string };
     search.value = "no such setting";
     l.send({ type: "section", tab: "settings", section: "row-B17" });
