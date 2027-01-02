@@ -85,13 +85,17 @@
     // Owner ruling (2027-01-02): what is not critical is behind one hamburger menu, in the same place on every screen.
     // Expand All is in it too.
     kit.tuck(openWarnings);
+    // Owner (2027-01-02): all the information for debugging in one file, from any screen. Named in every screen's menu.
+    const saveAll = kit.button({ label: t("kit.header.save_diagnostics"), icon: "save", title: t("kit.header.save_diagnostics_hint"), busyOnClick: false,
+      onClick: function () { if (o.onFix) { o.onFix({ command: "saropaTranslate.saveDiagnostics" }); } } });
+    kit.tuck(saveAll);
     const screenMenu = kit.screenMenu(function () { return active && tabs[active] ? [tabs[active].panel, where] : [where]; });
     const title = el("h1", { class: "screen-title" }, [
       el("span", { class: "screen-brand", text: t("kit.brand") }),
       el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }),
       el("span", { class: "screen-section", text: t("kit.section." + o.section) })
     ]);
-    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings, screenMenu.button]);
+    const where = el("div", { class: "screen-where" }, [project, el("span", { class: "screen-sep", "aria-hidden": "true", text: "·" }), freshness, refresh, openWarnings, saveAll, screenMenu.button]);
     const tablist = el("div", { class: "screen-tabs", role: "tablist", "aria-label": t("kit.tabs.label", { section: t("kit.section." + o.section) }) });
     const header = el("header", { class: "screen-head" }, [el("div", { class: "screen-head-row" }, [title, where]), outdatedBox, tablist]);
 
@@ -678,6 +682,8 @@
       // one's log is beside it on Activity.
       runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
+      // A line that only answers a click (run.reported) is no run: Activity does not list it, so nothing leads there.
+      runShow.hidden = Boolean(run.reported);
     }
 
     /** Apply a frame message: project, freshness, counts and the run bar. */

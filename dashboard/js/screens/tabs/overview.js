@@ -1737,7 +1737,7 @@
     // Regional files: a choice per translation file, the default marked; never a warning.
     const files = s.files.length ? el("div", { class: "ov-setting-body" }, [
       el("span", { class: "set-label", text: t("overview.regional.files") }),
-      el("p", { class: "kit-muted", text: t("overview.regional.files_about") })].concat(s.files.map(function (f) {
+      kit.about(t("overview.regional.files_about"))].concat(s.files.map(function (f) {
       const label = function (v) {
         const word = v === "full" ? t("overview.regional.files_full") : t("overview.regional.files_base");
         return v === f.defaultValue ? t("overview.regional.default_name", { name: word }) : word;

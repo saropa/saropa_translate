@@ -142,7 +142,7 @@ Source: `docs/analysis/cli-and-remote-coverage.md` section 3 (read from names an
 | `reviewProposals` | `daemon proposals list` / `accept` / `reject --yes` |
 | `restartHelper` | `daemon stop` + `daemon serve` |
 | `chooseRepoFolder`, `openProject` | `projects set-active` covers the registry; the workspace itself has none |
-| none by nature (VS Code UI): `statusMenu`, `showRunning`, `openPage`, `openScreen`, `*Options`, `turnAlertsOn`, `snoozeToasts`, `getStarted`, and the open-file/folder/clipboard commands (`openToolLogs`, `openLogs`, `copy*Path`, `openDataFolder`, `openReport`, `openLastLog`, ...) | log reading: `daemon logs list|show|helper` |
+| none by nature (VS Code UI): `statusMenu`, `showRunning`, `openPage`, `openScreen`, `*Options`, `turnAlertsOn`, `snoozeToasts`, `getStarted`, and the open-file/folder/clipboard commands (`openToolLogs`, `openLogs`, `copy*Path`, `openDataFolder`, `openReport`, `openLastLog`, ...), `saveDiagnostics` (it reads the window's own memory) | log reading: `daemon logs list|show|helper` |
 
 Daemon action kinds: all 10 job controls and the 3 proposal actions have a command (above); `jobs.queue` and `jobs.queue_job` are covered by any job-kind command typed in a terminal. `jobs.queue_idle` has no command. The MCP tools `explain_check`, `read_catalog_entry`, `agent_request_status`, `get_view`, `jobs_status` have no CLI equivalent.
 

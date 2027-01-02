@@ -238,6 +238,11 @@
         "category": "%command.category%"
       },
       {
+        "command": "saropaTranslate.saveDiagnostics",
+        "title": "%command.saveDiagnostics%",
+        "category": "%command.category%"
+      },
+      {
         "command": "saropaTranslate.openLastLog",
         "title": "%command.openLastLog%",
         "category": "%command.category%"

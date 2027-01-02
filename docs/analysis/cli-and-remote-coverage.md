@@ -92,6 +92,7 @@ Columns: CLI equal; JSON; nonzero exit on failure; headless (no VS Code, no prom
 | ext `reviewProposals` | `daemon proposals list` / `accept` / `reject --yes` | J | yes | yes (needs a running helper) |
 | ext `restartHelper` | `daemon stop` + `daemon serve` | no | yes | yes |
 | ext `openToolLogs`, `openLogs`, `copy*Path`, `openDataFolder`, `openReport`, `openLastLog`, `openCaptureLog`, `openLastRepairLog` | NONE (open file/folder/clipboard); `daemon` view `logs`/`log` over HTTP | - | - | no |
+| ext `saveDiagnostics` | NONE (it saves what the VS Code window holds in memory; each check in it has its own read command) | - | - | no |
 | ext `getStarted` | NONE (walkthrough) | - | - | no |
 | check kinds (24) | one read command each (section 2) | J mostly | yes | yes |
 | act `levels.preview` / `levels.apply` | `levels preview` / `queue|clear|approve|reject|block|unblock` | J/F | yes | yes |

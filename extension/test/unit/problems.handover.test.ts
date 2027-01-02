@@ -543,7 +543,8 @@ describe("Brief for AI Tool screen", () => {
     s.show(r.state());
     const card = s.panel().findAll((el) => el.classList.contains("pr-brief-fold"))[0];
     assert.match(card.textContent, /Fixed 9 of 12\. 3 still fail\./);
-    assert.match(card.textContent, /Fixed 9 of 12\. Still open: 3\./);
+    // The verdict says both numbers, so the counts line does not say them again.
+    assert.doesNotMatch(card.textContent, /Still open: 3/);
     assert.match(card.textContent, /The brand name is still missing\./);
     assert.match(card.textContent, /A text the brief did not list changed\./);
     assert.match(card.textContent, /Checks passed\. They cannot confirm the meaning\./);

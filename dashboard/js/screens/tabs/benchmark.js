@@ -931,8 +931,7 @@
     const t = ctx.t;
     const button = act("ratings-add", t("benchmark.action.ratings"), locked || !state.result.canAddResults, function () { ctx.op("ratings"); });
     return el("div", { class: "bench-ratings-add" }, [
-      el("p", { class: "kit-muted", text: t("benchmark.ratings.add_intro") }),
-      el("div", { class: "kit-actions" }, [button]),
+      el("div", { class: "kit-actions" }, [button, kit.about(t("benchmark.ratings.add_intro"))]),
       noteIn("ratings", state, ctx),
       state.ratingsUndo ? kit.undoLine(state.ratingsUndo, ctx) : null,
       kit.runSlot("ratings")
@@ -947,7 +946,7 @@
     const t = ctx.t;
     return kit.fold({ id: "benchmark.reference", title: t("benchmark.reference.title"), count: result.models.length,
       countLabel: kit.tp("benchmark.reference.models", result.models.length), class: "bench-details",
-      children: [el("p", { class: "kit-muted", text: t("benchmark.reference.note") }),
+      children: [kit.about(t("benchmark.reference.note")),
         table([t("benchmark.table.model"), t("benchmark.table.broken"), t("benchmark.table.quality")],
           result.models.map(function (m) { return [m.name, share(m.broken, ctx), qualityCell(m, ctx, inUseFailed)]; }))] }).node;
   }
@@ -1144,7 +1143,6 @@
         })]) }).node : null;
     const label = q.inUseName ? t("benchmark.action.try", { current: q.inUseName }) : t("benchmark.action.try_unnamed");
     return wrap([
-      el("p", { class: "kit-muted", text: t("benchmark.quick.intro") }),
       el("div", { class: "bench-picks" }, [
         pick("quick-model", t("benchmark.quick.model"), q.models.map(function (m) { return [m.tag, m.name]; }), q.chosen, locked,
           function (value) { ctx.op("trialModel", { tag: value }); }),
@@ -1160,7 +1158,8 @@
         current: q.inUseName || "" }) }) : null,
       el("div", { class: "kit-actions" }, [
         act("quick-run", label, locked || !state.translation || Boolean(short) || q.noLanguage, function () { ctx.op("trialRun"); }),
-        q.use ? act("quick-use", t("benchmark.action.use"), locked, function () { ctx.op("useDefault", { tag: q.use, at: "quick" }); }) : null]),
+        q.use ? act("quick-use", t("benchmark.action.use"), locked, function () { ctx.op("useDefault", { tag: q.use, at: "quick" }); }) : null,
+        kit.about(t("benchmark.quick.intro"))]),
       noteIn("quick", state, ctx),
       kit.runSlot("quick")
     ]);
@@ -1197,7 +1196,7 @@
     };
     // The tie line's link lands here.
     return el("div", { dataset: { anchor: "bench-tools" } }, part(t("benchmark.tools.title"), [
-      el("p", { class: "kit-muted", text: t("benchmark.tools.intro") }),
+      kit.about(t("benchmark.tools.intro")),
       el("p", { class: "kit-muted", text: !result.sheets ? t("benchmark.sheets.none")
         : result.judged ? t("benchmark.sheets.judged", { count: kit.number(result.judged) }) : t("benchmark.sheets.empty") }),
       nextStep(result, ctx),

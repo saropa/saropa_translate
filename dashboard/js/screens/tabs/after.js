@@ -304,7 +304,7 @@
     const formFact = editing ? t("after.fact.editing", { step: String(d.editing) }) : t(typed ? "after.fact.draft" : "after.fact.new");
     const form = kit.fold({ id: "after.add", title: t(editing ? "after.edit_title" : "after.add_title"),
       class: "lang-add", open: typed, fact: formFact, children: [
-        el("p", { class: "kit-muted", text: t("after.add_about") }),
+        kit.about(t("after.add_about")),
         field(t("after.add_name"), name),
         field(t("after.kind"), kind),
         commandPart, scriptPart,

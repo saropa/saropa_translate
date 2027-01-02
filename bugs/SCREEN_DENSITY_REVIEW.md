@@ -104,6 +104,20 @@ fullest states stay near where they were: they are the ones in which a warning o
 - **Fixed on the way:** the question of the engine output test did not appear on Engine, because its place on the page
   was treated as belonging to another part.
 
+## Repeated and unneeded text (second owner request, 2027-01-02)
+
+241 recorded screen states were drawn in a browser, and every line that stands twice on one screen was listed.
+
+- **Said once now:** the reason a project's settings are off (it stood up to six times in one section), what an
+  assistant may do on its own (three times), "Saved in VS Code's settings." (on every row of a group), the number of
+  sections that need attention (in the list and again right below it), the counts of a checked brief (twice in a row),
+  and what a model download is (in the sentence, a line and the button).
+- **Behind an (i) now:** about 35 paragraphs that explain what a section is, how it counts or where a value is kept.
+  They keep their words. Results, warnings, reasons and next steps stay in words. Rule: UI style guide, "Info mark".
+- Measured on the same states, in visible words on average: Website 116 to 65, Logs 53 to 33, Projects 54 to 36,
+  Project settings 51 to 34, Settings 94 to 79. The other screens changed by 3 words or less, because their
+  explanations are in sections that start closed.
+
 ## The limit that stops it from growing back
 
 `extension/test/unit/densityBudget.ts` holds a limit for each screen: controls, sections, and controls on one list row.

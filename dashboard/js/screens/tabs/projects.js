@@ -201,7 +201,7 @@
     // The sentence about the order must not promise idle runs while they are off; an empty list has no order.
     const detail = state.rows.length ? t(state.idleOn === false ? "projects.headline.detail_off" : "projects.headline.detail") : null;
     return [
-      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), detail: detail }),
+      kit.headline({ tone: "info", title: tp("projects.headline", state.rows.length, { on: on }), about: detail }),
       // Neutral: idle runs being off is a choice, not a fault; the way to change it is named beside it.
       state.idleOn === false ? noteLine(null, t("projects.idle.off"), kit.tuck(settingsButton(ctx))) : null,
       // One line for what stops every idle run; Settings names the cause and its fix. No row claims to wait.

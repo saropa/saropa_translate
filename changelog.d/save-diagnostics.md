@@ -1,0 +1,3 @@
+- Added Save Diagnostics to every screen's menu and to the command palette. It saves everything the tool knows to a JSON file, and a short form that shows what failed first to a Markdown file: every check's last result, every screen's state, runs, the background helper, settings, versions, Git, and the text of every log and translation record. Keys and secrets are replaced, and anything left out is listed with the reason.
+- Changed the explanations on the screens to (i) tooltips, so a section opens on its content.
+- Fixed screens saying the same thing several times: a reason shared by several settings, where a value is kept, the count of sections that need attention, and the counts of a checked brief.

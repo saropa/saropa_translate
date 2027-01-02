@@ -69,6 +69,7 @@
   "command.copyLogsPath": "Copy log folder path",
   "command.openDataFolder": "Open the tool's data folder",
   "command.openReport": "Open report in browser",
+  "command.saveDiagnostics": "Save diagnostics",
   "command.openLastLog": "Open last log",
   "command.openCaptureLog": "Open Captured Log",
   "command.openLastRepairLog": "Open last repair log",

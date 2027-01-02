@@ -31,7 +31,7 @@ import { START_OLLAMA_ARGS, START_OLLAMA_OP, StartOllamaData, isStartOllama, sta
 import type { ProcessInfo } from "../running";
 import { BlockedRuns, RunAgainData, canRunAgain, isRunAgain, runAgainKey } from "./runAgain";
 import { Frame, FromScreen, PauseAt, SHOW_RUN_COMMAND, RunFix, RunState, SECTION_IDS, SECTION_TABS, SectionId, TabId, ToScreen, visibleTabs, isTabId, parseFromScreen,
-  sectionOf, sidebarRun, COPY_TWIN_COMMANDS } from "./protocol";
+  sectionOf, sidebarRun, COPY_TWIN_COMMANDS, SAVE_DIAGNOSTICS_COMMAND } from "./protocol";
 import { controllerOf, firstTab, sectionLabel, tabLabel } from "./registry";
 import { RunOutcome, RunService, projectKey, writtenLocales } from "./runService";
 import { StatusLevel } from "./status";
@@ -693,6 +693,36 @@ export class ScreenHost {
     this.deps.runs.report(tab, label, line);
   }
 
+  /**
+   * What every screen holds, for Save Diagnostics: which are open, their headers, and each tab's full state as the page
+   * would get it now, also of tabs that were never opened. One part per tab, so a tab whose state cannot be built
+   * shows its error and leaves the others whole.
+   */
+  diagnostics(): { id: string; title: string; read(): unknown }[] {
+    const sections = SECTION_IDS;
+    return [
+      { id: "screens", title: "Screens", read: () => ({
+        open: [...this.screens.values()].map((s) => ({ screen: s.section, tab: s.active, visible: s.handle.visible, loaded: s.ready })),
+        headers: Object.fromEntries(sections.map((s) => [s, this.frame(s)])),
+        remembered: Object.fromEntries(this.memory),
+        sections_open_or_closed: this.deps.folds?.all() ?? this.localFolds,
+        page_errors: Object.fromEntries(this.clientErrors),
+      }) },
+      ...sections.flatMap((s) => visibleTabs(s)).map((tab) => ({ id: `screen_${tab}`, title: `Screen ${tab}`,
+        read: () => this.controller(tab).state(this.lookingAt(tab)) })),
+    ];
+  }
+
+  /**
+   * A tab's context for reading its state without touching the screen: no check starts, no token is issued or retired
+   * (a click on the open page must still work), what the tab remembers is a copy, and a file is its path, not a token.
+   */
+  private lookingAt(tab: TabId): TabContext {
+    const ctx = this.ctx(tab, false, null);
+    return { ...ctx, memory: { ...ctx.memory }, requestCheck: () => undefined, refresh: () => undefined, whenIdle: () => undefined,
+      ref: (file, line) => (line ? `${file}:${line}` : file), oneClick: (key) => `action ${key}` };
+  }
+
   /** The sections with an open panel (for tests and the status bar). */
   openSections(): SectionId[] {
     return [...this.screens.keys()];
@@ -1016,6 +1046,11 @@ export class ScreenHost {
           } else {
             this.reportGone(screen, this.deps.t("This item has no path to copy."), null);
           }
+          return;
+        }
+        // The result of Save Diagnostics is said on the screen it was pressed on, so the host names that tab.
+        if (m.command === SAVE_DIAGNOSTICS_COMMAND) {
+          await this.deps.executeCommand(m.command, screen.active);
           return;
         }
         // args were checked by parseFromScreen: openScreen's target and focus, else none.

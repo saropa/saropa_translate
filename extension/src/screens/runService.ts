@@ -1575,6 +1575,38 @@ export class RunService {
   }
 
   /**
+   * Say on a screen's run bar that a click without a child finished (Save Diagnostics): its line and its button. False
+   * while a run holds the bar; the caller's notification then says it alone.
+   */
+  reportDone(tab: TabId, label: string, summary: string, fix: RunFix): boolean {
+    const section = sectionOf(tab);
+    if (this.busy(section)) {
+      return false;
+    }
+    const now = this.deps.now().toISOString();
+    const id = this.deps.newId();
+    // auto: no run a person started, so no notice, rating count or "ended between two checks" note follows it.
+    const state: RunState = { id, tab, label, phase: "done", startedAt: now, endedAt: now, summary, reported: true, auto: true, fix };
+    this.clicks.delete(section);
+    this.live.set(id, { state, section, log: null, cancel: () => undefined });
+    this.latest.set(section, id);
+    this.forgetOld(section, id);
+    this.deps.onChange(section, { ...state });
+    return true;
+  }
+
+  /** The state of every run this window still knows, paused ones included. */
+  knownRuns(): RunState[] {
+    return [...new Map([...this.live.values(), ...this.paused.values()].map((run) => [run.state.id, run.state])).values()];
+  }
+
+  /** Every run this window still knows (running, ended, paused), its request and log, for Save Diagnostics. */
+  diagnostics(): Record<string, unknown> {
+    return { runs: [...this.live.values()], paused: Object.fromEntries(this.paused), failed_clicks: Object.fromEntries(this.clicks),
+      newest_per_screen: Object.fromEntries(this.latest), retries: Object.fromEntries(this.retries) };
+  }
+
+  /**
    * Stop every run (deactivation). A translation run under way is kept as paused first: its finished texts
    * are already written, so the next session can Resume it instead of starting over.
    */

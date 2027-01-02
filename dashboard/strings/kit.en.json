@@ -47,6 +47,8 @@
   "kit.header.check_again": "Check Again",
   "kit.header.expand_all": "Expand All",
   "kit.header.expand_all_hint": "Open every closed section on this tab",
+  "kit.header.save_diagnostics": "Save Diagnostics",
+  "kit.header.save_diagnostics_hint": "Save everything the tool knows to a JSON file and a Markdown file, for a person or an AI to debug from",
   "kit.header.sections_opened.one": "Opened {count} section",
   "kit.header.sections_opened.other": "Opened {count} sections",
   "kit.run.stop": "Stop",

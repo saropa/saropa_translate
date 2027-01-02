@@ -419,7 +419,7 @@
   function modelCard(state, ctx) {
     const m = state.localeModels;
     if (!state.languages.length) { return null; }
-    const body = [el("p", { class: "kit-muted", text: t("languages.model.about") })];
+    const body = [kit.about(t("languages.model.about"))];
     if (!m) {
       body.push(el("p", { class: "kit-muted", text: t("languages.model.unread") }));
     } else if (!m.models.length) {
@@ -1042,7 +1042,7 @@
     const n = L.note;
     const level = L.busy ? "checking" : L.attention ? "attention" : null;
     const node = section("languages.legacy.title", null, [
-        el("p", { class: "kit-muted", text: t("languages.legacy.about") }),
+        kit.about(t("languages.legacy.about")),
         L.source ? el("p", {}, [el("span", { class: "kit-muted", text: t("languages.legacy.source") + " " }), el("span", { text: L.source })]) : null,
         L.kinds.length ? el("ul", { class: "lang-legacy-list" }, L.kinds.map(function (k) { return legacyRow(k, L, ctx); })) : null,
         L.summary ? el("p", { text: L.summary }) : null,

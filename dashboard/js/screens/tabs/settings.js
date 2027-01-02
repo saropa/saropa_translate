@@ -255,6 +255,21 @@
     context.op("edit", { path: path, value: value });
   }
 
+  // The sentences already said in the section being drawn (drawProject and drawGroup start it again).
+  let said = {};
+  // The places every row of the group being drawn is kept in, when its header says it for all of them.
+  let keptNote = null;
+
+  /**
+   * A sentence several rows of one section share ("... does not allow changes yet"): in words on the first row, behind
+   * an (i) on the others. Fix (owner, 2027-01-02): the same line stood up to six times in one section.
+   */
+  function saidOnce(text, tag) {
+    if (said[text]) { return kit.about(text); }
+    said[text] = true;
+    return el(tag, { class: "set-note", text: text });
+  }
+
   // ------------------------------------------------------------ catalog rows (plan steps 4 and 5)
 
   /** A number with its unit for a row ("6 hours", "8.0 GB"); the plain number when the row has none. */
@@ -332,7 +347,7 @@
     // A save already running for this row: one click at a time. A switch that cannot be turned on yet
     // (background runs, ruling O3) is drawn disabled; its reason stands beside it.
     node.disabled = Boolean(row.disabled || (row.outcome && row.outcome.phase === "saving"));
-    if (row.disabled) { return [node, row.reason ? el("span", { class: "set-note", text: row.reason }) : null]; }
+    if (row.disabled) { return [node, row.reason ? saidOnce(row.reason, "span") : null]; }
     kit.listen(node, "click", "settings switchControl: node click", function () {
       const next = !row.on;
       // Owner ruling: the click is the go-ahead even for a switch that widens what the tool may do, so it always
@@ -403,7 +418,7 @@
       select.disabled = true;
       context.op("projectPick", { id: row.id, index: Number(select.value) });
     });
-    return [select, row.disabled && row.reason ? el("span", { class: "set-note", text: row.reason }) : null];
+    return [select, row.disabled && row.reason ? saidOnce(row.reason, "span") : null];
   }
 
   /**
@@ -475,6 +490,11 @@
   }
 
   /** A shown-only value, with why it is not changed here and, for VS Code values, a way to change them. */
+  /** Where a row's value is kept or comes from, in words; null when that says nothing. */
+  function placeNote(row) {
+    return row.kind === "value" && row.where && row.where !== "joint" && row.where !== "later" && row.where !== "project" ? t("settings.where." + row.where) : null;
+  }
+
   function valueControl(row) {
     const env = row.env;
     let text;
@@ -490,10 +510,12 @@
     // A later member of a joint list names the list that writes it. Fix (UI plan item 6b): rows without a control
     // yet ("later", "project") said "Not changed on this screen yet." on every line, a note with no fix; the value
     // alone is shown until those rows get their controls (plan 9.7).
-    const note = row.reason ? row.reason : row.where === "joint" ? t("settings.where.joint", { name: row.jointWith || "" })
-      : row.where && row.where !== "later" && row.where !== "project" ? t("settings.where." + row.where) : null;
+    const place = placeNote(row);
+    const note = row.reason ? row.reason : place && place === keptNote ? null : row.where === "joint" ? t("settings.where.joint", { name: row.jointWith || "" })
+      : place;
     return [text === null ? null : el("span", { class: "set-value", text: text }),
-      note ? el("span", { class: "set-note", text: note }) : null];
+      // Where a value is kept is the same on every row of its group, so it is behind the (i); a reason is said.
+      !note ? null : row.reason ? saidOnce(note, "span") : row.where === "joint" ? el("span", { class: "set-note", text: note }) : kit.about(note)];
   }
 
   /** The row's "..." menu: Explain, and for a VS Code value the way to VS Code's own settings (plan step 6). */
@@ -885,7 +907,8 @@
           // control on Setup > Engine, so it gets a button there instead of a command to copy.
           // A fixable item that also carries steps (the model-folder conflict: advice and the folder to paste
           // into the Ollama app) shows them under the change, so the advice does not vanish behind the button.
-          item.fixable ? [el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))]
+          // A model download is named by the sentence above and sized by its button, so its one line says nothing new.
+          item.fixable ? [size && item.preview.length === 1 ? null : el("ul", { class: "set-lines" }, item.preview.map(function (l) { return el("li", { text: l }); }))]
             .concat((item.steps || []).map(stepLine))
             : item.choose ? null : (item.steps || []).map(stepLine),
           el("div", { class: "set-row" }, [
@@ -1008,7 +1031,7 @@
     /** The tool's own build steps (developer only), in the last section. */
     dev: function () {
       // The buttons say what they do but not to what, so one line says it is the tool itself.
-      return [el("p", { class: "kit-muted", text: t("settings.dev.build_about") }),
+      return [kit.about(t("settings.dev.build_about")),
         el("div", { class: "set-row" }, DEV_MODES.map(function (mode) {
         return kit.button({ label: t("settings.dev." + mode), onClick: function () { context.op("build", { mode: mode }); } });
         // The release preview stands beside the build steps; the real release stays in a terminal.
@@ -1220,6 +1243,9 @@
     // The approval line wants attention while it is not allowed (and allowable), or has something to say about a click.
     const approvalWants = Boolean(a && ((a.known && !a.protected && !a.allowed) || a.refusal || a.busy || a.note));
     const reasons = p.reasons || [];
+    said = {};
+    // The line with Allow Changes above the rows says why they are off, so each row only carries it as its (i).
+    if (a && a.known && !a.allowed) { p.rows.forEach(function (row) { if (row.disabled && row.reason) { said[row.reason] = true; } }); }
     return [keep(tag(projectApproval(a, p.name), approvalWants), "approval"),
       // The approval click's progress or failure appears under its button, in this section.
       kit.runSlot("approval"),
@@ -1283,7 +1309,7 @@
       info.about,
       // What turning this on or raising it allows: the catalog's sentence, always visible now that the click acts at
       // once (it used to be the confirmation question).
-      row.confirm && row.kind !== "protected" ? el("p", { class: "set-note", text: row.confirm }) : null,
+      row.confirm && row.kind !== "protected" ? saidOnce(row.confirm, "p") : null,
       below,
       row.override ? overrideLine(row.override) : null,
       // The same for a PC variable's command: say what it is for before offering Copy.
@@ -1314,6 +1340,10 @@
    */
   function drawGroup(group, g, state) {
     const section = sections[group.id];
+    said = {};
+    // One place for all its rows ("Saved in VS Code's settings."): the group's (i) says it once.
+    const places = group.rows.map(placeNote).filter(Boolean);
+    keptNote = places.length > 1 && places.every(function (p) { return p === places[0]; }) ? places[0] : null;
     const extras = groupExtras(group.id, g, state);
     const found = [];
     const rows = group.rows.map(function (row) {
@@ -1337,7 +1367,9 @@
     // Found by the tool's name and by the plain one.
     const plainGroup = plainName(group.label);
     section.text = (group.label + " " + plainGroup.text + " " + group.about).toLowerCase();
-    return [el("p", { class: "set-intro" }, [el("span", { text: group.about }), plainGroup.original ? infoTip(plainGroup) : null]), before,
+    const inHeader = keptNote ? " " + keptNote : "";
+    keptNote = null;
+    return [kit.about(group.about + inHeader + (plainGroup.original ? " " + t("settings.plain.tip", { name: plainGroup.original, meaning: plainGroup.meaning }) : "")), before,
       rows.length ? el("ul", { class: "set-settings" }, rows) : el("p", { class: "kit-muted", text: t("settings.group.empty") }),
       after];
   }
@@ -1626,7 +1658,8 @@
       // With nothing to fix, the closed fold says what is inside (the headings under it name each task).
       // Fix (owner: the Setup page was a wall of text): the note named every section's problem in one long line. The
       // list above the sections (paintReady) says each one on its own line with the way to its fix, so the note counts.
-      note: bad ? kit.tp("settings.appwide.note_short", bad) : failed ? t("settings.failed_note") : t("settings.inside.appwide") });
+      // Fix (owner, 2027-01-02: screens repeat themselves): the list right above says how many and which, so no note does.
+      note: failed ? t("settings.failed_note") : bad ? null : t("settings.inside.appwide") });
     paintReady();
   }
 
@@ -1971,7 +2004,7 @@
     if (!bucketHeads[name]) {
       bucketHeads[name] = el("div", { class: "set-bucket", dataset: { bucket: name } }, [
         el("h3", { class: "set-bucket-title", text: t("settings.bucket." + name + ".title") }),
-        el("p", { class: "set-bucket-about", text: t("settings.bucket." + name + ".about") })]);
+        kit.about(t("settings.bucket." + name + ".about"))]);
     }
     return bucketHeads[name];
   }

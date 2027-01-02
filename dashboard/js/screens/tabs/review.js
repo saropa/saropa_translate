@@ -387,7 +387,7 @@
         onClick: function () { act("export"); } });
       kit.append(p.more, [p.mark, p.allApprove, p.allEnglish, p.importBtn, p.exportBtn]);
       // What the two file buttons do, since "Import" and "Export" alone do not say what goes where.
-      p.moreHint = el("p", { class: "kit-muted", text: t("review.more.hint") });
+      p.moreHint = kit.about(t("review.more.hint"));
       // The rarer actions (mark, approve all, import, export) are one titled part of "More tools".
       p.actionsSection = toolSection("review-actions-section", t("review.more.title"), [p.moreHint, p.more, p.moreSlot]);
       // The one closed fold that holds every rarely used part. Its header lists what is inside and shows
@@ -472,7 +472,7 @@
       p.pastSlot = kit.runSlot("past");
       // A titled part of "More tools" (opening that fold reads the list again, so it is never older than the click).
       p.pastSection = toolSection("review-past", t("review.past.title"), [
-        el("p", { class: "kit-muted", text: t("review.past.hint") }),
+        kit.about(t("review.past.hint")),
         el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.run") }), p.pastRun]),
         el("label", { class: "review-pick" }, [el("span", { class: "review-model-label", text: t("review.past.decision") }), p.pastDecision]),
         p.pastStatus, p.pastList, p.pastSlot]);

@@ -14,7 +14,7 @@ import { describe, it } from "node:test";
 import { CheckKind, CheckResult } from "../../src/checks/types";
 import { controller } from "../../src/screens/tabs/engines";
 import { TabContext } from "../../src/screens/tab";
-import { blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { aboutTexts, blueButtons, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, FIXTURES, t } from "./helpers";
 import { llamaStatusCard, llamaView } from "../../src/screens/tabs/enginesLlamacpp";
 
@@ -1004,7 +1004,8 @@ describe("engines screen: warning audit (every warning has its fix in its own ca
     const text = l.screen.textContent;
     assert.equal(text.split("Free up disk space").length - 1, 1);
     // The intro is read from the string file, so rewording it never breaks the test.
-    assert.equal(text.split(strings()["engines.blobs.intro"]).length - 1, 1);
+    assert.equal(aboutTexts(l.screen).split(strings()["engines.blobs.intro"]).length - 1, 1, "behind the heading's (i)");
+    assert.ok(!text.includes(strings()["engines.blobs.intro"]));
     // The failed scan is a warning: its fix (the scan button and a sentence) stands in the same card.
     const card = byClass(l.screen, "engines-blobs")[0];
     assert.ok(card.findAll((el) => el.tagName === "button" && el.textContent === "Find Unused Ollama Files").length === 1);

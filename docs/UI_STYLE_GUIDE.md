@@ -238,8 +238,12 @@ Font: `--vscode-font-family`; code and paths `--vscode-editor-font-family`. Icon
    - Icon-only (`.tool-btn`, `kit.iconButton`): VS Code's toolbar icon, no fill; "...", x,
      Expand All. Never a filled square. The header's Refresh has the same quiet look with its word beside the icon.
    - Info mark (an (i) icon, a tooltip and the same words as its accessible name): holds a sentence that explains a
-     section or row and opens nothing; it is not a control. Setup > Languages uses it so a section's explanation
-     leaves the surface without leaving the page. Anything that expands uses a fold or **Explain**, never (i).
+     section or row and opens nothing; it is not a control. **A sentence that explains what a section is, how it counts
+     or where a value is kept goes here** (`kit.about(text)`), never in a paragraph. Write it where the paragraph would
+     stand: as the first thing in a section it moves to the section's header, after a heading it moves onto the heading,
+     and anywhere else it ends the line it is about. A result, a warning, a reason a control is off and the next step stay
+     in words. **A screen says each thing once**: a reason that several rows share is in words on the first and behind an
+     (i) on the others, and a header does not repeat the list beside it. Anything that expands uses a fold or **Explain**, never (i).
    - Explanation of a setting (`kit.explain`): a link toggle with a chevron and the word **Explain**, opening
      the paragraph inline. **No (i) icon** for something that expands, and no tooltip or label built as a
      sentence around a setting's name; the name reaches a screen reader through `aria-describedby`.

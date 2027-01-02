@@ -418,7 +418,7 @@
     const n = state.files.length;
     const head = filesHead(state, ctx);
     const history = state.history.length ? kit.fold({ id: "finish.history", title: t("finish.history.title"), count: state.history.length,
-      class: "finish-history", children: [el("p", { class: "kit-muted", text: t("finish.history.body") }),
+      class: "finish-history", children: [kit.about(t("finish.history.body")),
         el("ul", { class: "finish-list" }, state.history.map(function (f) { return fileRow(f, state, ctx); }))] }).node : null;
     // Commit is the tab's one primary while files wait; with no branch checked out there is nowhere to commit.
     // No second commit while one (the automatic one included) is under way.
@@ -1016,7 +1016,7 @@
       note: g.worst === null && g.state !== "running" ? t("finish.gates.not_run") : "",
       fixes: fixes, asking: asking, open: Boolean(g.note),
       children: [
-        el("p", { class: "kit-muted", text: t("finish.gates.about") }),
+        kit.about(t("finish.gates.about")),
         g.gates.length ? el("ul", { class: "finish-gate-list" }, g.gates.map(function (r) { return gateRow(r, g, ctx); })) : null,
         g.readOnly ? el("p", { class: "kit-muted" }, kit.withReadOnlyWhy(el("span", { text: t("finish.gates.read_only") }))) : null,
         approve ? [kit.approvalLine({ state: "needed", text: t("finish.gates.approve"), primary: false, switch: g.approvalSwitch || null,

@@ -1385,7 +1385,7 @@
     // card would be a second box.
     // tabindex -1: the heading is not a tab stop, but links to the cleanup move focus here (focusBlobs).
     blobsHeading = el("h3", { class: "engines-section-title", tabindex: "-1", text: ctx.t("engines.blobs.section") });
-    return [blobsHeading, el("p", { class: "kit-muted", text: ctx.t("engines.blobs.intro") }), card];
+    return [blobsHeading, kit.about(ctx.t("engines.blobs.intro")), card];
   }
 
   // The sizes' plain names, spelled out (not built from the quality) so the key check sees every string used.
@@ -1606,8 +1606,7 @@
         out.push(el("div", { class: "engines-way", dataset: { way: way.id } }, kids.filter(Boolean)));
       });
     }
-    out.push(muted(ctx.t("engines.llamacpp.intro")));
-    out.push(el("p", { text: ctx.t("engines.llamacpp.needs", { ram: gb(v.quant.ramGb) }) }));
+    out.push(el("p", {}, [el("span", { text: ctx.t("engines.llamacpp.needs", { ram: gb(v.quant.ramGb) }) }), kit.about(ctx.t("engines.llamacpp.intro"))]));
     if (v.pc.ramGb !== null) { out.push(muted(ctx.t("engines.llamacpp.pc", { ram_gb: v.pc.ramGb }))); }
     // A program that is there but gives no build is not "not installed". When the status card warns about it (with
     // Install llama.cpp), the fact is not said again here; otherwise it is plain information.
@@ -1765,7 +1764,7 @@
     // Neutral until there is something to report: the idle card is plain information, never a warning.
     const card = p.check || p.outcome || p.unfinished ? kit.statusFrame(box, p.level) : box;
     return [el("h3", { class: "engines-section-title", text: ctx.t("engines.program.section") }),
-      el("p", { class: "kit-muted", text: ctx.t("engines.program.intro") }), card];
+      kit.about(ctx.t("engines.program.intro")), card];
   }
 
   /** A button of the logs-and-downloads card: a one-click token (acts on this click) or an op that asks first. */
@@ -2329,7 +2328,7 @@
       // Always inside one framed card: attention only while a row warns (and then the fix is in that row).
       const list = el("ul", { class: "engines-folder-rows" }, rows);
       return [el("h3", { class: "engines-section-title", text: ctx.t("engines.folder.section") }),
-        el("p", { class: "kit-muted", text: ctx.t("engines.folder.intro") }),
+        kit.about(ctx.t("engines.folder.intro")),
         kit.statusFrame(el("div", { class: "engines-disk-folder" }, [list, slot("folderRows")]), v.level === "attention" ? "attention" : "neutral")];
     }
 
@@ -2341,7 +2340,7 @@
      */
     function exportCard(ctx, v) {
       const out = v.outcome;
-      return [el("p", { class: "kit-muted", text: ctx.t("engines.export.intro") }),
+      return [kit.about(ctx.t("engines.export.intro")),
         v.busy ? el("p", { class: "kit-muted", role: "status" }, [kit.spinner(), el("span", { text: " " + ctx.t("engines.export.working") })])
           : el("div", { class: "kit-actions" }, [kit.button({ label: ctx.t("engines.export.button"), kind: "secondary", icon: "export", busyOnClick: true,
             onClick: function () { ctx.op("exportSettings", null); } })]),

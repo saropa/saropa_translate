@@ -5,7 +5,7 @@
  *   window.SaropaKit = { el, icon, spinner, button, primary, iconButton, explain, clearBusy, chips, filterChips,
  *     groupedList (summary rows, paging, compact rows), skeleton, firstCheck, headline, failure, unavailable, approvalLine, allowButton, empty, stateView, confirmBar,
  *     count, ring, bar, number, pct, relTime, relativeTime, clock, elapsed, duration, runWorkMs, runPace, refreshTimes, tp,
- *     reducedMotion, setNow, now, stubTab, settleMarkers, worstWarning, reportError, setErrorSink }
+ *     reducedMotion, setNow, now, stubTab, settleMarkers, about(text), worstWarning, reportError, setErrorSink }
  *
  * Rules every helper keeps:
  *   - Text goes in with textContent only. Values come from translation files and can hold markup.
@@ -585,6 +585,47 @@
       node.setAttribute("aria-describedby", spec.id + "-name");
     }
     return { button: node, about: about };
+  }
+
+  /**
+   * An explanation that is not needed at a glance (owner, 2027-01-02: "useless information that could be hidden inside
+   * (I) info tooltips"): an (i) whose tooltip and accessible name are the words. It is no control and runs nothing.
+   * Put it where the paragraph was: as the first thing in a section, or right after a heading, it moves to that header
+   * (settleAbouts), so it takes no line of its own. Link markup is dropped, since a tooltip cannot be clicked.
+   */
+  function about(text) {
+    const words = String(text || "").replace(/\[([^\]]+)\]\((?:[^()]*)\)/g, "$1");
+    return el("span", { class: "kit-about", title: words, tabindex: "0", role: "img", "aria-label": words }, icon("info"));
+  }
+
+  /** True when node is an element with this class. */
+  function hasClass(node, name) { return Boolean(node && node.classList && node.classList.contains(name)); }
+
+  /** The header an (i) explains: its section's header when it opens the body, else the heading before it; null for none. */
+  function aboutHome(node) {
+    // A section may wrap its content in a plain box; the (i) that opens the box opens the section.
+    for (let at = node, box = node.parentNode; box && box.classList; at = box, box = box.parentNode) {
+      if (hasClass(box, "kit-fold-body")) {
+        // The title, count and status stay first; the (i) ends the header.
+        return Array.prototype.filter.call(box.parentNode.children, function (n) { return hasClass(n, "kit-fold-head"); })[0] || null;
+      }
+      if (box.children[0] !== at || !/^(div|section)$/i.test(box.tagName)) { break; }
+    }
+    const list = Array.prototype.slice.call((node.parentNode && node.parentNode.children) || []);
+    const before = list[list.indexOf(node) - 1];
+    return before && (/^h[1-6]$/i.test(before.tagName || "") || hasClass(before, "review-tool-title") || hasClass(before, "set-label")) ? before : null;
+  }
+
+  /** Move every (i) under scope to the header it explains, in place of the one an earlier draw left there. */
+  function settleAbouts(scope) {
+    if (!scope || !scope.querySelectorAll) { return; }
+    Array.prototype.slice.call(scope.querySelectorAll(".kit-about")).forEach(function (node) {
+      const home = aboutHome(node);
+      if (!home) { return; }
+      const old = Array.prototype.filter.call(home.children, function (n) { return hasClass(n, "kit-about"); })[0];
+      if (old) { old.remove(); }
+      home.appendChild(node);
+    });
   }
 
   /**
@@ -2322,6 +2363,7 @@
 
   /** Apply the one-marker rule to everything under scope (a tab's panel). Returns scope. */
   function settleMarkers(scope) {
+    settleAbouts(scope);
     settleMore(scope);
     // The repeated "waits for the run" lines are folded to one per card in the same after-redraw pass.
     settleWhy(scope);
@@ -2681,7 +2723,7 @@
     // icon-and-word badge behind the title were two marks of one fact (style guide 5.4).
     const mark = level(tone) ? status({ level: tone }).node : icon(toneIcon(tone), { tone: tone });
     return statusFrame(el("div", { class: names("kit-headline", "tone-" + tone) }, [
-      el("h2", { class: "kit-headline-title" }, [mark, el("span", { text: s.title })]),
+      el("h2", { class: "kit-headline-title" }, [mark, el("span", { text: s.title }), s.about ? about(s.about) : null]),
       s.detail ? el("p", { class: "kit-headline-detail", text: s.detail }) : null
     ]), tone);
   }
@@ -3535,7 +3577,7 @@
     foldChoice: foldChoice, rememberFold: rememberFold,
     skeleton: skeleton, firstCheck: firstCheck, holdFirstChecks: holdFirstChecks, headline: headline, failure: failure,
     fixButton: fixButton, tokenClick: tokenClick, undoLine: undoLine, causeProps: causeProps, unavailable: unavailable, approvalLine: approvalLine, setReadOnlyWhy: setReadOnlyWhy, withReadOnlyWhy: withReadOnlyWhy, allowButton: allowButton, withWhy: withWhy, settleWhy: settleWhy, empty: empty, stateView: stateView, stubTab: stubTab,
-    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, rowMenu: rowMenu, tuck: tuck, screenMenu: screenMenu, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
+    confirmBar: confirmBar, runSlot: runSlot, confirmPlacer: confirmPlacer, count: count, ring: ring, bar: bar, settleMarkers: settleMarkers, about: about, rowMenu: rowMenu, tuck: tuck, screenMenu: screenMenu, worstWarning: worstWarning, reportError: reportError, setErrorSink: setErrorSink,
     number: number, pct: pct, tp: tp, pill: pill, clock: clock, relativeTime: relativeTime, relTime: relTime,
     refreshTimes: refreshTimes, elapsed: elapsed, duration: duration, runWorkMs: runWorkMs, runPace: runPace, toneIcon: toneIcon,
     reducedMotion: reducedMotion, nextFrame: nextFrame, later: later, setNow: setNow, now: now
