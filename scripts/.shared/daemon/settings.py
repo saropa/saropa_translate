@@ -12,7 +12,7 @@ Where each value lives in the C15 shared block:
 | overnight window | ``schedule.overnight`` (``start``, ``stop_by``, ``days``) | 23:30-06:30, every day (plan 9.3) |
 | overnight GPU-hours | ``schedule.max_gpu_hours_per_night`` | 6 |
 | job limits | ``limits.max_strings``, ``limits.max_hours``, ``limits.max_validation_failures`` | none, none, 3 (plan 8.2 ``max_attempts``) |
-| daily GPU-hours cap | ``daemon.daily_cap_hours`` | 4 |
+| daily GPU-hours cap (0: no limit) | ``daemon.daily_cap_hours`` | 4 |
 | keep the PC awake | ``daemon.keep_awake`` (``while_running`` or ``never``) | ``while_running``; the display may sleep (D25) |
 | auto-pause thresholds | ``daemon.auto_pause`` (the ``admission.Thresholds`` fields) | plan 6.4 starting values |
 | job toasts | ``daemon.alerts`` (``start``, ``finish``, ``failure``, ``progress_pct``, ``max_per_hour``) | all on, every 25 percent (settings UI plan 4.6 item 1: the step the notifications name), 3 progress toasts per hour (plan 8.2) |
@@ -92,8 +92,8 @@ def check(value: object, where: str = "daemon") -> list[str]:
         if key not in DEFAULTS:
             problems.append(f"{where}.{key}: unknown key; known: {', '.join(DEFAULTS)}")
     cap = value.get("daily_cap_hours")
-    if cap is not None and not (_number(cap) and 0 < cap <= 24):
-        problems.append(f"{where}.daily_cap_hours: must be a number above 0 and at most 24")
+    if cap is not None and not (_number(cap) and 0 <= cap <= 24):
+        problems.append(f"{where}.daily_cap_hours: must be a number from 0 (no limit) to 24")
     if "keep_awake" in value and value["keep_awake"] not in KEEP_AWAKE:
         problems.append(f"{where}.keep_awake: must be one of {', '.join(KEEP_AWAKE)}")
     pause = value.get("auto_pause", {})

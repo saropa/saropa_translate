@@ -1368,6 +1368,26 @@ describe("settings catalog groups", () => {
     await r.op("pick", { id: "B17", index: daily.options.indexOf(2) });
     assert.deepEqual(r.runs.map((x) => x.args.slice(3)).sort(),
       [["shared.daemon.auto_pause.daily_cap_hours", "2"], ["shared.daemon.daily_cap_hours", "2"]]);
+    // "No limit" is saved as 0 in both places; an empty value would bring the default 4 hours back.
+    const off = rig();
+    await off.op("pick", { id: "B17", index: rowOf(off.state(), "B17").options.indexOf(0) });
+    assert.deepEqual(off.runs.map((x) => x.args.slice(3)).sort(),
+      [["shared.daemon.auto_pause.daily_cap_hours", "0"], ["shared.daemon.daily_cap_hours", "0"]]);
+  });
+
+  it("a link to the daily hours shows that row, even with a search on, and lists No limit", () => {
+    const l = screen(rig().state());
+    const row = l.root.findAll((e) => e.getAttribute("data-row") === "B17")[0];
+    const list = row.querySelectorAll("select")[0];
+    assert.deepEqual(list.querySelectorAll("option").map((o) => o.textContent).slice(-4), ["12 hours", "16 hours", "20 hours", "No limit"]);
+    const search = l.root.findAll((e) => e.tagName === "input" && e.classList.contains("set-search"))[0] as FakeElement & { value: string };
+    search.value = "no such setting";
+    l.send({ type: "section", tab: "settings", section: "row-B17" });
+    assert.equal(search.value, "", "the search that hid the row is cleared");
+    for (let at: FakeElement | null = row; at; at = at.parentNode) {
+      assert.ok(!at.hidden, "nothing around the row is hidden");
+      if (at.tagName === "details") { assert.notEqual(at.getAttribute("open"), null, "its sections are open"); }
+    }
   });
 
   it("a list whose values are not the setting's kind is shown, never offered (the pause presets)", () => {

@@ -56,7 +56,7 @@
   "activity.tab.control.copyJson": "Copy Job as JSON",
   "activity.tab.control.copyJson.hint": "Copies this job's full details (status, project, message, IDs, timestamps) as JSON.",
   "activity.tab.control.gpuLimitConfig": "Configure GPU Hours Limit",
-  "activity.tab.control.gpuLimitConfig.hint": "Opens Settings to change the daily GPU hours cap (daily_cap_hours, default: 4 GPU hours/day).",
+  "activity.tab.control.gpuLimitConfig.hint": "Opens PC Settings at Graphics card hours per day, where this limit is changed.",
   "activity.tab.open_project": "Open Project",
   "activity.tab.show_button_labels": "Show button labels",
   "activity.tab.held": "The background helper stopped (a PC restart or a crash), so its line waits. Nothing runs until you resume it.",
