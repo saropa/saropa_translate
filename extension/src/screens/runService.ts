@@ -2516,7 +2516,7 @@ export class RunService {
     }
     this.deps.onChange(section, { ...state });
     // A picked list that would go on stdin travels as a file: a job has no stdin. It is removed when the job ends.
-    let args = [...request.args];
+    const args = [...request.args];
     const list = kind === "change" && request.stdin !== undefined ? itemsFromStdin(request) : -1;
     if (list >= 0) {
       const file = path.join(this.deps.pauseDir?.() ?? tempDir(), `saropa-translate-items-${id}-${started.getTime()}.json`);

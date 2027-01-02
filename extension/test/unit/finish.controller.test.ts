@@ -556,16 +556,26 @@ describe("automatic commit after review", () => {
     write(dir, "lib/l10n/app_fr.arb", "{}\n");
     write(dir, "README.md", "by hand\n");
     let click: Promise<unknown> | null = null;
+    // The click's commit is held until the automatic try ended: a fast git finished it first, so nothing was under way.
+    let release = (): void => undefined;
+    const tried = new Promise<void>((resolve) => { release = resolve; });
+    const held: typeof run = async (args, cwd, options) => {
+      if (args.includes("commit")) {
+        await tried;
+      }
+      return run(args, cwd, options);
+    };
     const clicking: typeof run = async (args, cwd, options) => {
       // The line-ending look is the last step before the automatic commit starts.
       if (args.includes("ls-files") && !click) {
-        click = commitFiles(run, dir, [{ path: "README.md", change: "modified", tag: null }], "by hand");
+        click = commitFiles(held, dir, [{ path: "README.md", change: "modified", tag: null }], "by hand");
       }
       return run(args, cwd, options);
     };
     const x = await auto(dir, { commitAfterReview: true }, { git: () => clicking });
     x.a.runChanged(ended("r1", "2026-12-04T10:00:00.000Z"));
     await x.a.attempt();
+    release();
     await click;
     const pending = x.kept.get(keptKey("pending", dir)) as { failed?: unknown };
     assert.ok(pending && !pending.failed, "still waiting, not refused");
