@@ -1089,6 +1089,13 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 
 /* ------------------------------------------------------------------ context menu */
 
+/* Buttons that are not critical: kept in the page, drawn only as entries of a menu (kit.tuck, kit.rowMenu). */
+.kit-overflow, .kit-tucked { display: none !important; }
+.kit-row-menu { display: inline-flex; flex: none; }
+/* The screen's one menu, in the header. The dot says a section in it holds a warning; the button's name says it too. */
+.screen-menu { position: relative; }
+.screen-menu-mark { position: absolute; top: 2px; inset-inline-end: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--state-warn); }
+.screen-menu-mark[hidden] { display: none; }
 .kit-menu-layer { position: fixed; inset: 0; z-index: 20; }
 .kit-menu {
   position: fixed;
@@ -1117,6 +1124,7 @@ body.vscode-high-contrast .screen-tab.is-active { border-bottom-width: 2px; }
 .kit-menu-item:focus-visible { border-color: var(--screen-focus); outline: none; }
 .kit-menu-item:disabled { color: var(--screen-muted); cursor: default; }
 body.vscode-high-contrast .kit-menu, body.vscode-high-contrast .kit-menu-item:focus { border-color: var(--screen-contrast); }
+html:not(.codicons-ready) .codicon-menu::before { content: "\2261"; line-height: 14px; font-size: 16px; }
 html:not(.codicons-ready) .codicon-ellipsis::before { content: "..."; line-height: 10px; }
 
 /* ------------------------------------------------------------------ narrow window (style guide 5.3) */

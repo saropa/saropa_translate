@@ -19,6 +19,8 @@
   "kit.status.neutral": "Not tested",
   "kit.status.running": "Running",
   "kit.menu.more": "More actions",
+  "kit.menu.screen": "More for this screen",
+  "kit.menu.screen_attention": "More for this screen. Something in it needs attention.",
   "kit.section.setup": "Setup",
   "kit.section.audit": "Check",
   "kit.section.run": "Translate",

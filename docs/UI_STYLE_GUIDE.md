@@ -264,7 +264,10 @@ drop-downs share one rule at 26 px with the input and dropdown colors. Focus is 
   what is inside, with a count where there is one. This is the one allowed fold inside a fold, and nothing is
   removed to make room. An expander starts open while its content holds a warning, a question or a running step.
 - **Density limit on a whole screen**: a tab shows only the actions of the workflow (translate, clean up, hand over by file
-  path, report, commit). Everything else goes into the tab's one More section (`kit.more`) or a row's menu (`kit.menu`).
+  path, report, commit). Owner ruling (2027-01-02): every button that is not critical is behind a hamburger menu. The
+  screen's one menu is in the header beside Refresh: `kit.tuck(button)` puts a button in it, and each section of the tab's
+  `kit.more` is listed in it by name and opens on the page when chosen. A list row's extra buttons go in its "..." menu
+  (`kit.rowMenu`). A warning in a section that is not on the page puts a dot on the menu. The next step is never only in a menu.
   `extension/test/unit/densityBudget.ts` holds each screen's limit (controls, sections, controls on a row) and checks every
   state a screen test draws. A full screen takes a new control only when another one moves or goes; never raise a limit to
   make room. Why: `bugs/SCREEN_DENSITY_REVIEW.md`.

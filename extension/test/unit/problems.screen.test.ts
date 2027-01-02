@@ -9,7 +9,7 @@ import * as path from "path";
 import { describe, it } from "node:test";
 
 import { ProblemsState, unusedId } from "../../src/screens/tabs/problemsModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD, FIXTURES as FIXTURES_DIR } from "./helpers";
 import { fixture, labelCheck, passed, rig } from "./problemsFixtures";
 
@@ -75,7 +75,10 @@ function model(over: Parameters<typeof rig>[0] = {}): ProblemsState {
 
 /** Shown buttons whose text is exactly label. */
 function buttons(node: FakeElement, label: string): FakeElement[] {
-  return node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+  const all = () => node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+  const now = all();
+  // Not on the page: it can be in a part the screen's menu opens.
+  return now.length || !openMore(node) ? now : all();
 }
 
 /** True when nothing between el and the document hides it. */
@@ -1595,6 +1598,7 @@ describe("Problems screen: the Failed translations card", () => {
     assert.match(card.textContent, /answers held back by runs could not be read/);
     assert.match(card.textContent, /made before the last check/);
     assert.ok(!/Refresh to make a new one/.test(card.textContent));
+    openMore(card);
     const before = s.posted.length;
     buttons(card, "Try Again")[0].click();
     buttons(card, "Make New Report")[0].click();

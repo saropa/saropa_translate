@@ -247,7 +247,7 @@
 
   /** The way to the two Git choices, which are set on Setup > Languages. */
   function choicesButton(ctx) {
-    return languagesButton(ctx, "finish.settings.change");
+    return kit.tuck(languagesButton(ctx, "finish.settings.change"));
   }
 
   /**

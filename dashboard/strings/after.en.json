@@ -8,6 +8,7 @@
   "after.scope": "This PC",
   "after.allow": "Allow Step",
   "after.disallow": "Stop Allowing Step",
+  "after.step_menu": "More actions for {name}",
   "after.run": "Run Now",
   "after.auto": "Run by itself after translating",
   "after.auto_name": "Run {step} by itself after translating",
@@ -32,6 +33,7 @@
   "after.failed_fix_no_log": "Check again. If it fails again, look at [Check > Logs](tab:logs).",
   "after.recheck": "Check Again",
   "after.unsaved": "A step change takes effect after Save to Project on [Languages](tab:languages).",
+  "after.more_logs": "Log folder",
   "after.logs": "Logs are kept in",
   "after.logs_tool": "Changes are not allowed in this project, so logs go in the tool's folder:",
   "after.open_logs": "Open Log Folder",
@@ -106,7 +108,6 @@
   "after.state_on_before": "On: runs by itself before translating.",
   "after.state_off": "Off.",
   "after.python_bad": "Its Python needs fixing: choose another in [the Python list](here:python-{ref}).",
-  "after.more": "More",
   "after.fact.not_run": "Not run yet",
   "after.fact.last_done": "Last run done",
   "after.fact.last_failed": "Last run failed",
@@ -114,7 +115,5 @@
   "after.fact.draft": "Draft",
   "after.fact.new": "New step",
   "after.count.presets.one": "{count} step to add",
-  "after.count.presets.other": "{count} steps to add",
-  "after.count.items.one": "{count} item",
-  "after.count.items.other": "{count} items"
+  "after.count.presets.other": "{count} steps to add"
 }

@@ -67,34 +67,36 @@ and section headers together.
 
 | Screen | Buttons before | Buttons after | Sections before | Sections after | Numbers before | Numbers after | Controls before | Controls after |
 |---|---|---|---|---|---|---|---|---|
-| For Translators | 277 (352) | 1 (202) | 8 (8) | 8 (8) | 190 (252) | 8 (252) | 338 (402) | 9 (253) |
-| Commit | 4 (7) | 2 (6) | 6 (8) | 3 (8) | 6 (8) | 4 (7) | 11 (16) | 6 (15) |
-| Reports | 7 (10) | 3 (9) | 8 (9) | 2 (10) | 10 (16) | 3 (9) | 12 (16) | 4 (17) |
-| Review | 6 (8) | 2 (6) | 3 (3) | 3 (4) | 15 (19) | 12 (17) | 11 (17) | 5 (12) |
-| Helper | 4 (6) | 3 (5) | 2 (2) | 2 (2) | 193 (195) | 5 (5) | 14 (16) | 5 (7) |
-| Models | 0 (4) | 0 (4) | 7 (12) | 3 (4) | 9 (21) | 3 (7) | 7 (16) | 3 (8) |
-| Website | 2 (7) | 2 (7) | 8 (8) | 5 (9) | 9 (16) | 8 (17) | 9 (16) | 6 (17) |
-| Projects | 7 (11) | 5 (9) | 1 (2) | 1 (2) | 4 (6) | 4 (6) | 7 (11) | 5 (9) |
-| Engine | 3 (6) | 2 (5) | 6 (8) | 5 (6) | 9 (14) | 8 (13) | 5 (8) | 3 (6) |
-| Languages | 1 (11) | 1 (11) | 6 (12) | 4 (13) | 7 (10) | 5 (11) | 6 (16) | 4 (17) |
+| For Translators | 277 (352) | 1 (102) | 8 (8) | 8 (8) | 190 (252) | 8 (152) | 338 (402) | 9 (153) |
+| Commit | 4 (7) | 1 (5) | 6 (8) | 2 (8) | 6 (8) | 3 (7) | 11 (16) | 4 (14) |
+| Reports | 7 (10) | 3 (9) | 8 (9) | 1 (10) | 10 (16) | 2 (9) | 12 (16) | 3 (17) |
+| Review | 6 (8) | 1 (5) | 3 (3) | 2 (3) | 15 (19) | 11 (16) | 11 (17) | 3 (10) |
+| Helper | 4 (6) | 2 (5) | 2 (2) | 2 (2) | 193 (195) | 5 (5) | 14 (16) | 4 (7) |
+| Models | 0 (4) | 0 (4) | 7 (12) | 2 (3) | 9 (21) | 2 (6) | 7 (16) | 2 (7) |
+| Website | 2 (7) | 2 (7) | 8 (8) | 4 (9) | 9 (16) | 7 (17) | 9 (16) | 5 (17) |
+| Projects | 7 (11) | 5 (8) | 1 (2) | 1 (2) | 4 (6) | 4 (6) | 7 (11) | 5 (8) |
+| Engine | 3 (6) | 2 (5) | 6 (8) | 4 (5) | 9 (14) | 7 (12) | 5 (8) | 2 (5) |
+| Languages | 1 (11) | 1 (11) | 6 (12) | 3 (13) | 7 (10) | 4 (11) | 6 (16) | 3 (17) |
 | Status | 5 (7) | 4 (6) | 4 (5) | 4 (5) | 7 (10) | 7 (10) | 9 (10) | 7 (9) |
-| Translate | 1 (18) | 1 (19) | 5 (6) | 4 (6) | 7 (19) | 7 (18) | 5 (22) | 4 (22) |
-| Activity | 0 (6) | 0 (4) | 4 (5) | 4 (4) | 3 (6) | 3 (6) | 4 (10) | 3 (7) |
-| Problems | 4 (15) | 4 (15) | 2 (6) | 2 (7) | 7 (27) | 7 (29) | 5 (19) | 5 (20) |
-| Issues | 0 (22) | 0 (22) | 0 (7) | 0 (8) | 2 (31) | 2 (31) | 0 (28) | 0 (26) |
-| Settings | 2 (25) | 2 (25) | 2 (23) | 2 (23) | 3 (32) | 3 (32) | 5 (46) | 5 (46) |
-| After | 0 (6) | 0 (6) | 5 (7) | 5 (7) | 2 (11) | 2 (11) | 5 (10) | 5 (10) |
+| Translate | 1 (18) | 1 (18) | 5 (6) | 3 (7) | 7 (19) | 7 (17) | 5 (22) | 3 (20) |
+| Activity | 0 (6) | 0 (4) | 4 (5) | 3 (3) | 3 (6) | 2 (5) | 4 (10) | 2 (6) |
+| Problems | 4 (15) | 3 (14) | 2 (6) | 2 (7) | 7 (27) | 7 (29) | 5 (19) | 4 (19) |
+| Issues | 0 (22) | 0 (16) | 0 (7) | 0 (8) | 2 (31) | 2 (27) | 0 (28) | 0 (20) |
+| Settings | 2 (25) | 2 (20) | 2 (23) | 2 (23) | 3 (32) | 3 (32) | 5 (46) | 5 (41) |
+| After | 0 (6) | 0 (5) | 5 (7) | 5 (7) | 2 (11) | 2 (11) | 5 (10) | 5 (10) |
 | Project settings | 3 (8) | 3 (8) | 1 (1) | 1 (1) | 1 (7) | 1 (7) | 5 (13) | 5 (13) |
-| Logs | 5 (10) | 5 (10) | 1 (2) | 1 (2) | 5 (7) | 5 (7) | 5 (10) | 5 (10) |
+| Logs | 5 (10) | 3 (6) | 1 (2) | 1 (2) | 5 (7) | 5 (7) | 5 (10) | 3 (6) |
 
 Many sample states are small (loading, empty, one problem), so the medians are lower than a real project shows. The
 fullest states stay near where they were: they are the ones in which a warning opens its section, or a person opened a list.
 
 ## What changed
 
-- **One More section per screen.** A screen shows the actions of the workflow: translate, clean up, hand over by file
-  path, report, commit. Everything else is in one closed section named More. Nothing was deleted. More opens by
-  itself when something inside it needs attention.
+- **One hamburger menu per screen**, in the header beside Refresh (owner ruling, 2027-01-02). A screen shows the actions of the
+  workflow: translate, clean up, hand over by file path, report, commit. Every other button and section is in the menu.
+  Nothing was deleted. Choosing a section opens it on the page; closing it puts it back in the menu. A dot on the
+  menu says that something in it needs attention. When the next step is in such a section, the section opens by itself.
+- **List rows** keep their main action. The others are in the row's "..." menu.
 - **A number opens what it counts.** On Status, Translate and the language list, "N left" and each of its parts open
   exactly those texts. Each reason on Reports that blocks a release opens exactly the texts behind it.
 - **For Translators** shows one line per language, and a language opens on click.
@@ -106,7 +108,7 @@ fullest states stay near where they were: they are the ones in which a warning o
 
 `extension/test/unit/densityBudget.ts` holds a limit for each screen: controls, sections, and controls on one list row.
 It is checked on every state that any screen test draws, before a click, so it also covers states with warnings. No
-screen may pass 11 controls, 7 sections, 4 controls on a row, or 1 blue button. A change that adds a button to a full
+screen may pass 9 controls, 6 sections, 4 controls on a row, or 1 blue button. A change that adds a button to a full
 screen fails the extension tests, which `scripts/build.py test` and the package step of `scripts/publish.py` run. No CI workflow was added.
 
 The limit counts differently from the table above: list rows have their own limit, and a question after a click, or a
@@ -114,8 +116,8 @@ run's progress line, is not counted.
 
 ## Known gaps
 
-- Settings, After, Logs and Project settings were not reduced. Each holds a list a person opens on purpose.
-- Problems and Issues have the same number of controls in most states. Their secondary cards moved into More.
+- Settings and Project settings keep their number of settings. Only the extra buttons on each setting moved into its menu.
+- Problems and Issues have the same number of controls in most states. Their secondary cards moved into the menu.
 - Status says how many texts a background job set aside. That number opens nothing, because Problems has no filter that lists
   exactly those texts.
 - All measurements use sample data. The check on a real project is in `bugs/human/SCREEN_DENSITY_PC_CHECKS.md`.

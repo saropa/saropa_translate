@@ -22,6 +22,8 @@ import { DASHBOARD } from "./helpers";
 const KNOWN = new Set<string>([
   // The walker's own marks: it quiets these.
   "screens.css|.level-attention", "screens.css|.level-problem",
+  // The dot on the screen's menu stands for a warning in a section that is not on the page, so nothing else marks it.
+  "screens.css|.screen-menu-mark",
   "screens.css|.kit-status", "screens.css|.kit-status .codicon",
   // The one-line result of Set Model Folder on the NLLB row: its icon in the outcome color, not a marker box.
   "tabs/engines.css|.engines-engine-note .codicon",

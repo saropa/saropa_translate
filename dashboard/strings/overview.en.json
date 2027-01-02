@@ -85,7 +85,6 @@
   "overview.filter.none.untranslated": "No language needs translation.",
   "overview.filter.show_all": "Show All",
   "overview.sort.label": "Sort languages",
-  "overview.sort.shown": "Sort by",
   "overview.sort.name": "A to Z",
   "overview.sort.complete": "Completeness",
   "overview.row.complete": "{pct} complete",

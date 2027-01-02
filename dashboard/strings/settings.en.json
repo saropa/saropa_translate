@@ -199,6 +199,7 @@
   "settings.override_run": "To use the choice here, run this command, then restart VS Code:",
   "settings.override_fix": "To use the choice here, remove {name} from this PC's environment variables, then restart VS Code.",
   "settings.open_vscode_settings": "Open VS Code Settings",
+  "settings.row.menu": "More for {name}",
   "settings.group.empty": "This version of the tool lists no settings in this group.",
   "settings.where.vscode": "Saved in VS Code's settings.",
   "settings.value.one_by_one": "Set one by one",

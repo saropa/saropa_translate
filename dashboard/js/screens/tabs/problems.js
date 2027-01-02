@@ -1190,9 +1190,11 @@
 
     /** The one History toggle under the top: it opens the record of earlier problems and the tools (filters, export). */
     function drawHistoryBar() {
-      parts.historyBar.replaceChildren(kit.button({ label: view.history ? t("problems.history.hide") : t("problems.history.show"),
+      const toggle = kit.button({ label: view.history ? t("problems.history.hide") : t("problems.history.show"),
         kind: "link", icon: view.history ? "chevron-down" : "chevron-right", busyOnClick: false, title: t("problems.history.inside"),
-        onClick: function () { view.history = !view.history; draw(); } }));
+        onClick: function () { view.history = !view.history; draw(); } });
+      // Closed, it is in the screen's menu; open, its button stands over the record to close it.
+      parts.historyBar.replaceChildren(view.history ? toggle : kit.tuck(toggle));
       parts.more.hidden = !view.history;
     }
 

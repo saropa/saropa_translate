@@ -1892,8 +1892,8 @@
       el("div", { class: "ov-languages-head" }, [
         v.title,
         v.filter.node,
-        // Fix: "A to Z" and "Completeness" stood alone, with nothing saying they sort the list.
-        el("span", { class: "ov-sort" }, [el("span", { class: "kit-muted", text: t("overview.sort.shown") }), v.sort.node]),
+        // The sort is in a menu named for it; the chosen one carries a check there.
+        kit.rowMenu({ label: t("overview.sort.label"), buttons: [v.sort.node] }),
         v.changeLanguages]),
       v.change,
       v.rows,

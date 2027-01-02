@@ -276,20 +276,17 @@
       const tools = [["edit", "problems.action.edit", "edit"], ["fine", "problems.action.fine", "check"],
         ["allowDiff", "problems.action.allow_diff", "pass"], ["glossary", "problems.action.glossary", "book"],
         ["meaning", "translators.action.meaning", "beaker"]].filter(function (tool) { return offers(row, tool[0]); });
-      const buttons = tools.slice(0, 1).map(function (tool) { return toolButton(row, tool[0], t(tool[1]), tool[2]); });
-      if (tools.length > 1) {
-        buttons.push(kit.menu({ label: t("problems.menu.label", { row: row.key + " " + languageName(row.locale) }),
-          items: tools.slice(1).map(function (tool) { return { id: tool[0], label: t(tool[1]), icon: tool[2], disabled: isBusy(row) }; }),
-          onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }).button);
-      }
+      const made = tools.map(function (tool) { return toolButton(row, tool[0], t(tool[1]), tool[2]); });
+      // The file opens from the menu too: every row of a language names the same file.
+      const buttons = made.slice(0, 1).concat(kit.rowMenu({ label: t("problems.menu.label", { row: row.key + " " + languageName(row.locale) }),
+        buttons: made.slice(1).concat(row.file ? kit.button({ copyPath: true, label: row.file.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
+          onClick: function () { ctx.openRef(row.file.ref); } }) : []) }) || []);
       const note = (state.notes || {})[row.id] || null;
       // The change went through (its green line shows): the bar has done its job and closes, as on Problems.
       if (note && bars[row.id] && bars[row.id].sent) { delete bars[row.id]; }
       const error = (state.errors || {})[row.id] || null;
       return el("li", { class: "tr-row", dataset: { id: row.id } }, [
-        el("div", { class: "tr-row-head" }, [tick, el("code", { class: "pr-id", text: row.key }),
-          row.file ? kit.button({ copyPath: true, label: row.file.label, kind: "secondary", icon: "go-to-file", busyOnClick: false,
-            onClick: function () { ctx.openRef(row.file.ref); } }) : null]),
+        el("div", { class: "tr-row-head" }, [tick, el("code", { class: "pr-id", text: row.key })]),
         el("p", { class: "tr-line" }, [el("span", { class: "kit-muted", text: t("problems.row.english") + " " }),
           el("bdi", { lang: "en", text: row.english })]),
         el("p", { class: "tr-line" }, [el("span", { class: "kit-muted", text: t("translators.row.translation") + " " }),

@@ -12,7 +12,7 @@ import { HandoverData, kind as handoverKind, parsePlan, parseSaved } from "../..
 import { CheckFailed } from "../../src/checks/types";
 import { controller } from "../../src/screens/tabs/problems";
 import { cardKey, handoverHooks } from "../../src/screens/tabs/problemsHandover";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { FakeElement, FakeWindow, runScripts, openMore } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 import { passed, rig } from "./problemsFixtures";
 
@@ -485,7 +485,10 @@ function shown(el: FakeElement): boolean {
 }
 
 function buttons(node: FakeElement, label: string): FakeElement[] {
-  return node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+  const all = () => node.findAll((el) => el.tagName === "button" && el.textContent === label && shown(el));
+  const now = all();
+  // Not on the page: it can be in a part the screen's menu opens.
+  return now.length || !openMore(node) ? now : all();
 }
 
 describe("Brief for AI Tool screen", () => {
