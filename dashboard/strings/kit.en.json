@@ -1,4 +1,7 @@
 {
+  "kit.more.title": "More",
+  "kit.more.count.one": "{count} section",
+  "kit.more.count.other": "{count} sections",
   "kit.finish": "Finish",
   "kit.finish_language": "Finish {language}",
   "kit.brand": "Saropa Translate",

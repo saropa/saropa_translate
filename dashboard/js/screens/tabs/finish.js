@@ -251,13 +251,17 @@
   }
 
   /**
-   * The automatic commit, at the top beside Commit: whether it is on and what it is doing. Always drawn, so a
-   * person can find the option without scrolling past the file list.
+   * The automatic steps part of More (screen density): whether the push follows a commit, and Source Control while
+   * files wait. The automatic commit's own line stays beside Commit (owner requirement: never behind a closed section).
    */
-  function autoStatus(state, ctx) {
+  function choicesCard(state, ctx) {
+    if (state.readOnly) { return null; }
     const s = state.settings;
-    const push = el("p", { class: "kit-muted", text: t(s.pushAfterCommit ? "finish.auto.push_on" : "finish.auto.push_off") });
-    return [autoLine(state, ctx), push, el("div", { class: "kit-actions" }, choicesButton(ctx))];
+    return el("div", { dataset: { more: t("finish.settings.title") } }, [
+      el("p", { class: "kit-muted", text: t(s.pushAfterCommit ? "finish.auto.push_on" : "finish.auto.push_off") }),
+      // With nothing to commit a lone Source Control button says nothing (fix kept from the Commit section).
+      state.files.length ? el("div", { class: "kit-actions" }, scmButton(ctx)) : null
+    ]);
   }
 
   /** The automatic commit's line: off, on and idle, committing, queued, or failed. */
@@ -431,7 +435,7 @@
       "diff_failed", "stale"].indexOf(n2.code) >= 0;
     // Fix: with nothing to commit, a lone Open Source Control button sat under "No translation files to commit"
     // with nothing to say why. It is drawn only beside files that can be committed.
-    const actions = n || ticked.length ? el("div", { class: "kit-actions" }, [commit, scmButton(ctx)]) : null;
+    const actions = n || ticked.length ? el("div", { class: "kit-actions" }, commit) : null;
     // Changed Files. The header counts the files; where the list is not known it says so instead of a false 0.
     const p = state.patterns;
     const unread = p === "failed" || p === "unreadable";
@@ -451,9 +455,11 @@
     const files = section("finish.files", t("finish.files.title"), {
       count: unknown ? undefined : n, countLabel: tp("finish.files.headline", n),
       fact: unknown ? t(p === "none" ? "finish.section.not_set_up" : "finish.section.not_read") : undefined,
-      // Files waiting, or no file pattern to choose from, is something for the person to do.
-      open: n > 0 || p === "none" || Boolean(state.writing), fixes: fileFixes,
+      // The Commit button says how many files it takes; the list opens by itself only when the person must act in it
+      // (no file pattern to choose from, or nothing ticked).
+      open: p === "none" || (n > 0 && !ticked.length), fixes: fileFixes,
       children: [stale, head,
+        n && !state.readOnly ? el("p", { class: "kit-muted", text: t("finish.commit.where") }) : null,
         n ? el("ul", { class: "finish-list", dataset: { anchor: "finish-files" } }, state.files.map(function (f) { return fileRow(f, state, ctx); })) : null,
         history] });
     // Commit: always drawn and open, so the Commit button and the automatic commit's setting are never hidden.
@@ -507,13 +513,14 @@
     return [section("finish.commit", t("finish.commit.title"), {
       fact: fact, open: true, fixes: commitFixes,
       children: [
-        n || ticked.length ? [messageBox(state), el("p", { class: "kit-muted", text: t("finish.commit.where") })] : null,
+        n || ticked.length ? messageBox(state) : null,
         n && !ticked.length ? el("p", { class: "kit-muted", text: t("finish.commit.none_ticked") }) : null,
         actions,
         runningLine(state, ctx),
         own ? noteLine(noteLevel(n2.code), noteWords(n2), noteFix(n2, state, ctx)) : null,
         failedCommit ? el("p", { class: "kit-muted", text: t("finish.note.commit_failed_fix") }) : null,
-        autoStatus(state, ctx)
+        autoLine(state, ctx),
+        el("div", { class: "kit-actions" }, choicesButton(ctx))
       ] }), files];
   }
 
@@ -560,8 +567,8 @@
       : p ? tp("finish.section.to_push", p.ahead || 0) : noteWords(n);
     return section("finish.last", t(!l && p ? "finish.push.title" : "finish.last.title"), {
       fact: fact, fixes: fixes,
-      // Something to push or a fresh result needs a look; a pushed commit does not.
-      open: Boolean((p && p.target && (p.ahead || (l && !l.pushed))) || own), children: [
+      // A fresh result needs a look, and Push is the next step once nothing waits to be committed.
+      open: Boolean((p && p.target && !commitShown && (p.ahead || (l && !l.pushed))) || own), children: [
       l ? [
         el("p", { text: l.message }),
         el("p", { class: "kit-muted" }, [tp("finish.last.detail", l.files, { sha: l.sha }), " ", kit.relTime(l.at)]),
@@ -1074,17 +1081,19 @@
       first = null;
       if (!slots) {
         slots = { blocked: slot("finish-slot"), files: slot("finish-slot"), last: slot("finish-slot"), settings: slot("finish-slot"),
-          guard: slot("finish-slot"), publish: slot("finish-slot"), gates: slot("finish-slot") };
+          choices: slot("finish-slot"), guard: slot("finish-slot"), publish: slot("finish-slot"), gates: slot("finish-slot") };
         // No heading of its own: the verdict inside ("3 translation files changed") is this section's title, and
         // a "Changed translation files" heading above it said the same thing twice.
         slots.filesCard = el("div", { class: "finish-slot" }, slots.files.node);
-        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.guard.node, slots.publish.node,
-          slots.gates.node, slots.settings.node);
+        // Commit, the files and the last commit are the work here; the checks and choices set up once are in More.
+        slots.more = kit.more({ id: "finish.more", children: [slots.choices.node, slots.guard.node, slots.publish.node, slots.gates.node] });
+        holder.replaceChildren(slots.blocked.node, slots.filesCard, slots.last.node, slots.settings.node, slots.more.node);
       }
       const off = state.status !== "ok";
       slots.blocked.draw(off ? [state.status, state.error] : null, function () { return off ? blocked(state, ctx) : null; });
       slots.filesCard.hidden = off;
       slots.last.node.hidden = off;
+      slots.choices.node.hidden = off;
       // The commit check reads no Git state, so it stays while Git cannot be read; only no project hides it.
       const noFolder = state.status === "no_folder";
       slots.guard.node.hidden = noFolder;
@@ -1126,6 +1135,8 @@
           ? el("p", { class: "kit-last-good-label" }, kit.relTime(state.checkedAt, "kit.state.last_good")) : null];
         return filesCard(state, ctx, stale);
       });
+      slots.choices.draw([state.readOnly, state.settings, state.files.length, state.busy],
+        function () { return choicesCard(state, ctx); });
       slots.last.draw([state.last, state.push, state.busy, state.note, state.files.length], function () { return lastCard(state, ctx); });
     },
     /** Only the first-check words follow the frame; results are redrawn by update(). */

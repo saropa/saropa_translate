@@ -814,7 +814,10 @@ describe("translate screen: every warning has its fix", () => {
     const l = show("ready", { focus: null, selected: { ...base.selected, texts: total },
       left: { left: total + 200 + 30, next: { translate: total, rules: 200, by_hand: 30 }, changed: 0 } });
     const both = (total + 200).toLocaleString("en-US");
-    assert.ok(l.panel.textContent.includes(`${(total + 230).toLocaleString("en-US")} left: ${both} for Translate, 30 for the AI export`));
+    assert.ok(l.panel.textContent.includes(`${(total + 230).toLocaleString("en-US")} left: ${both} for Translate30 for the AI export`));
+    // Each number opens exactly the texts it counts.
+    for (const b of l.panel.querySelectorAll("button").filter((e) => / for (Translate|the AI export)/.test(e.textContent))) { b.click(); }
+    assert.deepEqual(l.posted.filter((m) => m.type === "command").map((m) => m.args), [["problems", { next: "translate" }], ["problems", { next: "by_hand" }]]);
     assert.ok(l.panel.querySelectorAll("button").some((b) => b.textContent === `Translate ${both} Texts`));
   });
 

@@ -904,9 +904,18 @@ describe("review screen: density limit", () => {
     assert.ok(byClass(fold, "kit-fold-note")[0].textContent.length > 0);
     // Not in the default state: the picker is behind the fold.
     assert.ok(!visibleControls(tabOf(s)).some((c) => c.classList.contains("review-language-select")));
-    // A chosen language opens the fold, so a narrowed list is never mistaken for the whole list.
+    // With nothing chosen the fold waits inside "More tools".
+    const inTools = () => byClass(byClass(s.screen, "review-tools")[0], "review-narrow").length;
+    assert.equal(inTools(), 1);
+    // A chosen language brings its header out above the list, so a narrowed list is never mistaken for the whole
+    // list, and "More tools" stays closed: opening it put 20 controls on the page.
     s.tab({ ...(viewOf(READY) as object), language: "es" });
-    assert.equal(byClass(s.screen, "review-narrow")[0].hasAttribute("open"), true);
+    assert.equal(inTools(), 0);
+    assert.ok(shown(byClass(s.screen, "review-narrow")[0]));
+    assert.equal(byClass(s.screen, "review-tools")[0].hasAttribute("open"), false);
+    // Cleared again, it goes back.
+    s.tab(viewOf(READY));
+    assert.equal(inTools(), 1);
   });
 
   it("steps, redo options, import and export, backups and earlier redos moved into one closed More tools fold", () => {

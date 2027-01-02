@@ -190,7 +190,10 @@ describe("benchmark screen", () => {
     const s = show(fixture("success"));
     // Only the compare cards' own holder: the model tools of Setup > Engine (W4) draw their sections around it.
     const tab = s.screen.findAll((e) => e.classList.contains("bench-tab"))[0];
-    const folds = tab.findAll((e) => e.tagName === "details");
+    // The output test is in the one More section, after the models (screen density).
+    const more = s.screen.findAll((e) => e.dataset.fold === "benchmark.more")[0];
+    assert.ok(!more.hasAttribute("open"));
+    const folds = tab.findAll((e) => e.tagName === "details").concat(more.findAll((e) => e.tagName === "details"));
     // Everything about testing is one closed section; only the languages of "Compare with" fold inside it.
     const advanced = folds.filter((f) => f.dataset.fold === "benchmark.testing")[0];
     assert.ok(!advanced.hasAttribute("open"));

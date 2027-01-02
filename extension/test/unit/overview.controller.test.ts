@@ -127,8 +127,10 @@ describe("overview language row: reasons and repair", () => {
     const { ctx, rec } = fakeCtx(withReasons());
     await controllerWith(rec).handle("showProblems", { locale: "de", severity: "broken", kind: "garbage" }, ctx);
     await controllerWith(rec).handle("showProblems", { locale: "de", severity: "broken", kind: "made_up" }, ctx);
+    // A language row's "N left" opens all of them, not every row of the language.
+    await controllerWith(rec).handle("showProblems", { locale: "de", next: "left" }, ctx);
     assert.deepEqual(rec.opened.map((o) => o.focus), [{ locale: "de", severity: "broken", kind: "garbage" },
-      { locale: "de", severity: "broken" }]);
+      { locale: "de", severity: "broken" }, { locale: "de", next: "left" }]);
   });
 
   it("previews the safe fixes for one language from the row's Repair button", async () => {

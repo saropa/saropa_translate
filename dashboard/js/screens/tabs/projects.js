@@ -155,11 +155,13 @@
   /** One project: place, name, folder, switch, arrows and Open, then its idle line and result line. */
   function projectRow(row, state, ctx) {
     const busy = Boolean(state.busy);
-    const up = kit.iconButton("arrow-up", t("projects.row.up", { name: row.name }), function () { ctx.op("move", { name: row.name, direction: "up" }); });
-    const down = kit.iconButton("arrow-down", t("projects.row.down", { name: row.name }), function () { ctx.op("move", { name: row.name, direction: "down" }); });
-    // The first row cannot go up and the last cannot go down; nothing moves while a save runs.
-    up.disabled = busy || !row.canUp;
-    down.disabled = busy || !row.canDown;
+    // The order is changed now and then, so it is in the row's menu, not two more buttons on every row. The first row
+    // cannot go up and the last cannot go down; nothing moves while a save runs.
+    const order = kit.menu({ label: t("projects.row.menu", { name: row.name }), items: [
+      { id: "up", icon: "arrow-up", label: t("projects.row.up", { name: row.name }), disabled: busy || !row.canUp },
+      { id: "down", icon: "arrow-down", label: t("projects.row.down", { name: row.name }), disabled: busy || !row.canDown }],
+    onSelect: function (id) { ctx.op("move", { name: row.name, direction: id }); } });
+    const movable = state.rows.length > 1;
     return el("li", { class: "projects-row", "aria-label": row.name }, [
       el("div", { class: "projects-line" }, [
         el("span", { class: "projects-name" }, [
@@ -171,7 +173,7 @@
           row.running && row.runningItem ? el("span", { class: "kit-muted", text: row.runningItem }) : null
         ]),
         switchOf(row, state, ctx),
-        el("span", { class: "projects-moves" }, [up, down,
+        el("span", { class: "projects-moves" }, [movable ? order.button : null,
           // Fix: a move showed nothing until the new order arrived.
           state.busy && state.busy.name === row.name && state.busy.what === "move"
             ? el("span", { class: "kit-muted", role: "status", text: t("projects.row.saving") }) : null]),

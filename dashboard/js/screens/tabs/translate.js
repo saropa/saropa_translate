@@ -719,13 +719,19 @@
    * are not known. Owner (2027-01-02, "Why are they separated? How does this help users?"): regional English was a part
    * of its own, which only says how the tool works inside. A run writes it too, so it is in the part for Translate.
    */
-  function leftText() {
+  function leftLine() {
     const left = state.left;
     if (!left || !left.left || !left.next) { return null; }
     const counts = { translate: left.next.translate + left.next.rules, by_hand: left.next.by_hand };
     const parts = ["translate", "by_hand"].filter(function (id) { return counts[id] > 0; })
-      .map(function (id) { return kit.tp("status.left." + id, counts[id], { count: kit.number(counts[id]) }); });
-    return t("translate.head.left", { count: kit.number(left.left), parts: parts.join(", ") });
+      .map(function (id) {
+        // Each number opens exactly its texts, as on Status; regional English alone opens its card further down.
+        const words = kit.tp("status.left." + id, counts[id], { count: kit.number(counts[id]) });
+        const args = id === "translate" && !left.next.translate ? ["translate", { section: "regional" }] : ["problems", { next: id }];
+        return kit.button({ label: words, kind: "link", icon: "arrow-right", busyOnClick: false,
+          onClick: function () { ctx.command("saropaTranslate.openScreen", args); } });
+      });
+    return el("p", { class: "kit-headline-detail" }, [el("span", { text: t("translate.head.left", { count: kit.number(left.left) }) }), " "].concat(parts));
   }
 
   /** Regional English still to be written; 0 while the parts of what is left are not known. */
@@ -758,7 +764,7 @@
     }
     const done = state.total === 0 && !regionalOnly();
     // Fix: with texts left that no run takes, the headline said every language is translated.
-    const rest = done && Boolean(leftText());
+    const rest = done && Boolean(leftLine());
     // "Nothing to do" is only true when the regional files and the text list are current too.
     const filesWait = Boolean((state.regional && (state.regional.writes > 0 || state.regional.create.length)) ||
       (state.manifest && state.manifest.stale));
@@ -773,9 +779,11 @@
       // Fix: "Nothing to do here." stood above a waiting Review of the changed files; it is said only when
       // there is truly no next step.
       // W3: while steps block the first run, the detail says how many are left (UX redesign 7.2).
-      detail: rest ? leftText() : done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
-        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : leftText()
+      detail: rest ? null : done && !filesWait && !finishFiles() ? t("translate.head.done_detail")
+        : !done && stepsShown() ? kit.tp("translate.head.steps", unmetSteps()) : null
     });
+    // Beside the detail it replaces: the steps that block the first run come first.
+    if (rest || (!done && !stepsShown())) { kit.append(headline, [leftLine()]); }
     // What no run takes is closed on Status, where the file for an AI is written and imported.
     if (rest) { headline.appendChild(kit.finishLink(ctx)); }
     // Inside the headline card, beside what it holds back.
@@ -2319,13 +2327,13 @@
       // the result card (moved here from below the summary), Undo This Run of a run this tab's card does not show and
       // Open Last Log follow it.
       view.panelUndo = el("div", { class: "translate-panel-undo", hidden: true });
-      view.panelLog = el("div", { class: "kit-actions translate-panel-log", hidden: true }, [
+      view.panelLog = el("div", { class: "kit-actions translate-panel-log", hidden: true, dataset: { more: t("translate.panel.open_last_log") } }, [
         kit.button({
           copyPath: true, label: t("translate.panel.open_last_log"), icon: "go-to-file", kind: "secondary", busyOnClick: false,
           onClick: function () { ctx.command("saropaTranslate.openLastLog"); }
         })]);
       view.panel = el("section", { class: "translate-panel", "aria-label": t("translate.panel.label") }, [
-        kit.runSlot("panel"), view.result, view.panelUndo, view.panelLog]);
+        kit.runSlot("panel"), view.result, view.panelUndo]);
       // The button and its question come before the long lists, in view at 1280 x 800. The preview opens directly
       // under the actions: it had opened below the settings lines, away from the button that asked for it.
       // The order of UI plan 4.4: headline and Translate, the languages and model lines, the last run, then the
@@ -2337,7 +2345,10 @@
       // A stable name: Remove protection draws its outcome back into the box that was clicked.
       view.headline.setAttribute("data-anchor", "translate-headline");
       view.body = el("div", { class: "translate-body", hidden: true }, [view.failure, view.panel, view.holding, view.headline, view.readiness, view.steps, view.actions, view.runSlot,
-      view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages, view.regional, view.differences, view.textList]);
+      view.preview, view.runFold.node, view.stricter, view.focusNote, view.confirm, view.languages,
+      // Screen density: the regional spelling, its differences, the text list and the last log are looked at now and
+      // then, so they are in the one More section. It opens by itself when one of them holds the next step.
+      kit.more({ id: "translate.more", children: [view.regional, view.differences, view.textList, view.panelLog] }).node]);
       view.holder = el("div", { class: "kit-tab translate-tab" }, [view.whole, view.body]);
       node.appendChild(view.holder);
       view.first = kit.firstCheck("list", ctx.frame() && ctx.frame().rechecking);

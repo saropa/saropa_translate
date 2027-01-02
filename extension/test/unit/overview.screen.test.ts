@@ -433,6 +433,9 @@ describe("overview screen", () => {
     const line = byClass(l.panel, "ov-row-line").find((li) => li.getAttribute("data-line") === "missing")!;
     line.findAll((el) => el.tagName === "button" && el.textContent.trim() === "Show Texts")[0].click();
     assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", severity: "missing" } });
+    // The closed row's own number opens all that is left of the language.
+    byClass(l.panel, "ov-row-plan")[0].findAll((el) => el.tagName === "button" && / left$/.test(el.textContent))[0].click();
+    assert.deepEqual(ops(l.posted).at(-1), { type: "op", tab: TAB, op: "showProblems", args: { locale: "de", next: "left" } });
   });
 
   // Review fix: with translation runs off, untranslated texts have no write; the line says translation is off,

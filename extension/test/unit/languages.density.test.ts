@@ -33,6 +33,9 @@ const region = (root: FakeElement): FakeElement => root.findAll((e) => (e.getAtt
 const tag = (e: FakeElement) => e.tagName.toLowerCase();
 const cls = (e: FakeElement) => e.getAttribute("class") || "";
 
+/** The one More section at the bottom of a tab (kit.more): its parts keep their own sections inside it. */
+const isMore = (e: FakeElement) => cls(e).split(/\s+/).includes("kit-more");
+
 /** True for the elements a person can act on. */
 function isControl(e: FakeElement): boolean {
   const k = tag(e);
@@ -61,9 +64,9 @@ function visible(root: FakeElement) {
   return { page: all.filter((e) => !inRow(e)), rows: all.filter(inRow) };
 }
 
-/** The fold whose header names `title`. */
+/** The fold whose header names `title`; not the More section, whose header lists the names of the sections in it. */
 function foldNamed(root: FakeElement, title: string): FakeElement {
-  const found = region(root).findAll((e) => tag(e) === "details" && e.children.some((c) => tag(c as FakeElement) === "summary"
+  const found = region(root).findAll((e) => tag(e) === "details" && !isMore(e) && e.children.some((c) => tag(c as FakeElement) === "summary"
     && (c as FakeElement).textContent.includes(title)));
   assert.equal(found.length, 1, `one fold named "${title}"`);
   return found[0];
@@ -72,10 +75,10 @@ function foldNamed(root: FakeElement, title: string): FakeElement {
 /** Every title and aria-label of an (i) icon on the page: the tooltips that now hold the explanations. */
 const tips = (root: FakeElement): string[] => region(root).findAll((e) => cls(e).includes("lang-info")).map((e) => e.getAttribute("title") || "");
 
-/** Folds below folds, and the deepest chain of fold or card containers. */
+/** Folds below folds, and the deepest chain of fold or card containers; More is the one container a section may sit in. */
 function nesting(root: FakeElement) {
   const top = region(root);
-  const isBox = (e: FakeElement) => tag(e) === "details" || cls(e).split(/\s+/).includes("kit-card");
+  const isBox = (e: FakeElement) => (tag(e) === "details" && !isMore(e)) || cls(e).split(/\s+/).includes("kit-card");
   let foldInFold = 0;
   let deepest = 0;
   top.findAll((e) => isBox(e)).forEach((e) => {
@@ -116,12 +119,14 @@ describe("languages density: the default state", () => {
     });
   }
 
-  it("a healthy project shows Translate and five closed section headers", () => {
+  it("a healthy project shows Translate, two closed sections and More", () => {
     const { page, rows } = visible(screen(stateFor()).root);
-    assert.deepEqual(page.map(tag), ["button", "summary", "summary", "summary", "summary", "summary"]);
+    assert.deepEqual(page.map(tag), ["button", "summary", "summary", "summary"]);
     assert.equal(page[0].textContent, "Translate 48 Texts");
     assert.deepEqual(page.slice(1).map((e) => e.textContent.replace(/Problem|Reading|\d+/g, "")),
-      ["Selected Languages", "Add New Languages", "Model for each language", "Files, changes, commits and old project data", "Tone and wording"]);
+      ["Selected Languages", "Add New Languages",
+        // More says what is in it, so nothing set up once is out of sight without a name.
+        "MoreModel for each language, Files, changes, commits and old project data, Tone and wording"]);
     // The language rows wait inside their closed section.
     assert.equal(rows.length, 0);
     // The header's pill is the number of languages selected.
@@ -138,9 +143,9 @@ describe("languages density: the default state", () => {
     }
   });
 
-  it("at most five folds on the page with nothing to fix", () => {
+  it("at most five folds on the page with nothing to fix, besides More", () => {
     for (const [, state] of defaults) {
-      assert.ok(region(screen(state).root).findAll((e) => tag(e) === "details").length <= 5);
+      assert.ok(region(screen(state).root).findAll((e) => tag(e) === "details" && !isMore(e)).length <= 5);
     }
   });
 });

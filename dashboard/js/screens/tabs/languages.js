@@ -1088,12 +1088,9 @@
       // Drawn even with no list after a failed check: these fixes come from the settings, not from the check, and
       // the section is absent by itself when there is nothing to fix.
       fixesFold(state, ctx),
-      // W11: the model each language uses.
-      unread ? null : modelCard(state, ctx),
-      // Two more closed folds hold everything else (old project data is a section of the first) (density limit); each
-      // says on its own header when a fix waits inside.
-      filesFold(state, ctx),
-      wordingFold(state, ctx)
+      // Everything set up once (the model per language, files and commits, tone and wording) is in the one More section;
+      // its header says when a fix waits inside (screen density).
+      kit.more({ id: "languages.more", children: [unread ? null : modelCard(state, ctx), filesFold(state, ctx), wordingFold(state, ctx)] }).node
     ];
   }
 

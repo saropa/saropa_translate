@@ -1793,8 +1793,8 @@ export function createOverview(io: OverviewIo = defaultIo): TabController {
       return;
     }
     const filter: { locale: string; severity?: string; kind?: string; next?: string } = { locale: a.locale };
-    // The texts no run takes, broken and missing ones alike.
-    if (a.next === "by_hand") {
+    // All that is left of the language, or the texts no run takes: broken and missing ones alike.
+    if (a.next === "by_hand" || a.next === "left") {
       ctx.open?.("problems", { ...filter, next: a.next });
       return;
     }

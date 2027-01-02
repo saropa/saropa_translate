@@ -46,6 +46,8 @@
     // Ticked row ids (for the bulk Mark as Fine) and how many rows of each language are built.
     const ticked = {};
     const shown = {};
+    // Each language's section as last drawn (drawList), read by openGroups.
+    let folds = {};
     // Per row: the tool whose op was sent last, so a failed write's button reopens that tool and no other.
     const lastOp = {};
     let placeConfirm = null;
@@ -270,12 +272,16 @@
         if (tick.checked) { ticked[row.id] = true; } else { delete ticked[row.id]; }
         drawBulk();
       });
-      const buttons = [];
-      if (offers(row, "edit")) { buttons.push(toolButton(row, "edit", t("problems.action.edit"), "edit")); }
-      if (offers(row, "fine")) { buttons.push(toolButton(row, "fine", t("problems.action.fine"), "check")); }
-      if (offers(row, "allowDiff")) { buttons.push(toolButton(row, "allowDiff", t("problems.action.allow_diff"), "pass")); }
-      if (offers(row, "glossary")) { buttons.push(toolButton(row, "glossary", t("problems.action.glossary"), "book")); }
-      if (offers(row, "meaning")) { buttons.push(toolButton(row, "meaning", t("translators.action.meaning"), "beaker")); }
+      // The row's first tool stands on it; the others are in its "..." menu (screen density: five buttons on every row).
+      const tools = [["edit", "problems.action.edit", "edit"], ["fine", "problems.action.fine", "check"],
+        ["allowDiff", "problems.action.allow_diff", "pass"], ["glossary", "problems.action.glossary", "book"],
+        ["meaning", "translators.action.meaning", "beaker"]].filter(function (tool) { return offers(row, tool[0]); });
+      const buttons = tools.slice(0, 1).map(function (tool) { return toolButton(row, tool[0], t(tool[1]), tool[2]); });
+      if (tools.length > 1) {
+        buttons.push(kit.menu({ label: t("problems.menu.label", { row: row.key + " " + languageName(row.locale) }),
+          items: tools.slice(1).map(function (tool) { return { id: tool[0], label: t(tool[1]), icon: tool[2], disabled: isBusy(row) }; }),
+          onSelect: function (id) { rowAction(currentRow(row.id) || row, id); } }).button);
+      }
       const note = (state.notes || {})[row.id] || null;
       // The change went through (its green line shows): the bar has done its job and closes, as on Problems.
       if (note && bars[row.id] && bars[row.id].sent) { delete bars[row.id]; }
@@ -328,20 +334,33 @@
         placeLines();
         return;
       }
+      folds = {};
       all.forEach(function (g) {
         const limit = shown[g.locale] || PAGE;
         const items = g.rows.slice(0, limit).map(rowNode);
         const more = g.rows.length > limit
           ? kit.button({ label: tp("translators.more", g.rows.length - limit, { count: kit.number(g.rows.length - limit) }), kind: "secondary",
             busyOnClick: false, onClick: function () { shown[g.locale] = limit + PAGE; drawList(); } }) : null;
-        parts.list.appendChild(el("section", { class: "tr-group", "aria-label": languageName(g.locale) }, [
-          el("h3", { class: "tr-group-title", text: tp("translators.group", g.rows.length, { language: languageName(g.locale), count: kit.number(g.rows.length) }) }),
-          el("ul", { class: "tr-rows" }, items), more]));
+        // Screen density: every language's texts stood open under each other, 50 rows of six buttons per language. One
+        // closed section per language; a click's answer inside one opens it again (its rows are built anew here).
+        const fold = kit.fold({ id: "translators.lang." + g.locale, title: languageName(g.locale), count: g.rows.length, class: "tr-group",
+          countLabel: tp("problems.group.count", g.rows.length, { count: kit.number(g.rows.length) }),
+          // The only language there is starts open. Select All Shown covers open languages, so it follows every open and close.
+          open: all.length === 1, onToggle: drawBulk, children: [el("ul", { class: "tr-rows" }, items), more] });
+        folds[g.locale] = fold;
+        parts.list.appendChild(fold.node);
+        const speaks = g.rows.some(function (r) { return (state.errors || {})[r.id] || (state.notes || {})[r.id] || editors[r.id] || pickers[r.id] || bars[r.id]; });
+        if (speaks) { fold.reveal(); }
       });
       placeLines();
     }
 
     // ------------------------------------------------------------ the bulk bar
+
+    /** The languages whose section is open: only their rows are on the page for Select All Shown to tick. */
+    function openGroups() {
+      return groups().filter(function (g) { return folds[g.locale] && folds[g.locale].isOpen(); });
+    }
 
     /** The bulk bar: Mark N as Fine for the ticked rows that offer it, Tick All Shown and Clear Ticks. */
     function drawBulk() {
@@ -367,18 +386,18 @@
           drawList();
           drawBulk();
         } }));
-      } else {
+      } else if (openGroups().length) {
         buttons.push(kit.button({ label: t("translators.tick_all"), kind: "secondary", icon: "check-all", busyOnClick: false, onClick: function () {
           // Only the rows drawn (the first PAGE or "Show More" count per language) are ticked: a click on Select All
           // Shown must never mark rows the person cannot see (400 rows with 50 shown ticked all 400 before).
-          groups().forEach(function (g) {
+          openGroups().forEach(function (g) {
             g.rows.slice(0, shown[g.locale] || PAGE).forEach(function (r) { if (offers(r, "fine")) { ticked[r.id] = true; } });
           });
           drawList();
           drawBulk();
         } }));
       }
-      parts.bulk.insertBefore(el("div", { class: "kit-actions tr-bulk" }, buttons), parts.actionsSlot);
+      if (buttons.length) { parts.bulk.insertBefore(el("div", { class: "kit-actions tr-bulk" }, buttons), parts.actionsSlot); }
     }
 
     // ------------------------------------------------------------ notices, undo lines, states
@@ -507,8 +526,8 @@
       parts.bulk.hidden = !go;
       parts.list.hidden = !go;
       if (go) {
-        drawBulk();
         drawList();
+        drawBulk();
       }
       placeConfirm(ctx, state.confirm || null);
     }

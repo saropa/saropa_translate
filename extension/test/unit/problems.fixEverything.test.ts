@@ -392,10 +392,10 @@ describe("Fix All", () => {
   it("draws no Fix All card, and each row still shows its own texts", () => {
     const root = draw(allRig().state(), false);
     assert.equal(root.findAll((el) => el.tagName === "button" && /^Fix All/.test(el.textContent)).length, 0);
-    // A cause group's title opens to rows that show English, the translation and what is wrong.
+    // A cause group's title opens to rows that show English and the translation; what is wrong is the title itself, said once.
     openGroups(root);
     const row = root.findAll((el) => el.classList.contains("pr-compact-texts"))[0];
-    for (const word of ["English", "Translation", "Problem:"]) {
+    for (const word of ["English", "Translation"]) {
       assert.ok(row.textContent.includes(word), word);
     }
   });

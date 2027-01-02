@@ -72,11 +72,18 @@ describe("projects screen", () => {
     assert.match(d.screen.textContent, /2 projects · 1 with Background on/);
     d.byLabel("Background for a")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "include", args: { name: "a", on: true } });
-    d.byLabel("Move a up")[0].click();
+    /** The row's "..." menu, where the order is changed: one of its entries. */
+    const entry = (name: string, words: string) => {
+      d.byLabel("Change the order of " + name)[0].click();
+      const found = d.doc.body.findAll((e) => e.classList.contains("kit-menu-item") && e.textContent === words)[0];
+      assert.ok(found, words);
+      return found;
+    };
+    entry("a", "Move a up").click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "move", args: { name: "a", direction: "up" } });
     // The first row cannot move up and the last cannot move down.
-    assert.equal(d.byLabel("Move b up")[0].disabled, true);
-    assert.equal(d.byLabel("Move a down")[0].disabled, true);
+    assert.equal(entry("b", "Move b up").disabled, true);
+    assert.equal(entry("a", "Move a down").disabled, true);
     assert.equal(d.byLabel("Open Project a in a new window").length, 0);
     d.byLabel("Open Project b in a new window")[0].click();
     assert.deepEqual(d.last(), { type: "op", tab: "projects", op: "open", args: { name: "b" } });
@@ -148,15 +155,15 @@ describe("projects screen", () => {
 
   it("shows Saving on the moving row and gives the keyboard back to its row after the redraws", () => {
     const d = show(view());
-    d.byLabel("Move a up")[0].focus();
+    d.byLabel("Change the order of a")[0].focus();
     d.update(view({ busy: { name: "a", what: "move" } }));
     assert.match(d.screen.textContent, /Saving\.\.\./);
-    // The new order puts a first, so its Move Up is off: the keyboard stays in a's row.
+    // The keyboard stays in a's row, on the menu button it was on.
     d.update(view({ rows: [
       { name: "a", folder: "D:\\src\\a", rank: 1, on: false, here: true, canUp: false, canDown: true, idle: null },
       { name: "b", folder: "D:\\src\\b", rank: 2, on: true, here: false, canUp: true, canDown: false, idle: null },
     ] }));
-    assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Background for a");
+    assert.equal(d.doc.activeElement?.getAttribute("aria-label"), "Change the order of a");
   });
 
   it("an empty list says how a project is added, with Open Folder", () => {

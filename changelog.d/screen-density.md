@@ -1,0 +1,6 @@
+- Cut every screen down to the actions the work needs: translate, clean up, hand over by file path, report and commit. Everything else moved into one closed More section per screen, which opens by itself when something inside needs attention.
+- Made the numbers on Status, Translate, the language list and Reports open exactly the texts they count.
+- Showed one line per language on For Translators; a language's texts open on click.
+- Kept an active filter on Review as one line above the list, instead of opening every tool.
+- Fixed the engine output test's question, which did not appear on Engine.
+- Added a limit on buttons and sections for each screen to the extension tests, so a change can no longer fill a screen up unnoticed.

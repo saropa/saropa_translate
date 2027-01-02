@@ -453,8 +453,11 @@
         // What is inside, in plain words, so nothing behind the toggle is a surprise.
         el("p", { class: "kit-muted pr-inside", text: t("problems.history.inside") }), parts.steps, parts.totals, parts.totalsSlot, parts.plurals, parts.long, parts.repairs, parts.toolbar,
         parts.filters.node, parts.known, parts.listHead, parts.bad, parts.missing]);
-      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.everything, parts.checker, parts.notice, parts.confirm, parts.broken, parts.guided, parts.handover, parts.failed, parts.removals, parts.historyBar, parts.more, parts.historyHost,
-        parts.causes.node]);
+      parts.body = el("div", { class: "pr-body" }, [parts.stale, parts.head, parts.everything, parts.checker, parts.notice, parts.confirm, parts.broken, parts.guided, parts.historyBar, parts.more, parts.historyHost,
+        parts.causes.node,
+        // Screen density: the headline, its buttons and the causes are the screen. The reports and records for an AI or a
+        // person are in the one More section, whose header says when one of them needs attention.
+        kit.more({ id: "fold.problems.more", children: [parts.failed, parts.handover, parts.removals] }).node]);
       kit.append(parts.causes.body, [parts.actions, parts.actionsSlot, parts.lines]);
       parts.list = null;
       rebuildList();
@@ -1898,9 +1901,10 @@
         children.push(kit.fold({ id: "fold.problems.failed.past", title: t("problems.failed.past"), count: f.past.length,
           class: "engines-more", children: rows }).node);
       }
-      // Open while texts failed (it holds the step to fix them); a quiet closed header otherwise.
+      // Closed, with the report's own button on the header while texts failed; open only to answer a click in it.
       const card = kit.fold({ id: "fold.problems.failed", title: t("problems.failed.title"), count: Number(f.items) || 0,
-        level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: f.items > 0, class: "pr-failed",
+        level: f.state === "failed" ? "problem" : f.items ? "attention" : null, open: Boolean(f.note), class: "pr-failed",
+        fixes: f.latest && f.items > 0 ? [{ text: "", label: t("problems.failed.open"), busyOnClick: false, onClick: function () { ctx.openRef(f.latest.mdRef); } }] : [],
         children: children });
       parts.failed.appendChild(card.node);
     }
@@ -1964,7 +1968,9 @@
           class: "engines-more", open: cards.some(function (c) { return c.note || c.result; }), children: blocks }).node);
       }
       parts.handover.appendChild(kit.fold({ id: "fold.problems.brief", title: t("problems.brief.title"), count: cards.length,
-        level: h.state === "failed" ? "problem" : worst === "attention" ? "attention" : null, open: true, class: "pr-brief-fold",
+        level: h.state === "failed" ? "problem" : worst === "attention" ? "attention" : null, class: "pr-brief-fold",
+        // Open once a brief was made or checked (its path and Check Result are the next step); a plan only waits.
+        open: h.state === "failed" || cards.some(function (c) { return c.brief || c.note || c.result; }),
         children: children }).node);
     }
 
@@ -2610,7 +2616,8 @@
         el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.english") + " " }),
           el("bdi", { lang: "en", text: row.english })]),
         el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.translation") + " " }), value]),
-        el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.wrong") + " " }),
+        // Under a cause's own header the line would repeat that header on every row, so only a row with more to say has it.
+        more && view.groupBy === "kind" ? null : el("span", { class: "pr-compact-line" }, [el("span", { class: "kit-muted", text: t("problems.row.wrong") + " " }),
           el("span", { class: "pr-compact-what", text: what }), more ? el("span", { class: "kit-muted", text: " " + more }) : null])]);
     }
 

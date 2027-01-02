@@ -239,8 +239,9 @@
     function drawTools() {
       const parts = [p.stepsSection, p.redoSection, p.actionsSection, p.restoreSection, p.pastSection]
         .filter(function (part) { return !part.node.hidden; });
-      p.moreFold.node.hidden = !parts.length || state.status !== "ready";
-      const names = parts.map(function (part) { return part.title; });
+      const filters = !p.narrow.node.hidden && p.narrow.node.parentNode === p.moreFold.body;
+      p.moreFold.node.hidden = !(parts.length || filters) || state.status !== "ready";
+      const names = (filters ? [t("review.narrow.title")] : []).concat(parts.map(function (part) { return part.title; }));
       let note = names.join(", ");
       try {
         // The reader's own list words ("A, B and C") where the runtime has them.
@@ -252,7 +253,7 @@
       const level = restoreMark === "problem" || pastMark === "problem" ? "problem" : restoreMark || pastMark || null;
       // The header mark is the signal; the fold is not forced open (a failed read is asked again by the user's own opening).
       // The pill counts the tool sections actually drawn (hidden ones are not counted), so it matches the note's list.
-      p.moreFold.update({ note: note, level: level, count: parts.length, countLabel: kit.tp("review.tools.count", parts.length) });
+      p.moreFold.update({ note: note, level: level, count: names.length, countLabel: kit.tp("review.tools.count", names.length) });
     }
 
     // ---------------------------------------------------------------- parts made once
@@ -393,13 +394,17 @@
       p.moreFold = kit.fold({ id: "review.tools", title: t("review.tools.title"), class: "review-tools",
         // Starts at 0 tools; drawTools sets the real number before the fold is shown.
         count: 0, countLabel: kit.tp("review.tools.count", 0), children: [
-        p.stepsSection.node, p.redoSection.node, p.actionsSection.node, p.restore, p.past],
+        // The filters first: they narrow the list right above. An active filter opens this fold (drawNarrow).
+        p.narrow.node, p.stepsSection.node, p.redoSection.node, p.actionsSection.node, p.restore, p.past],
         onToggle: function (open) {
           // Opening asks again for the two previews that load by themselves (they were folds of their own).
           if (open) { restoreAsked = null; readPreview(true); pastAsked = null; askPast(false); }
         } });
       p.moreFold.node.hidden = true;
-      kit.append(p.body, [p.chipRow, p.narrow.node, p.stricterUnknown, p.actions, p.actionsSlot, p.list.node, p.moreFold.node]);
+      // Screen density: 24 languages were 24 rows with a tick box, a toggle and a button each. The list sits in one
+      // closed section whose header carries the count; the button above acts on the whole group without opening it.
+      p.listFold = kit.fold({ id: "review.list", title: t("review.list.label"), count: 0, class: "review-list-fold", children: [p.list.node] });
+      kit.append(p.body, [p.chipRow, p.stricterUnknown, p.actions, p.actionsSlot, p.listFold.node, p.moreFold.node]);
       kit.append(p.holder, [p.top, p.generator, p.notice, p.undo, p.confirm, p.loading, p.body]);
       node.appendChild(p.holder);
     }
@@ -926,14 +931,17 @@
       // The fold shows while the filters, the Language picker or the Projects picker is on offer; the Projects
       // picker must stay reachable in the every-project view, where the filters themselves are hidden.
       p.narrow.node.hidden = !narrowOn && !p.languageOn && p.scopeBox.hidden;
-      // A chosen language narrows the list too, so the part opens on it as it does for the filters.
-      // Fix (code review): revealing on every state reopened the part each time the person closed it (also on each
-      // progress refresh of a run); it now opens only when the language or the filters change.
-      const revealKey = JSON.stringify([state.language || "", Boolean(n && n.on), state.scope === "every"]);
-      const reveal = p.revealKey !== revealKey;
-      p.revealKey = revealKey;
-      // The every-project view opens the part too, so the choice that made the list is not hidden behind a header.
-      if ((state.language || state.scope === "every") && reveal) { p.narrow.reveal(); }
+      // Fix (code review): the part moves only when the language or the filters change, never on a progress refresh,
+      // so what the person opened or closed in it stays.
+      const narrowKey = JSON.stringify([state.language || "", Boolean(n && n.on), state.scope === "every"]);
+      const changed = p.narrowKey !== narrowKey;
+      p.narrowKey = narrowKey;
+      // An active filter stands right above the list: its header says how many filters narrow it, and opens them. With
+      // none the filters wait in "More tools". Moved only when that changes, so focus is kept.
+      const active = Boolean(state.language || state.scope === "every" || (n && n.on));
+      if (changed) {
+        if (active) { p.body.insertBefore(p.narrow.node, p.listFold.node); } else { p.moreFold.body.insertBefore(p.narrow.node, p.stepsSection.node); }
+      }
       // Without filters (every project) the filter rows are hidden and only the picker remains.
       p.narrowFilters.hidden = !narrowOn;
       // The header's pill names how many filters narrow the list now, so a closed fold never hides an active one.
@@ -950,8 +958,6 @@
         n.checks.map(function (id) { return el("option", { value: id, text: checkLabel(id) }); })));
       p.nCheck.value = n.check;
       p.nClear.hidden = !n.on;
-      // A narrowed list must show itself: the part opens, so the chips below are not read as the whole list.
-      if (n.on && reveal) { p.narrow.reveal(); }
     }
 
     /** The picker, the old generator warning and the spinner while every project is read. */
@@ -1242,6 +1248,10 @@
       // Every change of the group on screen comes through here (chip click, Show link, new state), so the
       // headline's steps follow it from one place.
       drawSteps();
+      // The list's header says how many texts the section holds; one chosen language opens it, since it was asked for.
+      const listed = chipCount();
+      p.listFold.update({ count: listed, countLabel: tp("review.head.waiting", listed) });
+      p.listFold.defaultOpen(Boolean(state.language));
       // The "More tools" header follows what its parts offer now (steps, redo options, file buttons).
       drawTools();
     }

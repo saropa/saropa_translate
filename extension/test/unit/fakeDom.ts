@@ -6,6 +6,7 @@
  * part, so a page that starts to need more fails here loudly instead of passing by accident.
  * Real rendering in VS Code is the LOCAL screenshot check (task 6, bugs/human/).
  */
+import { checkDensity } from "./densityBudget";
 import * as fs from "fs";
 import * as path from "path";
 import * as vm from "vm";
@@ -266,6 +267,7 @@ export class FakeElement extends FakeNode {
 
   /** Run this element's handlers for one event. */
   dispatch(type: string): void {
+    this.ownerDocument.touched = true;
     (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this }));
   }
 
@@ -274,6 +276,7 @@ export class FakeElement extends FakeNode {
    * adds fields such as key. Returns the event, so a test can see whether a handler prevented it.
    */
   fire(type: string, extra: Partial<FakeEvent> = {}): FakeEvent {
+    this.ownerDocument.touched = true;
     const event: FakeEvent = { type, target: this, defaultPrevented: false, ...extra };
     event.preventDefault = () => { event.defaultPrevented = true; };
     let at: FakeElement | null = this;
@@ -375,6 +378,8 @@ export class FakeDocument {
   title = "";
   /** The focused element (FakeElement.focus sets it). */
   activeElement: FakeElement | null = null;
+  /** True once a test clicked or pressed something: what is open then is the person's choice (see checkDensity). */
+  touched = false;
 
   constructor() {
     this.documentElement = new FakeElement("html", this);
@@ -499,6 +504,12 @@ export class FakeWindow {
   /** Deliver one window event (hashchange, message). */
   emit(type: string, data?: unknown): void {
     (this.listeners.get(type) || []).forEach((fn) => fn({ type, target: this.document.documentElement, data }));
+    // Every state any test draws is held to the screens' density budget, as long as nothing was clicked, no saved open
+    // section came with it, and the panel is the one in view.
+    const m = (type === "message" ? data : null) as { type?: string; tab?: string; folds?: Record<string, boolean> } | null;
+    if (m?.type === "init" && Object.values(m.folds || {}).some(Boolean)) { this.document.touched = true; }
+    const panel = m?.type === "tab" && m.tab && !this.document.touched ? this.document.getElementById("panel-" + m.tab) : null;
+    if (panel && !panel.hidden) { checkDensity(m!.tab!, panel); }
   }
 }
 

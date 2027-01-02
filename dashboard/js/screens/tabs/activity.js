@@ -99,6 +99,10 @@
     down: "chevron-down", openLog: "go-to-file", openProject: "folder-opened", copyJson: "json", gpuLimitConfig: "gear"
   };
 
+  // The row buttons that may stand on the row itself, the most needed first; a row shows the first two it offers.
+  // fixLists is always among them when offered: it needs a real click for its one-click token.
+  const FRONT_CONTROLS = ["fixLists", "gpuLimitConfig", "resume", "runNow", "pause", "stop", "cancel", "openLog", "remove", "forceStop"];
+
   // The controls whose effect the label alone does not say: a tooltip says it before the click (there is no Undo for
   // Remove: a removed job has ended and the helper has no action that brings it back).
   const CONTROL_HINTS = {
@@ -106,17 +110,6 @@
     remove: "activity.tab.control.remove.hint", copyJson: "activity.tab.control.copyJson.hint",
     gpuLimitConfig: "activity.tab.control.gpuLimitConfig.hint"
   };
-
-  // User preference: show text labels on Activity row buttons, or icons only (icons only by default).
-  const PREF_LABELS_KEY = "saropa.activity.showButtonLabels";
-  function readShowLabels() {
-    try { return typeof root.localStorage !== "undefined" && root.localStorage.getItem(PREF_LABELS_KEY) === "1"; }
-    catch (_) { return false; }
-  }
-  function saveShowLabels(on) {
-    try { if (typeof root.localStorage !== "undefined") { root.localStorage.setItem(PREF_LABELS_KEY, on ? "1" : "0"); } }
-    catch (_) { /* ignore storage restrictions */ }
-  }
 
   /** True when a row's wait reason is the daily GPU-hours cap (daemon.daily_cap_hours). */
   function isGpuLimitWait(item) {
@@ -310,7 +303,16 @@
         if (key !== controlsKey) {
           controlsKey = key;
           actions.replaceChildren();
-          kit.append(actions, rowActions.map(function (control) {
+          // Screen density: a running row carried nine buttons. The first two it offers, in order of use, stay on the
+          // row with their words; every other one is in the row's "..." menu under its own words.
+          const front = FRONT_CONTROLS.filter(function (c) { return rowActions.indexOf(c) >= 0; }).slice(0, 2);
+          const rest = rowActions.filter(function (c) { return front.indexOf(c) < 0; });
+          const menu = rest.length ? kit.menu({ label: t("activity.tab.row_menu", { job: item.label }), items: rest.map(function (c) {
+            return { id: c, icon: CONTROL_ICONS[c], label: controlLabel(c), copyPath: c === "openLog" && Boolean(item.logRef) };
+          }), onSelect: function (c, copy) {
+            if (copy) { ctx.send({ type: "openRef", ref: item.logRef, copy: true }); } else { act(item, c, ctx, null, null); }
+          } }) : null;
+          kit.append(actions, front.map(function (control) {
             // Pause and Stop look pressed at once (7.9); the next state ends it.
             // Force Stop runs at once (it is reversible: the job waits paused and Resume goes on), so no confirm; its
             // tooltip says beforehand what it ends and what happens to the text in flight.
@@ -329,10 +331,8 @@
               title: CONTROL_HINTS[control] ? t(CONTROL_HINTS[control]) : labelText,
               onClick: function (event) { act(item, control, ctx, btn, event); }
             });
-            // The row's note names this button, so its words stay when the others show icons only.
-            if (control === "fixLists") { btn.classList.add("activity-worded"); }
             return btn;
-          }));
+          }).concat(menu ? [menu.button] : []));
         }
       }
     };
@@ -600,18 +600,6 @@
     /** Called once: the three lists, the held-line card and the log beside them. */
     mount: function (node, ctx) {
       holder = el("div", { class: "kit-tab activity-tab" });
-      const showLabels = readShowLabels();
-      holder.classList.toggle("activity-icons-only", !showLabels);
-      const labelToggle = el("input", { type: "checkbox" });
-      labelToggle.checked = showLabels;
-      kit.listen(labelToggle, "change", "activity: toggle button labels", function () {
-        const on = Boolean(labelToggle.checked);
-        saveShowLabels(on);
-        holder.classList.toggle("activity-icons-only", !on);
-      });
-      const prefsBar = el("div", { class: "activity-prefs" }, [
-        el("label", {}, [labelToggle, el("span", { text: t("activity.tab.show_button_labels") })])
-      ]);
       node.appendChild(holder);
       parts = {};
       rows = {};
@@ -656,7 +644,9 @@
       // A job control the helper refused (Pause, Resume, Cancel, Resume Line) says why here, in the list that was
       // clicked, with the button that clears it (RunService.report with the "jobs" anchor), never at the top of the screen.
       const lists = el("div", { class: "activity-lists" },
-        [prefsBar, kit.runSlot("jobs"), parts.held, parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node, parts.files.node, parts.others.node]);
+        [kit.runSlot("jobs"), parts.held, parts.helper, parts.memory.node, parts.note, parts.now.node, parts.waiting.node, parts.finished.node,
+          // Where files are and what else runs on this PC is looked up now and then (screen density).
+          kit.more({ id: "activity.more", children: [parts.files.node, parts.others.node] }).node]);
       holder.replaceChildren(el("div", { class: "activity-body" }, [lists, parts.log]));
     },
     /** A new view model: change the rows in place, then the log. */
