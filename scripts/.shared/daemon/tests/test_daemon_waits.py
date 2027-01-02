@@ -37,7 +37,7 @@ class Judge(unittest.TestCase):
 
     def setUp(self):
         self.clock = env.fake_clock()
-        self.th = adm.Thresholds()
+        self.th = adm.Thresholds(idle_seconds=300.0)
         self.tracker = waits.WaitTracker()
         self.fake = sg.FakeSignals(self.clock)
         self.history = sg.SignalHistory()

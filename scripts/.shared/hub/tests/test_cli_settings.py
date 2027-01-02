@@ -399,11 +399,15 @@ class CliTests(_Hub):
         """Sooner is stricter than recommended on every threshold, and later is looser."""
         from daemon import admission  # noqa: PLC0415
 
-        # Larger means stricter for these: more idle time, memory kept free and quiet time.
-        stricter_when_larger = {"idle_seconds", "vram_margin_bytes", "gpu_quiet_seconds", "free_ram_bytes",
+        # Larger means stricter for these: memory kept free and quiet time.
+        stricter_when_larger = {"vram_margin_bytes", "gpu_quiet_seconds", "free_ram_bytes",
                                 "offload_ram_extra_bytes"}
         sooner, mid, later = (admission.preset(n) for n in admission.PRESETS)
+        # Only sooner waits for the keyboard and mouse; the other two go by load alone.
+        self.assertEqual([p["idle_seconds"] for p in (sooner, mid, later)], [600.0, 0.0, 0.0])
         for key in admission.PRESET_FIELDS:
+            if key == "idle_seconds":
+                continue
             with self.subTest(key=key):
                 # A shorter averaging window notices load sooner, so it counts with the "smaller is stricter" rules.
                 if key in stricter_when_larger:

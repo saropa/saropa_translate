@@ -227,7 +227,7 @@ def _pause_preset(shared: Mapping) -> str | None:
 
     daemon = shared.get("daemon") if isinstance(shared.get("daemon"), Mapping) else {}
     pause = daemon.get("auto_pause") if isinstance(daemon.get("auto_pause"), Mapping) else {}
-    return admission.preset_of(dict(pause))
+    return admission.preset_of(admission.upgraded(pause))
 
 
 def history(root=None) -> list[dict]:
