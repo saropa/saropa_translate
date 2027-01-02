@@ -1,0 +1,2 @@
+- Fixed background jobs that kept waiting for the PC to be idle while nothing was running. "Idle" meant 5 minutes without touching the keyboard or mouse, so looking at the waiting job restarted the wait, and a started job stopped at the next key press. Jobs now go by load: processor, graphics card, memory, fullscreen apps and running builds.
+- "Pause sooner" under Pause when the PC is busy still waits until the keyboard and mouse are left alone.

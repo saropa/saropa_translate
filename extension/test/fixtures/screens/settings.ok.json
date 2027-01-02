@@ -1167,13 +1167,13 @@
         ],
         "joint": "auto_pause",
         "developer": false,
-        "default": 300.0,
+        "default": 0.0,
         "read_only": false,
         "confirm": null,
         "set_scope": "shared",
         "set_path": "shared.daemon.auto_pause.idle_seconds",
         "label": "Pause when the PC is busy: idle time",
-        "about": "How long the PC must be idle before a background run starts. Part of the Pause when busy choice.",
+        "about": "How long the keyboard and mouse must be left alone before a background run starts. At 0 they are ignored. Part of the Pause when busy choice.",
         "read_only_reason": null
       },
       {
@@ -3325,7 +3325,7 @@
       "source": "default"
     },
     "B19": {
-      "value": 300.0,
+      "value": 0.0,
       "source": "default"
     },
     "B20": {
