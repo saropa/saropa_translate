@@ -111,6 +111,10 @@ CODES: tuple[str, ...] = (
     "plural_singular_held",
     # Texts not sent again: their answer said a word twice or more (hub.translate.parking.HOLD_REPEAT). A notice.
     "repeated_words_held",
+    # Texts not sent again: every way a run has to ask for them was refused (hub.translate.second_tries). A notice.
+    "second_tries_held",
+    # How many refused texts a run asked for again in another way, and how many of them that closed. A notice.
+    "second_tries",
     # The holding database of engine answers cannot be read or written, so nothing is translated or saved
     # until it is set aside.
     "holding_damaged",

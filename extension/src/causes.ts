@@ -183,7 +183,7 @@ export interface ScreenFix {
 /** Causes that explain a run that ended well: shown with a successful run too. */
 // languages_skipped (owner bug report, contacts): a run that left out a language whose file cannot be read ended well
 // for the others; the notice names the skipped languages and the fix, so the error is never hidden behind "done".
-export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held", "repeated_words_held",
+export const NOTICE_CODES: ReadonlySet<string> = new Set(["all_held", "writes_refused", "plural_number_held", "plural_singular_held", "repeated_words_held", "second_tries_held", "second_tries",
   "none_included", "none_registered", "languages_skipped", "run_cleanup", "files_checked"]);
 
 /**
@@ -209,7 +209,7 @@ export const NOTHING_DONE_CODES: ReadonlySet<string> = new Set(["none_included",
 // (hub.write.locale_register), with one backup for the pass; it is never the reason a run failed.
 // run_tally (TALLY_CODE): counts of a run that finished or paused, never a reason; NOTICE_CODES leaves it out too, so a
 // clean run never shows it as a notice either.
-export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "none_included", "none_registered",
+export const SUCCESS_ONLY_CODES: ReadonlySet<string> = new Set(["plural_number_held", "plural_singular_held", "repeated_words_held", "second_tries_held", "second_tries", "none_included", "none_registered",
   "languages_skipped", "duplicates_fixed", "placeholders_cleaned", "locales_registered", "rules_written", "run_tally", "run_cleanup", "files_checked"]);
 
 /**
@@ -707,6 +707,24 @@ export function causeText(t: Translate, cause: Cause, here?: TabId): CauseText {
         ? t("1 text was not saved: the model repeated words that the English does not.")
         : t("{count} texts were not saved: the model repeated words that the English does not.", { count: typeof f.count === "number" ? f.count : 0 }),
         t("Each one is listed under [Problems](tab:problems): write it by hand, or use Accept as Is there if it is right."), problems());
+    case "second_tries_held":
+      // Texts the tool no longer sends (hub second_tries): each was asked for in every way a run has and every
+      // answer failed a check. They are what the AI export is for.
+      return made(f.count === 1
+        ? t("1 text could not be translated after several tries.")
+        : t("{count} texts could not be translated after several tries.", { count: typeof f.count === "number" ? f.count : 0 }),
+        t("Each one is listed under [Problems](tab:problems): write it by hand, or use Export for AI on [Status](tab:status)."), problems());
+    case "second_tries": {
+      // What a run closed by itself after a first refusal (hub cli.run _report_second_tries): good news, and the
+      // rest is counted by its own notices.
+      const closed = typeof f.closed === "number" ? f.closed : 0;
+      const tried = typeof f.tried === "number" ? f.tried : 0;
+      const line = tried === 1 ? t("1 text held back by checks was tried again, {closed} now translated.", { closed })
+        : t("{tried} texts held back by checks were tried again, {closed} now translated.", { tried, closed });
+      return closed < tried
+        ? made(line, t("The others are listed under [Problems](tab:problems)."), problems())
+        : made(line, t("Nothing more is needed for them."));
+    }
     case "holding_damaged":
       // The file that holds translated texts until they are saved cannot be used (hub cli.run report_holding_error),
       // so no run starts. The Translate home's card shows the file and moves it aside.

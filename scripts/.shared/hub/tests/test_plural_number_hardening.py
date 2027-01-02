@@ -26,6 +26,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 # Cache isolation first (repo rule), then the hub test environment.
@@ -50,7 +51,7 @@ from hub.repair import fixes  # noqa: E402
 from hub.spans import parse  # noqa: E402
 from hub.spans.profiles import PROFILES, Profile  # noqa: E402
 from hub.translate import jobs as jobs_mod  # noqa: E402
-from hub.translate import runner  # noqa: E402
+from hub.translate import runner, second_tries  # noqa: E402
 from hub.translate.ladder import LadderEngine  # noqa: E402
 from hub.translate.parking import HOLD_NUMBER_OUTSIDE, LEGACY_OUTSIDE_FIX, ParkingLot  # noqa: E402
 from hub.validate import HARD, ValidateContext, finding, validate  # noqa: E402
@@ -273,6 +274,11 @@ class HeldTextTests(unittest.TestCase):
 
     def setUp(self):
         """A temp project with de missing both texts."""
+        # These tests are about a text no run sends again, so its first second try counts as made (hub.translate.
+        # second_tries; test_second_tries covers the tries themselves).
+        used = mock.patch.object(second_tries, "context_used", return_value=True)
+        used.start()
+        self.addCleanup(used.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.project = wp.make_project(self.tmp, self.ENGLISH, {"de": None})

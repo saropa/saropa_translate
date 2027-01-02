@@ -1,0 +1,3 @@
+- You are now told when a background translation ended or stopped while the window was closed, when a PC restart or a closed helper cut one off, and when one stopped at a limit.
+- A finished translation now says how many texts were not written and where to see why.
+- A finished translation that the window was waiting for is now announced once, not twice.

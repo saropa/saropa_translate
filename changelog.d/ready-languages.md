@@ -1,0 +1,1 @@
+- Added to Status which languages are ready to ship: a line such as "18 of 23 languages are ready to ship", and a list of the others with the reason for each and a link to its fix.

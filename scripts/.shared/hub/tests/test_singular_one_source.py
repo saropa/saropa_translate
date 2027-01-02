@@ -16,6 +16,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 # Cache isolation first (repo rule), then the hub test environment.
@@ -42,7 +43,7 @@ from hub.l10n import configure, t  # noqa: E402
 from hub.memory._common import value_hash  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
 from hub.spans.profiles import PROFILES, Profile  # noqa: E402
-from hub.translate import runner  # noqa: E402
+from hub.translate import runner, second_tries  # noqa: E402
 from hub.translate.parking import HOLD_SINGULAR_KEPT, ParkingLot  # noqa: E402
 from hub.write.commit import SINGULAR_LOST, RefusedWrite, commit_value, end_run, singular_refusal  # noqa: E402
 
@@ -422,6 +423,11 @@ class HoldTests(unittest.TestCase):
 
     def setUp(self):
         """A temp ARB-profile project with the report's French value, and its one work item (named key)."""
+        # These tests are about a text no run sends again, so its first second try counts as made (hub.translate.
+        # second_tries; test_second_tries covers the tries themselves).
+        used = mock.patch.object(second_tries, "context_used", return_value=True)
+        used.start()
+        self.addCleanup(used.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": BEFORE}}, profile="arb")
@@ -515,6 +521,11 @@ class AcceptHeldTests(unittest.TestCase):
 
     def setUp(self):
         """A registered, approved ARB-profile project with the report's French text and its answer held."""
+        # These tests are about a text no run sends again, so its first second try counts as made (hub.translate.
+        # second_tries; test_second_tries covers the tries themselves).
+        used = mock.patch.object(second_tries, "context_used", return_value=True)
+        used.start()
+        self.addCleanup(used.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": OLD}}, profile="arb")

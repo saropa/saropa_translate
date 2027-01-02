@@ -77,7 +77,7 @@ result as a clean result.
 | `clean_pct` | share or null: `clean / total` |
 | `rules_pending` | integer: texts the spelling or word rules have still to write into this language's rule-made file. Never counted as `missing`; counts against `clean` |
 | `left` | integer: `broken + missing + rules_pending`, the number every screen shows for the language. Additive |
-| `next` | object or null: `{translate, rules, by_hand}`, what closes the texts left; the three add up to `left`. `translate` is what the next translation run takes (the run's own rule, so it equals `missing + broken` of `run --dry-run --summary`), `rules` is `rules_pending`, `by_hand` is what no run takes (an answer held back, a blocked or approved text, part of a sentence). Null when the level history cannot be read. Additive |
+| `next` | object or null: `{translate, rules, by_hand}`, what closes the texts left; the three add up to `left`. `translate` is what the next translation run takes (the run's own rule, so it equals `missing + broken` of `run --dry-run --summary`), `rules` is `rules_pending`, `by_hand` is what no run takes (an answer held back whose second try was made and failed too, a blocked or approved text, part of a sentence). Null when the level history cannot be read. Additive |
 | `missing_by_hand` | integer: how many of `next.by_hand` are `missing`; the others are `broken`. Additive |
 | `made_by` | `rules`, `model` or null: how a regional or script variant is filled; null for a plain language |
 | `reasons` | list of `{kind, severity, count}`: why this language has broken texts and warnings (`severity` `broken` or `warning`), `count` in rows, exact, in `groups` order. One text with two reasons counts in both. Absent from a document of an older tool |

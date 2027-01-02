@@ -298,7 +298,8 @@ class LadderEngine:
     # -- batches ----------------------------------------------------------------
     def batchable(self, req: TranslateRequest) -> bool:
         """True when *req* can share a request: one unit, short, an adapter with batch wording."""
-        if req.adapter not in builder.BATCH_ADAPTERS:
+        # A second try has its own options and names its own defects; a shared request could carry neither.
+        if req.adapter not in builder.BATCH_ADAPTERS or req.prior is not None:
             return False
         level = units.plan(req.parsed, req.locale, req.context.get("language"))
         unit_list = level.units()
@@ -434,7 +435,8 @@ class LadderEngine:
             return _Outcome(unit.text)
         # A branch or a sentence part sees the whole message; the top level is the whole message already.
         part = part or bool(unit.path)
-        first = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, (), retry=False, part=part)
+        first = self._call(req, unit.items, unit.text, unit.hint, modes, ctx, tally, _prior_lines(req, unit, modes),
+                           retry=False, part=part)
         if first.passed:
             return first
         tally.step = max(tally.step, 2)
@@ -682,6 +684,16 @@ class LadderEngine:
         getter = getattr(self.backend, "model_digest", None)
         model = getattr(self, "_model", None)
         return getter(model) if getter and model else None
+
+
+def _prior_lines(req: TranslateRequest, unit, modes: md.ModeConfig) -> tuple[str, ...]:
+    """The defect lines of a second try's first prompt: those about the whole text or this branch; () otherwise."""
+    # The normal request: its first prompt names nothing, as before.
+    if req.prior is None:
+        return ()
+    findings = [f for f in req.prior.findings if not f.branch or tuple(f.branch) == tuple(unit.path)]
+    return builder.defect_lines(enc.encode(unit.items, modes), None, findings, req.prior.problems,
+                                _lang(req.locale, req.context.get("language")))
 
 
 def _need(messages: Sequence[dict], unit_text: str) -> int:

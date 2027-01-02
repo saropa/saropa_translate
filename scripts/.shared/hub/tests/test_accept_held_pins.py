@@ -54,7 +54,7 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory import provenance  # noqa: E402
 from hub.memory._common import StringId, value_hash  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
-from hub.translate import runner  # noqa: E402
+from hub.translate import runner, second_tries  # noqa: E402
 from hub.translate import parking  # noqa: E402
 from hub.translate.parking import ParkingLot  # noqa: E402
 from hub.cli import run as run_cli  # noqa: E402
@@ -81,6 +81,11 @@ class AcceptHeldPinTests(unittest.TestCase):
 
     def setUp(self):
         """A registered, approved ARB-profile project holding the old French text."""
+        # These tests are about a text no run sends again, so its first second try counts as made (hub.translate.
+        # second_tries; test_second_tries covers the tries themselves).
+        used = mock.patch.object(second_tries, "context_used", return_value=True)
+        used.start()
+        self.addCleanup(used.stop)
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.project = wp.make_project(self.tmp, {"k": EN}, {"fr": {"k": OLD}}, profile="arb")

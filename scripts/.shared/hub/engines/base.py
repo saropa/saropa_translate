@@ -47,6 +47,14 @@ RUNAWAY_FACTOR = 4
 
 
 @dataclass(frozen=True)
+class PriorAnswer:
+    """What was wrong with the last refused answer of a text, named in the first prompt of a second try."""
+
+    findings: tuple[Finding, ...] = ()
+    problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class TranslateRequest:
     """One string to translate into one locale (C7).
 
@@ -83,6 +91,9 @@ class TranslateRequest:
     # False for a model with no thinking mode (its profile, hub.prompts.profiles): the request leaves the
     # ``think`` field out, as the benchmark does. True keeps the backend's own setting.
     send_think: bool = True
+    # Set on a second try only (hub.translate.second_tries): the first prompt already names the last answer's
+    # defects, and the string is never put in a batch. None: the normal request, as before.
+    prior: PriorAnswer | None = None
 
     def __post_init__(self) -> None:
         """Refuse a request without ``num_ctx`` or with a source that is not its parse."""
