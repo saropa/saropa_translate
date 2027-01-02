@@ -35,7 +35,8 @@ function show(name: string, extra: Record<string, unknown> = {}) {
   const send = (m: unknown) => win.emit("message", JSON.parse(JSON.stringify(m)));
   // W9: the language table is drawn by Overview's builder, with its words (the host merges every catalog).
   const strings = { ...json(path.join(DASHBOARD, "strings", "kit.en.json")), ...json(path.join(DASHBOARD, "strings", "translate.en.json")),
-    ...json(path.join(DASHBOARD, "strings", "overview.en.json")), ...json(path.join(DASHBOARD, "strings", "problems.en.json")) };
+    ...json(path.join(DASHBOARD, "strings", "overview.en.json")), ...json(path.join(DASHBOARD, "strings", "problems.en.json")),
+    ...json(path.join(DASHBOARD, "strings", "status.en.json")) };
   const frame = { ...json(path.join(STATES, name, "frame.json")), tabs: [] };
   send({ type: "init", section: "run", active: "translate", frame, dev: false, features: {}, strings,
     tabs: [{ id: "translate", label: "Translate", count: null }, { id: "review", label: "Review", count: null }] });
@@ -804,6 +805,28 @@ describe("translate screen: every warning has its fix", () => {
     assert.equal(l.panel.querySelectorAll(".kit-headline.tone-warn").length, 0);
     assert.equal(l.panel.querySelectorAll(".kit-headline.tone-info").length, 1);
     assert.equal(show("ready").panel.querySelectorAll(".kit-headline.tone-warn").length, 1);
+  });
+
+  // Owner (2027-01-02): "Why are they separated? How does this help users?" A run writes regional English too.
+  it("the headline and the button count regional English as Translate's own, in two parts", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const total = base.total as number;
+    const l = show("ready", { focus: null, selected: { ...base.selected, texts: total },
+      left: { left: total + 200 + 30, next: { translate: total, rules: 200, by_hand: 30 }, changed: 0 } });
+    const both = (total + 200).toLocaleString("en-US");
+    assert.ok(l.panel.textContent.includes(`${(total + 230).toLocaleString("en-US")} left: ${both} for Translate, 30 for the AI export`));
+    assert.ok(l.panel.querySelectorAll("button").some((b) => b.textContent === `Translate ${both} Texts`));
+  });
+
+  it("with regional English alone left, Translate writes it and needs no engine", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const l = show("ready", { focus: null, total: 0, selected: { texts: 0, languages: 0 }, regional: { ...base.regional, writes: 2 }, regionalWrite: null,
+      left: { left: 2, next: { translate: 0, rules: 2, by_hand: 0 }, changed: 0 }, engine: { ...base.engine, items: [{ id: "missing" }] } });
+    const go = l.panel.querySelectorAll("button").filter((b) => b.textContent === "Translate 2 Texts")[0];
+    assert.ok(go && !go.disabled && go.classList.contains("btn-primary"));
+    go.click();
+    assert.ok(l.posted.some((m) => m.type === "op" && m.op === "regional"));
+    assert.doesNotMatch(l.panel.textContent, /Every language is translated|nothing left to do/);
   });
 
   it("texts the spelling rules cannot make never raise the regional card", () => {

@@ -733,7 +733,7 @@
   "No code uses this text: {key}": "No code uses this text: {key}",
   "No file set can be made from the files in this folder, or it was set up already. Use Refresh at the top of the screen, or open Languages and add the file set there.": "No file set can be made from the files in this folder, or it was set up already. Use Refresh at the top of the screen, or open Languages and add the file set there.",
   "No file was needed: nothing is left.": "No file was needed: nothing is left.",
-  "No file was needed: the spelling rules write every text that is left.": "No file was needed: the spelling rules write every text that is left.",
+  "No file was needed: only regional English is left, and Translate writes it.": "No file was needed: only regional English is left, and Translate writes it.",
   "No folder can be tested. Skipped: {folders}": "No folder can be tested. Skipped: {folders}",
   "No folder chosen, so nothing changed.": "No folder chosen, so nothing changed.",
   "No folder chosen. Nothing changed.": "No folder chosen. Nothing changed.",

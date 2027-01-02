@@ -524,8 +524,8 @@ export interface ProblemsState {
    * would otherwise send a message of hundreds of megabytes, which stops the screen. Counts stay exact.
    */
   rowsTrimmed?: boolean;
-  /** Target languages in project order; `missing` is that language's exact count of texts not translated yet. */
-  languages: { locale: string; name: string; missing: number; missingByHand?: number }[];
+  /** Target languages in project order (`regional`: regional texts Translate writes, which have no rows); `missing` is that language's exact count of texts not translated yet. */
+  languages: { locale: string; name: string; missing: number; missingByHand?: number; regional?: number }[];
   groups: GroupView[];
   rows: RowView[];
   /** Problems already on the known list (hidden by default). */

@@ -612,7 +612,7 @@
     if (state.modelLine) { said.push(modelText(state.modelLine)); }
     // The pill: how many texts the run would translate, or that the count is not in yet (state.total is not a number
     // while counting or after a failed count), so the fact is never a guessed number.
-    const runFact = typeof state.total === "number" ? kit.tp("translate.count.texts", state.total) : t("translate.fact.counting");
+    const runFact = typeof state.total === "number" ? kit.tp("translate.count.texts", state.total + regionalLeft()) : t("translate.fact.counting");
     view.runFold.update({ note: said.join(" \u00b7 "), fact: runFact });
   }
 
@@ -714,16 +714,37 @@
   }
 
   /**
-   * "1,800 left: 1,350 for the next translation run, 200 regional texts, ...": the number every screen shows and the
-   * parts that add up to it, so the Translate button's smaller number is read as one of them. Null with nothing left,
-   * or while the parts are not known.
+   * "1,800 left: 1,550 for Translate, 250 for the AI export": the number every screen shows and the parts that add up
+   * to it, so the Translate button's smaller number is read as one of them. Null with nothing left, or while the parts
+   * are not known. Owner (2027-01-02, "Why are they separated? How does this help users?"): regional English was a part
+   * of its own, which only says how the tool works inside. A run writes it too, so it is in the part for Translate.
    */
   function leftText() {
     const left = state.left;
     if (!left || !left.left || !left.next) { return null; }
-    const parts = ["translate", "rules", "by_hand"].filter(function (id) { return left.next[id] > 0; })
-      .map(function (id) { return kit.tp("status.left." + id, left.next[id], { count: kit.number(left.next[id]) }); });
+    const counts = { translate: left.next.translate + left.next.rules, by_hand: left.next.by_hand };
+    const parts = ["translate", "by_hand"].filter(function (id) { return counts[id] > 0; })
+      .map(function (id) { return kit.tp("status.left." + id, counts[id], { count: kit.number(counts[id]) }); });
     return t("translate.head.left", { count: kit.number(left.left), parts: parts.join(", ") });
+  }
+
+  /** Regional English still to be written; 0 while the parts of what is left are not known. */
+  function regionalLeft() {
+    return (state.left && state.left.next && state.left.next.rules) || 0;
+  }
+
+  /**
+   * True when regional English is all Translate has left to do. The button then writes it at once (no model, so no
+   * engine is needed), instead of the screen saying that nothing is left for it.
+   */
+  function regionalOnly() {
+    return counted() && state.total === 0 && regionalLeft() > 0 && Boolean(state.regional && state.regional.writes > 0);
+  }
+
+  /** Write the regional English, as the button of its own card does (a one-click token, else the op). */
+  function writeRegional(event) {
+    const write = state.regionalWrite;
+    if (write) { kit.tokenClick(event, write.token, ctx.confirm); } else { ctx.op("regional"); }
   }
 
   /** The headline above the list: how much waits, or that nothing does. */
@@ -735,7 +756,7 @@
       kit.append(view.headline, [approval]);
       return;
     }
-    const done = state.total === 0;
+    const done = state.total === 0 && !regionalOnly();
     // Fix: with texts left that no run takes, the headline said every language is translated.
     const rest = done && Boolean(leftText());
     // "Nothing to do" is only true when the regional files and the text list are current too.
@@ -823,23 +844,29 @@
   /**
    * How many texts the next run translates: the ticked preview texts when any are ticked, else every text
    * of the chosen languages. Fix: the button said "Translate 114 Texts" while its question said 2.
+   * A run of every language ends with the regional English, so those texts are in its number: the button, the headline
+   * and Status say the same. Not with one language or ticked texts, where the number is about those alone.
    */
   function goCount() {
-    return state.run.picked > 0 ? state.run.picked : state.selected.texts;
+    if (state.run.picked > 0) { return state.run.picked; }
+    return state.selected.texts + (!state.focus && state.selected.texts === state.total ? regionalLeft() : 0);
   }
 
   /** The Translate button, its model line and Preview. */
   function drawActions() {
     // With nothing waiting anywhere there is nothing to translate or preview. Only a count that worked can say so: while
     // the count runs or after it failed, Translate stays (owner ruling, contacts report).
-    view.actions.hidden = counted() && state.total === 0;
+    view.actions.hidden = counted() && state.total === 0 && !regionalOnly();
     // Preview lists counted texts, so without a count it has nothing to show.
     // It sits in "This run" now; with nothing waiting there is nothing to preview, as before.
     view.previewButton.hidden = !counted() || state.total === 0;
-    const blocked = blockedReason();
+    // Regional English alone needs no engine and no chosen language: only a click already being acted on holds it.
+    const alone = regionalOnly();
+    const blocked = alone ? null : blockedReason();
     view.go.querySelectorAll("span.btn-label")[0].textContent = goLabel();
     // W8: the button also waits while its own one click is being acted on, so a double click starts one run.
-    view.go.disabled = blocked !== null || Boolean(state.translateStart && state.translateStart.busy);
+    view.go.disabled = blocked !== null || (alone ? view.regionalOffNow || Boolean(state.regionalWrite && state.regionalWrite.busy)
+      : Boolean(state.translateStart && state.translateStart.busy));
     // Fix: the button was hidden while an open question carried the same label; it stays now (a click re-asks, which
     // replaces the question). It is not offered while the project may not be written; Preview stays.
     // W3: while steps block the first run they stand in the button's place, so the button is not drawn at all.
@@ -862,6 +889,7 @@
     // The run's progress and controls moved from this page to the sidebar (owner request: always in view, no layout
     // shift), so while a translation goes or waits paused the line under the button says where they are. It changes
     // the line's text only, so the page keeps its layout.
+    if (alone) { line = t("translate.go.regional"); }
     const where = sidebarRunning() ? t("translate.go.in_sidebar") : paused() && !busy() ? t("translate.go.paused_in_sidebar") : "";
     if (where) {
       // Fix (review): the pointer replaced the whole line, so a Translate button disabled for another reason (the
@@ -994,7 +1022,7 @@
   /** The label of the Translate button, which a fix sentence names. */
   function goLabel() {
     // A number only from a count that worked; otherwise the plain "Translate Texts" (the run finds its own texts).
-    return counted() && state.selected.texts ? kit.tp("translate.go", goCount()) : t("translate.go.none");
+    return counted() && (state.selected.texts || regionalOnly()) ? kit.tp("translate.go", goCount()) : t("translate.go.none");
   }
 
   /**
@@ -1413,9 +1441,9 @@
       kit.undoLine(state.regionalUndo || null, ctx),
       // Progress and failure of Create Regional English and of its Undo appear here, under its button.
       kit.runSlot("regional")
-      // With nothing to translate, a waiting regional update is the next step, so it opens.
+      // With nothing to translate, a waiting regional update is the next step, so it opens, unless Translate writes it.
       // The pill counts the changes the rules would write (0 included), not only while attention is raised.
-    ], waiting && state.total === 0, changes.length, kit.tp("translate.count.changes", changes.length)));
+    ], waiting && state.total === 0 && !regionalOnly(), changes.length, kit.tp("translate.count.changes", changes.length)));
   }
 
   /**
@@ -2089,7 +2117,7 @@
     // Fix: a disabled Translate stayed primary (a finished one-language run, an engine still being checked), and
     // it stayed primary beside Resume while a run was paused.
     // Without a count Translate is still offered (owner ruling, contacts report), so it can be the primary then too.
-    const go = (state.total > 0 || !counted()) && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
+    const go = (state.total > 0 || !counted() || regionalOnly()) && !stepsShown() && !writeBlocked() && !view.go.disabled && !paused() ? view.go : null;
     // The handed-over language has nothing left while others wait: the way back to them is the next step.
     const all = state.total > 0 && !stepsShown() && !writeBlocked() && state.focus && !state.selected.texts ? view.allButton : null;
     // Fix: after a run that left nothing, no button was primary while its changes waited on Finish.
@@ -2256,6 +2284,7 @@
       // the op opens the inline question as before.
       view.go = kit.button({
         label: t("translate.go.none"), kind: "primary", onClick: function (event) {
+          if (regionalOnly()) { writeRegional(event); return; }
           const start = state && state.translateStart;
           if (start && start.token) { kit.tokenClick(event, start.token, ctx.confirm); } else { ctx.op("translate"); }
         }

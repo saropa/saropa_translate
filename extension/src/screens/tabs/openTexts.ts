@@ -140,7 +140,7 @@ export async function exportOpenTexts(ctx: TabContext, name: string, locale: str
   }
   if (!doc.file) {
     say(ctx, { tone: "neutral", text: doc.by_rules
-      ? ctx.t("No file was needed: the spelling rules write every text that is left.")
+      ? ctx.t("No file was needed: only regional English is left, and Translate writes it.")
       : ctx.t("No file was needed: nothing is left.") });
     return;
   }

@@ -1,5 +1,5 @@
 - Made every total add up. What is left is now one number on every screen, in total and per language, and it is always the sum of its named parts: texts translated wrongly, texts not translated, and regional English.
-- Split what is left by what closes it: the next translation run, the spelling rules, or an AI for the texts no run takes. The Translate button's number is the first part. Each part on Status opens exactly the texts it counts.
+- Split what is left in two: what Translate does (regional English such as UK English included), and what it cannot do, for the AI export. The Translate button, its headline and Status say the same number. Each part on Status opens its texts.
 - Fixed translations that failed a check but were recorded as translated: they were counted as wrong and no run ever took them. The next run now translates them again.
 - Fixed regional English still to be written, which counted as done, and US English a website left in place, which counted as done while a run translated it.
 - Fixed "Every language is translated" on Translate while texts no run takes were still open.

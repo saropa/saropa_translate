@@ -934,6 +934,14 @@ describe("Problems screen: the Missing view", () => {
     assert.deepEqual(s.posted.at(-1)!.args, ["status", { export: true }]);
   });
 
+  it("the texts for Translate name the regional English that has no rows here", () => {
+    const s = screen();
+    const m = model();
+    const rows = m.rows.map((r) => ({ ...r, ...(r.severity === "missing" ? { next: "translate" } : {}) }));
+    s.show({ ...m, rows, languages: m.languages.map((l, i) => ({ ...l, regional: i ? 0 : 3 })), focus: { next: "translate", seq: 1 } });
+    assert.match(s.panel().textContent, /3 more are regional English/);
+  });
+
   it("the Not translated yet chip shows the Missing view alone, never \"No problems match\" above it", () => {
     const s = screen();
     s.show(model());
