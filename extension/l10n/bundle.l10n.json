@@ -555,7 +555,7 @@
   "Going back to the previous model": "Going back to the previous model",
   "Helper log: {path}": "Helper log: {path}",
   "Hiding a folder from the list": "Hiding a folder from the list",
-  "How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC; Pause later keeps running under more load.": "How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC; Pause later keeps running under more load.",
+  "How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC and until the keyboard and mouse are left alone; Pause later keeps running under more load.": "How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC and until the keyboard and mouse are left alone; Pause later keeps running under more load.",
   "Hy-MT2, larger build": "Hy-MT2, larger build",
   "Hy-MT2, same answer each time": "Hy-MT2, same answer each time",
   "Idle runs cannot be checked from here.": "Idle runs cannot be checked from here.",

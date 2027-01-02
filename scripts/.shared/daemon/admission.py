@@ -9,9 +9,11 @@ string while it runs (the worker's ``should_yield``).
 
 Starting versus running:
 
-* user input: to start, the user must be idle for ``idle_seconds``; while
-  running, any input since the previous poll yields (``GetLastInputInfo``
-  delta, plan 6.5).
+* user input: ignored at ``idle_seconds`` 0, the default: whether the PC is
+  busy is then told by its load alone (processor, graphics card, memory, a
+  fullscreen app, a build). Above 0, the user must be idle that long for a
+  start, and while running any input since the previous poll yields
+  (``GetLastInputInfo`` delta, plan 6.5).
 * GPU: before our model is loaded, utilization must stay under the limit
   for the quiet window and free VRAM must cover the model's need plus the
   margin; once it is loaded, its own use is expected (V5), so only other
@@ -49,7 +51,7 @@ class Thresholds:
     """Plan 6.4 starting values; user settings (task 7) replace them.
 
     Fields:
-        idle_seconds: user idle time before a start (5 minutes).
+        idle_seconds: keyboard and mouse idle time before a start; 0 (the default) ignores them.
         vram_margin_bytes: free VRAM beyond the model's need (0.5 GiB).
         gpu_util_pct: other GPU load limit while our model is not loaded (15%).
         gpu_quiet_seconds: how long the GPU must stay under that limit (2 minutes).
@@ -62,7 +64,9 @@ class Thresholds:
         require_ac: refuse on battery.
     """
 
-    idle_seconds: float = 300.0
+    # Fix: this was 300, so moving the mouse to look at a waiting job restarted its wait, and a started job stopped at
+    # the next key press: on a quiet PC with someone at it, background runs hardly ever ran.
+    idle_seconds: float = 0.0
     vram_margin_bytes: int = GIB // 2
     gpu_util_pct: float = 15.0
     gpu_quiet_seconds: float = 120.0
@@ -88,7 +92,7 @@ class Thresholds:
 
 
 # The "Pause when the PC is busy" choice of Setup > Settings (UI plan 9.7): one word sets the nine busy
-# thresholds together (catalog rows B19-B27). The daily cap and the battery rule are their own settings,
+# thresholds together (catalog rows B19-B27). Only "sooner" waits for the keyboard and mouse to be left alone. The daily cap and the battery rule are their own settings,
 # so no preset touches them. "Pause sooner" yields to the person's own work earlier (longer idle wait,
 # more memory kept free, lower load limits, a shorter averaging window that notices load sooner);
 # "Pause later" lets a background run keep going under more load. "recommended" is the plan 6.4 default,
@@ -102,7 +106,7 @@ _PRESET_VALUES: dict[str, dict[str, float | int]] = {
     PRESET_SOONER: {"idle_seconds": 600.0, "vram_margin_bytes": GIB, "gpu_util_pct": 5.0,
                     "gpu_quiet_seconds": 300.0, "other_gpu_process_bytes": GIB // 2, "free_ram_bytes": 12 * GB,
                     "offload_ram_extra_bytes": 8 * GB, "cpu_pct": 25.0, "cpu_window_seconds": 120.0},
-    PRESET_LATER: {"idle_seconds": 120.0, "vram_margin_bytes": GIB // 4, "gpu_util_pct": 30.0,
+    PRESET_LATER: {"idle_seconds": 0.0, "vram_margin_bytes": GIB // 4, "gpu_util_pct": 30.0,
                    "gpu_quiet_seconds": 60.0, "other_gpu_process_bytes": 2 * GIB, "free_ram_bytes": 4 * GB,
                    "offload_ram_extra_bytes": 4 * GB, "cpu_pct": 60.0, "cpu_window_seconds": 600.0},
 }
@@ -115,6 +119,23 @@ def preset(name: str) -> dict[str, float | int]:
         defaults = Thresholds()
         return {key: getattr(defaults, key) for key in PRESET_FIELDS}
     return dict(_PRESET_VALUES[name])
+
+
+# What the recommended and later presets saved for ``idle_seconds`` while they still waited for the keyboard and mouse.
+_OLD_PRESET_IDLE = {PRESET_RECOMMENDED: 300.0, PRESET_LATER: 120.0}
+
+
+def upgraded(values: dict) -> dict:
+    """*values* with the idle wait of a preset saved before presets ignored the keyboard and mouse set to today's.
+
+    A preset write saves all nine values, so only a complete old set counts; one threshold set by hand is kept.
+    """
+    if any(key not in values for key in PRESET_FIELDS):
+        return dict(values)
+    for name, idle in _OLD_PRESET_IDLE.items():
+        if preset_of({**values, "idle_seconds": preset(name)["idle_seconds"]}) == name and values["idle_seconds"] == idle:
+            return {**values, "idle_seconds": preset(name)["idle_seconds"]}
+    return dict(values)
 
 
 def preset_of(values: dict) -> str | None:
@@ -189,6 +210,9 @@ RUN_NOW_EXEMPT = frozenset({"user_input", "busy_process", "window", "backoff"})
 
 def _user_input(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context, th: Thresholds) -> bool:
     """True when the user is (or became) active: the start and the running rule differ."""
+    # 0: the keyboard and mouse say nothing about load, so neither they nor a missing reading hold a job.
+    if th.idle_seconds <= 0:
+        return False
     if snap.idle_seconds is None:
         return True
     if not ctx.running:

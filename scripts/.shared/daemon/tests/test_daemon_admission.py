@@ -47,7 +47,7 @@ class AdmissionTableTests(unittest.TestCase):
         self.clock = env.fake_clock()
         # The busy cap is out of reach here (longer than the history keeps) so rows test the rule itself;
         # the caps have their own tests in test_daemon_busy_node.py.
-        self.th = adm.Thresholds(busy_cap_seconds=3600.0, user_input_cap_seconds=3600.0)
+        self.th = adm.Thresholds(idle_seconds=300.0, busy_cap_seconds=3600.0, user_input_cap_seconds=3600.0)
         self.ctx = adm.Context(owner_ok=True, model_vram_bytes=6 * GIB)
 
     def _decide(self, ctx=None, **values):
@@ -59,6 +59,24 @@ class AdmissionTableTests(unittest.TestCase):
         decision = self._decide()
         self.assertTrue(decision.admitted, decision.reasons)
         self.assertIsNone(decision.reason)
+
+    def test_someone_at_a_quiet_pc_holds_nothing_by_default(self):
+        """The owner's report: single-digit load, and the job still waited because the mouse had moved."""
+        self.th = adm.Thresholds()
+        for idle in (0.0, None):
+            with self.subTest(idle=idle):
+                self.assertTrue(self._decide(idle_seconds=idle, other_cpu_pct=5.0, gpu_util_pct=5.0).admitted)
+        # Load, not the mouse, is what holds it.
+        self.assertEqual(self._decide(idle_seconds=0.0, other_cpu_pct=50.0).reasons, ("cpu",))
+
+    def test_presets_saved_before_follow_the_new_rule(self):
+        """A preset saved with its old idle wait is still that preset; a wait set by hand is kept."""
+        for name, old in (("recommended", 300.0), ("later", 120.0)):
+            with self.subTest(name=name):
+                fixed = adm.upgraded({**adm.preset(name), "idle_seconds": old, "require_ac": False})
+                self.assertEqual((fixed["idle_seconds"], adm.preset_of(fixed), fixed["require_ac"]), (0.0, name, False))
+        self.assertEqual(adm.upgraded({"idle_seconds": 300.0}), {"idle_seconds": 300.0})
+        self.assertEqual(adm.upgraded(adm.preset("sooner")), adm.preset("sooner"))
 
     def test_signal_thresholds(self):
         need = 6 * GIB + GIB // 2
@@ -190,15 +208,19 @@ class RunningRuleTests(unittest.TestCase):
         self.clock = env.fake_clock()
         self.fake = sg.FakeSignals(self.clock)
         self.hist = history_for(self.clock, self.fake)
+        self.th = adm.Thresholds()
 
     def _poll(self, ctx, **values):
         self.clock.advance(2.0)
         self.fake.set(**values)
         self.hist.add(self.fake.read())
-        return adm.decide(self.hist.last(), self.hist, ctx)
+        return adm.decide(self.hist.last(), self.hist, ctx, self.th)
 
     def test_input_since_last_poll_yields(self):
         ctx = adm.Context(owner_ok=True, running=True, model_loaded=True)
+        # By default a running job goes on while the person types.
+        self.assertTrue(self._poll(ctx, idle_seconds=1.0).admitted)
+        self.th = adm.Thresholds(idle_seconds=300.0)
         self.assertTrue(self._poll(ctx, idle_seconds=4000.0).admitted)
         # 1 s of idle after a 2 s poll gap: there was input in between.
         self.assertEqual(self._poll(ctx, idle_seconds=1.0).reasons, ("user_input",))

@@ -1112,7 +1112,7 @@ function pauseRow(ctx: TabContext, data: SettingsData, line: ToggleLine | null):
     options.push(null);
   }
   return { kind: "pick", label: pauseLabel(ctx),
-    about: ctx.t("How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC; Pause later keeps running under more load."),
+    about: ctx.t("How readily a background run steps aside for your own work. Pause sooner waits for a quieter PC and until the keyboard and mouse are left alone; Pause later keeps running under more load."),
     // No "(recommended)" mark: the middle word already says it.
     options, chosen: options.indexOf(word), defaultIndex: -1 };
 }
