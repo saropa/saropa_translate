@@ -46,6 +46,7 @@ or file error (nothing on stdout, except after a part-written run, which prints 
 | `problems` | list | `{status, locale, key, path (string or null), resource (string or null), row, reason, detail}` for every status except `apply`, `record`, `done`, plus `same_as_english` (boolean) and, when it is true, `override`. `row` is the index in `overrides` of the newest row folded in; `reason` is a plain sentence for the status (for `refused`, one sentence per failed check, with the plural or select form it failed in, such as "... Form: one."); `detail` is the exact cause. `same_as_english` is true for a `refused` row whose only failed check is that the answer is the English text: the one kind `--accept-english` can accept. `override` is that row as one input row (`locale`, `key`, `resource` = `path`, `from_value` = the text the file holds now, `new_value`, `reason`): a file of these rows imported with `--accept-english all` accepts exactly them |
 | `changes` | list | `{status, locale, key, path, row, from (string or null), to}` plus `accepted` (boolean), for every `apply` and `record` item: the text before and the answer; `accepted` marks an answer kept as translated although it is the English |
 | `accepted` | integer | How many `apply` and `record` items were accepted as translated (`--accept-english`) |
+| `unanswered` | integer | `--origin ai` only (else 0): rows whose `new_value` is empty. They are not answers, so they are in no other count. Additive |
 | `run_id` | string | Only for a real run that wrote at least one text (an `apply` item): the backup run, for `restore --run`. Absent when no file changed (nothing for Undo to put back) |
 | `restored` | list of strings | Lines of the run-end check that put old values back |
 | `summary` | string | One plain sentence for the run: answers written (or that can be written), rows left out with what to do, texts put back, and the error of an interrupted run. Screens show it, so an exit `1` is never reported as a failure without a reason |
@@ -66,3 +67,7 @@ parse.
 ## Fixtures
 
 `import.ok.json`, `import.attention.json`, `import.empty.json`.
+
+A row may carry `english`, the US English its answer was written for (`open-texts.v1`, `problems-export.v1`). With
+`--origin ai`, a row whose `english` differs from the project's US English now (spacing aside) ends as `drift` with
+`detail` `english_changed`: the file came back after the text changed, and its answer is for the older text.

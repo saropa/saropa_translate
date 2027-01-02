@@ -80,3 +80,22 @@ Needs a new `.vsix` built from main (`python3 scripts/build.py package`) and ins
 - [ ] Problems > Failed translations: "Hand-over file:" shows the same full path with Copy Path.
 - [ ] Problems > Hand Over on a cause: the result line names the whole path of the file written, with Copy Path.
 - [ ] Write the run's extra time at the end here: ______ (cloud copy of Contacts: about 8 minutes for all 23 languages).
+
+## C. The numbers add up, and Export for AI comes back in
+
+Work: one count of what is left, split into parts (owner, 2027-01-02: "1800 open issues but only 45 problems and 450 to
+translate"). Unit tests hold the numbers together on Linux, and the tool's own project was checked; these steps check
+the owner's project. Install the new extension first. An agent on the PC runs these; no model run is needed.
+
+- [ ] Open the project and wait for the check. The header line under "Saropa Translate" says "N left" and names its
+      parts. The parts add up to N, and the first one is the number beside Problems in the sidebar.
+- [ ] Translate > Status: the project's row says the same N, then up to three lines that add up to N.
+- [ ] Press Show on each line. Problems (or Regional English) opens with a filter and lists that many texts.
+- [ ] Translate: the numbers in the Languages table add up to N. The Translate button's number is the "next translation
+      run" line, plus the texts named under the button as having changed US English.
+- [ ] Status: press Export for AI. The row shows the full path. Copy Path gives that path.
+- [ ] Fill in `new_value` for two texts in the file, save, and press Import Filled File. The row says "Imported: 2", and
+      after the check N is 2 lower everywhere. Press Undo: N is back.
+- [ ] Translate > Languages: open one language, then its "..." menu, then Export Open Texts for AI. Status opens with
+      a file for that language only.
+- [ ] Write the project's N and its parts here: ____

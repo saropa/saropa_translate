@@ -16,3 +16,6 @@
 /* Finish's line, its buttons and its Undo lines, stacked under the row's own buttons. */
 .status-finish { display: flex; flex-direction: column; gap: var(--space-1); }
 .status-finish:empty { display: none; }
+/* What is left and its parts: one line each, the count beside the link that shows its texts. */
+.status-left { display: grid; gap: var(--space-1); }
+.status-parts { display: grid; gap: var(--space-1); margin: 0; padding: 0 0 0 var(--space-4); }

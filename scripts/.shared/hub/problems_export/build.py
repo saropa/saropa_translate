@@ -226,7 +226,9 @@ def _problem(row: dict, names: dict[str, str], repairs: dict, skipped: dict[str,
             "english": row["english"], "current": row["value"],
             "suggested": repair.fix.after if repair is not None else None,
             "needs_review": bool(repair.fix.needs_review) if repair is not None else False,
-            "skip_reason": reason, "known": row["known"]}
+            "skip_reason": reason, "known": row["known"],
+            # What closes a text left (health.next_step), so a count opens the same rows from this list too.
+            "next": row.get("next")}
 
 
 def _counts(snap: Snapshot, rows: list[dict], unused: list[dict]) -> dict:

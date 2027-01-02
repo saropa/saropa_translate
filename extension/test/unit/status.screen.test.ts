@@ -142,4 +142,25 @@ describe("Status > Finish for one language", () => {
     controller.focus!(undefined, ctx);
     assert.equal((controller.state(ctx) as StatusView).rows[0].finish!.locale, null);
   });
+
+  it("splits what is left into parts that add up to it, each opening exactly its texts", () => {
+    const next = { translate: 9, rules: 2, by_hand: 4 };
+    const state = view([saved("b", { coverage: { ...counted(15), next } }), saved("a")]);
+    assert.deepEqual(state.rows[0].parts, { left: 15, next, locale: null });
+    assert.equal(next.translate + next.rules + next.by_hand, state.rows[0].parts!.left);
+    assert.equal(state.rows[1].parts, null, "another project's parts need its own window");
+    const l = show(state);
+    assert.match(l.screen.textContent, /15 texts are left:/);
+    for (const link of l.buttons("Show")) { link.click(); }
+    assert.deepEqual(l.posted.filter((m) => m.type === "command").map((m) => m.args), [
+      ["problems", { next: "translate" }], ["translate", { section: "regional" }], ["problems", { next: "by_hand" }]]);
+    // The export lists what an AI can do: the rules write their own texts.
+    l.buttons("Export 13 Texts for AI")[0].click();
+    assert.ok(l.posted.some((m) => m.type === "op" && m.op === "openExport"));
+  });
+
+  it("offers no export and no parts with nothing left", () => {
+    const row = view([saved("b", { coverage: { ...counted(0), next: { translate: 0, rules: 0, by_hand: 0 } } })]).rows[0];
+    assert.deepEqual([row.parts, row.openTexts], [null, null]);
+  });
 });

@@ -19,7 +19,7 @@ from pathlib import Path
 from hub import adapters
 from hub.adapters import base
 from hub.project_config import ProjectConfig, Resource
-from hub.validate import ValidateContext
+from hub.validate import VALIDATOR_VERSION, ValidateContext
 from hub.validate import memo as validate_memo
 from hub.validate.passthrough import fragment_done
 from hub.variants import coverage, varieties
@@ -114,6 +114,19 @@ def discover(root: Path, config: ProjectConfig) -> list[_Resource]:
     return found
 
 
+def cache_stamp(config_stamp: str) -> str:
+    """What a stored result must have been judged with to be reused: checker, settings, old rules and spelling rules.
+
+    One place for every reader of the stored results. Fix: the failed-translations report kept its own copy of this
+    line, which missed the spelling rules added to it later, so it read and judged the whole project again each time.
+    """
+    from hub.variants import generate as variant_rules  # noqa: PLC0415 - reads the rule files, only when asked
+
+    # "rules-made-N" re-reads results kept from before the counting of rule-made files and of English left in place
+    # changed; the spelling rule file's hash does the same when the rules change.
+    return f"{VALIDATOR_VERSION}:{config_stamp}:{oldchecks.rules_stamp()}:rules-made-2:{variant_rules.rules_version()}"
+
+
 def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
              entries: list[base.Entry], *, file_missing: bool = False, memo: dict | None = None,
              old: oldchecks.OldChecks | None = None, history: dict | None = None) -> dict:
@@ -132,7 +145,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     translated text's hashes for the outdated record, see ``outdated``; an
     ``outdated`` warning goes into ``old_findings`` when *history* says so)
     and ``english_only_translated`` (keys the settings keep in English that
-    have a value in this file anyway).
+    have a value in this file anyway), and ``fallback_values`` (``{key:
+    [english, value]}`` of each ``fallback`` text).
 
     *memo* (one dict per check) keeps each verdict by its inputs. Projects
     often hold the same catalog more than once (a build copy beside the
@@ -142,7 +156,7 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
     out: dict = {"texts": len(entries), "missing": [], "english_only": 0, "fallback": [], "identical": 0,
                  "findings": [], "file_missing": file_missing,
                  "old_findings": [], "extra": [], "base_covered": 0, "hist": {},
-                 "english_only_translated": [], "rules_pending": 0}
+                 "english_only_translated": [], "rules_pending": 0, "fallback_values": {}}
     # WS27 (Design 11): read once per file, since the answer is the same for every text in it.
     covered_by_base = varieties.base_covers_missing(config, resource, ref.locale)
     # Fix (owner report): a rule-made file holds only what the rules change (or a copy of its base), yet every
@@ -190,6 +204,8 @@ def evaluate(config: ProjectConfig, resource: Resource, ref: base.ResourceRef,
         fallback = bool(entry.meta.get(base.ENGLISH_FALLBACK))
         if fallback:
             out["fallback"].append(entry.key)
+            # Listed as a missing text with what the file holds, so an answer for it names the value it replaces.
+            out["fallback_values"][entry.key] = [entry.english, value]
             # A pure copy has nothing to judge; a partly translated one can still be damaged.
             if value == entry.english:
                 continue

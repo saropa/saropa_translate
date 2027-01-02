@@ -23,6 +23,7 @@ from hub.validate import HARD
 from hub.validate.format import blowup_limit
 
 from . import kinds as K
+from . import next_step
 from .coverage import coverage
 from .catalogs import Catalogs, extra_keys
 
@@ -71,7 +72,11 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
     rows: list[dict] = []
     for pair in catalogs.pairs:
         grouped: dict[tuple[str, str], list[dict]] = {}
+        fallback = pair.result.get("fallback_values") or {}
         for item in pair.result["findings"]:
+            # English left in place counts as missing, so it has the one missing row below.
+            if item["key"] in fallback:
+                continue
             kind = K.kind_of(item["check_id"], item.get("span_kind"))
             grouped.setdefault((item["key"], kind), []).append(item)
         for (key, kind), items in grouped.items():
@@ -103,7 +108,24 @@ def _rows(catalogs: Catalogs, baseline: frozenset, where: dict) -> list[dict]:
             rows.append(row)
         for key, english in pair.result["missing"]:
             rows.append(_row(pair, key, K.MISSING, K.MISSING, [], english, None, "", False, where))
+        for key, (english, value) in fallback.items():
+            rows.append(_row(pair, key, K.MISSING, K.MISSING, [], english, value, "", False, where))
     return rows
+
+
+def left_of(pair) -> list[tuple[str, str, bool]]:
+    """``(key, english, missing)`` of every text of one language file that is left, each once.
+
+    The one list behind every "left" number: missing texts, English left in
+    place, and translations that fail a must-pass check. Texts only the rules
+    still owe (``rules_pending``) are counted, not listed.
+    """
+    r = pair.result
+    fallback = r.get("fallback_values") or {}
+    out = [(key, english, True) for key, english in r["missing"]]
+    out += [(key, english, True) for key, (english, _value) in fallback.items()]
+    broken = {f["key"]: f["english"] for f in r["findings"] if f["severity"] == HARD and f["key"] not in fallback}
+    return out + [(key, english, False) for key, english in broken.items()]
 
 
 def _blowup(items: list[dict], english: str, value: str) -> dict | None:
@@ -192,7 +214,8 @@ def text_counts(catalogs: Catalogs, kept: set[str] | None = None) -> dict[str, i
         soft |= {f["key"] for f in r["old_findings"] if keep(pair, f["key"], f["kind"])}
         # A text with any hard finding is a broken text, never also a warning (as in _languages).
         out[K.WARNING] += len(soft - hard_all - fallback)
-        out[K.MISSING] += sum(1 for key, _english in r["missing"] if keep(pair, key, K.MISSING))
+        out[K.MISSING] += sum(1 for key in [*(k for k, _english in r["missing"]), *fallback]
+                              if keep(pair, key, K.MISSING))
     return out
 
 
@@ -239,8 +262,9 @@ def _languages(catalogs: Catalogs, order: list[str], names: dict[str, str],
         row["total"] += r["texts"]
         row["broken"] += len(hard)
         row["warnings"] += len(soft)
-        row["missing"] += len(r["missing"])
-        row["english_fallback"] += len(fallback) + r["english_only"]
+        # English the site left in place is not translated, so a run takes it; only English kept by a setting is done.
+        row["missing"] += len(r["missing"]) + len(fallback)
+        row["english_fallback"] += r["english_only"]
         row["rules_pending"] += r.get("rules_pending", 0)
     for row in rows.values():
         # Texts the rules still owe are not complete yet, though they are no work for a model.
@@ -265,6 +289,27 @@ def _add_reasons(languages: list[dict], rows: list[dict]) -> None:
     for language in languages:
         language["reasons"] = [{"kind": g["kind"], "severity": g["severity"], "count": g["count"]}
                                for g in _groups(found.get(language["locale"], []), None)]
+
+
+def _add_next(languages: list[dict], rows: list[dict], catalogs: Catalogs, router: next_step.Router | None) -> None:
+    """``languages[].left`` and ``languages[].next``, and ``next`` on each missing or broken row.
+
+    Always ``left == broken + missing + rules_pending == sum(next)``. Without a
+    *router* (the level history could not be read) ``next`` is None: not known,
+    never a guess.
+    """
+    counts, steps = next_step.split(router, catalogs.pairs) if router is not None else ({}, {})
+    for language in languages:
+        language["left"] = language["broken"] + language["missing"] + language["rules_pending"]
+        language["next"] = None if router is None else counts.get(language["locale"]) or next_step.empty()
+        # How many of the texts a run does not take have no translation at all; the others are broken ones.
+        language["missing_by_hand"] = 0
+    by_locale = {language["locale"]: language for language in languages}
+    for row in rows:
+        row["next"] = steps.get((row["resource"], row["locale"], row["key"])) \
+            if row["severity"] in (K.BROKEN, K.MISSING) else None
+        if row["severity"] == K.MISSING and row["next"] == next_step.BY_HAND and row["locale"] in by_locale:
+            by_locale[row["locale"]]["missing_by_hand"] += 1
 
 
 def _groups(rows: list[dict], unused_count: int | None) -> list[dict]:
@@ -359,7 +404,7 @@ def fingerprint(rows: list[dict], unused: list[dict], languages: list[dict]) -> 
 
 def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, str], baseline: frozenset,
          where: dict, unused: list[dict] | None, incremental: bool, rows_locale: str | None = None,
-         made_by: dict[str, str] | None = None) -> tuple[list[dict], int | None]:
+         made_by: dict[str, str] | None = None, router: next_step.Router | None = None) -> tuple[list[dict], int | None]:
     """Fill an ``ok`` document from the judged files; returns all rows (uncut) and the unused count.
 
     *unused* is None when the unused scan could not run: the count is then
@@ -370,6 +415,7 @@ def fill(doc: dict, catalogs: Catalogs, *, order: list[str], names: dict[str, st
     unused_count = None if unused is None else sum(1 for u in unused if not u["dynamic"])
     languages = _languages(catalogs, order, names, made_by)
     _add_reasons(languages, rows)
+    _add_next(languages, rows, catalogs, router)
     kept, truncated = _sort_and_cut(list(rows), rows_locale)
     doc["source"]["files"] = catalogs.sources
     doc["totals"] = {"languages": len(languages), "texts": sum(f["texts"] for f in catalogs.sources),

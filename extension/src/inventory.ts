@@ -319,13 +319,15 @@ export const INVENTORY: readonly InventoryEntry[] = [
   // Review's Import Corrections; Problems offers the same import on its export result line (plan 4.7a R-P10).
   // --accept-english: Problems' Accept as Translated on an import's rows that only match the English.
   // --run-id: Problems names the backup run before the write, so a Stop part-way can still be undone.
-  control("import_overrides", "review", { also: ["problems"], flags: [{ flag: "--accept-english", by: "screens/tabs/reviewModel.ts" },
+  control("import_overrides", "review", { also: ["problems", "status"], flags: [{ flag: "--accept-english", by: "screens/tabs/reviewModel.ts" },
     { flag: "--run-id", by: "screens/tabs/reviewModel.ts" }] }),
   // Problems' Export for AI: every problem, the shown ones or the ticked ones, in one file (read only, R-P1 to R-P3).
   control("problems_export", "problems"),
   // The Failed translations card: the report for an AI is made by itself after every check. `by` names the check kind
   // that runs it, so the inventory test can see that something does (it was missing: "nothing runs it").
   auto("failed_report", "problems", { by: "checks/kinds/failed.ts" }),
+  // Status' Export for AI: every open text in one file, which the AI fills in and Import Filled File reads back.
+  control("failed_report.export", "status", { flags: [{ flag: "--export", by: "screens/tabs/openTexts.ts" }] }),
   // Setup > Languages > Brand words: the layers of the list and the suggested words read themselves when the page opens
   // (checks/kinds/brands.ts). Add Word and Accept keep a word as written, Not a Brand refuses a suggestion, Switch Off
   // and Switch On change a built-in word for this project only, and Undo (forget) puts a word back to undecided.

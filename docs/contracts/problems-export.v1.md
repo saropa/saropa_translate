@@ -52,6 +52,7 @@ written; `2` unknown project, bad option or unreadable select file.
 | `needs_review` | bool | True when the suggestion must be read before it is used |
 | `skip_reason` | string or null | Plain sentence when a broken row has no suggestion; else null |
 | `known` | bool | On the project's known-problems list |
+| `next` | string or null | `translate` or `by_hand` on a broken or missing row, as in project-check.v1. Additive |
 
 ## Result (`--json`)
 

@@ -82,13 +82,13 @@ class MissingCountTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def test_count_matches_the_dry_run(self):
-        """Only the plain missing text is counted, and the dry run plans exactly that one."""
+        """Both texts with no value are counted, also the one recorded as failed, and the dry run plans exactly those."""
         counts = run_cli.missing_counts(str(self.project.root), self.hub)
         code, out, err = wp.run_cli(run_cli, ["--settings-dir", str(self.hub), str(self.project.root), "--dry-run",
                                               "--json", "--level", "missing", "--locale", "de"])
         self.assertEqual(code, run_cli.EXIT_OK, err)
         planned = json.loads(out)
-        self.assertEqual([r["key"] for r in planned["requests"]], ["a"])
+        self.assertEqual([r["key"] for r in planned["requests"]], ["a", "c"])
         self.assertEqual(counts, {"de": len(planned["requests"])})
         self.assertEqual(planned["estimate"]["skipped"]["english_only"], 1)
 

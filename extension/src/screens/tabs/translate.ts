@@ -52,6 +52,7 @@ import { settleLanguageLists } from "../languageLists";
 import { CleanedPass, FixedFile, FormattedPass, RegisteredPass, cleanedFromCauses, cleanedLine, cleanedUndoText, duplicatesUndoText, fixedFromCauses, fixedFromRows, fixedLine, formattedFromCauses, formattedLine, formattedUndoText, registeredFromCauses, registeredFromRows, registeredLine, registeredUndoText, removeDuplicates } from "../duplicates";
 import { Cause, Refusal, appsPart } from "../../progressLine";
 import { START_OLLAMA_OP, ollamaUpSince } from "../ollamaStart";
+import { NextStep, coverageOf } from "../coverage";
 import { TabContext, TabController, TabGate } from "../tab";
 import { UndoData, UndoLine, backupRunOf, clearUndo, isUndoData, offerUndo, offeredRun, runUndo, setAsideUndo, undoKey, undoLine } from "../undo";
 import { projectEntry } from "./projectSettings";
@@ -303,6 +304,11 @@ export interface TranslateState {
   /** Texts waiting in all languages, and in the ticked ones. */
   total: number;
   selected: { texts: number; languages: number };
+  /**
+   * The project's texts left with the parts that add up to them (coverage.ts), and the texts with a translation whose
+   * US English changed: a run does those again, so they are in `total` but not left. Null before a check counted.
+   */
+  left: { left: number; next: NextStep | null; changed: number } | null;
   // `key` is the text's ID (sent back when its box is ticked); `picked` is whether its box is ticked.
   /** The "Try {count} Texts" card (tryTexts.ts); null when it does not apply. */
   tryTexts: object | null;
@@ -712,6 +718,12 @@ function backgroundRuns(ctx: TabContext): boolean | null {
 function selection(rows: LanguageRow[]): { locales: string[]; texts: number } {
   const picked = rows.filter((r) => r.ticked);
   return { locales: picked.map((r) => r.locale).sort(), texts: picked.reduce((n, r) => n + r.total, 0) };
+}
+
+/** What is left of the project, as the Status screen says it, beside what the next run would do. */
+function leftOf(ctx: TabContext, rows: LanguageRow[]): TranslateState["left"] {
+  const count = coverageOf(dataOf(ctx.check<ProjectCheck>("project")));
+  return count ? { left: count.left, next: count.next ?? null, changed: rows.reduce((n, r) => n + r.changed, 0) } : null;
 }
 
 /** The first texts a run would send, with their English where the project check has it. */
@@ -1198,6 +1210,7 @@ export function translateState(ctx: TabContext): TranslateState {
     focus: focusView(ctx, rows),
     total: rows.reduce((n, r) => n + r.total, 0),
     selected: { texts: picked.texts, languages: picked.locales.length },
+    left: leftOf(ctx, rows),
     preview: previewRows(ctx, rows),
     tryTexts: tryView(ctx),
     run: { picked: pickedKeys(ctx).size },

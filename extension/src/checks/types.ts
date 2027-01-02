@@ -10,6 +10,7 @@
  */
 import { NotInCatalog } from "../envelope";
 import { ProgressEvent } from "../progressLine";
+import type { NextStep } from "../screens/coverage";
 
 /** Every check kind (C-C). Each has a file checks/kinds/<kind>.ts. */
 export const CHECK_KINDS = ["prereq", "project", "history", "repairs", "projconf", "engines", "keys", "pc", "settings",
@@ -298,6 +299,11 @@ export interface ProjectCheck {
     english_fallback: number; clean_pct: string;
     /** Texts the rules have still to write (never counted as missing); absent from an older tool. */
     rules_pending?: number;
+    /** broken + missing + rules_pending, and what closes them (coverage.ts); absent from an older tool. */
+    left?: number;
+    next?: NextStep | null;
+    /** How many of `next.by_hand` have no translation at all. */
+    missing_by_hand?: number;
     /** A regional or script variant: made by rules, or translated by a model. Null or absent for a plain language. */
     made_by?: "rules" | "model" | null;
     /** Why this language has broken texts and warnings (exact counts); absent from an older tool. */
@@ -314,6 +320,8 @@ export interface ProjectCheck {
     blowup?: { limit: number; length: number } | null;
     /** Whether `repair` has a safe repair for this row, and its id. */
     fix?: { available: boolean; id: string | null };
+    /** What closes this text when it is broken or missing (coverage.ts NextStep); null otherwise, absent from an older tool. */
+    next?: keyof NextStep | null;
     /**
      * The language file and the key's 1-based line in it, as the hub's adapter located it (contract "Key lines").
      * `line` is null for a missing text or a missing language file; both are absent in documents from older tool versions.

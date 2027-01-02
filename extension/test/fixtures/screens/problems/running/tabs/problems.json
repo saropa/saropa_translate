@@ -15,42 +15,50 @@
     {
       "locale": "de",
       "name": "German",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "es",
       "name": "Spanish",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "fr",
       "name": "French",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "it",
       "name": "Italian",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "ja",
       "name": "Japanese",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "ko",
       "name": "Korean",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "pt-BR",
       "name": "Portuguese (Brazil)",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     },
     {
       "locale": "zh",
       "name": "Chinese",
-      "missing": 6
+      "missing": 6,
+      "missingByHand": 0
     }
   ],
   "groups": [

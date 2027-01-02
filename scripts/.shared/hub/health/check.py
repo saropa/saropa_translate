@@ -41,11 +41,10 @@ from hub.prompts import languages as _languages
 from hub.settings import paths, registry
 from hub.validate import VALIDATOR_VERSION
 from hub.variants import coverage
-from hub.variants import generate as variant_rules
 from hub.variants import varieties
 from hub.write import baseline as _baseline
 
-from . import catalogs, document, fixes, labels, oldchecks, outdated, project, saved, setupchecks, sourcelint, store
+from . import catalogs, document, fixes, labels, next_step, outdated, project, saved, setupchecks, sourcelint, store
 from . import unused as _unused
 
 # Progress step ids (docs/contracts/saropa-progress.md, health row).
@@ -184,7 +183,7 @@ def _manifest_notes(found: project.Found) -> list[dict]:
 def _english_only_notes(judged: catalogs.Catalogs) -> list[dict]:
     """A note per language file holding values for texts the settings keep in English (error type A18).
 
-    The run never sends such a text (``translate.runner._skip_reason``), so the value is either a stray
+    The run never sends such a text (``translate.runner.skip_reason``), so the value is either a stray
     translation to remove or a sign that the setting is out of date; the note says which file and keys.
     """
     notes = []
@@ -401,10 +400,7 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
             _add_english_unused(doc, found, progress)
         return Outcome(doc)
     config = found.config
-    # "rules-made" re-reads results kept from before rule-made files stopped counting as missing; the spelling
-    # rule file's hash does the same when the rules change.
-    cache_stamp = (f"{VALIDATOR_VERSION}:{found.config_stamp}:{oldchecks.rules_stamp()}"
-                   f":rules-made-1:{variant_rules.rules_version()}")
+    cache_stamp = catalogs.cache_stamp(found.config_stamp)
     previous = store.load_files(hub, found.folder, cache_stamp) if incremental else {}
     names = _language_names(config)
     # The outdated record of the last check; None on the first one (no warnings can be told yet).
@@ -463,15 +459,21 @@ def run(folder: Path, hub: Path, *, incremental: bool = False, doctor: bool = Fa
     except KeyScanError:
         # Could not look: the count stays null and release stays blocked, never "none unused".
         scanned = None
+    outcome = Outcome(doc)
+    try:
+        router = next_step.Router(found.folder, config, hub)
+    except StoreReadError as exc:
+        # The counts stand; only how each text is closed is not known, and the screens then show no split.
+        router = None
+        outcome.notes.append(f"next step: {exc}")
     rows, unused_count = document.fill(doc, judged, order=list(config.locales), names=names,
                                        baseline=known, where=scanned.where if scanned else {},
                                        unused=scanned.unused if scanned else None, incremental=incremental,
                                        rows_locale=rows_locale,
-                                       made_by={tag: coverage.made_by(config, tag) for tag in config.locales})
+                                       made_by={tag: coverage.made_by(config, tag) for tag in config.locales}, router=router)
     # Why the rules cannot write here (None when they can): the screens never start a run that would be refused.
     doc["rules_blocked"] = _rules_blocked(found, hub)
     progress(STEP_SAVE, 0, 1, None, None)
-    outcome = Outcome(doc)
     _add_removals(doc, hub, found, outcome.notes)
     doc["saved_translations"], saved_note = saved.count(hub, found.folder, config)
     outcome.notes += [n for n in (saved_note, fixes.fill(doc["problems"], judged, found.folder, config, hub)) if n]

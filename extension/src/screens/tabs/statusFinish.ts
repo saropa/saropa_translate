@@ -29,6 +29,7 @@ import { stepped } from "../steps";
 import { TabContext, TabRunRequest } from "../tab";
 import { UndoLine, backupRunOf, offerUndo, undoLine } from "../undo";
 import { runBeforeSteps } from "./afterRunSteps";
+import { OPEN_TEXTS_CARD } from "./openTexts";
 import { controller as problems, fixAllDeps, ruleFailure, ruleUndos } from "./problems";
 import { Flow, isFailed, newFlow, redoStep, translateStep, watched } from "./problemsFixAll";
 import { answerJson, failedHooks } from "./problemsFailed";
@@ -42,7 +43,7 @@ export const FINISH_STEPS = 9;
 const ENDED = FINISH_STEPS + 1;
 
 /** The Undo cards a Finish can leave (the two model steps are Fix All's own cards). */
-const UNDO_CARDS = ["finishRegional", "finishDuplicates", "finishPlurals", "finishImport", "fixAllRedo", "fixAllTranslate"];
+const UNDO_CARDS = ["finishRegional", "finishDuplicates", "finishPlurals", "finishImport", OPEN_TEXTS_CARD, "fixAllRedo", "fixAllTranslate"];
 
 /** What is kept in the tool's data folder between clicks, reloads and restarts. */
 export interface Saved {

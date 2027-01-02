@@ -172,7 +172,7 @@ class GrammarFragmentTests(unittest.TestCase):
                                        ("entityNewsArticle", "News Article", None), ("macMenuGo", "Go", None)):
             with self.subTest(key=key):
                 row = SimpleNamespace(level="missing", locale="fr", resource_name="app", key=key, english=english)
-                self.assertEqual(runner._skip_reason(row, {"missing"}, set(), cfg), expected)
+                self.assertEqual(runner.skip_reason(row, {"missing"}, set(), cfg), expected)
 
     def test_audit_counts_empty_cjk_article_as_translated(self):
         """audit.levels: an empty article in ja is translated, in fr it is a failed (empty) value."""
