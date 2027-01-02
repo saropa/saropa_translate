@@ -682,6 +682,8 @@
       // one's log is beside it on Activity.
       runOpenLog.hidden = running || !run.log;
       runDismiss.hidden = running;
+      // A line that only answers a click (run.reported) is no run: Activity does not list it, so nothing leads there.
+      runShow.hidden = Boolean(run.reported);
     }
 
     /** Apply a frame message: project, freshness, counts and the run bar. */

@@ -13,9 +13,13 @@ import { DumpPart, saveDiagnostics } from "../../src/diagnosticsDump";
 import { ChecksOf, checkParts, environmentPart, gitPart, readMissing, settingKeys, whatFailed } from "../../src/diagnosticsParts";
 import type { RunState } from "../../src/screens/protocol";
 
+// A section holds whatever the tool knows, so the test reads it untyped.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
 /** What a saved JSON file looks like to a reader. */
 interface Saved {
-  parts: Record<string, { title: string; data?: any; error?: string }>;
+  parts: Record<string, { title: string; data?: Any; error?: string }>;
   files: { path: string; role: string; size: number; lines?: string[]; leftOut?: string; left_out_bytes?: number }[];
   folders_counted: { path: string; files: number; bytes: number }[];
 }
@@ -46,7 +50,7 @@ describe("Save Diagnostics", () => {
     const { json, md, result } = await save([part("a", { n: 1 }), part("b", [1, 2])]);
     assert.match(result.json.replace(/\\/g, "/"), /reports\/20270102\/20270102_090507_diagnostics\.json$/);
     assert.equal(result.markdown, result.json.replace(/json$/, "md"));
-    assert.deepEqual(fs.readdirSync(path.dirname(result.json)).length, 2, "the reserved log file is gone");
+    assert.equal(fs.existsSync(result.json.replace(/json$/, "log")), false, "the reserved log file is gone");
     assert.deepEqual(json.parts.a.data, { n: 1 });
     assert.deepEqual(json.parts.b.data, [1, 2]);
     assert.ok(md.includes("## Title a") && md.includes("## Title b") && md.includes(result.json));

@@ -1468,12 +1468,12 @@ class Extension {
   /** A run changed: the screen's run bar, the sidebar, and a notification when it ends unseen (C11). */
   private runChanged(section: SectionId, run: RunState): void {
     this.screens.runChanged(section);
-    // A line that only says a click finished (Save Diagnostics) is no run: nothing follows it.
-    if (run.reported && run.phase === "done") {
-      return;
-    }
     this.multiLanguageContext();
-    this.suite.runChanged(run);
+    // A line that only says a click finished (Save Diagnostics) is no run, so the suite's journal does not list it. What
+    // follows below passes it over by itself: it wrote nothing and no person started it as a run (auto).
+    if (!run.reported || run.phase !== "done") {
+      this.suite.runChanged(run);
+    }
     // A translation run that ended well may leave files to commit (only if the project asked).
     this.autoCommit.runChanged(run);
     // After it (the Git step comes first): the project's own steps after translation, when the owner turned any on.
