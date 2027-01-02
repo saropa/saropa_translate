@@ -821,6 +821,16 @@ function heldEvent(job: JobRow, t: Translate): ToastEvent {
       { project: jobWhere(job, t) }) };
 }
 
+/**
+ * The notice of a translation that ran in this window, without the helper, and was cut off when the window closed. Fix:
+ * it only came back as paused, and nothing told the person that it had stopped.
+ */
+export function cutOffEvent(run: { label: string; done: number; total: number }, t: Translate, number: (value: number) => string): ToastEvent {
+  return { source: "job", job: "failure", severity: "soft", fix: activityFix(t),
+    text: t("Translation stopped at {done} of {total} texts because VS Code closed. Everything written is kept. Open Activity and press Resume to go on.",
+      { done: number(run.done), total: number(run.total) }) };
+}
+
 // ---- jobs that end while no window is open ---------------------------------------------
 
 /** The translation jobs as a window last saw them, kept between sessions. */
