@@ -344,7 +344,7 @@
     // "Not checked" is neutral gray, not a warning (style guide 5.4); only "would block" asks for attention.
     const level = loading ? "checking" : g.state === "ok" ? "ok" : g.state === "blocked" ? "attention" : "neutral";
     return part("gate", title, level, loading ? undefined : t("reports.gate." + g.state), [
-      el("p", { class: "kit-muted", text: t("reports.gate.body") }),
+      kit.about(t("reports.gate.body")),
       // The ticks stay while a check runs, so a just-made tick is seen and only the verdict waits.
       el("div", { class: "reports-ticks" }, GATE_RULES.map(function (rule) {
         return tick(t("reports.gate." + rule[0]), Boolean(g.options[rule[1]]), function (on) { ctx.op("gate", { option: rule[0], on: on }); });
@@ -427,10 +427,9 @@
   function checkAllPart(c, ctx) {
     const resultLine = root.SaropaOverviewParts ? root.SaropaOverviewParts.resultLine : null;
     return [
-      // Says what the lone button does before it is clicked.
-      el("p", { class: "kit-muted", text: t("reports.dev.body") }),
-      el("div", { class: "kit-actions" }, kit.button({ label: t("reports.dev.check_all"), icon: "checklist",
-        onClick: function () { ctx.op("checkAll"); } })),
+      el("div", { class: "kit-actions" }, [kit.button({ label: t("reports.dev.check_all"), icon: "checklist",
+        // The (i) says what the lone button does before it is clicked.
+        onClick: function () { ctx.op("checkAll"); } }), kit.about(t("reports.dev.body"))]),
       c.result && resultLine ? resultLine(c.result, "dev", ctx) : null
     ];
   }

@@ -10,12 +10,13 @@ import * as fs from "fs";
 import * as path from "path";
 import { describe, it } from "node:test";
 
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { aboutTexts, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
 
 interface Section { node: FakeElement; isOpen(): boolean; setOpen(open: boolean): void }
 
 interface Kit {
+  about(text: string): FakeElement;
   el(tag: string, attrs?: object | null, children?: unknown): FakeElement;
   fold(spec: Record<string, unknown>): Section;
   status(spec: object): { node: FakeElement };
@@ -128,5 +129,40 @@ describe("Save Diagnostics in every screen's menu", () => {
     assert.ok(button.classList.contains("kit-overflow"));
     button.click();
     assert.deepEqual({ ...s.sent.at(-1) }, { type: "command", command: "saropaTranslate.saveDiagnostics" });
+  });
+});
+
+describe("kit.about: an explanation behind an (i)", () => {
+  const WORDS = "How [the list](here:prev) is counted.";
+
+  it("moves to its section's header, or the heading before it, and never stands twice after a redraw", () => {
+    const s = screen((kit) => [
+      kit.fold({ id: "a", title: "First", count: 1, open: true, children: [kit.about(WORDS), kit.el("p", null, "Body")] }).node,
+      kit.fold({ id: "b", title: "Boxed", count: 1, children: [kit.el("div", null, [kit.about("Boxed words"), kit.el("p", null, "Body")])] }).node,
+      kit.el("div", null, [kit.el("h3", null, "Heading"), kit.about("Heading words")]),
+      kit.el("p", null, [kit.el("span", null, "A number"), kit.about("In its line")]),
+    ]);
+    s.redraw(1);
+    s.redraw(2);
+    const homes = s.holder.findAll((el) => el.classList.contains("kit-about")).map((el) => String((el.parentNode as FakeElement).tagName).toLowerCase());
+    assert.deepEqual(homes, ["summary", "summary", "h3", "p"]);
+    // The words without link markup, which a tooltip cannot follow; the keyboard and a screen reader get the same.
+    assert.ok(aboutTexts(s.holder).startsWith("How the list is counted."));
+    const mark = s.holder.findAll((el) => el.classList.contains("kit-about"))[0];
+    assert.deepEqual([mark.getAttribute("tabindex"), mark.getAttribute("aria-label")], ["0", "How the list is counted."]);
+  });
+
+  it("replaces the one an earlier draw left when only the section's body is drawn again", () => {
+    let fold: { node: FakeElement; body: FakeElement } | null = null;
+    let n = 0;
+    const s = screen((kit) => {
+      n += 1;
+      fold ??= kit.fold({ id: "a", title: "First", count: 1, open: true }) as unknown as { node: FakeElement; body: FakeElement };
+      fold.body.replaceChildren(kit.about(`Words ${n}`));
+      return [fold.node];
+    });
+    s.redraw(1);
+    s.redraw(2);
+    assert.equal(aboutTexts(s.holder), "Words 2");
   });
 });

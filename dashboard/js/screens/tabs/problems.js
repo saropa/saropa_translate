@@ -1345,7 +1345,8 @@
       if (code) { lines.push(el("p", { class: "pr-total kit-muted", text: tp("problems.totals.not_in_catalog", code, { count: kit.number(code) }) })); }
       if (held) { lines.push(el("p", { class: "pr-total kit-muted", text: tp("problems.totals.held", held, { count: kit.number(held) }) })); }
       if (!lines.length) { return; }
-      lines.push(el("p", { class: "pr-total-note kit-muted", text: t("problems.totals.note") }));
+      // How the texts are counted belongs to the numbers, so its (i) ends the last of them.
+      lines[lines.length - 1].appendChild(kit.about(t("problems.totals.note")));
       kit.append(parts.totals, lines);
     }
 
@@ -2078,7 +2079,9 @@
       const out = [];
       const left = r.counts.total - r.counts.fixed;
       out.push(el("p", { class: "pr-brief-verdict", text: r.summary }));
-      out.push(el("p", { class: "kit-muted", text: t("problems.brief.counts", { fixed: kit.number(r.counts.fixed), total: kit.number(r.counts.total), open: kit.number(left) }) }));
+      // The verdict above says both numbers itself ("Fixed 9 of 12. 3 still fail."); this line is for one that does not.
+      const told = [r.counts.fixed, left].every(function (n) { return new RegExp("(^|\\D)" + n + "(\\D|$)").test(r.summary || ""); });
+      if (!told) { out.push(el("p", { class: "kit-muted", text: t("problems.brief.counts", { fixed: kit.number(r.counts.fixed), total: kit.number(r.counts.total), open: kit.number(left) }) })); }
       r.reasons.forEach(function (reason) {
         out.push(el("p", { class: "kit-muted", text: tp("problems.brief.reason", reason.count, { text: reason.text }) }));
       });
@@ -3637,7 +3640,7 @@
           }, { icon: "eye", busyOnClick: false }));
         }
         // What Fix is, before the click (R-P11): fixed rules, no new translation, a backup and Undo here.
-        if (fixable.length) { items.push(el("p", { class: "kit-muted pr-explain", text: t("problems.primary.explain") })); }
+        if (fixable.length) { items.push(kit.about(t("problems.primary.explain"))); }
         // R-P15: the texts without a safe fix used to be a count with no way to them. The link shows exactly those
         // rows, each with its Why line and next step.
         const noFix = shownRows().filter(function (r) { return r.severity === "broken" && !r.repair; }).length;

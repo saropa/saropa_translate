@@ -108,6 +108,9 @@ a:hover { color: var(--screen-link-active); }
   overflow-wrap: anywhere;
 }
 .screen-muted, .kit-muted { color: var(--screen-muted); }
+/* An explanation behind an (i) (kit.about): in a header or at the end of a line, never a line of its own. */
+.kit-about { display: inline-flex; align-items: center; flex: none; margin-left: var(--space-1); color: var(--screen-muted); cursor: help; vertical-align: middle; font-weight: 400; }
+.kit-about:focus-visible { outline: 1px solid var(--screen-focus); outline-offset: 2px; }
 /* Reason beside a control that waits on a running job (kit.withWhy). */
 .kit-why-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 /* 0.92em of the 13 px body is about 12 px: the type scale's --text-small. A literal em broke the scale guard. */

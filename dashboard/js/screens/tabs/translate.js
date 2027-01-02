@@ -1332,7 +1332,7 @@
       const loose = looseFound;
       const note = r.foundNote || null;
       view.regional.appendChild(card("regional", t("translate.regional.title"), "attention", t("translate.regional.word_found"), [
-        el("p", { class: "kit-muted", text: t("translate.regional.about") }),
+        kit.about(t("translate.regional.about")),
         covered.length ? el("p", { text: t("translate.regional.found_covered", { languages: names(covered) }) }) : null,
         covered.length ? el("div", { class: "kit-actions" }, kit.button({
           label: t("translate.regional.add_found"), kind: "secondary",
@@ -1418,7 +1418,7 @@
     // Neutral here means the project is never changed; without its own word the mark reads "Not tested".
     view.regional.appendChild(card("regional", other ? t("translate.variety.title") : t("translate.regional.title"), level,
       level === "neutral" ? t("translate.read_only_word") : undefined, [
-      el("p", { class: "kit-muted", text: other ? t("translate.variety.about") : t("translate.regional.about") }),
+      kit.about(other ? t("translate.variety.about") : t("translate.regional.about")),
       el("p", {
         text: !waiting ? (other ? t("translate.variety.current") : t("translate.regional.current"))
           : r.locales.length > 1
@@ -1581,7 +1581,7 @@
         return { id: x.tag, label: x.name + " (" + x.tag + ")", count: x.total };
       }), selected: picked ? picked.tag : null, onSelect: function (id) { ctx.op("varietyPick", { tag: id }); }
     }).node : null;
-    const body = [el("p", { class: "kit-muted", text: t("translate.diff.about") }), picks];
+    const body = [kit.about(t("translate.diff.about")), picks];
     if (!total && !p.tags.some(function (x) { return x.copies; })) {
       body.push(el("p", {}, [kit.icon("pass", { tone: "ok" }), el("span", { text: t("translate.diff.none") })]));
     } else if (picked) {
@@ -1704,7 +1704,7 @@
     view.textList.appendChild(card("list", t("translate.list.title"), listLevel,
       t(m.stale ? "translate.list.stale" : "translate.list.current"), [
       // Fix: nothing on the card said what the "Flutter text list" is or who reads it.
-      el("p", { class: "kit-muted", text: t("translate.list.about") }),
+      kit.about(t("translate.list.about")),
       m.stale ? el("ul", { class: "translate-checks" }, m.differences.map(function (d) {
         return el("li", { text: t("translate.list.diff." + d.id, { language: d.name }) });
       })) : null,

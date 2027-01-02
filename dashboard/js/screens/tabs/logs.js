@@ -210,7 +210,7 @@
       viewer.hidden = true;
       // The explanation sits under the list's title, where it belongs; it used to float above both sections.
       const listCard = el("section", { class: "logs-card", "aria-label": t("logs.tab.list_title") },
-        [el("h3", { class: "logs-title", text: t("logs.tab.list_title") }), el("p", { class: "kit-muted", text: t("logs.tab.intro") }),
+        [el("h3", { class: "logs-title", text: t("logs.tab.list_title") }), kit.about(t("logs.tab.intro")),
           slots.list.node]);
       holder.replaceChildren(viewer, listCard);
       slots.viewer = viewer;

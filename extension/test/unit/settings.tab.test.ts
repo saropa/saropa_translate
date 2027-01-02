@@ -2735,13 +2735,15 @@ describe("settings: the open project first, app-wide settings collapsed", () => 
     }
   });
 
-  it("a closed app-wide fold shows the worst status inside it and how many sections need it", () => {
+  it("a closed app-wide fold shows the worst status inside it, and the list above it how many things need attention", () => {
     // The default PC data has setup items open: the Setup check section needs attention.
     const l = screen(rig({ project: MY_APP }).state());
     const appwide = appwideNode(l);
     assert.equal(appwide.hasAttribute("open"), false);
     assert.ok(appwide.classList.contains("level-attention") || appwide.classList.contains("level-problem"));
-    assert.match(appwide.textContent, /\d+ sections? needs? attention\./);
+    // Said once: by the list at the top, not again on this header.
+    assert.match(l.root.textContent, /\d+ things? needs? attention/);
+    assert.doesNotMatch(appwide.textContent, /sections? needs? attention/);
     // What to do is said once, in the list at the top (owner: no wall of text), not repeated on the fold's header.
     assert.doesNotMatch(appwide.textContent.split("This PC")[0], /Press Download Model/);
   });
@@ -2969,13 +2971,13 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
   });
 
   // Bug: "App-wide settings needs attention" with nothing marked inside once opened.
-  it("the closed fold names the section at fault; opened, its marker moves there and that section opens", () => {
+  it("the list names the section at fault and the closed fold is marked; opened, its marker moves there and that section opens", () => {
     const state = calm(rig({ project: MY_APP, results: { pc: noSetup() } }).state());
     const group = state.settings.catalog.find((g: Any) => g.id === "languages");
     group.level = "attention";
     group.reasons = ["paused"];
     const l = screen(state);
-    assert.ok(head(appwide(l)).textContent.includes("1 section needs attention."), head(appwide(l)).textContent);
+    assert.match(head(appwide(l)).textContent, /Needs attention/);
     // The list at the top names it with what is wrong.
     assert.ok(l.root.findAll((e) => e.className.split(" ").includes("set-ready-item") && e.textContent.includes(`${group.label}Automatic actions are paused.`)).length === 1);
     head(appwide(l)).fire("click");
@@ -3025,7 +3027,7 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     assert.ok(checked.textContent.includes("never changes old_site"), checked.textContent);
   });
 
-  it("a failed settings check is not counted as a section holding a fix", () => {
+  it("a failed settings check is said on the fold, and only a section with a fix is listed at the top", () => {
     const failed = {
       kind: "settings" as const, at: "a", ok: false, data: null,
       lastGood: { at: "b", data: settingsData() }, error: { line: "No check.", log: "L" }
@@ -3034,9 +3036,20 @@ describe("settings screen: Needs attention keeps results, runs and questions in 
     const words = head(appwide(onlyFailed)).textContent;
     assert.ok(words.includes("This check failed. It runs again by itself."), words);
     assert.doesNotMatch(words, /needs? attention\./);
-    // With setup items open too, only the section that holds a fix is counted.
+    // With setup items open too, only the section that holds a fix is listed.
     const both = screen(rig({ results: { settings: failed } }).state());
-    assert.match(head(appwide(both)).textContent, /1 section needs attention/);
+    assert.equal(both.root.findAll((e) => e.className.split(" ").includes("set-ready-item")).length, 1);
+  });
+
+  it("says a reason several rows share once, and where a whole group's values are kept in its header's (i)", () => {
+    const blocked = rig({ project: { name: "old_site", folder: "/p/old_site" } }).state();
+    const rows = blocked.settings.catalog.flatMap((g: Any) => g.rows).length;
+    assert.ok(rows > 0);
+    const l = screen(blocked);
+    const notes = l.root.findAll((e) => e.classList.contains("set-note")).map((e) => e.textContent);
+    assert.equal(notes.filter((x) => x === "Saved in VS Code's settings.").length, 0);
+    const own = projectScreen(blocked).root.findAll((e) => e.classList.contains("set-note")).map((e) => e.textContent);
+    assert.deepEqual(own.filter((x, i) => own.indexOf(x) !== i), [], "no sentence stands twice in the section");
   });
 
   it("a PC check with no setup list says it is unreadable, with Re-check, not Checking for good", () => {

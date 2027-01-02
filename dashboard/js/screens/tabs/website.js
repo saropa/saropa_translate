@@ -233,7 +233,7 @@
     // Anchored: Remove protection draws its outcome back into this card.
     return el("div", { class: "kit-card lang-card web-intro", dataset: { anchor: "web-intro" } }, [
       el("h2", { class: "kit-headline-title" }, el("span", { text: t("website.title", { project: name }) })),
-      none ? null : sentence(t("website.about"), true), none, failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
+      none ? null : kit.about(t("website.about")), none, failed, state.read.state === "loading" ? kit.skeleton("list", 2) : null, allow,
       // On a read-only project the note is the plain read-only sentence, so it carries no failure mark.
       a.note ? noteLine(a.state === "read_only" ? "neutral" : "problem", a.note.text, logButton(a.note.logRef, ctx)) : null, kit.runSlot(anchor("intro"))]);
   }
@@ -243,7 +243,7 @@
     const r = state.results.texts || null;
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor("texts"));
     return card("texts", t("website.texts.title"), null, open, [
-      sentence(t("website.texts.about")), waitsLine(state),
+      kit.about(t("website.texts.about")), waitsLine(state),
       actions(state, "texts", { preview: "website.texts.preview", write: "website.texts.write" }, ctx),
       barFor(state, "texts", ctx), kit.runSlot(anchor("texts")), resultBlock(r, ctx, "texts", false)], false, { fact: runFact(state, "texts", r) });
   }
@@ -277,7 +277,7 @@
     const shipping = rows.filter(function (r) { return r.ships; }).length;
     return card("gate", t("website.gate.title"), null,
       true, [
-        sentence(t("website.gate.about", { bar: g.bar })),
+        kit.about(t("website.gate.about", { bar: g.bar })),
         state.read.state === "loading" ? kit.skeleton("list", 2) : null,
         rows.length ? el("ul", { class: "lang-list web-gate" }, rows.map(function (r) { return gateRow(r, ctx); })) : null,
         // Nothing started: neutral information with its way on (Translate), not a warning.
@@ -302,11 +302,11 @@
       kit.optimisticUnchanged(box, function () { box.checked = Boolean(state.updateSource); box.disabled = asking(state, "build"); });
       ctx.op("updateSource", { on: box.checked });
     });
-    // The checkbox's explanation is the tooltip and the muted sentence under it: nothing is hidden, nothing is repeated.
-    const option = el("label", { class: "lang-tick web-option", title: t("website.build.update_tip") }, [box, el("span", { text: t("website.build.update") })]);
+    // The checkbox's explanation is behind the (i) beside it (it used to be both a tooltip and a sentence).
+    const option = el("div", { class: "web-option-row" }, [el("label", { class: "lang-tick web-option" }, [box, el("span", { text: t("website.build.update") })]), kit.about(t("website.build.update_tip"))]);
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor("build"));
     return card("build", t("website.build.title"), null, open, [
-      sentence(t("website.build.about")), option, sentence(t("website.build.update_tip"), true), waitsLine(state),
+      kit.about(t("website.build.about")), option, waitsLine(state),
       actions(state, "build", { preview: "website.build.preview", write: "website.build.write" }, ctx),
       barFor(state, "build", ctx), kit.runSlot(anchor("build")), resultBlock(r, ctx, "build", false)], false, { fact: runFact(state, "build", r) });
   }
@@ -316,7 +316,7 @@
     const r = state.results.sitemap || null;
     const open = Boolean(r) || (state.confirm && state.confirm.anchor === anchor("sitemap"));
     return card("sitemap", t("website.sitemap.title"), null, open, [
-      sentence(t("website.sitemap.about")), waitsLine(state),
+      kit.about(t("website.sitemap.about")), waitsLine(state),
       actions(state, "sitemap", { preview: "website.sitemap.preview", write: "website.sitemap.write" }, ctx),
       barFor(state, "sitemap", ctx), kit.runSlot(anchor("sitemap")), resultBlock(r, ctx, "sitemap", false)], false, { fact: runFact(state, "sitemap", r) });
   }
@@ -339,7 +339,7 @@
   function generatorsCard(state, ctx) {
     const any = ["emergency", "articles", "carousel", "feed"].some(function (n) { return Boolean(state.results[n]) || (state.confirm && state.confirm.anchor === anchor(n)); });
     // The pill counts the generators inside.
-    return card("generators", t("website.gen.title"), null, any, [sentence(t("website.gen.about")), waitsLine(state),
+    return card("generators", t("website.gen.title"), null, any, [kit.about(t("website.gen.about")), waitsLine(state),
       ["emergency", "articles", "carousel", "feed"].map(function (n) { return generatorBlock(state, n, ctx); })], false,
     { count: 4, countLabel: tp("website.gen.count", 4) });
   }
@@ -383,7 +383,7 @@
     // The count that used to ride the note ("1 of 3 files skipped") is the header pill now; 0 of 0 while the files are not read yet.
     const skipped = s.files.filter(function (f) { return f.skipped; }).length;
     return card("scope", t("website.scope.title"), null, open, [
-      sentence(t("website.scope.about")), s.state === "ready" ? waitsLine(state) : null,
+      kit.about(t("website.scope.about")), s.state === "ready" ? waitsLine(state) : null,
       s.state === "loading" ? kit.skeleton("list", 2) : null,
       // Not readable: the sentence the tool gave (or the generic one) and its fix, in this card.
       s.state === "unavailable" ? [noteLine("attention", s.refused || t("website.scope.unavailable")), sentence(t("website.scope.unavailable_fix"), true),
@@ -432,9 +432,8 @@
       sentence(tp("website.test.plan", plan.samples.length, { language: plan.name, page: plan.stem, total: kit.number(plan.missingTotal) }), true),
       el("ul", { class: "lang-list web-samples" }, plan.samples.map(sampleRow)),
       // The command stays selectable text with a Copy button: for someone who prefers to run it by hand.
-      sentence(t("website.test.never"), true),
       el("code", { class: "kit-path lang-command web-command", text: plan.command }),
-      el("div", { class: "kit-actions" }, [kit.fixButton({ label: t("website.test.copy"), copy: plan.command }, ctx), run,
+      el("div", { class: "kit-actions" }, [kit.fixButton({ label: t("website.test.copy"), copy: plan.command }, ctx), run, run ? kit.about(t("website.test.never")) : null,
         kit.button({ label: t("website.test.check"), kind: "secondary", disabled: asking(state, "test"), onClick: function () { ctx.op("verifyTest"); } })]),
       test.waiting ? sentence(test.waiting, true) : null,
       barFor(state, "test", ctx), kit.runSlot(anchor("test")),
@@ -456,7 +455,7 @@
     const testFact = asking(state, "test") ? t("website.fact.asking") : test.planFailed ? t("website.fact.plan_failed")
       : test.plan ? t("website.fact.plan_ready") : test.ended ? t("website.fact.finished") : t("website.fact.not_run");
     return card("test", t("website.test.title"), null, open, [
-      sentence(t("website.test.about")),
+      kit.about(t("website.test.about")),
       el("div", { class: "lang-field-row" }, [el("label", { class: "lang-field" }, [el("span", { text: t("website.test.page") }), pick]),
         el("label", { class: "lang-field" }, [el("span", { text: t("website.test.count") }), count]),
         kit.button({ label: t("website.test.plan_button"), kind: "secondary", disabled: asking(state, "test") || !test.stems.length,

@@ -18,7 +18,7 @@ import { RunOutcome } from "../../src/screens/runService";
 import { ConfirmRequest, TabContext, TabRunRequest } from "../../src/screens/tab";
 import { WebsiteState, controller, websiteState } from "../../src/screens/tabs/website";
 import { actionArgs, clampCount, notesOf, planArgs, safeRunArgs, scopeArgs, verifyArgs } from "../../src/screens/tabs/websiteModel";
-import { FakeElement, FakeWindow, runScripts } from "./fakeDom";
+import { aboutTexts, FakeElement, FakeWindow, runScripts } from "./fakeDom";
 import { DASHBOARD, t } from "./helpers";
 
 const FOLDER = "D:\\src\\my_site";
@@ -751,7 +751,7 @@ describe("website screen", () => {
       assert.ok(text.includes(title), title);
     }
     assert.ok(!/\bwebsite\.[a-z_.]{3,}/.test(text), "no raw string key is shown");
-    assert.ok(text.includes("Saropa Translate builds"), "the page says Saropa");
+    assert.ok(aboutTexts(s.root).includes("Saropa Translate builds"), "the page says Saropa");
   });
 
   it("a language below the bar shows its sentence, its percent and its fix button; a shipping one shows no fix", () => {
@@ -804,12 +804,11 @@ describe("website screen", () => {
     assert.deepEqual(ok.posted[ok.posted.length - 1], { type: "op", tab: "website", op: "write", args: { card: "texts" } });
   });
 
-  it("the update-source checkbox has a tooltip and sends its choice", () => {
+  it("the update-source checkbox has an (i) beside it and sends its choice", () => {
     const s = screen(stateFor());
     const box = s.root.findAll((e) => e.tagName === "input" && e.getAttribute("type") === "checkbox")[0];
     assert.ok(box);
-    const label = s.root.findAll((e) => e.tagName === "label" && (e.getAttribute("title") || "").includes("language switcher"))[0];
-    assert.ok(label, "the checkbox's label carries the tooltip");
+    assert.ok(aboutTexts(s.root.findAll((e) => e.classList.contains("web-option-row"))[0]).includes("language switcher"));
     box.checked = true;
     box.dispatch("change");
     assert.deepEqual(s.posted[s.posted.length - 1], { type: "op", tab: "website", op: "updateSource", args: { on: true } });
@@ -844,7 +843,7 @@ describe("website screen", () => {
     const s = screen({ ...websiteState(planner.ctx), confirm: null });
     const text = s.root.textContent;
     assert.ok(text.includes("Welcome") && text.includes("Contact us") && text.includes("Read more"));
-    assert.ok(text.includes("This tool never starts the run for you."));
+    assert.ok(aboutTexts(s.root).includes("This tool never starts the run for you."));
     assert.ok(text.includes("SAROPA_TRANSLATE_OWNER_GO"), "the command is shown in a box");
     assert.equal(s.buttons("Copy Command").length, 1);
     assert.equal(s.buttons("Check Result").length, 1);

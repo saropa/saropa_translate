@@ -36,3 +36,4 @@
 .web-command { display: block; padding: var(--space-2); background: var(--screen-code-bg); font-size: var(--text-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 .web-count { width: 8ch; }
 .web-option { margin: 0; }
+.web-option-row { display: flex; align-items: center; }

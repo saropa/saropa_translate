@@ -501,7 +501,7 @@
     const fold = kit.fold({
       id: "activity-others", title: t("activity.tab.title.others"), class: "activity-section activity-others",
       count: 0, countLabel: kit.tp("activity.tab.others.count", 0),
-      children: [el("p", { class: "kit-muted", text: t("activity.tab.others_intro") }), line, list, again]
+      children: [kit.about(t("activity.tab.others_intro")), line, list, again]
     });
     const node = fold.node;
     let asked = false;

@@ -361,8 +361,6 @@
   "settings.bucket.more.about": "Settings that no [heading above](here:prev) names.",
   "settings.bucket.dev.title": "Developer tools",
   "settings.bucket.dev.about": "Shown only while the developer option is on.",
-  "settings.appwide.note_short.one": "1 section needs attention.",
-  "settings.appwide.note_short.other": "{count} sections need attention.",
   "settings.ready.all": "Ready. Nothing needs attention.",
   "settings.ready.head.one": "1 thing needs attention",
   "settings.ready.head.other": "{count} things need attention",

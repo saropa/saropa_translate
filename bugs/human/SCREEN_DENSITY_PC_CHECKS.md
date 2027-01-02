@@ -17,6 +17,7 @@ a real project. An agent on the PC runs these. No model run is needed. Install t
       and closing it puts it back in the menu. Switch tabs and come back: it is as you left it.
 - [ ] A screen with a warning in the menu: the menu has a dot, and the entry with the warning has a warning icon.
 - [ ] The menu works with the keyboard alone (Enter, arrow keys, Escape), and it stays inside a narrow window.
+- [ ] Point at an (i) on Website, Settings and Projects: its explanation shows. Tab reaches it with the keyboard.
 - [ ] At a window about 400 px wide, no screen scrolls sideways.
 
 Record the outcome: tick the boxes here, and write each failure into `bugs/SCREEN_DENSITY_REVIEW.md` under "Known gaps".

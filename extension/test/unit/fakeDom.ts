@@ -335,6 +335,11 @@ export class FakeElement extends FakeNode {
   }
 }
 
+/** The words behind every (i) under a node (kit.about), one per line: explanations a screen shows on hover, not in its text. */
+export function aboutTexts(root: FakeElement): string {
+  return root.findAll((e) => e.classList.contains("kit-about")).map((e) => e.getAttribute("title") || "").join("\n");
+}
+
 /**
  * Open the tab's More section, as choosing one of its parts in the screen's menu does: closed, it is not on the page.
  * False when there is none or it is open already.

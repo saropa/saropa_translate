@@ -1230,7 +1230,7 @@
       const fold = kit.fold({ id: "issues.form", title: t("issues.form.title"), titleClass: "is-title", class: "is-card is-form",
         // A form has nothing to count: the pill says what the section starts: a new report.
         fact: t("issues.form.fact"),
-        children: [el("p", { class: "kit-muted", text: t("issues.form.about") }), form.none, form.fields,
+        children: [kit.about(t("issues.form.about")), form.none, form.fields,
           // Adding's progress, failure and result appear under its button.
           kit.runSlot("form"), slots.formNote.node] });
       form.fold = fold;
