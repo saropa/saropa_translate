@@ -23,6 +23,9 @@
  * open 6.9 detail "whether the toast limits apply to job alerts": they skip the severity filter and
  * share the batching and the hourly cap.
  *
+ * A job that ends or stops while the window is closed is told when a window next reads the helper: the open jobs are
+ * kept between sessions (KeptJobs, keptBefore), so it is told once.
+ *
  * One set of values (settings UI plan 4.6 item 1, gap G3): a job event shows only when the VS Code
  * switch saropaTranslate.toast.jobs (A8, the master switch) AND the tool's own switch for its kind
  * (shared.daemon.alerts.start / finish / failure, B30-B32) are on; progress comes every
@@ -350,7 +353,11 @@ export function runFinishedNotice(run: RunState, ended: boolean, enabled: boolea
   // "1 texts" would be wrong English, so one text has its own sentence.
   const count = written === 1 ? t("Translation finished: 1 text translated.")
     : t("Translation finished: {count} texts translated.", { count: number(written) });
-  const text = run.endNotice ? `${count} ${run.endNotice}` : count;
+  // Texts held back or refused at the write are still left: said with how many and where the fix is (Show Details).
+  const missed = Object.values(run.tally ?? {}).reduce((sum, one) => sum + one.held + one.failed, 0);
+  const rest = missed <= 0 ? "" : missed === 1 ? t("1 text was not written. Select Show Details for the reason and the fix.")
+    : t("{count} texts were not written. Select Show Details for the reason and the fix.", { count: number(missed) });
+  const text = [count, rest, run.endNotice].filter(Boolean).join(" ");
   const fix = run.endNotice ? noticeFix(run, t) : undefined;
   return fix ? { text, fix } : { text };
 }
@@ -498,6 +505,8 @@ export interface ToastEvent {
   job?: JobKind;
   /** The job's run log (a failed helper job), so its notice can offer Open Log; absent when the helper wrote none. */
   log?: string;
+  /** The button that opens the place of the next step; absent when there is none. */
+  fix?: { label: string; tab: TabId };
 }
 
 /** One toast to show (extension.ts maps severity to error, warning or information). */
@@ -507,6 +516,8 @@ export interface Toast {
   count: number;
   /** The log of the event the toast names (its most severe one), for Open Log; absent when it has none. */
   log?: string;
+  /** The next step's button of that same event. */
+  fix?: { label: string; tab: TabId };
 }
 
 export interface LimitOptions {
@@ -667,7 +678,7 @@ export function summarize(batch: readonly ToastEvent[], t: Translate): Toast {
   const text = batch.length === 1 ? top.text
     : t("{text} (and {count} more translation updates)", { text: top.text, count: batch.length - 1 });
   // The log of the event the text names: Open Log opens what the toast is about.
-  return { severity: top.severity, text, count: batch.length, ...(top.log ? { log: top.log } : {}) };
+  return { severity: top.severity, text, count: batch.length, ...(top.log ? { log: top.log } : {}), ...(top.fix ? { fix: top.fix } : {}) };
 }
 
 /** A sentence that ends with its stop, so a following sentence never runs into it. */
@@ -731,9 +742,9 @@ export function endedJobLabel(job: JobRow, t: Translate): string {
  * The events between two status documents: job ends and failures, and new daemon alerts that are not job alerts.
  * Starts and progress steps are not told (style guide 7.16): the Activity view shows them in place.
  *
- * *reported* holds the ids of jobs a run in this window follows (the person clicked it): that run raises the one
- * failure toast itself, so a failed job in the set is not told here as well. Fix (owner: a failed queued job raised
- * both the run toast and this older "Translation failed" toast).
+ * *reported* holds the ids of jobs a run in this window follows (the person clicked it): that run tells its own end,
+ * so a finished or failed job in the set is not told here as well. Fix (owner: a failed queued job raised both the
+ * run toast and this older "Translation failed" toast; a finished one did the same).
  */
 export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Translate,
                              reported: ReadonlySet<string> = new Set()): ToastEvent[] {
@@ -750,13 +761,18 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
     if (!prev) {
       continue;
     }
-    if (prev.state !== job.state && job.state === "done") {
+    if (prev.state !== job.state && job.state === "done" && !reported.has(job.job_id)) {
       const { done, total } = jobCounts(job);
       // Only a translation that had texts is told: other kinds of work are not translations, and a run with nothing
       // to translate has nothing new to say ("0 of 0"). Both stay visible on the Activity view.
       if (isTranslationJob(job) && total > 0) {
-        out.push({ source: "job", job: "finish", severity: "info", text: t("Translation finished: {project}, {done} of {total}.",
-          { project: jobWhere(job, t), done, total }) });
+        const text = t("Translation finished: {project}, {done} of {total}.", { project: jobWhere(job, t), done, total });
+        const left = total - done;
+        // Texts still left are counted, with the place that says why.
+        const rest = left <= 0 ? null : left === 1 ? t("1 text was not written. Open Activity to see why.")
+          : t("{count} texts were not written. Open Activity to see why.", { count: left });
+        out.push({ source: "job", job: "finish", severity: "info", text: rest ? `${text} ${rest}` : text,
+          ...(rest ? { fix: activityFix(t) } : {}) });
       }
     } else if (prev.state !== job.state && job.state === "failed" && !reported.has(job.job_id)) {
       // Fix (owner: "not useful errors"): the notice said only that it failed and sent the person to a browser page. It
@@ -764,6 +780,15 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
       const cause = typeof job.cause === "string" && job.cause.trim() ? job.cause.trim().split("\n")[0] : "";
       out.push({ source: "job", job: "failure", severity: "hard", ...(job.log ? { log: job.log } : {}),
         text: failedText(job, cause, t) });
+    } else if (isTranslationJob(job) && isHeld(job) && prev.state !== "paused") {
+      // Nobody clicked this stop, and the job waits for a click to go on, so it is told even for a followed job.
+      out.push(heldEvent(job, t));
+    } else if (isTranslationJob(job) && prev.state !== job.state && job.state === "stopped" && !reported.has(job.job_id)
+      && job.reason && job.reason !== "canceled" && job.reason !== "expired") {
+      // "canceled" is a person's Stop and "expired" never ran; any other reason is a limit that ended the work early.
+      out.push({ source: "job", job: "failure", severity: "soft", ...(job.log ? { log: job.log } : {}),
+        fix: activityFix(t), text: t("Translation stopped at a limit: {project}. Everything written is kept. Translate again to do the rest.",
+          { project: jobWhere(job, t) }) });
     }
   }
   const seen = new Set((before.alerts || []).map(alertId));
@@ -777,6 +802,99 @@ export function statusEvents(before: StatusDoc | null, after: StatusDoc, t: Tran
     }
   }
   return out;
+}
+
+/** The button to the screen that lists the helper's jobs with their reasons and controls. */
+function activityFix(t: Translate): NonNullable<ToastEvent["fix"]> {
+  return { label: t("Open Activity"), tab: "activity" };
+}
+
+/** A job the helper paused because it stopped under it (daemon/queue.py HELPER_CLOSED). */
+function isHeld(job: JobRow): boolean {
+  return job.state === "paused" && job.reason === "helper_closed";
+}
+
+/** The notice of a translation cut off by a PC restart or a closed helper, with the next step. */
+function heldEvent(job: JobRow, t: Translate): ToastEvent {
+  return { source: "job", job: "failure", severity: "soft", fix: activityFix(t),
+    text: t("Translation stopped: {project}. The PC restarted or the background helper closed. Everything written is kept. Open Activity to go on.",
+      { project: jobWhere(job, t) }) };
+}
+
+// ---- jobs that end while no window is open ---------------------------------------------
+
+/** The translation jobs as a window last saw them, kept between sessions. */
+export interface KeptJobs {
+  /** Jobs not over yet, by id. */
+  open: Record<string, { state: string; project: string; locales: string[] }>;
+  /** Ids of the ended jobs the helper still listed, so none of them is told again. */
+  ended: string[];
+}
+
+/** The states that end a job (runService QUEUE_FINAL). */
+const OVER: ReadonlySet<string> = new Set(["done", "failed", "stopped"]);
+
+/** What to keep from one status document. */
+export function keptJobs(doc: StatusDoc): KeptJobs {
+  const kept: KeptJobs = { open: {}, ended: [] };
+  for (const job of (doc.jobs || []).filter(isTranslationJob)) {
+    if (OVER.has(job.state)) {
+      kept.ended.push(job.job_id);
+    } else {
+      kept.open[job.job_id] = { state: job.state, project: job.project, locales: job.locales || [] };
+    }
+  }
+  return kept;
+}
+
+/**
+ * The "before" document for a window's first read (or the first after the helper was away), so statusEvents tells what
+ * happened in between: kept jobs as they were, and a job that both came and went unseen as queued. Null when nothing
+ * was ever kept. Alerts are the current ones, so none is offered again.
+ */
+export function keptBefore(kept: KeptJobs | undefined, after: StatusDoc): StatusDoc | null {
+  if (!kept?.open) {
+    return null;
+  }
+  const known = new Set([...Object.keys(kept.open), ...kept.ended]);
+  const unseen = (after.jobs || []).filter((j) => !known.has(j.job_id) && (OVER.has(j.state) || isHeld(j)))
+    .map((j) => ({ ...j, state: "queued" }));
+  const open = Object.entries(kept.open).map(([id, j]) => ({ job_id: id, done: 0, failed: 0, total: 0, ...j }));
+  return { ...after, jobs: [...open, ...unseen] };
+}
+
+/** Polls with no helper, in a row, before a running job is called cut off (as services/orphanedJobs gives up). */
+const GONE_POLLS = 4;
+
+/**
+ * A translation that was running when the PC restarted or the helper ended, while no helper is there to say so. One
+ * notice: the job is then kept as paused, which is also what the next helper reports for it.
+ */
+export class GoneWatch {
+  private polls = 0;
+
+  /** One poll's answer. *followed* jobs are left to the run that follows them (it says so itself). */
+  heard(gone: boolean, kept: KeptJobs | undefined, followed: number, t: Translate): { events: ToastEvent[]; kept?: KeptJobs } {
+    this.polls = gone && !followed ? this.polls + 1 : 0;
+    const cut = Object.entries(kept?.open ?? {}).filter(([, j]) => j.state === "running");
+    // A helper being replaced is away for a poll or two; only a lasting absence is told.
+    if (this.polls < GONE_POLLS || !cut.length) {
+      return { events: [] };
+    }
+    const events = cut.map(([id, j]) => heldEvent({ job_id: id, done: 0, failed: 0, total: 0, ...j }, t));
+    return { events, kept: holdJobs(kept!, cut.map(([id]) => id)) };
+  }
+}
+
+/** *kept* with these jobs marked paused: their stop has been told. */
+export function holdJobs(kept: KeptJobs, ids: readonly string[]): KeptJobs {
+  const open = { ...kept.open };
+  for (const id of ids) {
+    if (open[id]) {
+      open[id] = { ...open[id], state: "paused" };
+    }
+  }
+  return { ...kept, open };
 }
 
 /**

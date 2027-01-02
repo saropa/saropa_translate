@@ -36,7 +36,8 @@ SAVED = "saved.json"
 # reuse verdicts with no lines until its files changed.
 # 4: pair results carry ``hist`` (the outdated record, error type A10); a version 3 result would
 # drop every reused file's texts from that record.
-CACHE_VERSION = 4
+# 5: a held text with a second try left counts for the next run; a version 4 check would still call it by hand.
+CACHE_VERSION = 5
 ID_HEX = 16
 
 

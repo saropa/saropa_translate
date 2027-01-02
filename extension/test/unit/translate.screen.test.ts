@@ -824,6 +824,37 @@ describe("translate screen: every warning has its fix", () => {
     assert.ok(l.panel.querySelectorAll("button").some((b) => b.textContent === `Translate ${both} Texts`));
   });
 
+  // Owner (2027-01-02): one button does the whole job; Translate stays for one language.
+  it("Finish is the one blue button for every language, Translate alone waits in the menu", () => {
+    const l = show("ready", { focus: null, finishAll: { token: "fin-1", running: false }, translateStart: { token: "tr-1" } });
+    const named = (label: RegExp) => l.panel.querySelectorAll("button").filter((b) => label.test(b.textContent))[0];
+    const finish = named(/^Finish$/);
+    const go = named(/^Translate [\d,]+ Texts$/);
+    assert.ok(finish && !finish.hidden && finish.classList.contains("btn-primary"));
+    assert.ok(go.classList.contains("kit-overflow") && !go.classList.contains("btn-primary"));
+    assert.match(l.panel.textContent, /Nothing is uploaded/);
+    finish.click();
+    // Status's own token, so it is the same Finish, and the tab that shows its steps opens.
+    assert.ok(l.posted.some((m) => m.type === "confirm" && m.tab === "status" && m.confirmId === "fin-1"));
+    assert.ok(l.posted.some((m) => m.type === "command" && JSON.stringify(m.args) === JSON.stringify(["status", {}])));
+    // The menu's click carries no one-click go-ahead, so Translate asks first.
+    go.click();
+    assert.ok(l.posted.some((m) => m.type === "op" && m.op === "translate"));
+    assert.ok(!l.posted.some((m) => m.confirmId === "tr-1"));
+  });
+
+  it("one language in focus, or no Finish to offer, keeps Translate blue; a running Finish only shows its progress", () => {
+    const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
+    const blue = (extra: Record<string, unknown>) => show("ready", extra).panel.querySelectorAll("button").filter((b) => b.classList.contains("btn-primary") && !b.hidden).map((b) => b.textContent);
+    const one = base.languages[0];
+    assert.match(blue({ focus: { locale: one.locale, name: one.name, seq: 1 }, finishAll: { token: "f", running: false } }).join(), /^Translate/);
+    assert.match(blue({ focus: null, finishAll: null }).join(), /^Translate/);
+    const l = show("ready", { focus: null, finishAll: { token: null, running: true } });
+    assert.match(l.panel.textContent, /Show Progress/);
+    l.panel.querySelectorAll("button").filter((b) => b.textContent === "Show Progress")[0].click();
+    assert.ok(!l.posted.some((m) => m.type === "confirm"));
+  });
+
   it("with regional English alone left, Translate writes it and needs no engine", () => {
     const base = json(path.join(STATES, "ready", "tabs", "translate.json"));
     const l = show("ready", { focus: null, total: 0, selected: { texts: 0, languages: 0 }, regional: { ...base.regional, writes: 2 }, regionalWrite: null,

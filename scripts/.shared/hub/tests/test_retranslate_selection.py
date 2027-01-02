@@ -35,6 +35,7 @@ from hub.l10n import configure  # noqa: E402
 from hub.memory._common import StringId  # noqa: E402
 from hub.prompts import PROMPT_VERSION  # noqa: E402
 from hub.repair import retranslate  # noqa: E402
+from hub.translate import second_tries  # noqa: E402
 from hub.translate.parking import HOLD_NUMBER_OUTSIDE, ParkingLot  # noqa: E402
 
 # The model every language "has": a tag only, never contacted.
@@ -87,13 +88,17 @@ class RetranslateSelectionTests(unittest.TestCase):
         chosen.start()
         self.addCleanup(chosen.stop)
         # g: the model's answer was refused for a number written into a plural form, so the run holds it.
-        ParkingLot.for_project(self.project.root).park(
+        # Its second try was made and failed too, so no run sends it (hub.translate.second_tries).
+        lot = ParkingLot.for_project(self.project.root)
+        park = lot.park(
             StringId(self.path, "g", "de"), ENGLISH["g"], eb.REASON_FINDINGS, [], attempts=2, model=MODEL,
             prompt_version=PROMPT_VERSION, run_id="r-test", hold=HOLD_NUMBER_OUTSIDE)
         # h: the owner accepted its finding ("It's Fine"), so it is not a failed text.
         store = repair_cli.engine.acceptances(self.project.root, self.hub)
         for finding in ("parity.count", "parity.names"):
             store.accept_finding(StringId(self.path, "h", "de"), GERMAN["h"], finding, "kept on purpose", "owner")
+        lot.record_try(park, second_tries.entry(second_tries.CONTEXT, model=MODEL, model_digest=None,
+                                                prompt_version=PROMPT_VERSION, run_id="r2", reason="findings"))
 
     def cli(self, *args) -> tuple[int, dict]:
         """``repair`` on the temp project; the document."""

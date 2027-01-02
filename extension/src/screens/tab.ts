@@ -85,6 +85,9 @@ export interface JobFailure {
   fix?: RunFix;
 }
 
+/** What another tab can do with Finish: start it with one click (`token`), or show the one under way (`running`). */
+export interface FinishOffer { token: string | null; running: boolean }
+
 /** What a controller is given for one call. */
 export interface TabContext {
   t: Translate;
@@ -206,6 +209,11 @@ export interface TabContext {
    * Optional so test contexts and older hosts may leave it out; without it the button is not offered.
    */
   oneClick?(key: string, data: unknown): string;
+  /**
+   * Finish of the open project, for a tab other than Status: the same flow and saved state, never a second one
+   * (status.ts finishOffer). The token is Status's own, so its click is sent for that tab. Absent like oneClick.
+   */
+  finishOffer?(): FinishOffer | null;
   /**
    * What the screen shows about a one-click action besides its token: `busy` while its click is being
    * acted on (the button waits), `stale` after a click arrived with a token that no longer acts (the

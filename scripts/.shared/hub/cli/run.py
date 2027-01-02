@@ -62,6 +62,8 @@ approval or go-ahead refusal.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
+import functools
 import re
 import shlex
 import sys
@@ -95,8 +97,9 @@ from hub.project_config import ConfigError
 from hub.repair import after_run
 from hub.write import json_format
 from hub.settings import registry
-from hub.translate import gpu_lock, holding, holding_store, loading, nearby, preview, runner
+from hub.translate import gpu_lock, holding, holding_store, loading, nearby, preview, runner, second_tries
 from hub.translate.ladder import LadderEngine
+from hub.translate.second_pass import SecondPass, key_of
 from hub.write.backup import BackupError
 from hub.write.commit import ProjectRef, end_run, open_runs
 from hub.write.placeholder_cleanup import END, START
@@ -241,6 +244,9 @@ def build_plan(args, root: Path) -> tuple[ProjectRef, engine_settings.EngineSett
                            # locales in "no_model"; a real run and the text dry run still refuse.
                            count_unassigned=bool(args.dry_run and args.json),
                            duplicates=duplicates_policy(args, target, root, project))
+    # The second tries' other model comes from the same settings a run picks its models by; nothing is contacted.
+    plan.other_models = functools.lru_cache(maxsize=None)(
+        lambda locale, model: engine_settings.other_models(settings, locale, models_dir, model))
     return project, settings, plan
 
 
@@ -352,6 +358,8 @@ HELD_CAUSES: dict[str, str] = {
     HOLD_NUMBER_OUTSIDE: runner.HELD_SHARED,
     HOLD_SINGULAR_KEPT: runner.HELD_SINGULAR,
     HOLD_REPEAT: runner.HELD_REPEAT,
+    # No hold code: a text whose second tries failed too (runner.held_reason).
+    runner.TRIES_USED: runner.HELD_TRIES,
 }
 
 
@@ -1317,8 +1325,13 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
     # Fix (review): a model whose every text was held was never in plan.models, so it was never visited and
     # an updated build under the same tag never got its held texts back. Such a model is visited too, but
     # loaded only when its digest shows it changed (read from the model list, without loading it).
-    planned = set(plan.models.values())
-    for model in sorted(planned | {work.request.model for work, _digest in plan.held_work}):
+    planned = {i.request.model for i in plan.items}
+    # Second tries of refused and held texts (hub.translate.second_pass); it also orders the models, and adds one
+    # at the end when another model's texts wait for it.
+    again = SecondPass.start(plan, run_id, lambda tag: _loaded_digest(backend, tag),
+                             lambda: _room(plan, released_total + again.joined))
+    while again.queue:
+        model = again.queue.pop(0)
         # Paused (now or during an earlier model): no further model is loaded; its texts stay to do. Each
         # model starts a new language, so a pause after the language under way also stops here.
         if paused or (should_pause is not None and should_pause()) or (
@@ -1327,21 +1340,32 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
             never_reached += sum(1 for i in plan.items if i.request.model == model)
             continue
         early: list[runner.WorkItem] = []
-        if model not in planned:
+        if model not in planned and not again.waiting.get(model):
             early = runner.release_held(plan, model, model, _loaded_digest(backend, model),
-                                        _room(plan, released_total))
+                                        _room(plan, released_total + again.joined))
             # Same build as the one that parked them, or unknown: nothing to send, so the model is not loaded.
             # Nothing was tried either, so this model closes no language (started stays as it was).
             if not early:
+                # Its held texts may still have a try with another model left.
+                if keep is None:
+                    again.pass_on(model, [])
                 continue
             released_total += len(early)
         # Fix: set only after a load that succeeded, so when the first model failed the check
         # before the second was skipped and "pause after this language" ran on into it. A model
         # that was tried (loaded or failed) closes its languages, so the next model starts a new one.
         started = True
+        again.loaded.add(model)
+        # Visited only to help with another model's texts: then that model itself or nothing, no step-down.
+        helper = model not in planned and not early
         try:
-            loaded = loading.prepare(backend, model, settings)
+            loaded = loading.prepare(backend, model, dataclasses.replace(
+                settings, data={**settings.data, "step_down": {}}) if helper else settings)
         except loading.NoModelLoaded as exc:
+            # The run's own texts are done; the ones that waited keep this try for the next run.
+            if helper:
+                _say(t("engine.run.second_model_refused", error=str(exc)))
+                continue
             # The screens get each refused model's cause as data, ahead of the console's sentence.
             for (tag, _reason), error in zip(exc.tried, exc.errors):
                 _common.refusal(getattr(error, "code", "load_failed"), tag,
@@ -1368,10 +1392,12 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
         getattr(backend, "dropped", []).clear()
         if loaded.stepped_down:
             _say(t("engine.run.step_down", model=model, smaller=loaded.model))
+        again.loaded.add(loaded.model)
+        digest = _loaded_digest(backend, loaded.model)
         # Held texts of this model whose park was made by another model than the one now loaded (another tag
         # after a step-down, or the same tag with another digest) are sent after all, after the planned ones.
-        released = early + runner.release_held(plan, model, loaded.model, _loaded_digest(backend, loaded.model),
-                                               _room(plan, released_total))
+        released = early + runner.release_held(plan, model, loaded.model, digest,
+                                               _room(plan, released_total + again.joined))
         released_total += len(released) - len(early)
         for item in released:
             _say(t("engine.run.held_released", resource=item.ref.path, string=item.key, locale=item.locale,
@@ -1382,9 +1408,13 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
             reporter.grow(len(released), [i.locale for i in released])
         # Each language's texts in one stretch, so a pause after the language under way finishes it whole.
         # Released held texts join their own language's stretch (language_order keeps the first appearance).
+        own = [second_tries.still_same(i, loaded.model, digest) for i in plan.items if i.request.model == model]
         items = language_order([loading.retarget(i, loaded, settings, project_modes)
-                                for i in [*(i for i in plan.items if i.request.model == model), *released]])
-        sub = runner.RunPlan(plan.project, items, {}, {i.locale: loaded.model for i in items})
+                                for i in [*(i for i in own if i.second_try is None), *released]])
+        # The second tries of this turn: held texts the plan marked, and texts another model could not close. After
+        # a step-down the waiting ones are left: the model that loaded is not the one chosen for them.
+        waiting = again.waiting.pop(model, [])
+        tries = [i for i in own if i.second_try is not None] + (waiting if loaded.model == model else [])
         engine = LadderEngine(backend, retry_temperature=settings.retry_temperature,
                               split_chars=settings.split_chars, keep_alive=settings.keep_alive)
         try:
@@ -1392,10 +1422,34 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
             # every value refused as missing_file, so the run could never fix a failing build. The
             # first passing value of such a file now creates it; the approval and go-ahead gates
             # above were already passed, and protected projects are refused inside commit_value.
-            report = runner.execute(sub, engine, run_id=run_id, on_item=reporter,
-                                    batch_size=int(settings.batch_size), create_missing=True,
-                                    should_pause=should_pause, pause_at_language=pause_at_language, keep=keep,
-                                    holding=store)
+            def send(batch: list, on_item, tag: str = loaded.model, engine=engine) -> runner.RunReport:
+                """One pass over *batch* with the loaded model."""
+                sub = runner.RunPlan(plan.project, batch, {}, {i.locale: tag for i in batch})
+                return runner.execute(sub, engine, run_id=run_id, on_item=on_item,
+                                      batch_size=int(settings.batch_size), create_missing=True,
+                                      should_pause=should_pause, pause_at_language=pause_at_language, keep=keep,
+                                      holding=store)
+
+            # A turn with second tries only has no main pass.
+            report = send(items, reporter) if items or not tries else runner.RunReport(run_id)
+            again.seen |= {key_of(i) for i, outcome, _detail in report.outcomes if outcome != runner.NOT_SENT}
+            # A preview keeps the first answer of a refused text and records nothing, so it makes only planned tries.
+            if keep is None and not report.stopped and loaded.model == model:
+                tries += again.refused(report, model)
+            if tries and report.stopped:
+                # Nothing more is sent in this turn: the texts the main pass never counted are still to do.
+                _second_tries(again, report, tries, send, reporter, report.stopped, totals, by_language)
+            elif tries:
+                # The main pass closed its last language, so a pause after the language stops here too.
+                pausing = bool((should_pause is not None and should_pause())
+                               or (items and pause_at_language is not None and pause_at_language()))
+                ready = [second_tries.prepared(loading.retarget(i, loaded, settings, project_modes), settings,
+                                               plan.nearby) for i in tries]
+                _second_tries(again, report, ready, send, reporter, runner.PAUSED if pausing else None, totals,
+                              by_language)
+            if keep is None and not report.stopped and loaded.model == model:
+                again.pass_on(model, [i for i in tries if i.second_try.id == second_tries.CONTEXT
+                                      and key_of(i) not in again.closed])
         except BackupError as exc:
             _common.err(t("engine.run.backup_error", error=str(exc)))
             return EXIT_USAGE
@@ -1432,7 +1486,7 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
             # still to do, so a screen offered Pause After This Language with none to follow. Its texts are
             # not translated in this run; the run goes on with the next model.
             if report.stopped:
-                reporter.drop({i.locale for i in items})
+                reporter.drop({i.locale for i in [*items, *tries]})
         for name, count in report.counts().items():
             totals[name] = totals.get(name, 0) + count
         _tally_outcomes(by_language, report)
@@ -1442,7 +1496,8 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
     if paused and not failed_stop:
         # A pause is the owner's own stop, not a failure, but the run did not finish: exit 1 and say
         # how far it got, so the screen shows Resume and a console reader knows to run it again.
-        left = totals.get(runner.NOT_SENT, 0) + never_reached
+        # A refused text whose second try was not sent yet is still to do too.
+        left = totals.get(runner.NOT_SENT, 0) + never_reached + len(again.unsent)
         _say(t("engine.run.paused", written=totals.get(runner.WRITTEN, 0), left=left))
         # This part's per-language counts before the pause line, so a screen adds them to the parts a Resume runs
         # next and the finished run's total covers every part.
@@ -1458,6 +1513,7 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
         # The written counts first, so a notice below (held, nothing written, skipped languages) stays the last
         # cause line. Only a run that finished well: a failed run's own cause already says how far it got.
         _report_tally(by_language)
+        _report_second_tries(again)
         _report_held(plan)
         # Owner decision: the tool fixes what it can by itself. Every run that finished well ends with the safe
         # rule fixes and writes what is still failing to the hand-over file, whose path the screens show.
@@ -1471,6 +1527,56 @@ def _run_models(plan: runner.RunPlan, settings: engine_settings.EngineSettings, 
     if code == EXIT_OK:
         _report_skipped_languages(plan)
     return code
+
+
+def _second_tries(again: SecondPass, report: runner.RunReport, tries: list, send, reporter, stopped: str | None,
+                  totals: dict[str, int], by_language: dict[str, dict[str, int]]) -> None:
+    """Send one model's second *tries* and put their outcomes into *report*, *totals* and *by_language*.
+
+    *stopped* (a pause, or the main pass's own stop) sends nothing: the tries wait for the next run.
+    """
+    before = set(again.seen)
+
+    def on_item(item: runner.WorkItem, outcome: str, detail: str | None) -> None:
+        """Count a text's first outcome as usual; a text counted before only gets its line and a sign of life."""
+        if key_of(item) in again.seen:
+            _print_item(item, outcome, detail)
+            reporter(None)
+            return
+        again.seen.add(key_of(item))
+        reporter(item, outcome, detail)
+
+    if stopped:
+        second = runner.RunReport(report.run_id, [(i, runner.NOT_SENT, stopped) for i in tries], stopped)
+    else:
+        # A held text that joined for the other model is new to the progress total; every other one is in it already.
+        planned = {key_of(i) for i in again.plan.items}
+        joined = [i for i in tries if key_of(i) not in before and key_of(i) not in planned]
+        if joined:
+            reporter.grow(len(joined), [i.locale for i in joined])
+        _say(t("engine.run.second_tries_start", count=len(tries)))
+        second = send(language_order(tries), on_item)
+    # A text an earlier model's turn counted as held back is corrected where it was counted.
+    for item, outcome in again.merge(report, second, before):
+        totals[runner.PARKED] = totals.get(runner.PARKED, 0) - 1
+        totals[outcome] = totals.get(outcome, 0) + 1
+        counts = by_language.get(item.locale)
+        if counts:
+            counts["held"] -= 1
+            # An unchanged text is neither written nor a problem (_TALLY_NAMES).
+            if outcome == runner.WRITTEN:
+                counts["written"] += 1
+
+
+def _report_second_tries(again: SecondPass) -> None:
+    """How many refused texts the run closed by asking in another way: a console line and the ``second_tries`` cause.
+
+    Only when a text was tried again; texts still open after it are in the held counts.
+    """
+    if not again.tried:
+        return
+    _say(t("engine.run.second_tries_done", closed=len(again.closed), tried=len(again.tried)))
+    causes.report("second_tries", closed=len(again.closed), tried=len(again.tried))
 
 
 def clean_up_after(plan: runner.RunPlan, hub: Path | None = None) -> after_run.CleanUp:

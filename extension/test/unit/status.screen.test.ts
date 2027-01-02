@@ -13,7 +13,7 @@ import { describe, it } from "node:test";
 
 import { CheckResult } from "../../src/checks/types";
 import { TabContext } from "../../src/screens/tab";
-import { StatusView, controller } from "../../src/screens/tabs/status";
+import { StatusView, controller, finishOffer } from "../../src/screens/tabs/status";
 import { parseAnswer } from "../../src/services/idleRuns";
 import { FakeElement, FakeWindow, blueButtons, runScripts } from "./fakeDom";
 import { DASHBOARD } from "./helpers";
@@ -177,6 +177,35 @@ describe("Status > Finish for one language", () => {
     l.buttons("2 for Translate")[0].click();
     assert.deepEqual(l.posted.at(-1)!.args, ["translate", { section: "regional" }]);
     assert.equal(l.buttons("Export for AI").length, 0);
+  });
+
+  it("shows the time left in one line that changes alone, and which languages can ship", () => {
+    const state = view([saved("b")]);
+    state.timeLeft = "Translating French: 10 of 90 texts. About 2 hours left.";
+    state.rows[0].ready = { ready: ["German"], summary: "1 of 2 languages are ready to ship",
+      notReady: [{ locale: "fr", name: "French", reason: "3 not translated", left: 3, unreadable: false }] };
+    const l = show(state);
+    const line = l.screen.findAll((e) => e.tagName === "p" && /About 2 hours left/.test(e.textContent))[0];
+    assert.ok(seen(line));
+    l.send({ type: "tab", tab: "status", version: 2, state: { ...state, timeLeft: "Translating French: 20 of 90 texts. About 1 hour left." } });
+    assert.match(line.textContent, /20 of 90/, "the same node, so the list is not redrawn for a number");
+    assert.match(l.screen.textContent, /1 of 2 languages are ready to ship/);
+    l.screen.findAll((e) => e.tagName === "button" && e.textContent === "Finish This Language")[0].click();
+    assert.deepEqual(l.posted.filter((m) => m.type === "op").at(-1)!.args, { name: "b", locale: "fr" });
+  });
+
+  it("offers Finish to Translate under its own key, never for a project it may not write, and says when one runs", () => {
+    const keys: string[] = [];
+    const ctx = { t: (x: string) => x, memory: {} as Record<string, unknown>, project: { name: "b", folder: path.join("D:", "src", "b") },
+      check: (kind: string) => kind === "settings" ? { ok: true, data: { projects: [{ name: "b", protected: locked }] } } : null,
+      oneClick: (key: string) => { keys.push(key); return "token"; } } as unknown as TabContext;
+    let locked = false;
+    assert.deepEqual(finishOffer(ctx), { token: "token", running: false });
+    assert.deepEqual(keys, ["finishAll:b"]);
+    locked = true;
+    assert.equal(finishOffer(ctx), null);
+    ctx.memory.finishRun = { flow: {}, step: 1 };
+    assert.deepEqual(finishOffer(ctx), { token: null, running: true });
   });
 
   it("offers no export and no parts with nothing left", () => {

@@ -5,7 +5,7 @@
 import * as assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, RunNoticeOff, ToastEvent, ToastLimiter, alertSeverity, brokenByLanguage,
+import { LimitOptions, MILESTONES, Notice, NoticeGate, RunEnds, RunNoticeOff, ToastEvent, ToastLimiter, alertSeverity, GoneWatch, holdJobs, keptBefore, keptJobs, summarize, brokenByLanguage,
   endedJobLabel, finishedNoticeOwns, jobAlertChoices, milestones, newBrokenNotice, newBrokenText, runEndNotice, runEndedText, runFinishedNotice, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice, writtenCount }
   from "../../src/notifier";
 import { ProjectCheck } from "../../src/checks/types";
@@ -169,7 +169,7 @@ describe("events from status changes", () => {
     assert.deepEqual(end({ kind: "redo", total: 0 }), []);
     // A child job's counts are in its result; its row's done and total stay 0.
     assert.deepEqual(end({ kind: "translate", total: 0, result: { written: 5, held: 1, failed: 0 } }),
-      ["Translation finished: app_one (de), 5 of 6."]);
+      ["Translation finished: app_one (de), 5 of 6. 1 text was not written. Open Activity to see why."]);
     // No languages: no parentheses. No project: the job's label stands in.
     assert.deepEqual(end({ kind: "translate", locales: [], project: null as unknown as string, label: "Translate everything",
       result: { written: 2 } }), ["Translation finished: Translate everything, 2 of 2."]);
@@ -197,7 +197,8 @@ describe("events from status changes", () => {
     assert.deepEqual(statusEvents(doc([{}]), doc([{ state: "failed" }]), t, new Set(["j1"])), []);
     assert.equal(statusEvents(doc([{}]), doc([{ state: "failed" }]), t, new Set(["other"])).length, 1);
     // A finish is not a failure: still told.
-    assert.equal(statusEvents(doc([{}]), doc([{ state: "done" }]), t, new Set(["j1"])).length, 1);
+    // The run that follows a finished job tells it itself (never twice for one run).
+    assert.deepEqual(statusEvents(doc([{}]), doc([{ state: "done" }]), t, new Set(["j1"])), []);
   });
 
   it("no progress notice at any step (style guide 7.16: progress is on screen, never in a notice)", () => {
@@ -347,7 +348,7 @@ describe("a translation run finished", () => {
 
   it("says how many texts were translated, from the written counts of every language", () => {
     assert.equal(text(translation("done", { tally: { de: { written: 1000, held: 3, failed: 1 }, fr: { written: 204, held: 0, failed: 0 } } })),
-      "Translation finished: 1,204 texts translated.");
+      "Translation finished: 1,204 texts translated. 4 texts were not written. Select Show Details for the reason and the fix.");
     assert.equal(text(translation("done", { tally: tally(1) })), "Translation finished: 1 text translated.");
     // A redo started from Review is a translation run of the same screen.
     assert.equal(text(translation("done", { tab: "review" })), "Translation finished: 340 texts translated.");
@@ -357,7 +358,8 @@ describe("a translation run finished", () => {
 
   // Hardening fix: the processed count (`done`) was announced, so held, failed and unchanged texts were counted too.
   it("never counts held, failed or unchanged texts; a run that wrote nothing gets no finish notice", () => {
-    assert.equal(text(translation("done", { tally: tally(10, 300, 30) })), "Translation finished: 10 texts translated.");
+    assert.equal(text(translation("done", { tally: tally(10, 300, 30) })),
+      "Translation finished: 10 texts translated. 330 texts were not written. Select Show Details for the reason and the fix.");
     // Every text held back or failed: written 0, whatever `done` says.
     assert.equal(text(translation("done", { tally: tally(0, 300, 40) })), null);
     // Every text unchanged: no counts at all.
@@ -367,7 +369,8 @@ describe("a translation run finished", () => {
 
   // Review fix: wroteNothing says only that the LAST part wrote nothing; the summed count decides.
   it("a resumed run whose last part wrote nothing still says what the earlier parts wrote", () => {
-    assert.equal(text(translation("done", { tally: tally(25, 4), wroteNothing: true })), "Translation finished: 25 texts translated.");
+    assert.equal(text(translation("done", { tally: tally(25, 4), wroteNothing: true })),
+      "Translation finished: 25 texts translated. 4 texts were not written. Select Show Details for the reason and the fix.");
   });
 
   // Review fix: the run's own notice (languages skipped, plural texts held) and its button were dropped.
@@ -541,3 +544,80 @@ describe("Show Details row link buttons", () => {
   });
 });
 
+
+// Every end is told once, also one that happened while no window was open.
+describe("a background translation that ends or stops is told once", () => {
+  const texts = (before: StatusDoc | null, after: StatusDoc) => (before ? statusEvents(before, after, t) : []).map((e) => e.text);
+  const held = { state: "paused", reason: "helper_closed" };
+  const heldText = "Translation stopped: app_one (de). The PC restarted or the background helper closed. Everything written is kept. Open Activity to go on.";
+
+  it("finished while the window was closed: told when it opens, and not again", () => {
+    const kept = keptJobs(doc([{}]));
+    const after = doc([{ state: "done", done: 100 }]);
+    assert.deepEqual(texts(keptBefore(kept, after), after), ["Translation finished: app_one (de), 100 of 100."]);
+    assert.deepEqual(texts(keptBefore(keptJobs(after), after), after), []);
+  });
+
+  it("a job that came and went unseen is told; the first session ever tells nothing", () => {
+    const after = doc([{ state: "done", done: 100 }]);
+    assert.equal(keptBefore(undefined, after), null);
+    assert.equal(texts(keptBefore(keptJobs(doc([])), after), after).length, 1);
+  });
+
+  it("failed while closed names the cause", () => {
+    const after = doc([{ state: "failed", cause: "Disk full" }]);
+    assert.deepEqual(texts(keptBefore(keptJobs(doc([{}])), after), after), ["Translation failed: app_one (de): Disk full. The log has every step."]);
+  });
+
+  it("cut off by a restart: told with its next step, in this window or the next, once", () => {
+    const after = doc([held]);
+    const [event] = statusEvents(doc([{}]), after, t, new Set(["j1"]));
+    assert.equal(event.text, heldText);
+    assert.deepEqual(event.fix, { label: "Open Activity", tab: "activity" });
+    assert.deepEqual(summarize([event], t).fix, event.fix);
+    assert.deepEqual(texts(keptBefore(keptJobs(doc([{}])), after), after), [heldText]);
+    assert.deepEqual(texts(keptBefore(keptJobs(after), after), after), []);
+  });
+
+  it("a stop or pause the person clicked says nothing; a limit does", () => {
+    const end = (job: Partial<JobRow>) => texts(doc([{}]), doc([job]));
+    assert.deepEqual(end({ state: "stopped", reason: "canceled" }), []);
+    assert.deepEqual(end({ state: "paused", reason: "owner" }), []);
+    assert.deepEqual(end({ state: "paused", reason: "force_stopped" }), []);
+    assert.deepEqual(end({ state: "stopped", reason: "max_minutes" }),
+      ["Translation stopped at a limit: app_one (de). Everything written is kept. Translate again to do the rest."]);
+  });
+
+  it("no helper at all: a running job is told after four polls, once, and not again by the next helper", () => {
+    const watch = new GoneWatch();
+    const kept = keptJobs(doc([{}]));
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(watch.heard(true, kept, 0, t).events, []);
+    }
+    const told = watch.heard(true, kept, 0, t);
+    assert.deepEqual(told.events.map((e) => e.text), [heldText]);
+    assert.deepEqual(watch.heard(true, told.kept, 0, t).events, []);
+    const after = doc([held]);
+    assert.deepEqual(texts(keptBefore(told.kept, after), after), []);
+  });
+
+  it("no helper: a short gap, a queued job and a followed job say nothing", () => {
+    const watch = new GoneWatch();
+    const kept = keptJobs(doc([{}]));
+    for (let i = 0; i < 10; i++) {
+      // Every third poll is answered, so the absence never lasts.
+      assert.deepEqual(watch.heard(i % 3 !== 0, kept, 0, t).events, []);
+    }
+    for (let i = 0; i < 6; i++) {
+      assert.deepEqual(watch.heard(true, keptJobs(doc([{ state: "queued" }])), 0, t).events, []);
+      assert.deepEqual(watch.heard(true, kept, 1, t).events, []);
+    }
+    assert.equal(holdJobs(kept, ["j1", "gone"]).open.j1.state, "paused");
+  });
+
+  it("the notification switches apply to these notices", () => {
+    const [event] = statusEvents(doc([{}]), doc([held]), t);
+    assert.equal(new ToastLimiter({ ...DEFAULTS, failure: false }, () => 0, t).offer(event), null);
+    assert.equal(new ToastLimiter({ ...DEFAULTS, jobs: false }, () => 0, t).offer(event), null);
+  });
+});

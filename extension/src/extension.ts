@@ -37,7 +37,8 @@ import { DaemonClient, readSession } from "./daemonClient";
 import { Runner, childEnv, pageStrings, pythonCommand } from "./fallback";
 import { TRANSLATION_CONTEXT, TRANSLATION_FEATURES } from "./features";
 import { EndedWork, FinishedNotice, JobAlertChoices, LimitOptions, NoticeGate, RunEnds, Severity, ShowNotice, TallyAction, TallyRow, ToastLimiter, brokenByLanguage, endedJobLabel,
-  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice } from "./notifier";
+  jobAlertChoices, newBrokenNotice, runEndNotice, runEndedText, statusEvents, tallyButtonTooltip, tallyRows, turnOffRunNotice,
+  GoneWatch, KeptJobs, holdJobs, keptBefore, keptJobs } from "./notifier";
 import { helperJobOn } from "./running";
 import { realProbe, setTempRoot } from "./rootProbe";
 import { plainLanguageName } from "./screens/tabs/overview";
@@ -126,6 +127,8 @@ const t: Translate = (message, args) => (args ? vscode.l10n.t(message, args) : v
 const SECTION = "saropaTranslate";
 /** Snooze length for the toast button (plan 8.2: Snooze 24 h). */
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
+/** globalState key of the translation jobs kept between sessions (notifier.KeptJobs). */
+const OPEN_JOBS_KEY = "notices.openJobs";
 /** How many ended runs and jobs are kept for the new-broken notice; older ones predate any check compared. */
 const ENDED_KEPT = 20;
 /** How often waiting toast events are offered again (the batch window is checked inside). */
@@ -2748,7 +2751,10 @@ class Extension {
       failure = err instanceof HubError ? err : new HubError(String(err), "offline");
     }
     // Only ends and failures are told (style guide 7.16); starts and progress are on screen, never in a notice.
-    for (const event of doc ? statusEvents(this.lastStatus, doc, t, new Set(this.followers.keys())) : []) {
+    // With no earlier read in this window (or the helper was away), the jobs kept from before stand in, so a job that
+    // ended or stopped while the window was closed is told once.
+    const before = this.lastStatus ?? (doc ? keptBefore(this.keptOpenJobs(), doc) : null);
+    for (const event of doc ? statusEvents(before, doc, t, new Set(this.followers.keys())) : []) {
       this.showToast(this.limiter.offer(event));
     }
     // A helper job seen open before and over now is kept for the new-broken notice, with its project.
@@ -2770,6 +2776,10 @@ class Extension {
     this.screens.helperChanged();
     // The screens' helper state follows every poll, so a helper that was killed shows as stopped by itself.
     this.helperMonitor.heard(doc, failure);
+    // Keep the open jobs for the next session; with no helper, say that a running one was cut off.
+    const gone = this.gone.heard(!doc && this.helperMonitor.state() === "stopped", this.keptOpenJobs(), this.followers.size, t);
+    gone.events.forEach((event) => this.showToast(this.limiter.offer(event)));
+    this.keepOpenJobs(doc ? keptJobs(doc) : gone.kept);
     // A job this window waits for whose helper is gone must end in words, never sit "running" for good.
     // Trapped: this is a floating promise on every poll; a throw while recovering must be reported, not left unhandled.
     void safe("extension recover followers", () => this.recoverFollowers(), { quiet: true, severity: "warning",
@@ -2843,6 +2853,21 @@ class Extension {
     };
   }
 
+  /** Counts polls with no helper, for the notice of a job cut off by a restart (notifier.GoneWatch). */
+  private readonly gone = new GoneWatch();
+
+  /** The translation jobs last seen, kept for the whole installation. */
+  private keptOpenJobs(): KeptJobs | undefined {
+    return this.context.globalState.get<KeptJobs>(OPEN_JOBS_KEY);
+  }
+
+  /** Save them when they changed; every poll would otherwise write. */
+  private keepOpenJobs(kept: KeptJobs | undefined): void {
+    if (kept && JSON.stringify(kept) !== JSON.stringify(this.keptOpenJobs())) {
+      void safe("extension keep open jobs", () => this.context.globalState.update(OPEN_JOBS_KEY, kept));
+    }
+  }
+
   /** Counts polls that found no helper while jobs are followed (services/orphanedJobs.ts). */
   private readonly orphans = new OrphanWatch();
 
@@ -2862,6 +2887,11 @@ class Extension {
       reportError("followed job", new Error(`the background helper is gone and did not return; ending ${this.followers.size} followed job(s)`),
         { quiet: true, severity: "warning", what: t("The background helper stopped while a translation was running."),
           why: t("It did not come back when it was started again."), todo: t("Press Translate again to continue; everything already written is kept.") });
+      // These runs say their own end now, so a helper that comes back does not tell the same stop again.
+      const kept = this.keptOpenJobs();
+      if (kept) {
+        this.keepOpenJobs(holdJobs(kept, [...this.followers.keys()]));
+      }
       for (const [id, follower] of [...this.followers]) {
         this.followers.delete(id);
         follower.done({ state: "failed", updated_at: new Date().toISOString(), result: { code: null },
@@ -2923,7 +2953,10 @@ class Extension {
     // The same one-at-a-time gate as the extension's own notifications.
     // A failed helper job's toast leads with its own log (owner: "no toasts even pointing to logs").
     const log = toast.log;
+    const fix = toast.fix;
     this.notices.offer({ text: toast.text, severity: toast.severity, log: log, actions: [
+      // The next step first: it is what the sentence asks for.
+      ...(fix ? [{ label: fix.label, run: () => this.openScreen(fix.tab) }] : []),
       ...(log ? [{ label: t("Open Log"), run: () => this.openFile(log) }, { label: t("Copy Path"), run: () => this.copyPath(log) }] : []),
       { label: t("Show findings"), run: () => this.openScreen("problems") },
       { label: t("Snooze 24 h"), run: () => this.snooze() },
