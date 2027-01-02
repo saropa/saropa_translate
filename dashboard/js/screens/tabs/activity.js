@@ -156,7 +156,9 @@
       return;
     }
     if (control === "gpuLimitConfig") {
-      ctx.send({ type: "switchTab", tab: "settings" });
+      // Fix: the gear sent a switchTab, which names no setting and was dropped (PC Settings is on the This PC screen).
+      // openScreen opens it at one row: B17 is daemon.daily_cap_hours.
+      ctx.command("saropaTranslate.openScreen", ["settings", { section: "row-B17" }]);
       return;
     }
 
@@ -283,11 +285,9 @@
         // Fix ('Log removed or moved' plain-info rule): a row whose log is gone renders as plain neutral info with the
         // remaining-logs fold and no extra row action buttons injected into .activity-actions.
         if (!next.logGone) {
-          // Offer immediate Run Now and Settings shortcuts when the row is held by the daily GPU-hours cap.
+          // Offer the setting when the row is held by the daily GPU-hours cap. Fix: Run Now was added here too, but the
+          // helper keeps the cap for Run Now (admission.RUN_NOW_EXEMPT), so that click started nothing.
           if (isGpuLimitWait(next)) {
-            if (rowActions.indexOf("runNow") < 0) {
-              rowActions.unshift("runNow");
-            }
             if (rowActions.indexOf("gpuLimitConfig") < 0) {
               rowActions.unshift("gpuLimitConfig");
             }

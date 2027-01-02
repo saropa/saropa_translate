@@ -341,6 +341,17 @@ describe("screen host", () => {
     assert.equal(of(p.posted, "tab").length, before + 1, "no state followed the click");
   });
 
+  it("a switchTab to another screen's tab opens that screen", async () => {
+    // Bug: Activity's gear and Open Project buttons sent this and it was dropped, so the click did nothing.
+    const r = rig();
+    r.host.open("activity");
+    await r.panels.of("run").send({ type: "ready" });
+    await r.panels.of("run").send({ type: "switchTab", tab: "projects" });
+    const pc = r.panels.of("pc");
+    await pc.send({ type: "ready" });
+    assert.equal(of(pc.posted, "init").pop()!.active, "projects");
+  });
+
   it("drops messages for another screen's tab and commands off the allow-list", async () => {
     const r = rig();
     r.host.open("problems");

@@ -58,7 +58,7 @@ class Thresholds:
         offload_ram_extra_bytes: added to the model's RAM share for an offload model (6 GB).
         cpu_pct: other-process CPU limit, averaged (40%).
         cpu_window_seconds: the averaging window (5 minutes).
-        daily_cap_hours: GPU-hours per day (4).
+        daily_cap_hours: GPU-hours per day (4); 0 means no limit.
         require_ac: refuse on battery.
     """
 
@@ -263,7 +263,8 @@ def decide(snap: sg.Snapshot, history: sg.SignalHistory, ctx: Context,
         failing["repo_state"] = {"state": ctx.repo_reason}
     if th.require_ac and snap.on_ac is not True:
         failing["power"] = {}
-    if ctx.gpu_seconds_today >= th.daily_cap_hours * 3600:
+    # 0 is the "No limit" choice, not a limit of no hours.
+    if th.daily_cap_hours > 0 and ctx.gpu_seconds_today >= th.daily_cap_hours * 3600:
         failing["daily_cap"] = {"hours": th.daily_cap_hours}
     if not ctx.in_window:
         failing["window"] = {}

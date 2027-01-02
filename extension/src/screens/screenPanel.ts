@@ -730,7 +730,13 @@ export class ScreenHost {
       this.deps.log(`screen ${section}: malformed message dropped (${typeOf(raw)})`);
       return;
     }
-    // A message naming a tab of another screen is not from this screen's own controls.
+    // Fix: a button that leads to another screen's tab (Activity's Open Project) did nothing, because its switchTab was
+    // dropped below. Showing a tab changes nothing, so the click opens the screen that holds it.
+    if (m.type === "switchTab" && sectionOf(m.tab) !== section) {
+      this.open(m.tab);
+      return;
+    }
+    // Any other message naming a tab of another screen is not from this screen's own controls.
     if ("tab" in m && sectionOf(m.tab) !== section) {
       this.deps.log(`screen ${section}: ${m.type} for tab ${m.tab} of another screen dropped`);
       return;

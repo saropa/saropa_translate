@@ -101,6 +101,9 @@ class AdmissionTableTests(unittest.TestCase):
         over = adm.Context(owner_ok=True, gpu_seconds_today=4 * 3600)
         self.assertTrue(self._decide(under).admitted)
         self.assertEqual(self._decide(over).reasons, ("daily_cap",))
+        # 0 is "No limit": a whole day of GPU time never blocks.
+        self.th = adm.Thresholds(daily_cap_hours=0.0)
+        self.assertTrue(self._decide(adm.Context(owner_ok=True, gpu_seconds_today=24 * 3600)).admitted)
 
     def test_offload_model_ram(self):
         ctx = adm.Context(owner_ok=True, offload_ram_bytes=5 * GB)
