@@ -1,5 +1,5 @@
 /*
- * Translate > Status tab: one row per project with a status, one percent and links. The view model is built by
+ * Translate > Status tab: one collapsible section per project with a status, one percent and links. The view model is built by
  * extension/src/screens/tabs/status.ts (StatusView). No detail here: the language table is on Translate and the
  * texts are on Problems.
  *
@@ -25,19 +25,31 @@
     return kit.button({ label: label, icon: icon, busyOnClick: false, onClick: onClick });
   }
 
-  /** The row's status sentence: one icon (none when neutral) and a few words. */
-  function stateOf(row) {
-    return el("span", { class: "status-state" }, [
-      row.level ? kit.status({ level: row.level, compact: true }).node : null,
-      el("span", { class: row.level ? null : "kit-muted", text: t("status.state." + row.state, { left: kit.number(row.left) }) })
-    ]);
+  /** The row's status sentence in a few words. */
+  function stateText(row) { return t("status.state." + row.state, { left: kit.number(row.left) }); }
+
+  /** The button that clears the row's warning, on the header of a closed project (style guide 7.11). */
+  function headerFixes(row, state, ctx) {
+    if (row.level !== "attention" && row.level !== "problem") { return []; }
+    // The header's status already says why, so the fix has no text of its own.
+    if (!row.here) {
+      return state.canOpen ? [{ text: "", label: t(row.opening ? "status.button.opening" : "status.button.open"), disabled: row.opening,
+        onClick: function () { ctx.op("open", { name: row.name }); } }] : [];
+    }
+    const f = row.finish;
+    return f && f.token ? [{ text: "", label: finishLabel(f),
+      onClick: function (event) { kit.tokenClick(event, f.token, ctx.confirm); } }] : [];
+  }
+
+  /** Finish's words: the whole project, or the one language another screen asked for. */
+  function finishLabel(f) {
+    return f.localeName ? t("status.button.finish_language", { language: f.localeName }) : t("status.button.finish");
   }
 
   /** Finish, while its click has something to do. The one blue button of the tab: it moves the task forward. */
   function finishButton(row, ctx) {
     const f = row.finish;
-    return f && f.token ? kit.button({ label: f.localeName ? t("status.button.finish_language", { language: f.localeName }) : t("status.button.finish"),
-      icon: "check-all", kind: "primary",
+    return f && f.token ? kit.button({ label: finishLabel(f), icon: "check-all", kind: "primary",
       onClick: function (event) { kit.tokenClick(event, f.token, ctx.confirm); } }) : null;
   }
 
@@ -128,28 +140,32 @@
       file("config", "go-to-file"), file("log", "output"), file("report", "file"), file("handover", "account")]));
   }
 
-  /** One project. */
+  /** One project: a section, open for this window's project and closed for the others until the user chooses. */
   function rowNode(row, state, ctx) {
-    return el("li", { class: "status-row", "aria-label": row.name, "data-anchor": "rule:" + row.name }, [
-      el("div", { class: "status-line" }, [
-        el("span", { class: "status-name" }, [
-          el("strong", { text: row.name }),
-          row.here ? el("span", { class: "kit-muted", text: t("status.row.here") }) : null
-        ]),
-        stateOf(row),
-        // Warnings are their own number: a text with only a warning is done.
-        row.warnings ? el("span", { class: "kit-muted", text: tp("status.row.warnings", row.warnings) }) : null,
-        row.pct === null ? el("span", { class: "status-pct" })
-          : el("strong", { class: "status-pct", "aria-label": t("status.row.pct_label", { pct: row.pct }),
-            text: t("status.row.pct", { pct: row.pct }) }),
-        row.checkedAt ? el("span", { class: "kit-muted" }, [kit.relTime(row.checkedAt, "status.row.checked")]) : null
-      ]),
-      row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,
-      row.openFailed ? el("p", { class: "status-note", role: "alert", text: t("status.row.open_failed") }) : null,
-      buttons(row, state, ctx),
-      finishBlock(row, ctx),
-      kit.undoLine(row.undo, ctx)
-    ]);
+    const words = stateText(row);
+    const counted = row.pct !== null;
+    const section = kit.fold({
+      // A choice made while a project was not the open one never closes it once it is.
+      id: (row.here ? "status.here:" : "status.project:") + row.name,
+      title: row.name, open: row.here,
+      fact: counted ? t("status.row.pct", { pct: row.pct }) : words,
+      level: row.level, word: counted ? words : undefined,
+      note: [row.here ? t("status.row.here") : null, counted && !row.level ? words : null].filter(Boolean).join(" \u00b7 "),
+      fixes: headerFixes(row, state, ctx),
+      children: [
+        row.warnings || row.checkedAt ? el("div", { class: "status-line" }, [
+          // Warnings are their own number: a text with only a warning is done.
+          row.warnings ? el("span", { class: "kit-muted", text: tp("status.row.warnings", row.warnings) }) : null,
+          row.checkedAt ? el("span", { class: "kit-muted" }, [kit.relTime(row.checkedAt, "status.row.checked")]) : null
+        ]) : null,
+        row.setAside ? el("p", { class: "status-note kit-muted", text: tp("status.row.set_aside", row.setAside) }) : null,
+        row.openFailed ? el("p", { class: "status-note", role: "alert", text: t("status.row.open_failed") }) : null,
+        buttons(row, state, ctx),
+        finishBlock(row, ctx),
+        kit.undoLine(row.undo, ctx)
+      ]
+    });
+    return el("li", { class: "status-row", "aria-label": row.name, "data-anchor": "rule:" + row.name }, [section.node]);
   }
 
   /** The whole list, or the one card that says why there is none. */

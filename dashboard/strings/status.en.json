@@ -8,7 +8,6 @@
   "status.state.unreadable": "A language file cannot be read. {left} left",
   "status.state.no_texts": "No texts to translate",
   "status.row.pct": "{pct}%",
-  "status.row.pct_label": "{pct} percent done",
   "status.row.warnings.one": "1 warning",
   "status.row.warnings.other": "{count} warnings",
   "status.row.checked": "Checked {time}",
