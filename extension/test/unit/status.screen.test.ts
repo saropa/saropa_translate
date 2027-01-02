@@ -153,10 +153,21 @@ describe("Status > Finish for one language", () => {
     assert.match(l.screen.textContent, /15 texts are left:/);
     for (const link of l.buttons("Show")) { link.click(); }
     assert.deepEqual(l.posted.filter((m) => m.type === "command").map((m) => m.args), [
-      ["problems", { next: "translate" }], ["translate", { section: "regional" }], ["problems", { next: "by_hand" }]]);
-    // The export lists what an AI can do: the rules write their own texts.
-    l.buttons("Export 13 Texts for AI")[0].click();
+      ["problems", { next: "translate" }], ["problems", { next: "by_hand" }]]);
+    // Translate writes regional English too, so the screen names two parts, not how the tool works inside.
+    assert.match(l.screen.textContent, /11 for Translate/);
+    assert.match(l.screen.textContent, /4 for the AI export/);
+    // The file leaves the regional texts out, so the button shows no number that matches nothing beside it.
+    l.buttons("Export for AI")[0].click();
     assert.ok(l.posted.some((m) => m.type === "op" && m.op === "openExport"));
+  });
+
+  it("with regional English alone left, its part opens the regional card and there is no export", () => {
+    const l = show(view([saved("b", { coverage: { ...counted(2), next: { translate: 0, rules: 2, by_hand: 0 } } })]));
+    assert.match(l.screen.textContent, /2 for Translate/);
+    l.buttons("Show")[0].click();
+    assert.deepEqual(l.posted.at(-1)!.args, ["translate", { section: "regional" }]);
+    assert.equal(l.buttons("Export for AI").length, 0);
   });
 
   it("offers no export and no parts with nothing left", () => {

@@ -133,9 +133,10 @@
       el("p", { class: "status-note", text: tp(p.locale ? "status.left.language" : "status.left.total", p.left,
         { count: kit.number(p.left), language: (row.finish && row.finish.localeName) || p.locale }) }),
       el("ul", { class: "status-parts" }, [
-        partLine("translate", p.next.translate, "problems", Object.assign({ next: "translate" }, only), ctx),
-        // These have no rows on Problems: the rules write them from the regional card of Translate.
-        partLine("rules", p.next.rules, "translate", { section: "regional" }, ctx),
+        // Translate writes regional English too, so it is in this part (owner: a part of its own did not help anyone).
+        // Those texts have no rows on Problems: it names their number, and with nothing else the regional card opens.
+        p.next.translate ? partLine("translate", p.next.translate + p.next.rules, "problems", Object.assign({ next: "translate" }, only), ctx)
+          : partLine("translate", p.next.rules, "translate", { section: "regional" }, ctx),
         partLine("by_hand", p.next.by_hand, "problems", Object.assign({ next: "by_hand" }, only), ctx)])]);
   }
 

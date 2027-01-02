@@ -3250,7 +3250,12 @@
         // W10: each language's Translate These is a text link (it opens the Translate home), so none is primary.
         return missingLanguage(l);
       }));
+      // Regional English is in the number that opened this view and has no rows here, so its count is said.
+      const regional = view.next === "translate" ? (state.languages || []).reduce(function (n, l) {
+        return n + (!view.locale || l.locale === view.locale ? l.regional || 0 : 0);
+      }, 0) : 0;
       kit.append(node, [el("h3", { class: "pr-miss-title", text: t("problems.kind.missing") }), next, list,
+        regional ? el("p", { class: "kit-muted", text: tp("problems.missing.regional", regional, { count: kit.number(regional) }) }) : null,
         // The run bar and the result line of Translate These (a refused open) appear here.
         kit.runSlot("missing")]);
       if (missingFocus) {
