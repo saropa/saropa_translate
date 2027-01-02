@@ -117,6 +117,7 @@ export function parseProcessTable(text: string): ProcRow[] {
  */
 export function parseWmicTable(text: string): ProcRow[] {
   // wmic pads its piped output with NULs or stray carriage returns depending on the console code page.
+  // eslint-disable-next-line no-control-regex -- the NULs of that padding are what is removed
   const lines = text.replace(/\u0000/g, "").split(/\r*\n/).map((l) => l.trim()).filter((l) => l.length > 0);
   const header = (lines.shift() ?? "").split(",").map((h) => h.trim().toLowerCase());
   const iPid = header.indexOf("processid");
