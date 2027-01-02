@@ -21,7 +21,8 @@
       "queued": "Valider les fichiers de traduction après chaque exécution : Activé. La validation est effectuée lorsque le travail en cours se termine.",
       "slow_limit": "L'engagement automatique n'a pas été effectué. Le contrôle des engagements a duré plus de {minutes} minutes, Git a donc été arrêté. Les engagements de ce projet durent désormais jusqu'à {longer} minutes. Consultez [le journal](log:last).",
       "slow_max": "L'engagement automatique n'a pas été effectué. Le contrôle d'engagement a duré plus de {minutes} minutes, Git a donc été arrêté. Engagez depuis le contrôle source, qui ne comporte aucune limite de temps. Voir [le journal](log:last).",
-      "stopped": "L'engagement automatique a été interrompu. Rien n'a été engagé."
+      "stopped": "L'engagement automatique a été interrompu. Rien n'a été engagé.",
+      "committing": "Engager les fichiers de traduction après chaque exécution : Activé, engagement en cours."
     },
     "change": {
       "added": "nouveau",

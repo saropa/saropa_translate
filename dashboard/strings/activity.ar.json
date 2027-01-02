@@ -19,7 +19,9 @@
         "down": "تحريك لأسفل",
         "remove": "إزالة",
         "runNow": "تشغيل الآن",
-        "up": "تحريك لأعلى"
+        "up": "تحريك لأعلى",
+        "copyJson": "نسخ المهمة كـ JSON",
+        "gpuLimitConfig": "ضبط حد ساعات GPU"
       },
       "empty": {
         "finished": "لم ينتهِ أي شيء اليوم.",
@@ -142,7 +144,9 @@
         "server_logs": "سجلات خادم llama.cpp",
         "shared_settings": "الإعدادات المشتركة (جميع المشاريع)"
       },
-      "others_again": "انظر مرة أخرى"
+      "others_again": "انظر مرة أخرى",
+      "open_project": "فتح المشروع",
+      "show_button_labels": "عرض ملصقات الأزرار"
     }
   }
 }

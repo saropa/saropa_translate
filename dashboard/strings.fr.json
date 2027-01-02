@@ -175,7 +175,8 @@
     "rule": "Seul le fait qu'une clé soit stockée est affiché. Une clé stockée n'est jamais affichée.",
     "saved": "La clé pour {engine} a été stockée.",
     "status": {
-      "present": "présenter"
+      "present": "présenter",
+      "absent": "absente"
     },
     "title": "Clés API",
     "unavailable": "Le magasin de clés n'est pas disponible sur ce système.",

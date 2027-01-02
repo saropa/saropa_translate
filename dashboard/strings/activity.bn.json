@@ -19,7 +19,9 @@
         "stop": "বন্ধ করুন",
         "remove": "মুছুন",
         "runNow": "এখন চালান",
-        "up": "উপরে সরান"
+        "up": "উপরে সরান",
+        "copyJson": "জবটি JSON হিসেবে কপি করুন",
+        "gpuLimitConfig": "GPU ঘণ্টা সীমা কনফিগার করুন"
       },
       "empty": {
         "finished": "আজ কিছুই শেষ হয়নি।",
@@ -142,7 +144,9 @@
         "server_logs": "llama.cpp সার্ভার লগ",
         "shared_settings": "শেয়ার করা সেটিংস (সমস্ত প্রজেক্ট)"
       },
-      "others_again": "আবার দেখুন"
+      "others_again": "আবার দেখুন",
+      "open_project": "প্রকল্প খুলুন",
+      "show_button_labels": "বাটনের লেবেল দেখান"
     }
   }
 }

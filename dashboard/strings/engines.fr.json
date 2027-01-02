@@ -723,7 +723,8 @@
       "start": "Lancer Ollama",
       "through_saropa": "Lancer Ollama via Saropa",
       "try_again": "Réessayer",
-      "undo": "Annuler le déplacement"
+      "undo": "Annuler le déplacement",
+      "unfinished": "Un déplacement de ces fichiers n'a pas été terminé, Ollama ne s'exécute donc peut-être pas."
     },
     "export": {
       "button": "Exporter les paramètres",

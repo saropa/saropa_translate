@@ -19,7 +19,9 @@
         "stop": "रोकें",
         "remove": "हटाएँ",
         "runNow": "अभी चलाएँ",
-        "up": "ऊपर ले जाएँ"
+        "up": "ऊपर ले जाएँ",
+        "copyJson": "जॉब को JSON के रूप में कॉपी करें",
+        "gpuLimitConfig": "GPU घंटों की सीमा कॉन्फ़िगर करें"
       },
       "empty": {
         "finished": "आज कुछ भी पूरा नहीं हुआ है।",
@@ -142,7 +144,9 @@
         "server_logs": "llama.cpp सर्वर लॉग",
         "shared_settings": "साझा सेटिंग्स (सभी प्रोजेक्ट)"
       },
-      "others_again": "फिर से देखें"
+      "others_again": "फिर से देखें",
+      "open_project": "प्रोजेक्ट खोलें",
+      "show_button_labels": "बटन लेबल दिखाएँ"
     }
   }
 }
